@@ -4,7 +4,7 @@ interface VirtualJoystickProps {
   onChange: (x: number, y: number) => void;
 }
 
-const MAX_RADIUS = 38;
+const MAX_RADIUS = 50;
 
 export function VirtualJoystick({ onChange }: VirtualJoystickProps) {
   const baseRef = useRef<HTMLDivElement | null>(null);
@@ -58,21 +58,21 @@ export function VirtualJoystick({ onChange }: VirtualJoystickProps) {
         reset();
       }}
       onPointerCancel={() => reset()}
-      className="relative w-24 h-24 sm:w-28 sm:h-28 rounded-full border border-white/25 touch-none flex items-center justify-center"
+      className="relative w-32 h-32 sm:w-36 sm:h-36 rounded-full border border-white/25 touch-none flex items-center justify-center"
       style={{
         backgroundColor: active ? 'rgba(14, 18, 24, 0.72)' : 'rgba(14, 18, 24, 0.52)',
       }}
       aria-label="Movement joystick"
     >
       {/* Directional guide ticks */}
-      <div className="absolute top-2 w-1 h-2 rounded bg-white/30 pointer-events-none" />
-      <div className="absolute bottom-2 w-1 h-2 rounded bg-white/30 pointer-events-none" />
-      <div className="absolute left-2 h-1 w-2 rounded bg-white/30 pointer-events-none" />
-      <div className="absolute right-2 h-1 w-2 rounded bg-white/30 pointer-events-none" />
+      <div className="absolute top-2.5 w-1 h-2.5 rounded bg-white/30 pointer-events-none" />
+      <div className="absolute bottom-2.5 w-1 h-2.5 rounded bg-white/30 pointer-events-none" />
+      <div className="absolute left-2.5 h-1 w-2.5 rounded bg-white/30 pointer-events-none" />
+      <div className="absolute right-2.5 h-1 w-2.5 rounded bg-white/30 pointer-events-none" />
 
       {/* Thumb knob */}
       <div
-        className="w-10 h-10 sm:w-12 sm:h-12 rounded-full border-2 border-amber-300/80 shadow-lg pointer-events-none"
+        className="w-12 h-12 sm:w-14 sm:h-14 rounded-full border-2 border-amber-300/80 shadow-lg pointer-events-none"
         style={{
           backgroundColor: active ? 'rgba(224, 174, 72, 0.92)' : 'rgba(242, 237, 228, 0.78)',
           transform: `translate(${knob.x}px, ${knob.y}px)`,

@@ -454,7 +454,7 @@ export function Minimap({ data }: MinimapProps) {
 
   return (
     <div
-      className="rounded-md overflow-hidden border border-white/15 shadow-lg"
+      className="rounded-md overflow-hidden border border-white/15 shadow-lg w-[124px] sm:w-[156px] shrink-0 self-end"
       style={{ backgroundColor: 'rgba(14, 18, 24, 0.9)' }}
     >
       <button
@@ -471,13 +471,13 @@ export function Minimap({ data }: MinimapProps) {
           className="block w-[124px] h-[124px] sm:w-[156px] sm:h-[156px]"
         />
       </button>
-      <div className="flex items-center justify-between gap-1 px-2 py-1 text-[9.5px] text-stone-300 border-t border-white/10">
+      <div className="flex items-center justify-between gap-1 px-1.5 sm:px-2 py-1 text-[8.5px] sm:text-[9.5px] text-stone-300 border-t border-white/10">
         {isIslandView ? (
           <span className="truncate">
-            H Home · E Earl · R Bks · M Mkt
+            H·E·R·M
           </span>
         ) : (
-          <span className="tabular-nums text-amber-300">
+          <span className="tabular-nums text-amber-300 truncate">
             {data.islands.filter((i) => i.owner === 'player').length}/{data.islands.length} Held
           </span>
         )}

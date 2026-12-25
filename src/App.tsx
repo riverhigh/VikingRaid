@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Anchor,
+  ChevronDown,
+  ChevronUp,
   Coins,
   Crown,
   Droplets,
   Fish,
   Flame,
+  Footprints,
   Hand,
   Home,
   Map as MapIcon,
@@ -53,6 +56,8 @@ export default function App() {
   const engineRef = useRef<FjordfallEngine | null>(null);
   const [hud, setHud] = useState<HudSnapshot | null>(null);
   const [showMap, setShowMap] = useState(true);
+  const [statusCollapsed, setStatusCollapsed] = useState(false);
+  const [runEnabled, setRunEnabled] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [characterOpen, setCharacterOpen] = useState(false);
   const [confirmNewGame, setConfirmNewGame] = useState(false);
@@ -86,6 +91,14 @@ export default function App() {
     setSettingsOpen(true);
   };
 
+  const handleToggleRun = () => {
+    setRunEnabled((prev) => {
+      const next = !prev;
+      engineRef.current?.setSprintHeld(next);
+      return next;
+    });
+  };
+
   const hpPct = hud ? Math.max(0, Math.min(100, (hud.hp / Math.max(1, hud.maxHp)) * 100)) : 100;
   const staminaPct = hud ? Math.max(0, Math.min(100, (hud.stamina / Math.max(1, hud.maxStamina)) * 100)) : 100;
   const shipHpPct = hud ? Math.max(0, Math.min(100, (hud.shipHp / Math.max(1, hud.shipMaxHp)) * 100)) : 100;
@@ -105,7 +118,7 @@ export default function App() {
       {/* START MENU */}
       {hud && hud.phase === 'title' && (
         <div
-          className="absolute inset-0 z-20 flex flex-col items-center justify-between py-12 px-6"
+          className="absolute inset-0 z-20 flex flex-col items-center justify-between pt-[max(3rem,calc(env(safe-area-inset-top)+1.5rem))] pb-[max(3rem,calc(env(safe-area-inset-bottom)+1.5rem))] px-6"
           style={{
             background:
               'linear-gradient(180deg, rgba(14,22,30,0.45) 0%, rgba(14,22,30,0.28) 45%, rgba(10,16,22,0.72) 100%)',
@@ -236,174 +249,218 @@ export default function App() {
           )}
 
           {/* TOP HEADER ROW — Zero overlap between status, minimap, and mission toast */}
-          <div className="absolute top-0 left-0 right-0 z-20 p-2.5 sm:p-3 flex flex-col gap-2 pointer-events-none">
+          <div className="absolute top-0 left-0 right-0 z-20 pt-[max(0.75rem,calc(env(safe-area-inset-top)+0.5rem))] pl-[max(0.625rem,env(safe-area-inset-left))] pr-[max(0.625rem,env(safe-area-inset-right))] pb-2 sm:pt-[max(0.75rem,calc(env(safe-area-inset-top)+0.5rem))] sm:px-3 flex flex-col gap-2 pointer-events-none">
             <div className="flex items-start justify-between gap-2">
-              {/* Top-Left Clean Minimal Status / Compact Helm Card */}
+              {/* Top-Left Collapsible Status / Compact Helm Card */}
               <div
-                className="rounded-md border border-white/12 px-2.5 py-2 sm:px-3 sm:py-2.5 text-[#f2ede4] w-[176px] sm:w-[228px] max-w-[54vw] pointer-events-auto shadow-lg"
+                className={`rounded-md border border-white/12 px-2.5 py-2 sm:px-3 sm:py-2.5 text-[#f2ede4] max-w-[54vw] pointer-events-auto shadow-lg ${
+                  statusCollapsed ? 'w-[162px] sm:w-[208px]' : 'w-[176px] sm:w-[228px]'
+                }`}
                 style={{ backgroundColor: 'rgba(12, 16, 22, 0.9)' }}
               >
-                <div className="flex items-baseline justify-between gap-1.5 text-xs">
-                  <span className="font-display font-semibold tracking-wide text-[#f6f1e8] truncate">
-                    {hud.mode === 'sail' ? hud.shipName : hud.tier}
-                  </span>
-                  <span className="text-stone-400 tabular-nums whitespace-nowrap text-[10px]">
-                    {hud.mode === 'sail'
-                      ? `Age ${hud.age} · M${hud.calendarMonth}`
-                      : `D${hud.calendarDay} · M${hud.calendarMonth} · Y${hud.calendarYear}`}
-                  </span>
-                </div>
-
-                {/* Day-Night Time Row */}
-                <div className="flex items-center justify-between gap-1.5 mt-1 text-[10px] tabular-nums">
-                  <span className="flex items-center gap-1 text-stone-200">
-                    {hud.phaseOfDay === 'Night' ? (
-                      <Moon className="w-3 h-3 text-sky-300" />
-                    ) : hud.phaseOfDay === 'Dawn' ? (
-                      <Sunrise className="w-3 h-3 text-amber-300" />
-                    ) : hud.phaseOfDay === 'Sunset' || hud.phaseOfDay === 'Dusk' ? (
-                      <Sunset className="w-3 h-3 text-orange-400" />
-                    ) : (
-                      <Sun className="w-3 h-3 text-amber-300" />
+                <div className="flex items-center justify-between gap-1.5 text-xs">
+                  <div className="min-w-0 flex-1 flex items-baseline justify-between gap-1.5">
+                    <span className="font-display font-semibold tracking-wide text-[#f6f1e8] truncate">
+                      {hud.mode === 'sail' ? hud.shipName : hud.tier}
+                    </span>
+                    {!statusCollapsed && (
+                      <span className="text-stone-400 tabular-nums whitespace-nowrap text-[10px]">
+                        {hud.mode === 'sail'
+                          ? `Age ${hud.age} · M${hud.calendarMonth}`
+                          : `D${hud.calendarDay} · M${hud.calendarMonth} · Y${hud.calendarYear}`}
+                      </span>
                     )}
-                    <span className="font-medium">{hud.timeLabel}</span>
-                    {hud.mode === 'land' && <span className="text-stone-400 hidden sm:inline">· {hud.phaseOfDay}</span>}
-                  </span>
-                  {hud.taxOwed > 0 ? (
-                    <span className="text-red-300 font-semibold whitespace-nowrap">
-                      Tax {hud.taxOwed}g
-                    </span>
-                  ) : hud.earlChallengeActive ? (
-                    <span className="text-rose-300 font-semibold whitespace-nowrap">
-                      Earl Fight
-                    </span>
-                  ) : hud.consignments.length > 0 ? (
-                    <span className="text-emerald-300/90 whitespace-nowrap">
-                      {hud.consignments.length} pending
-                    </span>
-                  ) : (
-                    <span className="text-stone-400 whitespace-nowrap">
-                      Age {hud.age} · Rep {hud.reputation >= 1000 ? `${Math.floor(hud.reputation / 1000)}k` : hud.reputation}
-                    </span>
-                  )}
-                </div>
-
-                <div className="flex items-center justify-between mt-1.5 text-xs tabular-nums">
-                  <span className="flex items-center gap-1 text-amber-300 font-semibold">
-                    <Coins className="w-3.5 h-3.5 shrink-0" />
-                    {hud.gold.toLocaleString()}
-                  </span>
-                  <span className="text-stone-300 text-[10.5px]">
-                    Cargo {hud.cargoUsed}/{hud.cargoMax}
-                  </span>
-                </div>
-
-                {/* Health / Hull Bar */}
-                <div className="mt-1.5">
-                  <div className="flex justify-between text-[10px] text-stone-300 mb-0.5 tabular-nums">
-                    <span>{hud.mode === 'sail' ? 'Hull HP' : hud.earlChallengeActive ? "Earl's Garrison" : hud.insideEarlHall ? "Earl's Hall" : hud.drivingWagon ? 'Driving Wagon' : hud.mounted ? 'Mounted' : 'Health'}</span>
-                    <span>{hud.mode === 'sail' ? `${hud.shipHp}/${hud.shipMaxHp}` : `${hud.hp}/${hud.maxHp}`}</span>
                   </div>
-                  <div className="h-1.5 rounded-sm bg-black/55 overflow-hidden">
-                    <div
-                      className="h-full transition-all duration-150"
-                      style={{
-                        width: `${hud.mode === 'sail' ? shipHpPct : hpPct}%`,
-                        backgroundColor: hud.mode === 'sail' ? '#5ea4c4' : '#d1493c',
-                      }}
-                    />
-                  </div>
-                  {hud.mode === 'land' && (
-                    <>
-                      <div className="h-1 mt-1 rounded-sm bg-black/50 overflow-hidden">
-                        <div
-                          className="h-full transition-all duration-100"
-                          style={{ width: `${staminaPct}%`, backgroundColor: '#5ec484' }}
-                        />
-                      </div>
-                      <div className="grid grid-cols-2 gap-1.5 mt-1.5">
-                        <div>
-                          <div className="flex justify-between text-[9px] text-amber-200/90 tabular-nums mb-0.5">
-                            <span className="flex items-center gap-0.5"><Utensils className="w-2.5 h-2.5" /> Food</span>
-                            <span>{hud.hunger}%</span>
-                          </div>
-                          <div className="h-1 rounded-sm bg-black/50 overflow-hidden">
-                            <div
-                              className="h-full transition-all duration-200"
-                              style={{ width: `${Math.max(0, Math.min(100, hud.hunger))}%`, backgroundColor: hud.hunger < 25 ? '#ef4444' : '#e09b3d' }}
-                            />
-                          </div>
-                        </div>
-                        <div>
-                          <div className="flex justify-between text-[9px] text-sky-200/90 tabular-nums mb-0.5">
-                            <span className="flex items-center gap-0.5"><Droplets className="w-2.5 h-2.5" /> Water</span>
-                            <span>{hud.thirst}%</span>
-                          </div>
-                          <div className="h-1 rounded-sm bg-black/50 overflow-hidden">
-                            <div
-                              className="h-full transition-all duration-200"
-                              style={{ width: `${Math.max(0, Math.min(100, hud.thirst))}%`, backgroundColor: hud.thirst < 25 ? '#ef4444' : '#38bdf8' }}
-                            />
-                          </div>
-                        </div>
-                      </div>
-                      {hud.vigorTimer > 0 && (
-                        <div className="mt-1 flex items-center gap-1 text-[9.5px] font-semibold text-emerald-300 tabular-nums">
-                          <Flame className="w-2.5 h-2.5" /> Vigor {hud.vigorTimer}s
-                        </div>
-                      )}
-                    </>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => setStatusCollapsed((c) => !c)}
+                    className="p-0.5 rounded text-stone-300 hover:text-white hover:bg-white/10 transition-colors shrink-0 cursor-pointer"
+                    aria-label={statusCollapsed ? 'Expand status' : 'Collapse status'}
+                    title={statusCollapsed ? 'Expand status' : 'Collapse status'}
+                  >
+                    {statusCollapsed ? (
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    ) : (
+                      <ChevronUp className="w-3.5 h-3.5" />
+                    )}
+                  </button>
                 </div>
 
-                {/* Clean Single-Line Quick Counts */}
-                {hud.mode === 'land' ? (
-                  <div className="flex items-center justify-between mt-1.5 pt-1.5 border-t border-white/10 text-[10px] text-stone-300 tabular-nums">
-                    <button
-                      onClick={() => {
-                        const owned = CROP_TYPES_LIST.filter((c) => (hud.inventory.seedsByCrop?.[c] ?? 0) > 0);
-                        if (owned.length === 0) return;
-                        const idx = owned.indexOf(hud.selectedSeed);
-                        const next = owned[(idx + 1) % owned.length];
-                        engineRef.current?.selectSeed(next);
-                      }}
-                      title="Cycle active seed"
-                      className="flex items-center gap-1 hover:text-emerald-300 transition-colors cursor-pointer"
-                    >
-                      <Sprout className="w-3 h-3 text-emerald-400" />
-                      <span>{CROP_DEFS[hud.selectedSeed].name.slice(0, 3)}</span>
-                      <span className="text-emerald-300">{hud.inventory.seedsByCrop?.[hud.selectedSeed] ?? 0}</span>
-                    </button>
-                    <span className="flex items-center gap-1">
-                      <Droplets className="w-3 h-3 text-sky-400" />
-                      {hud.inventory.waterCharges}/6
-                    </span>
-                    <span className="flex items-center gap-1">
-                      <Fish className="w-3 h-3 text-teal-300" />
-                      {hud.inventory.fish ?? 0}
-                    </span>
-                    {crewTotal > 0 && <span>Crew {crewTotal}</span>}
+                {statusCollapsed ? (
+                  <div className="mt-1.5 space-y-1">
+                    <div className="flex items-center justify-between text-[10.5px] tabular-nums">
+                      <span className="flex items-center gap-1 text-amber-300 font-semibold">
+                        <Coins className="w-3 h-3 shrink-0" />
+                        {hud.gold.toLocaleString()}
+                      </span>
+                      <span className="text-stone-300">
+                        {hud.mode === 'sail' ? `${hud.shipHp}/${hud.shipMaxHp}` : `${hud.hp}/${hud.maxHp}`} HP
+                      </span>
+                    </div>
+                    <div className="h-1.5 rounded-sm bg-black/55 overflow-hidden">
+                      <div
+                        className="h-full transition-all duration-150"
+                        style={{
+                          width: `${hud.mode === 'sail' ? shipHpPct : hpPct}%`,
+                          backgroundColor: hud.mode === 'sail' ? '#5ea4c4' : '#d1493c',
+                        }}
+                      />
+                    </div>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 mt-1.5 pt-1.5 border-t border-white/10 text-[10px] text-stone-300 tabular-nums">
-                    <span className="flex items-center gap-1">
-                      <Wind className={`w-3 h-3 shrink-0 ${hud.windBoost ? 'text-sky-300' : 'text-stone-400'}`} />
-                      {hud.speedKnots} kn{hud.windBoost ? ' ↑' : ''}
-                    </span>
-                    <span className="text-right">
-                      Crew {crewTotal}/{hud.maxCrew}
-                    </span>
-                    {hud.fishingState === 'casting' && (
-                      <span className="col-span-2 flex items-center gap-1 text-sky-300">
-                        <Fish className="w-3 h-3" /> Line Out...
+                  <>
+                    {/* Day-Night Time Row */}
+                    <div className="flex items-center justify-between gap-1.5 mt-1 text-[10px] tabular-nums">
+                      <span className="flex items-center gap-1 text-stone-200">
+                        {hud.phaseOfDay === 'Night' ? (
+                          <Moon className="w-3 h-3 text-sky-300" />
+                        ) : hud.phaseOfDay === 'Dawn' ? (
+                          <Sunrise className="w-3 h-3 text-amber-300" />
+                        ) : hud.phaseOfDay === 'Sunset' || hud.phaseOfDay === 'Dusk' ? (
+                          <Sunset className="w-3 h-3 text-orange-400" />
+                        ) : (
+                          <Sun className="w-3 h-3 text-amber-300" />
+                        )}
+                        <span className="font-medium">{hud.timeLabel}</span>
+                        {hud.mode === 'land' && <span className="text-stone-400 hidden sm:inline">· {hud.phaseOfDay}</span>}
                       </span>
-                    )}
-                    {hud.fishingState === 'bite' && (
-                      <span className="col-span-2 flex items-center gap-1 text-amber-300 font-bold">
-                        <Fish className="w-3 h-3" /> Bite! Reel In!
+                      {hud.taxOwed > 0 ? (
+                        <span className="text-red-300 font-semibold whitespace-nowrap">
+                          Tax {hud.taxOwed}g
+                        </span>
+                      ) : hud.earlChallengeActive ? (
+                        <span className="text-rose-300 font-semibold whitespace-nowrap">
+                          Earl Fight
+                        </span>
+                      ) : hud.consignments.length > 0 ? (
+                        <span className="text-emerald-300/90 whitespace-nowrap">
+                          {hud.consignments.length} pending
+                        </span>
+                      ) : (
+                        <span className="text-stone-400 whitespace-nowrap">
+                          Age {hud.age} · Rep {hud.reputation >= 1000 ? `${Math.floor(hud.reputation / 1000)}k` : hud.reputation}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center justify-between mt-1.5 text-xs tabular-nums">
+                      <span className="flex items-center gap-1 text-amber-300 font-semibold">
+                        <Coins className="w-3.5 h-3.5 shrink-0" />
+                        {hud.gold.toLocaleString()}
                       </span>
+                      <span className="text-stone-300 text-[10.5px]">
+                        Cargo {hud.cargoUsed}/{hud.cargoMax}
+                      </span>
+                    </div>
+
+                    {/* Health / Hull Bar */}
+                    <div className="mt-1.5">
+                      <div className="flex justify-between text-[10px] text-stone-300 mb-0.5 tabular-nums">
+                        <span>{hud.mode === 'sail' ? 'Hull HP' : hud.earlChallengeActive ? "Earl's Garrison" : hud.insideEarlHall ? "Earl's Hall" : hud.drivingWagon ? 'Driving Wagon' : hud.mounted ? 'Mounted' : 'Health'}</span>
+                        <span>{hud.mode === 'sail' ? `${hud.shipHp}/${hud.shipMaxHp}` : `${hud.hp}/${hud.maxHp}`}</span>
+                      </div>
+                      <div className="h-1.5 rounded-sm bg-black/55 overflow-hidden">
+                        <div
+                          className="h-full transition-all duration-150"
+                          style={{
+                            width: `${hud.mode === 'sail' ? shipHpPct : hpPct}%`,
+                            backgroundColor: hud.mode === 'sail' ? '#5ea4c4' : '#d1493c',
+                          }}
+                        />
+                      </div>
+                      {hud.mode === 'land' && (
+                        <>
+                          <div className="h-1 mt-1 rounded-sm bg-black/50 overflow-hidden">
+                            <div
+                              className="h-full transition-all duration-100"
+                              style={{ width: `${staminaPct}%`, backgroundColor: '#5ec484' }}
+                            />
+                          </div>
+                          <div className="grid grid-cols-2 gap-1.5 mt-1.5">
+                            <div>
+                              <div className="flex justify-between text-[9px] text-amber-200/90 tabular-nums mb-0.5">
+                                <span className="flex items-center gap-0.5"><Utensils className="w-2.5 h-2.5" /> Food</span>
+                                <span>{hud.hunger}%</span>
+                              </div>
+                              <div className="h-1 rounded-sm bg-black/50 overflow-hidden">
+                                <div
+                                  className="h-full transition-all duration-200"
+                                  style={{ width: `${Math.max(0, Math.min(100, hud.hunger))}%`, backgroundColor: hud.hunger < 25 ? '#ef4444' : '#e09b3d' }}
+                                />
+                              </div>
+                            </div>
+                            <div>
+                              <div className="flex justify-between text-[9px] text-sky-200/90 tabular-nums mb-0.5">
+                                <span className="flex items-center gap-0.5"><Droplets className="w-2.5 h-2.5" /> Water</span>
+                                <span>{hud.thirst}%</span>
+                              </div>
+                              <div className="h-1 rounded-sm bg-black/50 overflow-hidden">
+                                <div
+                                  className="h-full transition-all duration-200"
+                                  style={{ width: `${Math.max(0, Math.min(100, hud.thirst))}%`, backgroundColor: hud.thirst < 25 ? '#ef4444' : '#38bdf8' }}
+                                />
+                              </div>
+                            </div>
+                          </div>
+                          {hud.vigorTimer > 0 && (
+                            <div className="mt-1 flex items-center gap-1 text-[9.5px] font-semibold text-emerald-300 tabular-nums">
+                              <Flame className="w-2.5 h-2.5" /> Vigor {hud.vigorTimer}s
+                            </div>
+                          )}
+                        </>
+                      )}
+                    </div>
+
+                    {/* Clean Single-Line Quick Counts */}
+                    {hud.mode === 'land' ? (
+                      <div className="flex items-center justify-between mt-1.5 pt-1.5 border-t border-white/10 text-[10px] text-stone-300 tabular-nums">
+                        <button
+                          onClick={() => {
+                            const owned = CROP_TYPES_LIST.filter((c) => (hud.inventory.seedsByCrop?.[c] ?? 0) > 0);
+                            if (owned.length === 0) return;
+                            const idx = owned.indexOf(hud.selectedSeed);
+                            const next = owned[(idx + 1) % owned.length];
+                            engineRef.current?.selectSeed(next);
+                          }}
+                          title="Cycle active seed"
+                          className="flex items-center gap-1 hover:text-emerald-300 transition-colors cursor-pointer"
+                        >
+                          <Sprout className="w-3 h-3 text-emerald-400" />
+                          <span>{CROP_DEFS[hud.selectedSeed].name.slice(0, 3)}</span>
+                          <span className="text-emerald-300">{hud.inventory.seedsByCrop?.[hud.selectedSeed] ?? 0}</span>
+                        </button>
+                        <span className="flex items-center gap-1">
+                          <Droplets className="w-3 h-3 text-sky-400" />
+                          {hud.inventory.waterCharges}/6
+                        </span>
+                        <span className="flex items-center gap-1">
+                          <Fish className="w-3 h-3 text-teal-300" />
+                          {hud.inventory.fish ?? 0}
+                        </span>
+                        {crewTotal > 0 && <span>Crew {crewTotal}</span>}
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 mt-1.5 pt-1.5 border-t border-white/10 text-[10px] text-stone-300 tabular-nums">
+                        <span className="flex items-center gap-1">
+                          <Wind className={`w-3 h-3 shrink-0 ${hud.windBoost ? 'text-sky-300' : 'text-stone-400'}`} />
+                          {hud.speedKnots} kn{hud.windBoost ? ' ↑' : ''}
+                        </span>
+                        <span className="text-right">
+                          Crew {crewTotal}/{hud.maxCrew}
+                        </span>
+                        {hud.fishingState === 'casting' && (
+                          <span className="col-span-2 flex items-center gap-1 text-sky-300">
+                            <Fish className="w-3 h-3" /> Line Out...
+                          </span>
+                        )}
+                        {hud.fishingState === 'bite' && (
+                          <span className="col-span-2 flex items-center gap-1 text-amber-300 font-bold">
+                            <Fish className="w-3 h-3" /> Bite! Reel In!
+                          </span>
+                        )}
+                      </div>
                     )}
-                  </div>
+                  </>
                 )}
               </div>
 
@@ -505,7 +562,7 @@ export default function App() {
           </div>
 
           {/* BOTTOM-LEFT: Touch-Friendly Virtual Joystick */}
-          <div className="absolute bottom-4 left-3 sm:bottom-5 sm:left-5 z-20 flex flex-col items-start gap-2">
+          <div className="absolute bottom-[max(1rem,calc(env(safe-area-inset-bottom)+0.5rem))] left-[max(0.75rem,calc(env(safe-area-inset-left)+0.25rem))] sm:bottom-5 sm:left-5 z-20 flex flex-col items-start gap-2">
             {/* Compact Squad Orders above joystick only once player has hired crew */}
             {hud.mode === 'land' && crewTotal > 0 && (
               <div className="flex flex-wrap items-center gap-1 max-w-[190px]">
@@ -534,7 +591,7 @@ export default function App() {
           </div>
 
           {/* BOTTOM-RIGHT: Context-Sensitive Tap Action Buttons (zero clipping!) */}
-          <div className="absolute bottom-3.5 right-2.5 sm:bottom-5 sm:right-5 z-20 flex flex-col items-end gap-1.5 max-w-[54vw] sm:max-w-none">
+          <div className="absolute bottom-[max(0.875rem,calc(env(safe-area-inset-bottom)+0.5rem))] right-[max(0.625rem,calc(env(safe-area-inset-right)+0.25rem))] sm:bottom-5 sm:right-5 z-20 flex flex-col items-end gap-1.5 max-w-[56vw] sm:max-w-none">
             {/* Weapon Quick-Swap Row + Equipped Rarity Badge */}
             {hud.mode === 'land' && canSwitchWeapons && (
               <div className="flex flex-col items-end gap-1">
@@ -716,7 +773,23 @@ export default function App() {
                 </div>
 
                 {/* Combat Action Buttons */}
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap justify-end items-center gap-1.5 sm:gap-2">
+                  {!hud.mounted && !hud.drivingWagon && (
+                    <button
+                      type="button"
+                      onClick={handleToggleRun}
+                      aria-pressed={runEnabled}
+                      className={`flex items-center gap-1 px-3 py-3 rounded-full border font-semibold text-xs active:scale-95 transition-colors cursor-pointer whitespace-nowrap ${
+                        runEnabled
+                          ? 'bg-emerald-400 text-stone-950 border-emerald-300 shadow-lg'
+                          : 'border-white/25 text-stone-100'
+                      }`}
+                      style={runEnabled ? undefined : { backgroundColor: 'rgba(14, 18, 24, 0.86)' }}
+                    >
+                      <Footprints className="w-3.5 h-3.5 shrink-0" />
+                      <span>Run</span>
+                    </button>
+                  )}
                   <button
                     onClick={() => engineRef.current?.dodge()}
                     className="flex items-center gap-1 px-3 py-3 rounded-full border border-white/25 text-stone-100 font-semibold text-xs active:scale-95 cursor-pointer whitespace-nowrap"

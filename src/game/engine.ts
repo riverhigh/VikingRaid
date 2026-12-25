@@ -549,6 +549,7 @@ export class FjordfallEngine {
   private dodgeDirZ = 0;
   private dodgeTiltSign = 1;
   private blockHeld = false;
+  private sprintHeld = false;
   private fpvBlockLerp = 0;
   private fpvBlockRecoil = 0;
   private fpvPitch = 0;
@@ -2759,6 +2760,10 @@ export class FjordfallEngine {
 
   public setBoostHeld(held: boolean): void {
     this.boostHeld = held;
+  }
+
+  public setSprintHeld(held: boolean): void {
+    this.sprintHeld = held;
   }
 
   public toggleCameraMode(): void {
@@ -7977,7 +7982,7 @@ export class FjordfallEngine {
     const keyR = (this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0) - (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0);
     const moveF = THREE.MathUtils.clamp(keyF - this.joyY, -1, 1);
     const moveR = THREE.MathUtils.clamp(keyR + this.joyX, -1, 1);
-    const sprinting = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+    const sprinting = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.sprintHeld;
 
     if (this.cameraMode === 'first') {
       // Smooth forward/strafe relative to facing yaw in FPV
