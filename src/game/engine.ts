@@ -10188,7 +10188,7 @@ export class FjordfallEngine {
     if (birdCount > 0 && this.phase === 'playing') {
       const drain = (0.18 + birdCount * 0.05) * 0.85 * dt;
       this.save.coopWater = Math.max(0, this.save.coopWater - drain);
-      this.save.coopFeed = Math.max(0, this.save.coopFeed - drain * 0.85);
+      this.save.coopFeed = Math.max(0, this.save.coopFeed - drain * 0.85 * 0.7);
     }
     const cared = this.save.coopWater > 1 && this.save.coopFeed > 1;
 
@@ -10359,7 +10359,7 @@ export class FjordfallEngine {
             ? 1.55
             : 1.0;
         h.water = Math.max(0, h.water - rate * activeBoost);
-        h.feed = Math.max(0, h.feed - rate * 0.85 * activeBoost);
+        h.feed = Math.max(0, h.feed - rate * 0.85 * 0.7 * activeBoost);
         totalW += h.water;
         totalF += h.feed;
       }
@@ -10635,7 +10635,7 @@ export class FjordfallEngine {
       if (animalCount > 0) {
         const drainRate = (0.35 + animalCount * 0.08) * 0.85 * dt;
         this.save.penWater = Math.max(0, this.save.penWater - drainRate);
-        this.save.penFeed = Math.max(0, this.save.penFeed - drainRate * 0.85);
+        this.save.penFeed = Math.max(0, this.save.penFeed - drainRate * 0.85 * 0.7);
       }
       const troughSig = `${Math.round(this.save.penWater)}|${Math.round(this.save.penFeed)}`;
       if (troughSig !== this.lastTroughSig) {
@@ -10906,7 +10906,7 @@ export class FjordfallEngine {
       }
       if (pondBuiltNow) {
         if (this.save.pondFish.length > 0 && this.save.pondFeed > 0.5) {
-          this.save.pondFeed = Math.max(0, this.save.pondFeed - dt * (0.14 + this.save.pondFish.length * 0.04) * 0.85);
+          this.save.pondFeed = Math.max(0, this.save.pondFeed - dt * (0.14 + this.save.pondFish.length * 0.04) * 0.85 * 0.7);
           for (const pf of this.save.pondFish) {
             if (pf.stage === 'fingerling') {
               const def = FISH_DEFS[pf.species ?? 'trout'];
