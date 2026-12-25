@@ -1,0 +1,42 @@
+@import "tailwindcss";
+
+@layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: #16232e;
+    color: #f2ede4;
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: manipulation;
+  }
+}
+
+.font-display {
+  font-family: 'Cinzel', Georgia, serif;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom crisp scrollbar for management drawers */
+.viking-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.viking-scroll::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.04);
+}
+.viking-scroll::-webkit-scrollbar-thumb {
+  background: rgba(224, 174, 72, 0.35);
+  border-radius: 3px;
+}
+.viking-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(224, 174, 72, 0.55);
+}

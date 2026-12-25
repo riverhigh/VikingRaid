@@ -1,0 +1,6699 @@
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { SoundEngine } from './audio';
+import {
+  AnimalPenRig,
+  AnimalRig,
+  AnimalTroughsRig,
+  BannerRig,
+  BlacksmithCompoundRig,
+  buildAnimal,
+  buildAnimalPen,
+  buildAnimalTroughs,
+  buildBannerPole,
+  buildBirdMesh,
+  buildBlacksmithCompound,
+  buildButcherStore,
+  buildChickenCoop,
+  buildDock,
+  buildFallenLog,
+  buildFarmPlot,
+  buildFishPond,
+  buildForestBush,
+  buildForestRock,
+  buildFpvHands,
+  buildGrassTuft,
+  buildHorse,
+  buildHouseFurnitureMesh,
+  buildHouseInterior,
+  buildLivestock,
+  buildLivestockStall,
+  buildLonghouse,
+  buildLongship,
+  buildMarketStall,
+  buildNpcCharacter,
+  buildOreNode,
+  buildPebble,
+  buildPineTree,
+  buildStableBuilding,
+  buildStashChest,
+  buildStickmanWarrior,
+  buildStoneWallSegment,
+  buildStreetTorch,
+  buildTavernBuilding,
+  buildTravelingMerchantCart,
+  buildTreasureChest,
+  buildVillagerHouse,
+  buildVisitorBoat,
+  buildWagonRig,
+  buildWatchtower,
+  buildWell,
+  buildWoodpile,
+  ChickenCoopRig,
+  FarmPlotRig,
+  FishPondRig,
+  FpvHandsRig,
+  HorseRig,
+  HouseInteriorRig,
+  LivestockRig,
+  LongshipRig,
+  NpcRig,
+  StickmanRig,
+  WagonRig,
+} from './models';
+import { createGameTextures, GameTextures } from './textures';
+import {
+  AnimalKind,
+  AnimalSex,
+  ARMOR_DEFS,
+  ArmorId,
+  BattleOrder,
+  BIRD_DEFS,
+  BirdSpecies,
+  BLACKSMITH_OWN_COST,
+  BlueprintId,
+  CameraMode,
+  CARGO_WEIGHTS,
+  computeTier,
+  ContextPrompt,
+  ControlMode,
+  COOP_BUILD_COST,
+  CraftedQuality,
+  CraftedWeaponItem,
+  createInitialSave,
+  CROP_DEFS,
+  CROP_TYPES_LIST,
+  CropType,
+  EventBanner,
+  EXTRA_CHEST_COST,
+  Faction,
+  FISH_DEFS,
+  FISH_SPECIES_LIST,
+  FishingState,
+  FishSpecies,
+  FORGE_BLUEPRINTS,
+  FORGE_CRAFTS_PER_RENTAL,
+  FORGE_RENTAL_COST,
+  FORGE_RENTAL_DURATION_SEC,
+  GamePhase,
+  getCargoUsed,
+  getHouseMaxStorage,
+  getMaxCargo,
+  getMaxCrew,
+  HeirOption,
+  HOUSE_FURNITURE_DEFS,
+  HouseFurnitureType,
+  HudSnapshot,
+  ISLAND_DEFS,
+  IslandDef,
+  LIVESTOCK_DEFS,
+  LivestockSave,
+  LivestockSpecies,
+  MARKET_PRICES,
+  MAX_COOP_BIRDS,
+  MAX_COOP_EGGS,
+  MAX_CREW_FORGED_GEAR,
+  MAX_GUARD_DOGS,
+  MAX_PEN_ANIMALS,
+  MAX_POND_FISH,
+  MERC_DEFS,
+  MercType,
+  NpcId,
+  NpcRequest,
+  PEN_BUILD_COST,
+  POND_BUILD_COST,
+  SAVE_STORAGE_KEY,
+  SaveState,
+  SHIP_TIERS,
+  SMITH_CREW_BONUS_PER_WEAPON,
+  SMITH_INCOME_PER_MIN,
+  SMITH_TRAIN_COSTS,
+  SMITH_XP_PER_LEVEL,
+  StashState,
+  TAVERN_BUY_COST,
+  TAVERN_PRICES,
+  VILLAGE_NPCS,
+  WAGON_TIERS,
+  WeaponId,
+  WEAPONS,
+} from './types';
+
+const _vecA = new THREE.Vector3();
+const _vecB = new THREE.Vector3();
+const _vecC = new THREE.Vector3();
+const _vecTmp = new THREE.Vector3();
+const _camTarget = new THREE.Vector3();
+const _lookAt = new THREE.Vector3();
+
+interface IslandRuntime {
+  def: IslandDef;
+  group: THREE.Group;
+  banner: BannerRig;
+  dockPos: THREE.Vector3;
+  beachPos: THREE.Vector3;
+  bannerPos: THREE.Vector3;
+  chests: { group: THREE.Group; pos: THREE.Vector3; collected: boolean }[];
+  wallsGroup: THREE.Group;
+  spawnedGarrison: boolean;
+  underAttack: boolean;
+}
+
+interface FarmPlotRuntime {
+  index: number;
+  rig: FarmPlotRig;
+  pos: THREE.Vector3;
+}
+
+interface AnimalEntity {
+  id: number;
+  kind: AnimalKind;
+  rig: AnimalRig;
+  pos: THREE.Vector3;
+  vel: THREE.Vector3;
+  homePos: THREE.Vector3;
+  yaw: number;
+  hp: number;
+  maxHp: number;
+  speed: number;
+  aggressive: boolean;
+  attackTimer: number;
+  hitFlash: number;
+  wanderTimer: number;
+  wanderAngle: number;
+  walkPhase: number;
+  dead: boolean;
+  respawnTimer: number;
+}
+
+interface LivestockEntity {
+  id: string;
+  species: LivestockSpecies;
+  rig: LivestockRig;
+  pos: THREE.Vector3;
+  yaw: number;
+  wanderTimer: number;
+  wanderAngle: number;
+  walkPhase: number;
+  attackTimer: number;
+}
+
+interface UnitEntity {
+  id: number;
+  faction: Faction;
+  type: MercType | 'boss';
+  rig: StickmanRig;
+  horseRig?: HorseRig;
+  pos: THREE.Vector3;
+  vel: THREE.Vector3;
+  yaw: number;
+  hp: number;
+  maxHp: number;
+  damage: number;
+  speed: number;
+  range: number;
+  attackCd: number;
+  attackTimer: number;
+  swingAnim: number;
+  hitFlash: number;
+  hasShield: boolean;
+  islandId: string | null;
+  dead: boolean;
+  ragdollTime: number;
+  ragdollRotVel: THREE.Vector3;
+  walkPhase: number;
+  holdPos: THREE.Vector3;
+  hpBar?: THREE.Mesh;
+  hpBarFill?: THREE.Mesh;
+}
+
+interface Projectile {
+  mesh: THREE.Mesh;
+  pos: THREE.Vector3;
+  vel: THREE.Vector3;
+  faction: Faction;
+  damage: number;
+  life: number;
+}
+
+interface Particle {
+  mesh: THREE.Mesh;
+  pos: THREE.Vector3;
+  vel: THREE.Vector3;
+  life: number;
+  maxLife: number;
+  gravity: number;
+  scale0: number;
+}
+
+interface EnemyShip {
+  id: number;
+  rig: LongshipRig;
+  pos: THREE.Vector3;
+  yaw: number;
+  hp: number;
+  maxHp: number;
+  targetIslandId: string | null;
+  patrolCenter: THREE.Vector3;
+  patrolAngle: number;
+  fireTimer: number;
+  dead: boolean;
+  sinkTimer: number;
+}
+
+interface SeaRock {
+  x: number;
+  z: number;
+  r: number;
+  mesh: THREE.Group;
+}
+
+function detectSoftwareWebGL(): boolean {
+  try {
+    const gl = document.createElement('canvas').getContext('webgl2');
+    if (!gl) return true;
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
+    const gpu = String(gl.getParameter(param));
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+  } catch {
+    return true;
+  }
+}
+
+function islandHeightAt(def: IslandDef, wx: number, wz: number): number {
+  const dx = wx - def.x;
+  const dz = wz - def.z;
+  const dist = Math.sqrt(dx * dx + dz * dz);
+  if (dist >= def.radius + 4) return -2.2;
+  const t = Math.max(0, Math.min(1, dist / def.radius));
+  const angle = Math.atan2(dz, dx);
+  const wobble =
+    Math.sin(angle * 3 + def.x * 0.1) * 0.06 + Math.cos(angle * 5 + def.z * 0.1) * 0.04;
+  const eff = Math.max(0, t - wobble);
+  if (eff > 1) return -2.0;
+  const plateau = 1 - Math.pow(eff, 2.55);
+  const terrace = eff > 0.78 ? (1 - eff) / 0.22 : 1;
+  const h = -0.75 + def.maxHeight * (plateau * 0.6 + terrace * 0.4);
+  // Keep starter Skagen center flatter for clean farm plots & market stall
+  const microScale = def.isHome && dist < 24 ? 0.12 : 0.3;
+  const micro = Math.sin(wx * 0.16) * Math.cos(wz * 0.16) * microScale * (1 - t);
+  return Math.max(-1.8, h + micro);
+}
+
+function angleDiff(a: number, b: number): number {
+  let d = b - a;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  return d;
+}
+
+export class FjordfallEngine {
+  private container: HTMLElement;
+  private onHudUpdate: (snapshot: HudSnapshot) => void;
+  private renderer!: THREE.WebGLRenderer;
+  private scene!: THREE.Scene;
+  private camera!: THREE.PerspectiveCamera;
+  private textures!: GameTextures;
+  private audio = new SoundEngine();
+  private isSoftwareGl = false;
+  private frameId = 0;
+  private disposed = false;
+  private clock = new THREE.Clock();
+  private elapsed = 0;
+  private hudEmitTimer = 0;
+
+  // World
+  private seaMesh!: THREE.Mesh;
+  private seaBaseY!: Float32Array;
+  private keyLight!: THREE.DirectionalLight;
+  private islands: IslandRuntime[] = [];
+  private seaRocks: SeaRock[] = [];
+  private enemyShips: EnemyShip[] = [];
+  private farmPlots: FarmPlotRuntime[] = [];
+  private wellPos = new THREE.Vector3();
+  private marketPos = new THREE.Vector3();
+  private livestockMarketPos = new THREE.Vector3(47, 0, 22);
+  private butcherPos = new THREE.Vector3(53, 0, 38);
+  private stablePos = new THREE.Vector3(16, 0, 48);
+  private tavernPos = new THREE.Vector3(-4, 0, 56);
+  private coopPos = new THREE.Vector3(-42, 0, 49);
+  private penPos = new THREE.Vector3(-31, 0, 36);
+  private smithPos = new THREE.Vector3(28, 0, 32);
+  private smithRig: BlacksmithCompoundRig | null = null;
+  private coopRig!: ChickenCoopRig;
+  private birdEntities: { id: string; species: BirdSpecies; mesh: THREE.Group; pos: THREE.Vector3; yaw: number; wanderTimer: number; wanderAngle: number }[] = [];
+  private wagonRig!: WagonRig;
+  private wagonPos = new THREE.Vector3(-39, 0, 42);
+  private wagonYaw = 0;
+  private hemiLight!: THREE.HemisphereLight;
+  private rimLight!: THREE.DirectionalLight;
+  private sunDisc!: THREE.Mesh;
+  private moonDisc!: THREE.Mesh;
+  private starField!: THREE.Points;
+  private shipBowLight!: THREE.PointLight;
+  private nightWindowMats: THREE.MeshStandardMaterial[] = [];
+  private nightLights: THREE.PointLight[] = [];
+  private streetTorches: { flameMat: THREE.MeshBasicMaterial; light: THREE.PointLight }[] = [];
+  private visitorBoat!: THREE.Group;
+  private visitorBoatState: 'away' | 'arriving' | 'docked' | 'leaving' = 'away';
+  private visitorBoatTimer = 30;
+  private visitorBoatZ = 215;
+  private visitorNpcs: { rig: NpcRig; pos: THREE.Vector3; target: THREE.Vector3; phase: 'to_tavern' | 'dine' | 'to_market' | 'to_dock'; timer: number }[] = [];
+  private tavernPatronTimer = 10;
+  private oreNodes: { id: string; mesh: THREE.Group; pos: THREE.Vector3; respawnTimer: number }[] = [];
+  private woodNodes: { id: string; mesh: THREE.Group; pos: THREE.Vector3; respawnTimer: number }[] = [];
+  private penRig!: AnimalPenRig;
+  private troughsRig!: AnimalTroughsRig;
+  private pondRig!: FishPondRig;
+  private pondPos = new THREE.Vector3(-19, 0, 39);
+  private houseInterior!: HouseInteriorRig;
+  private houseOriginY = 80;
+  private houseInteractables: THREE.Object3D[] = [];
+  private interactables: THREE.Object3D[] = [];
+  private raycaster = new THREE.Raycaster();
+  private centerNdc = new THREE.Vector2(0, 0);
+  private ghostGroup = new THREE.Group();
+  private ghostPos = new THREE.Vector3(0, 80, 0);
+  private ghostRotY = 0;
+  private ghostValid = false;
+  private npcRigs: { id: NpcId; rig: NpcRig; pos: THREE.Vector3; basePos: THREE.Vector3; homePos: THREE.Vector3; isTraveling: boolean }[] = [];
+  private merchantCart: THREE.Group | null = null;
+  private livestockEntities: LivestockEntity[] = [];
+  private safeHousePos = new THREE.Vector3();
+  private forestCenter = new THREE.Vector3(0, 0, -72);
+  private animals: AnimalEntity[] = [];
+  private forestRockColliders: { x: number; z: number; r: number }[] = [];
+  private windAngle = Math.PI * 0.35;
+  private windTimer = 0;
+
+  // Entities
+  private playerShip!: LongshipRig;
+  private playerShipPos = new THREE.Vector3(0, 0, 144);
+  private playerShipYaw = Math.PI * 0.72;
+  private playerShipSpeed = 0;
+  private playerShipHp = 140;
+  private playerShipMaxHp = 140;
+  private shipHitCooldown = 0;
+
+  private playerRig!: StickmanRig;
+  private playerHorseRig!: HorseRig;
+  private fpvHands!: FpvHandsRig;
+  private playerPos = new THREE.Vector3(-48, 4, 34);
+  private playerVel = new THREE.Vector3();
+  private playerYaw = 0;
+  private playerHp = 100;
+  private playerMaxHp = 100;
+  private playerStamina = 100;
+  private playerMaxStamina = 100;
+  private playerGrounded = true;
+  private playerWalkPhase = 0;
+  private playerAttackTimer = 0;
+  private playerSwingAnim = 0;
+  private playerHitFlash = 0;
+  private dodgeTimer = 0;
+  private dodgeDuration = 0.28;
+  private dodgeCooldown = 0;
+  private dodgeDirX = 0;
+  private dodgeDirZ = 0;
+  private dodgeTiltSign = 1;
+  private blockHeld = false;
+  private fpvBlockLerp = 0;
+  private fpvBlockRecoil = 0;
+  private fpvPitch = 0;
+  private fpvTilt = 0;
+  private mounted = false;
+  private weapon: WeaponId = 'unarmed';
+  private order: BattleOrder = 'follow';
+  private commandRing!: THREE.Mesh;
+  private commandRingTimer = 0;
+
+  private units: UnitEntity[] = [];
+  private projectiles: Projectile[] = [];
+  private particles: Particle[] = [];
+  private nextEntityId = 1;
+
+  // State
+  private phase: GamePhase = 'title';
+  private mode: ControlMode = 'land';
+  private cameraMode: CameraMode = 'first';
+  private insideHouse = false;
+  private savedOutsidePos = new THREE.Vector3(-44, 4, 38);
+  private savedOutsideYaw = 0;
+  private placingFurniture: HouseFurnitureType | null = null;
+  private fishingState: FishingState = 'idle';
+  private fishingTimer = 0;
+  private merchantHere = true;
+  private merchantTimer = 140;
+  private merchantPriceMult = 1.0;
+  private talkingNpcId: NpcId | null = null;
+  private activeIslandId: string | null = 'skagen';
+  private initialTab: HudSnapshot['initialTab'] = 'market';
+  private save: SaveState;
+  private hasExistingSave = false;
+  private deathCause = '';
+  private diedOfOldAge = false;
+  private banner: EventBanner | null = null;
+  private bannerTimer = 0;
+  private bannerId = 1;
+  private shakeTime = 0;
+  private shakeStrength = 0;
+  private hitstopTimer = 0;
+  private raidSpawnTimer = 140;
+  private wolfScoutTimer = 165;
+  private taxTimer = 0;
+  private shipFireTimer = 0;
+  private oarSplashTimer = 0;
+
+  // Virtual joystick input (-1..1, y = -1 is up/forward)
+  private joyX = 0;
+  private joyY = 0;
+  private boostHeld = false;
+
+  // Shared particle/projectile geometries
+  private particleGeo = new THREE.BoxGeometry(0.24, 0.24, 0.24);
+  private arrowGeo = new THREE.CylinderGeometry(0.03, 0.03, 1.35, 5);
+  private arrowMat = new THREE.MeshStandardMaterial({ color: 0x3b2a1a, roughness: 0.7 });
+
+  // Input state
+  private keys = new Set<string>();
+  private mouseDownLeft = false;
+  private mouseDownRight = false;
+  private camYawOffset = 0;
+  private draggingCam = false;
+  private fpvLookPointerId: number | null = null;
+  private lastPointerX = 0;
+  private lastPointerY = 0;
+
+  private onKeyDownBound: (e: KeyboardEvent) => void;
+  private onKeyUpBound: (e: KeyboardEvent) => void;
+  private onPointerDownBound: (e: PointerEvent) => void;
+  private onPointerUpBound: (e: PointerEvent) => void;
+  private onPointerMoveBound: (e: PointerEvent) => void;
+  private onContextMenuBound: (e: MouseEvent) => void;
+  private onResizeBound: () => void;
+
+  constructor(container: HTMLElement, onHudUpdate: (snapshot: HudSnapshot) => void) {
+    this.container = container;
+    this.onHudUpdate = onHudUpdate;
+
+    const loaded = this.loadSave();
+    if (loaded) {
+      this.save = loaded;
+      this.hasExistingSave = true;
+    } else {
+      this.save = createInitialSave();
+      this.hasExistingSave = false;
+    }
+
+    this.arrowGeo.rotateX(Math.PI / 2);
+
+    this.onKeyDownBound = (e) => this.handleKeyDown(e);
+    this.onKeyUpBound = (e) => this.handleKeyUp(e);
+    this.onPointerDownBound = (e) => this.handlePointerDown(e);
+    this.onPointerUpBound = (e) => this.handlePointerUp(e);
+    this.onPointerMoveBound = (e) => this.handlePointerMove(e);
+    this.onContextMenuBound = (e) => e.preventDefault();
+    this.onResizeBound = () => this.handleResize();
+
+    this.initScene();
+    this.attachEvents();
+    this.recomputePlayerStats();
+    this.playerHp = this.playerMaxHp;
+    this.playerShipHp = this.playerShipMaxHp;
+    this.placePlayerAtSkagenFarm();
+    this.emitHud();
+    this.startLoop();
+  }
+
+  private loadSave(): SaveState | null {
+    try {
+      const raw = localStorage.getItem(SAVE_STORAGE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as SaveState;
+      if (!parsed || typeof parsed.gold !== 'number' || !parsed.inventory || !parsed.farmPlots) {
+        return null;
+      }
+      if (!parsed.safeHouse) {
+        parsed.safeHouse = { crops: 0, meat: 0, hides: 0, feed: 0, fish: 0, ore: 0, wood: 0, plunder: 0 };
+      }
+      if (typeof parsed.penBuilt !== 'boolean') {
+        parsed.penBuilt = false;
+      }
+      if (!Array.isArray(parsed.livestock)) {
+        parsed.livestock = [
+          {
+            id: 'father_pig_1',
+            species: 'pig',
+            sex: 'female',
+            stage: 'baby',
+            ageProgress: 0,
+            breedCooldown: 0,
+          },
+        ];
+      }
+      if (typeof parsed.dayProgress !== 'number') {
+        parsed.dayProgress = parsed.ageProgress ?? 0;
+      }
+      if (!parsed.armor) parsed.armor = 'none';
+      if (!Array.isArray(parsed.ownedArmors)) parsed.ownedArmors = ['none'];
+      if (typeof parsed.smithLevel !== 'number') parsed.smithLevel = 1;
+      if (typeof parsed.smithXp !== 'number') parsed.smithXp = 0;
+      if (typeof parsed.forgeRentalTimeLeft !== 'number') parsed.forgeRentalTimeLeft = 0;
+      if (typeof parsed.forgeCraftsLeft !== 'number') parsed.forgeCraftsLeft = 0;
+      if (typeof parsed.ownsBlacksmith !== 'boolean') parsed.ownsBlacksmith = false;
+      if (typeof parsed.smithIncomeBank !== 'number') parsed.smithIncomeBank = 0;
+      if (!Array.isArray(parsed.craftedWeapons)) parsed.craftedWeapons = [];
+      if (typeof parsed.equippedCraftedId !== 'string') parsed.equippedCraftedId = null;
+      if (typeof parsed.crewForgedCount !== 'number') parsed.crewForgedCount = 0;
+      if (typeof parsed.inventory.ore !== 'number') parsed.inventory.ore = 0;
+      if (typeof parsed.inventory.wood !== 'number') parsed.inventory.wood = 2;
+      if (typeof parsed.inventory.feed !== 'number') parsed.inventory.feed = 2;
+      if (typeof parsed.inventory.fish !== 'number') parsed.inventory.fish = 0;
+      if (typeof parsed.inventory.fingerlings !== 'number') parsed.inventory.fingerlings = 0;
+      if (!parsed.inventory.fishBySpecies) {
+        parsed.inventory.fishBySpecies = { trout: parsed.inventory.fish ?? 0, salmon: 0, char: 0, pike: 0 };
+      }
+      if (!parsed.inventory.fingerlingsBySpecies) {
+        parsed.inventory.fingerlingsBySpecies = { trout: parsed.inventory.fingerlings ?? 0, salmon: 0, char: 0, pike: 0 };
+      }
+      if (typeof parsed.safeHouse.ore !== 'number') parsed.safeHouse.ore = 0;
+      if (typeof parsed.safeHouse.wood !== 'number') parsed.safeHouse.wood = 0;
+      if (typeof parsed.safeHouse.feed !== 'number') parsed.safeHouse.feed = 0;
+      if (typeof parsed.safeHouse.fish !== 'number') parsed.safeHouse.fish = 0;
+      if (typeof parsed.penWater !== 'number') parsed.penWater = 55;
+      if (typeof parsed.penFeed !== 'number') parsed.penFeed = 45;
+      if (typeof parsed.pondBuilt !== 'boolean') parsed.pondBuilt = false;
+      if (typeof parsed.pondFeed !== 'number') parsed.pondFeed = 50;
+      if (!Array.isArray(parsed.pondFish)) parsed.pondFish = [];
+      else parsed.pondFish = parsed.pondFish.map((pf) => ({ ...pf, species: pf.species ?? 'trout' }));
+      if (typeof parsed.nextRequestCooldown !== 'number') parsed.nextRequestCooldown = 35;
+      if (typeof parsed.houseGoldVault !== 'number') parsed.houseGoldVault = 0;
+      if (!Array.isArray(parsed.houseItems) || parsed.houseItems.length === 0) {
+        parsed.houseItems = [{ id: 'starter_chest', type: 'chest', x: -3.2, z: -2.4, rotY: 0 }];
+      }
+      if (!Array.isArray(parsed.ownedHouseFurniture)) parsed.ownedHouseFurniture = [];
+      if (!parsed.inventory.seedsByCrop) {
+        parsed.inventory.seedsByCrop = { wheat: parsed.inventory.seeds ?? 0, carrot: 0, barley: 0, tomato: 0, pumpkin: 0 };
+      }
+      if (!parsed.inventory.cropsByType) {
+        parsed.inventory.cropsByType = { wheat: parsed.inventory.crops ?? 0, carrot: 0, barley: 0, tomato: 0, pumpkin: 0 };
+      }
+      if (typeof parsed.inventory.eggs !== 'number') parsed.inventory.eggs = 0;
+      if (typeof parsed.safeHouse.eggs !== 'number') parsed.safeHouse.eggs = 0;
+      if (!parsed.selectedSeed) parsed.selectedSeed = 'wheat';
+      if (typeof parsed.wagonTier !== 'number') parsed.wagonTier = 0;
+      if (!Array.isArray(parsed.wagonAnimalIds)) parsed.wagonAnimalIds = [];
+      if (typeof parsed.leadingAnimalId !== 'string') parsed.leadingAnimalId = null;
+      if (typeof parsed.coopBuilt !== 'boolean') parsed.coopBuilt = false;
+      if (!Array.isArray(parsed.coopBirds)) parsed.coopBirds = [];
+      if (typeof parsed.coopWater !== 'number') parsed.coopWater = 60;
+      if (typeof parsed.coopFeed !== 'number') parsed.coopFeed = 50;
+      if (typeof parsed.coopEggs !== 'number') parsed.coopEggs = 0;
+      if (typeof parsed.coopHatchTimer !== 'number') parsed.coopHatchTimer = 0;
+      if (!Array.isArray(parsed.consignments)) parsed.consignments = [];
+      if (typeof parsed.ownsTavern !== 'boolean') parsed.ownsTavern = false;
+      if (typeof parsed.tavernAle !== 'number') parsed.tavernAle = 0;
+      if (typeof parsed.tavernFood !== 'number') parsed.tavernFood = 0;
+      if (typeof parsed.tavernGoldBank !== 'number') parsed.tavernGoldBank = 0;
+      if (typeof parsed.tavernTotalServed !== 'number') parsed.tavernTotalServed = 0;
+      if (typeof parsed.timeOfDay !== 'number') parsed.timeOfDay = 0.34;
+      if (typeof parsed.totalDaysPassed !== 'number') parsed.totalDaysPassed = 1;
+      parsed.farmPlots = parsed.farmPlots.map((fp) => ({ ...fp, cropType: fp.cropType ?? 'wheat' }));
+      return parsed;
+    } catch {
+      return null;
+    }
+  }
+
+  private persistSave(): void {
+    try {
+      localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(this.save));
+      this.hasExistingSave = true;
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  private initScene(): void {
+    this.isSoftwareGl = detectSoftwareWebGL();
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: !this.isSoftwareGl,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    this.renderer.shadowMap.enabled = !this.isSoftwareGl;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.setSize(this.container.clientWidth || window.innerWidth, this.container.clientHeight || window.innerHeight);
+
+    const canvas = this.renderer.domElement;
+    canvas.style.display = 'block';
+    canvas.style.width = '100%';
+    canvas.style.height = '100%';
+    canvas.addEventListener('webglcontextlost', (e) => e.preventDefault());
+    this.container.appendChild(canvas);
+
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0xbad6e6);
+    this.scene.fog = new THREE.FogExp2(0xc3dbe8, 0.0021);
+
+    const pmremGenerator = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+    pmremGenerator.dispose();
+
+    const w = this.container.clientWidth || window.innerWidth;
+    const h = this.container.clientHeight || window.innerHeight;
+    this.camera = new THREE.PerspectiveCamera(58, w / h, 0.12, 1300);
+    this.camera.position.set(-48, 22, 68);
+    this.scene.add(this.camera);
+
+    this.hemiLight = new THREE.HemisphereLight(0xdcedff, 0x4c6240, 0.96);
+    this.scene.add(this.hemiLight);
+
+    this.keyLight = new THREE.DirectionalLight(0xffe9c2, 2.0);
+    this.keyLight.position.set(55, 78, 42);
+    this.keyLight.castShadow = !this.isSoftwareGl;
+    this.keyLight.shadow.mapSize.width = 2048;
+    this.keyLight.shadow.mapSize.height = 2048;
+    const d = 65;
+    this.keyLight.shadow.camera.left = -d;
+    this.keyLight.shadow.camera.right = d;
+    this.keyLight.shadow.camera.top = d;
+    this.keyLight.shadow.camera.bottom = -d;
+    this.keyLight.shadow.camera.near = 10;
+    this.keyLight.shadow.camera.far = 220;
+    this.keyLight.shadow.bias = -0.0005;
+    this.keyLight.shadow.normalBias = 0.03;
+    this.scene.add(this.keyLight);
+    this.scene.add(this.keyLight.target);
+
+    this.rimLight = new THREE.DirectionalLight(0x88b4d8, 0.65);
+    this.rimLight.position.set(-60, 35, -70);
+    this.scene.add(this.rimLight);
+
+    this.textures = createGameTextures(this.renderer.capabilities.getMaxAnisotropy());
+    this.fpvHands = buildFpvHands(this.textures);
+    this.fpvHands.setWeapon(this.weapon);
+    this.camera.add(this.fpvHands.group);
+
+    // Moving low-poly Sun, Moon & Starfield for dynamic day-night sky
+    this.sunDisc = new THREE.Mesh(
+      new THREE.SphereGeometry(15, 14, 12),
+      new THREE.MeshBasicMaterial({ color: 0xfff3c4, fog: false }),
+    );
+    this.scene.add(this.sunDisc);
+
+    this.moonDisc = new THREE.Mesh(
+      new THREE.SphereGeometry(11, 14, 12),
+      new THREE.MeshBasicMaterial({ color: 0xdbe9ff, fog: false }),
+    );
+    this.scene.add(this.moonDisc);
+
+    const starCount = 260;
+    const starPositions = new Float32Array(starCount * 3);
+    for (let i = 0; i < starCount; i++) {
+      const theta = Math.random() * Math.PI * 2;
+      const phi = Math.random() * Math.PI * 0.44 + 0.06;
+      const r = 420;
+      starPositions[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+      starPositions[i * 3 + 1] = r * Math.cos(phi) + 45;
+      starPositions[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+    }
+    const starGeo = new THREE.BufferGeometry();
+    starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+    this.starField = new THREE.Points(
+      starGeo,
+      new THREE.PointsMaterial({ color: 0xeef5ff, size: 3.2, transparent: true, opacity: 0.0, fog: false }),
+    );
+    this.scene.add(this.starField);
+
+    this.buildClouds();
+    this.buildSea();
+    this.buildIslands();
+    this.buildSkagenLifeSim();
+    this.buildSeaRocks();
+
+    this.commandRing = new THREE.Mesh(
+      new THREE.RingGeometry(1.4, 2.05, 24),
+      new THREE.MeshBasicMaterial({
+        color: 0xe6b547,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.0,
+        depthWrite: false,
+      }),
+    );
+    this.commandRing.rotation.x = -Math.PI / 2;
+    this.scene.add(this.commandRing);
+
+    // Player ship moored at Skagen south harbor pier (visible even before purchase)
+    this.playerShip = buildLongship(this.textures, true, Math.max(0, this.getTotalCrew()));
+    const shipScale = this.save.hasShip ? SHIP_TIERS[this.save.shipLevel - 1].scale : 0.78;
+    this.playerShip.group.scale.setScalar(shipScale);
+    this.playerShipPos.set(0, 0, 144);
+    this.playerShipYaw = Math.PI * 0.72;
+    this.playerShip.group.position.copy(this.playerShipPos);
+    this.playerShip.group.rotation.y = this.playerShipYaw;
+    // Bow lantern glowing warmly while sailing at night
+    this.shipBowLight = new THREE.PointLight(0xffb85c, 0, 20, 1.4);
+    this.shipBowLight.position.set(0, 2.5, 5.2);
+    const bowLanternMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.28, 0.36, 0.28),
+      new THREE.MeshBasicMaterial({ color: 0xffd26b }),
+    );
+    bowLanternMesh.position.set(0, 2.35, 5.1);
+    this.playerShip.group.add(this.shipBowLight, bowLanternMesh);
+    this.scene.add(this.playerShip.group);
+
+    this.playerRig = this.createPlayerRig();
+    this.scene.add(this.playerRig.group);
+
+    this.playerHorseRig = buildHorse(this.textures, 0x5c3e26);
+    this.playerHorseRig.group.visible = false;
+    this.scene.add(this.playerHorseRig.group);
+
+    this.wagonRig = buildWagonRig(this.textures);
+    this.wagonRig.group.position.copy(this.wagonPos);
+    this.wagonRig.setState(this.save.wagonTier ?? 0, 0, (this.save.wagonAnimalIds ?? []).length);
+    this.scene.add(this.wagonRig.group);
+
+    this.spawnEnemyShip(new THREE.Vector3(168, 0, -56), null);
+    this.spawnEnemyShip(new THREE.Vector3(-174, 0, -48), null);
+
+    if (!this.isSoftwareGl) {
+      this.renderer.compile(this.scene, this.camera);
+    }
+  }
+
+  private getHelmetForTier(): 'none' | 'cap' | 'steel' | 'horns' | 'crown' {
+    const tier = computeTier(this.save);
+    if (tier === 'King') return 'crown';
+    if (tier === 'Jarl') return 'horns';
+    if (tier === 'Captain' || tier === 'Sailor') return 'steel';
+    if (tier === 'Hunter') return 'cap';
+    return 'none';
+  }
+
+  private createPlayerRig(): StickmanRig {
+    const tier = computeTier(this.save);
+    const tunicOverride =
+      tier === 'Farmer' ? 0x7c6a4a : tier === 'Hunter' ? 0x4b6a46 : undefined;
+    return buildStickmanWarrior(this.textures, {
+      faction: 'player',
+      helmet: this.getHelmetForTier(),
+      weapon: this.weapon,
+      hasShield: this.weapon === 'sword',
+      scale: 1.06,
+      isPlayer: true,
+      tunicOverride,
+    });
+  }
+
+  private rebuildPlayerRig(): void {
+    const parent = this.playerRig.group.parent;
+    const pos = this.playerRig.group.position.clone();
+    const rot = this.playerRig.group.rotation.clone();
+    const vis = this.playerRig.group.visible;
+    if (parent) parent.remove(this.playerRig.group);
+    this.playerRig = this.createPlayerRig();
+    this.playerRig.group.position.copy(pos);
+    this.playerRig.group.rotation.copy(rot);
+    this.playerRig.group.visible = vis;
+    this.playerRig.shadow.visible = !this.mounted;
+    (parent ?? this.scene).add(this.playerRig.group);
+  }
+
+  private placePlayerAtSkagenFarm(): void {
+    const skagen = this.islands[0];
+    this.mode = 'land';
+    this.activeIslandId = 'skagen';
+    this.playerPos.set(-44, islandHeightAt(skagen.def, -44, 38), 38);
+    this.playerYaw = Math.PI * 0.6;
+    this.playerRig.group.visible = this.cameraMode !== 'first';
+    this.playerRig.group.position.copy(this.playerPos);
+    this.playerRig.group.rotation.y = this.playerYaw;
+    this.fpvHands.group.visible = this.cameraMode === 'first';
+  }
+
+  private buildClouds(): void {
+    const cloudMat = new THREE.MeshStandardMaterial({ color: 0xf4f7fa, roughness: 0.96, metalness: 0 });
+    const spots = [
+      [-240, 88, -280],
+      [90, 94, -360],
+      [310, 85, -140],
+      [-320, 90, 40],
+      [210, 86, 210],
+      [-120, 92, 260],
+    ];
+    for (const [x, y, z] of spots) {
+      const c = new THREE.Group();
+      for (let i = 0; i < 4; i++) {
+        const puff = new THREE.Mesh(new THREE.DodecahedronGeometry(12 + (i % 2) * 5, 0), cloudMat);
+        puff.scale.set(1.4, 0.58, 1.0);
+        puff.position.set((i - 1.5) * 11, (i % 2) * 3, (i % 3) * 3.5);
+        c.add(puff);
+      }
+      c.position.set(x, y, z);
+      this.scene.add(c);
+    }
+  }
+
+  private buildSea(): void {
+    const geo = new THREE.PlaneGeometry(1480, 1480, 52, 52);
+    geo.rotateX(-Math.PI / 2);
+    const pos = geo.attributes.position;
+    this.seaBaseY = new Float32Array(pos.count);
+    for (let i = 0; i < pos.count; i++) {
+      this.seaBaseY[i] = pos.getY(i);
+    }
+    const seaMat = new THREE.MeshStandardMaterial({
+      color: 0x266380,
+      roughness: 0.24,
+      metalness: 0.16,
+      flatShading: true,
+    });
+    this.seaMesh = new THREE.Mesh(geo, seaMat);
+    this.seaMesh.receiveShadow = true;
+    this.scene.add(this.seaMesh);
+
+    const bed = new THREE.Mesh(
+      new THREE.PlaneGeometry(1680, 1680),
+      new THREE.MeshBasicMaterial({ color: 0x133548 }),
+    );
+    bed.rotation.x = -Math.PI / 2;
+    bed.position.y = -2.4;
+    this.scene.add(bed);
+  }
+
+  private buildIslands(): void {
+    const sandColor = new THREE.Color(0xdec99b);
+    const dirtColor = new THREE.Color(0xb69568);
+    const cliffColor = new THREE.Color(0x6c7378);
+
+    for (const def of ISLAND_DEFS) {
+      const saveIsland = this.save.islands[def.id];
+      const group = new THREE.Group();
+
+      // Clean flat-shaded low-poly grass surface
+      const segs = def.isHome ? 44 : 26;
+      const size = (def.radius + 10) * 2;
+      const geo = new THREE.PlaneGeometry(size, size, segs, segs);
+      geo.rotateX(-Math.PI / 2);
+      const pos = geo.attributes.position;
+      const colors = new Float32Array(pos.count * 3);
+      const grassCol = new THREE.Color(def.color);
+      const tmp = new THREE.Color();
+
+      for (let i = 0; i < pos.count; i++) {
+        const lx = pos.getX(i);
+        const lz = pos.getZ(i);
+        const wx = def.x + lx;
+        const wz = def.z + lz;
+        const h = islandHeightAt(def, wx, wz);
+        pos.setY(i, h);
+
+        if (h < 1.2) {
+          tmp.copy(sandColor);
+        } else if (h > def.maxHeight * 0.8) {
+          tmp.copy(grassCol).lerp(cliffColor, 0.2);
+        } else {
+          tmp.copy(grassCol);
+          const tint = (Math.sin(wx * 0.08 + wz * 0.06) * 0.5 + 0.5) * 0.12 - 0.05;
+          tmp.offsetHSL(0.015 * tint, 0, tint * 0.65);
+        }
+
+        // Warm dirt roads on Skagen linking Safe House (-52,36), Distant Market (+56,26), Dock (0,124), and Deep Forest (0,-52)
+        if (def.isHome && h >= 1.15) {
+          const onEastWestRoad = Math.abs(lz - (30 - lx * 0.06)) < 4.5 && lx > -62 && lx < 64;
+          const onHarborRoad = Math.abs(lx) < 4.2 && lz > 24 && lz < def.radius * 0.92;
+          const onForestTrail = Math.abs(lx) < 4.0 && lz > -78 && lz < 32;
+          if (onEastWestRoad || onHarborRoad || onForestTrail) {
+            tmp.copy(dirtColor);
+          }
+          // Slightly deeper moss inside the far northern hunting woods
+          if (lz < -38 && h >= 1.4 && !onForestTrail) {
+            tmp.lerp(new THREE.Color(0x3a5d2e), 0.35);
+          }
+        }
+
+        const distNorm = Math.sqrt(lx * lx + lz * lz) / def.radius;
+        if (distNorm > 0.82 && h >= 1.2) tmp.lerp(sandColor, 0.36);
+        colors[i * 3] = tmp.r;
+        colors[i * 3 + 1] = tmp.g;
+        colors[i * 3 + 2] = tmp.b;
+      }
+      geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      geo.computeVertexNormals();
+
+      const terrain = new THREE.Mesh(
+        geo,
+        new THREE.MeshStandardMaterial({
+          vertexColors: true,
+          roughness: 0.94,
+          metalness: 0.0,
+          flatShading: true,
+        }),
+      );
+      terrain.position.set(def.x, 0, def.z);
+      terrain.receiveShadow = true;
+      group.add(terrain);
+
+      // Scatter crisp low-poly grass tufts & pebbles
+      const tuftCount = def.isHome ? 76 : 26;
+      for (let k = 0; k < tuftCount; k++) {
+        const a = (k * 2.3999) + def.x * 0.1;
+        const r = def.radius * (0.15 + ((k * 17) % 100) * 0.0068);
+        const tx = def.x + Math.cos(a) * r;
+        const tz = def.z + Math.sin(a) * r;
+        const ty = islandHeightAt(def, tx, tz);
+        if (ty < 1.35) continue;
+        if (def.isHome && Math.hypot(tx + 50, tz - 34) < 16) continue;
+        if (def.isHome && Math.hypot(tx - 56, tz - 26) < 18) continue;
+        if (k % 3 === 0) {
+          const pebble = buildPebble(0.75 + (k % 4) * 0.3);
+          pebble.position.set(tx, ty - 0.02, tz);
+          pebble.rotation.y = k;
+          group.add(pebble);
+        } else {
+          const tuft = buildGrassTuft(k % 2 === 0 ? 0x4b7434 : 0x5c893c);
+          tuft.position.set(tx, ty - 0.04, tz);
+          tuft.rotation.y = k * 1.4;
+          group.add(tuft);
+        }
+      }
+
+      // Dock pointing outward toward sea
+      const dockAngle = def.dockAngle;
+      const dockX = def.x + Math.cos(dockAngle) * (def.radius - 2);
+      const dockZ = def.z + Math.sin(dockAngle) * (def.radius - 2);
+      const dock = buildDock(this.textures);
+      dock.position.set(dockX, 0, dockZ);
+      dock.rotation.y = Math.atan2(Math.cos(dockAngle), Math.sin(dockAngle));
+      group.add(dock);
+
+      const dockTipPos = new THREE.Vector3(
+        def.x + Math.cos(dockAngle) * (def.radius + 14),
+        0,
+        def.z + Math.sin(dockAngle) * (def.radius + 14),
+      );
+      const beachPos = new THREE.Vector3(
+        def.x + Math.cos(dockAngle) * (def.radius * 0.84),
+        islandHeightAt(
+          def,
+          def.x + Math.cos(dockAngle) * (def.radius * 0.84),
+          def.z + Math.sin(dockAngle) * (def.radius * 0.84),
+        ),
+        def.z + Math.sin(dockAngle) * (def.radius * 0.84),
+      );
+
+      // Territory Banner Pole
+      const bOffX = def.isHome ? 56 : def.x;
+      const bOffZ = def.isHome ? 38 : def.z;
+      const bannerPos = new THREE.Vector3(bOffX, islandHeightAt(def, bOffX, bOffZ), bOffZ);
+      const banner = buildBannerPole(saveIsland.owner);
+      banner.group.position.copy(bannerPos);
+      group.add(banner.group);
+
+      // Longhouses — on Skagen, Safe House is far WEST (-56, 40) & Market Village is far EAST (+50..+72, 14..38)
+      if (def.isHome) {
+        const safeHouseBuilding = buildLonghouse(this.textures, 'player');
+        safeHouseBuilding.position.set(-56, islandHeightAt(def, -56, 42) - 0.15, 42);
+        safeHouseBuilding.rotation.y = 0.72;
+        group.add(safeHouseBuilding);
+
+        const villageHouses: [number, number, number][] = [
+          [68, 12, -1.1],
+          [72, 34, -1.8],
+          [44, 10, -0.45],
+          [46, 40, 2.3],
+        ];
+        for (const [bx, bz, ry] of villageHouses) {
+          const house = buildLonghouse(this.textures, 'player');
+          house.position.set(bx, islandHeightAt(def, bx, bz) - 0.15, bz);
+          house.rotation.y = ry;
+          group.add(house);
+        }
+      } else {
+        for (let b = 0; b < def.buildings; b++) {
+          const a = dockAngle + Math.PI * 0.4 + (b / Math.max(1, def.buildings - 1)) * Math.PI * 1.2;
+          const r = def.radius * 0.34;
+          const bx = def.x + Math.cos(a) * r;
+          const bz = def.z + Math.sin(a) * r;
+          const by = islandHeightAt(def, bx, bz);
+          const house = buildLonghouse(this.textures, saveIsland.owner);
+          house.position.set(bx, by - 0.15, bz);
+          house.rotation.y = Math.atan2(def.x - bx, def.z - bz);
+          group.add(house);
+        }
+      }
+
+      if (def.tier >= 2) {
+        const wa = dockAngle + Math.PI;
+        const wx = def.x + Math.cos(wa) * (def.radius * 0.56);
+        const wz = def.z + Math.sin(wa) * (def.radius * 0.56);
+        const tower = buildWatchtower(this.textures);
+        tower.position.set(wx, islandHeightAt(def, wx, wz) - 0.25, wz);
+        group.add(tower);
+      }
+
+      // Fort walls
+      const wallsGroup = new THREE.Group();
+      for (let w = 0; w < 8; w++) {
+        const a = (w / 8) * Math.PI * 2;
+        if (Math.abs(angleDiff(dockAngle, a)) < 0.42) continue;
+        const wr = def.radius * 0.58;
+        const wx = def.x + Math.cos(a) * wr;
+        const wz = def.z + Math.sin(a) * wr;
+        const seg = buildStoneWallSegment(this.textures, 14);
+        seg.position.set(wx, islandHeightAt(def, wx, wz) - 0.25, wz);
+        seg.rotation.y = Math.atan2(def.x - wx, def.z - wz);
+        wallsGroup.add(seg);
+      }
+      wallsGroup.visible = saveIsland.fortLevel > 0;
+      group.add(wallsGroup);
+
+      // Dense Northern Hunting Forest (trees, berry bushes, moss rocks, fallen logs) with clear wide trails!
+      if (def.isHome) {
+        this.forestRockColliders = [];
+        const forestClearings: [number, number, number][] = [
+          [0, -68, 9.5], [-26, -62, 8], [22, -68, 8], [-8, -86, 8], [-14, -56, 7], [18, -58, 7], [-32, -78, 8], [28, -82, 8],
+        ];
+        const inClearing = (fx: number, fz: number) => {
+          if (Math.abs(fx) < 6.8 && fz > -92) return true; // Main hunting trail
+          if (Math.abs(fz + 62) < 4.5 && Math.abs(fx) < 40) return true; // Cross trail
+          for (const [cx, cz, cr] of forestClearings) {
+            if (Math.hypot(fx - cx, fz - cz) < cr) return true;
+          }
+          return false;
+        };
+
+        // 116 dense low-poly pine trees across the deep northern woods
+        let placedTrees = 0;
+        for (let t = 0; t < 240 && placedTrees < 116; t++) {
+          // Deterministic golden-ratio scatter across forest dome
+          const h1 = Math.sin(t * 127.1 + 311.7) * 43758.5453;
+          const h2 = Math.sin(t * 269.5 + 183.3) * 43758.5453;
+          const u = h1 - Math.floor(h1);
+          const v = h2 - Math.floor(h2);
+          const fx = -88 + u * 176;
+          const fz = -40 - v * 70;
+          if (Math.hypot(fx, fz) > 114) continue;
+          if (inClearing(fx, fz)) continue;
+          const ty = islandHeightAt(def, fx, fz);
+          if (ty < 1.15) continue;
+          const sc = 0.88 + ((t * 17) % 7) * 0.11;
+          const tree = buildPineTree(sc);
+          tree.position.set(fx, ty - 0.18, fz);
+          tree.rotation.y = (t * 1.618) * Math.PI * 2;
+          group.add(tree);
+          placedTrees++;
+        }
+
+        // 68 wild berry bushes & undergrowth
+        let placedBushes = 0;
+        for (let b = 0; b < 140 && placedBushes < 68; b++) {
+          const h1 = Math.sin(b * 419.2 + 91.7) * 43758.5453;
+          const h2 = Math.sin(b * 157.3 + 219.1) * 43758.5453;
+          const u = h1 - Math.floor(h1);
+          const v = h2 - Math.floor(h2);
+          const fx = -86 + u * 172;
+          const fz = -38 - v * 68;
+          if (Math.hypot(fx, fz) > 113) continue;
+          if (Math.abs(fx) < 5.5 && fz > -88) continue;
+          const ty = islandHeightAt(def, fx, fz);
+          if (ty < 1.1) continue;
+          const bush = buildForestBush(0.75 + (b % 4) * 0.18, b % 3 === 0);
+          bush.position.set(fx, ty - 0.08, fz);
+          bush.rotation.y = b * 0.9;
+          group.add(bush);
+          placedBushes++;
+        }
+
+        // 30 moss-capped boulders (gentle obstacle colliders)
+        let placedRocks = 0;
+        for (let r = 0; r < 60 && placedRocks < 30; r++) {
+          const h1 = Math.sin(r * 743.1 + 57.3) * 43758.5453;
+          const h2 = Math.sin(r * 313.7 + 441.2) * 43758.5453;
+          const u = h1 - Math.floor(h1);
+          const v = h2 - Math.floor(h2);
+          const fx = -82 + u * 164;
+          const fz = -41 - v * 64;
+          if (Math.hypot(fx, fz) > 109 || inClearing(fx, fz)) continue;
+          const ty = islandHeightAt(def, fx, fz);
+          if (ty < 1.15) continue;
+          const sc = 0.85 + (r % 4) * 0.28;
+          const rock = buildForestRock(sc);
+          rock.position.set(fx, ty - 0.15, fz);
+          rock.rotation.y = r * 1.4;
+          group.add(rock);
+          this.forestRockColliders.push({ x: fx, z: fz, r: 1.05 * sc });
+          placedRocks++;
+        }
+
+        // 14 fallen mossy logs
+        for (let l = 0; l < 14; l++) {
+          const h1 = Math.sin(l * 521.4 + 13.7) * 43758.5453;
+          const h2 = Math.sin(l * 241.9 + 89.2) * 43758.5453;
+          const u = h1 - Math.floor(h1);
+          const v = h2 - Math.floor(h2);
+          const fx = -74 + u * 148;
+          const fz = -44 - v * 56;
+          if (Math.hypot(fx, fz) > 104 || Math.abs(fx) < 8) continue;
+          const ty = islandHeightAt(def, fx, fz);
+          if (ty < 1.2) continue;
+          const log = buildFallenLog(0.8 + (l % 3) * 0.16);
+          log.position.set(fx, ty - 0.08, fz);
+          log.rotation.y = l * 0.72;
+          group.add(log);
+        }
+
+        // Rim trees framing west/east horizons
+        const rimTrees: [number, number][] = [
+          [-92, 24], [-96, 48], [-86, 68], [98, 22], [95, 52], [86, 72], [-88, -12], [90, -14],
+        ];
+        rimTrees.forEach(([fx, fz], idx) => {
+          const ty = islandHeightAt(def, fx, fz);
+          if (ty < 1.2) return;
+          const tree = buildPineTree(1.1 + (idx % 2) * 0.25);
+          tree.position.set(fx, ty - 0.15, fz);
+          group.add(tree);
+        });
+      } else {
+        const treeCount = 16 + def.tier * 3;
+        for (let t = 0; t < treeCount; t++) {
+          const a = (t / treeCount) * Math.PI * 2 + 0.25;
+          if (Math.abs(angleDiff(dockAngle, a)) < 0.35) continue;
+          const r = def.radius * (0.62 + ((t * 17) % 10) * 0.016);
+          const tx = def.x + Math.cos(a) * r;
+          const tz = def.z + Math.sin(a) * r;
+          const ty = islandHeightAt(def, tx, tz);
+          if (ty < 1.15) continue;
+          const tree = buildPineTree(1.0 + (t % 3) * 0.2);
+          tree.position.set(tx, ty - 0.15, tz);
+          tree.rotation.y = t * 1.1;
+          group.add(tree);
+        }
+      }
+
+      // Treasure chests
+      const chests: IslandRuntime['chests'] = [];
+      for (let c = 0; c < saveIsland.chestsLeft; c++) {
+        const ca = dockAngle + Math.PI * 0.55 + (c / Math.max(1, saveIsland.chestsLeft)) * Math.PI * 1.25;
+        const cr = def.radius * (0.28 + (c % 2) * 0.18);
+        const cx = def.x + Math.cos(ca) * cr;
+        const cz = def.z + Math.sin(ca) * cr;
+        const cy = islandHeightAt(def, cx, cz);
+        const chest = buildTreasureChest(this.textures);
+        chest.position.set(cx, cy, cz);
+        chest.rotation.y = ca + Math.PI * 0.5;
+        group.add(chest);
+        chests.push({ group: chest, pos: new THREE.Vector3(cx, cy, cz), collected: false });
+      }
+
+      this.scene.add(group);
+      this.islands.push({
+        def,
+        group,
+        banner,
+        dockPos: dockTipPos,
+        beachPos,
+        bannerPos,
+        chests,
+        wallsGroup,
+        spawnedGarrison: false,
+        underAttack: false,
+      });
+    }
+  }
+
+  private buildSkagenLifeSim(): void {
+    const skagen = this.islands[0].def;
+
+    // SAFE HOUSE & FARMSTEAD — Far West side of Skagen (-46..-58, 24..42)
+    const plotCoords: [number, number][] = [
+      [-45, 25], [-41, 25], [-45, 29], [-41, 29], [-45, 33], [-41, 33],
+    ];
+    this.farmPlots = [];
+    plotCoords.forEach(([px, pz], idx) => {
+      const py = islandHeightAt(skagen, px, pz);
+      const rig = buildFarmPlot();
+      const state = this.save.farmPlots[idx] ?? { stage: 'empty', progress: 0, cropType: 'wheat' };
+      rig.setStage(state.stage, state.progress, state.cropType ?? 'wheat');
+      rig.group.position.set(px, py - 0.04, pz);
+      this.scene.add(rig.group);
+      this.farmPlots.push({ index: idx, rig, pos: new THREE.Vector3(px, py, pz) });
+    });
+
+    // Water Well right beside farm plots
+    const wx = -51;
+    const wz = 29;
+    const wy = islandHeightAt(skagen, wx, wz);
+    const well = buildWell(this.textures);
+    well.position.set(wx, wy - 0.08, wz);
+    this.scene.add(well);
+    this.wellPos.set(wx, wy, wz);
+
+    // Safe House Storage Chest (200 cargo capacity!) beside your safe house door
+    const sx = -49;
+    const sz = 40;
+    const sy = islandHeightAt(skagen, sx, sz);
+    const stashChest = buildStashChest(this.textures);
+    stashChest.position.set(sx, sy - 0.04, sz);
+    stashChest.rotation.y = 0.72;
+    this.scene.add(stashChest);
+    this.safeHousePos.set(sx, sy, sz);
+
+    // FATHER'S LAND ANIMAL PEN — right beside the farmstead (-31, 36)
+    const penX = -31;
+    const penZ = 36;
+    const penY = islandHeightAt(skagen, penX, penZ);
+    this.penRig = buildAnimalPen(this.textures);
+    this.penRig.group.position.set(penX, penY - 0.04, penZ);
+    this.penRig.setBuilt(this.save.penBuilt);
+    this.scene.add(this.penRig.group);
+    this.penPos.set(penX, penY, penZ);
+    this.syncLivestockMeshes();
+
+    // VILLAGE MARKET SQUARE — FAR EAST side of Skagen (x: 56, z: 26 — ~108 units from Safe House!)
+    const mx = 56;
+    const mz = 24;
+    const my = islandHeightAt(skagen, mx, mz);
+    const stall = buildMarketStall(this.textures);
+    stall.position.set(mx, my - 0.08, mz);
+    stall.rotation.y = -0.35;
+    this.scene.add(stall);
+    const stall2 = buildMarketStall(this.textures);
+    stall2.position.set(62, islandHeightAt(skagen, 62, 30) - 0.08, 30);
+    stall2.rotation.y = -1.25;
+    this.scene.add(stall2);
+    this.marketPos.set(mx, my, mz);
+
+    // Dedicated Livestock Market Stall in Village Market Square
+    const lx = 47;
+    const lz = 22;
+    const ly = islandHeightAt(skagen, lx, lz);
+    const lvStall = buildLivestockStall(this.textures);
+    lvStall.position.set(lx, ly - 0.08, lz);
+    lvStall.rotation.y = 0.25;
+    this.scene.add(lvStall);
+    this.livestockMarketPos.set(lx, ly, lz);
+
+    // BUTCHER STORE (Sell livestock for silver OR butcher into meat + hides!)
+    const btX = 53;
+    const btZ = 38;
+    const btY = islandHeightAt(skagen, btX, btZ);
+    const butcherStall = buildButcherStore(this.textures);
+    butcherStall.position.set(btX, btY - 0.08, btZ);
+    butcherStall.rotation.y = -1.65;
+    this.scene.add(butcherStall);
+    this.butcherPos.set(btX, btY, btZ);
+
+    // BLACKSMITH COMPOUND — central settlement road between Farmstead & Market (28, 32)
+    const bsX = 28;
+    const bsZ = 32;
+    const bsY = islandHeightAt(skagen, bsX, bsZ);
+    this.smithRig = buildBlacksmithCompound(this.textures);
+    this.smithRig.group.position.set(bsX, bsY - 0.1, bsZ);
+    this.smithRig.group.rotation.y = -0.2;
+    this.smithRig.setOwned(this.save.ownsBlacksmith);
+    this.scene.add(this.smithRig.group);
+    this.smithPos.set(bsX, bsY, bsZ);
+
+    // MINEABLE IRON ORE / SCRAP NODES along rocky northern hills & trail edges
+    this.oreNodes = [];
+    const oreCoords: [number, number][] = [
+      [-20, -48],
+      [16, -46],
+      [40, -56],
+      [-44, -52],
+      [58, -30],
+    ];
+    oreCoords.forEach(([ox, oz], idx) => {
+      const oy = islandHeightAt(skagen, ox, oz);
+      const node = buildOreNode(this.textures);
+      node.position.set(ox, oy - 0.12, oz);
+      node.rotation.y = idx * 1.1;
+      this.scene.add(node);
+      this.oreNodes.push({
+        id: `ore_${idx}`,
+        mesh: node,
+        pos: new THREE.Vector3(ox, oy, oz),
+        respawnTimer: 0,
+      });
+    });
+
+    // WOODPILES / TIMBER STATIONS (homestead trail + hunting trailhead)
+    this.woodNodes = [];
+    const woodCoords: [number, number][] = [
+      [-24, 24],
+      [14, -34],
+    ];
+    woodCoords.forEach(([wx2, wz2], idx) => {
+      const wy2 = islandHeightAt(skagen, wx2, wz2);
+      const wp = buildWoodpile(this.textures);
+      wp.position.set(wx2, wy2 - 0.08, wz2);
+      wp.rotation.y = idx === 0 ? 0.3 : -0.6;
+      this.scene.add(wp);
+      this.woodNodes.push({
+        id: `wood_${idx}`,
+        mesh: wp,
+        pos: new THREE.Vector3(wx2, wy2, wz2),
+        respawnTimer: 0,
+      });
+    });
+
+    // MANUAL ANIMAL WATER & FEED TROUGHS right along the front edge of the pen
+    this.troughsRig = buildAnimalTroughs(this.textures);
+    const trY = islandHeightAt(skagen, -31, 41.2);
+    this.troughsRig.group.position.set(-31, trY - 0.04, 41.2);
+    this.troughsRig.setLevels(this.save.penWater, this.save.penFeed);
+    this.scene.add(this.troughsRig.group);
+
+    // BUILDABLE FISH POND beside the pen (-19, 39)
+    const pndX = -19;
+    const pndZ = 39;
+    const pndY = islandHeightAt(skagen, pndX, pndZ);
+    this.pondRig = buildFishPond(this.textures);
+    this.pondRig.group.position.set(pndX, pndY - 0.04, pndZ);
+    this.pondRig.setBuilt(this.save.pondBuilt);
+    this.scene.add(this.pondRig.group);
+    this.pondPos.set(pndX, pndY, pndZ);
+
+    // BUILDABLE CHICKEN COOP beside farmstead (-42, 49)
+    const cpY = islandHeightAt(skagen, this.coopPos.x, this.coopPos.z);
+    this.coopRig = buildChickenCoop(this.textures);
+    this.coopRig.group.position.set(this.coopPos.x, cpY - 0.04, this.coopPos.z);
+    this.coopRig.setBuilt(this.save.coopBuilt);
+    this.coopRig.setState(this.save.coopWater, this.save.coopFeed, this.save.coopEggs);
+    this.scene.add(this.coopRig.group);
+    this.coopPos.y = cpY;
+    this.syncBirdMeshes();
+
+    // HORSE & WAGON STABLE (16, 48)
+    const stY = islandHeightAt(skagen, this.stablePos.x, this.stablePos.z);
+    const stableBuild = buildStableBuilding(this.textures);
+    stableBuild.group.position.set(this.stablePos.x, stY - 0.08, this.stablePos.z);
+    stableBuild.group.rotation.y = -0.2;
+    this.scene.add(stableBuild.group);
+    this.stablePos.y = stY;
+    this.nightWindowMats.push(...stableBuild.windowMats);
+    this.nightLights.push(...stableBuild.lanternLights);
+
+    // OWNABLE 30,000g MEAD HALL TAVERN (-4, 56)
+    const tvY = islandHeightAt(skagen, this.tavernPos.x, this.tavernPos.z);
+    const tavernBuild = buildTavernBuilding(this.textures);
+    tavernBuild.group.position.set(this.tavernPos.x, tvY - 0.08, this.tavernPos.z);
+    tavernBuild.group.rotation.y = 0.0;
+    this.scene.add(tavernBuild.group);
+    this.tavernPos.y = tvY;
+    this.nightWindowMats.push(...tavernBuild.windowMats);
+    this.nightLights.push(...tavernBuild.lanternLights);
+
+    // NAMED VILLAGER HOUSES (with warm glowing windows at dusk/night)
+    const housePlacements: [number, number, number, number][] = [
+      [43, 14, -0.35, 0x5c4a38], // Halvor & Freya
+      [62, 11, -0.8, 0x4c5d45],  // Astrid & Eira
+      [25, 17, 0.2, 0x47423e],   // Torvald
+      [57, 51, -1.9, 0x6e372c],  // Bjorn
+      [38, 60, -2.5, 0x415666],  // Soren
+      [16, 96, -0.5, 0x3b586e],  // Sigrid
+    ];
+    for (const [hx, hz, ry, roofCol] of housePlacements) {
+      const hy = islandHeightAt(skagen, hx, hz);
+      const vh = buildVillagerHouse(this.textures, roofCol);
+      vh.group.position.set(hx, hy - 0.08, hz);
+      vh.group.rotation.y = ry;
+      this.scene.add(vh.group);
+      this.nightWindowMats.push(...vh.windowMats);
+      this.nightLights.push(...vh.lanternLights);
+    }
+
+    // VILLAGE ROAD TORCHES & HARBOR DOCK LANTERNS
+    const torchCoords: [number, number][] = [
+      [-36, 36], [-18, 44], [4, 46], [20, 40], [38, 30], [49, 29],
+      [47, 42], [0, 74], [0, 96], [-4, 120], [4, 120],
+    ];
+    this.streetTorches = [];
+    for (const [tx, tz] of torchCoords) {
+      const ty = tx === 0 || tz > 115 ? Math.max(0.8, islandHeightAt(skagen, tx, tz)) : islandHeightAt(skagen, tx, tz);
+      const tr = buildStreetTorch();
+      tr.group.position.set(tx, ty - 0.06, tz);
+      this.scene.add(tr.group);
+      this.streetTorches.push({ flameMat: tr.flameMat, light: tr.light });
+    }
+
+    // VISITING NPC BOAT arriving periodically at Skagen south harbor
+    this.visitorBoat = buildVisitorBoat(this.textures);
+    this.visitorBoat.position.set(-14, 0, this.visitorBoatZ);
+    this.visitorBoat.rotation.y = Math.PI;
+    this.visitorBoat.visible = false;
+    this.scene.add(this.visitorBoat);
+
+    // NAMED VILLAGE NPCs & TRAVELING MERCHANT CART
+    this.npcRigs = [];
+    for (const npc of VILLAGE_NPCS) {
+      const rig = buildNpcCharacter(npc);
+      const ny = islandHeightAt(skagen, npc.x, npc.z);
+      rig.group.position.set(npc.x, ny, npc.z);
+      rig.group.rotation.y = npc.rotY;
+      this.scene.add(rig.group);
+      const hx = npc.homeX ?? npc.x;
+      const hz = npc.homeZ ?? npc.z;
+      this.npcRigs.push({
+        id: npc.id,
+        rig,
+        pos: new THREE.Vector3(npc.x, ny, npc.z),
+        basePos: new THREE.Vector3(npc.x, ny, npc.z),
+        homePos: new THREE.Vector3(hx, islandHeightAt(skagen, hx, hz), hz),
+        isTraveling: Boolean(npc.isTraveling),
+      });
+      if (npc.isTraveling) {
+        const cart = buildTravelingMerchantCart(this.textures);
+        cart.position.set(npc.x - 2.6, ny - 0.06, npc.z - 1.2);
+        cart.rotation.y = -0.35;
+        this.scene.add(cart);
+        this.merchantCart = cart;
+      }
+    }
+
+    // ENTERABLE PLAYER HOUSE INTERIOR (isolated cozy cabin room at y: 80)
+    this.houseInterior = buildHouseInterior(this.textures);
+    this.houseInterior.group.position.set(0, this.houseOriginY, 0);
+    this.scene.add(this.houseInterior.group);
+    this.houseInterior.exitDoorHit.userData.interact = {
+      key: 'Tap',
+      label: 'Exit House',
+      shortLabel: 'Exit',
+      action: 'exit_house',
+      maxDist: 5.5,
+    };
+    this.scene.add(this.ghostGroup);
+    this.ghostGroup.visible = false;
+    this.rebuildHouseFurniture();
+
+    // REGISTER ALL OUTDOOR RAYCAST INTERACTABLES (Absolute Crosshair Targeting!)
+    this.interactables = [];
+    const addHitProxy = (
+      x: number,
+      y: number,
+      z: number,
+      sx: number,
+      sy: number,
+      sz: number,
+      data: ContextPrompt & { maxDist: number },
+    ) => {
+      const m = new THREE.Mesh(
+        new THREE.BoxGeometry(sx, sy, sz),
+        new THREE.MeshBasicMaterial({ visible: false }),
+      );
+      m.position.set(x, y + sy * 0.5, z);
+      m.userData.interact = data;
+      this.scene.add(m);
+      this.interactables.push(m);
+      return m;
+    };
+
+    // Farm plot proxies
+    this.farmPlots.forEach((fp) => {
+      addHitProxy(fp.pos.x, fp.pos.y, fp.pos.z, 2.8, 1.35, 2.8, {
+        key: 'Tap',
+        label: 'Tend Crop',
+        shortLabel: 'Crop',
+        action: 'plant',
+        plotIndex: fp.index,
+        maxDist: 6.2,
+      });
+    });
+
+    addHitProxy(this.wellPos.x, this.wellPos.y, this.wellPos.z, 2.4, 2.3, 2.4, {
+      key: 'Tap',
+      label: 'Fill Water Bucket',
+      shortLabel: 'Fill Water',
+      action: 'well',
+      maxDist: 6.5,
+    });
+
+    // Starter House Door proxy (enterable cabin!)
+    addHitProxy(this.safeHousePos.x, this.safeHousePos.y, this.safeHousePos.z, 3.0, 3.0, 2.6, {
+      key: 'Tap',
+      label: 'Enter House',
+      shortLabel: 'Enter',
+      action: 'enter_house',
+      maxDist: 6.8,
+    });
+
+    // Pen unbuilt outline proxy (only active while !penBuilt)
+    addHitProxy(this.penPos.x, this.penPos.y, this.penPos.z, 5.5, 1.8, 4.5, {
+      key: 'Tap',
+      label: `Build Pen (${PEN_BUILD_COST}g)`,
+      shortLabel: `Pen ${PEN_BUILD_COST}g`,
+      action: 'build_pen',
+      maxDist: 8.5,
+    });
+
+    // Manual Water & Feed trough proxies
+    this.troughsRig.waterTroughHit.userData.interact = {
+      key: 'Tap',
+      label: 'Fill Water Trough',
+      shortLabel: 'Water Trough',
+      action: 'fill_trough_water',
+      maxDist: 6.4,
+    };
+    this.troughsRig.feedTroughHit.userData.interact = {
+      key: 'Tap',
+      label: 'Fill Feed Trough',
+      shortLabel: 'Feed Herd',
+      action: 'fill_trough_feed',
+      maxDist: 6.4,
+    };
+    this.interactables.push(this.troughsRig.waterTroughHit, this.troughsRig.feedTroughHit);
+
+    // Fish Pond proxy
+    addHitProxy(this.pondPos.x, this.pondPos.y, this.pondPos.z, 6.2, 1.8, 5.2, {
+      key: 'Tap',
+      label: 'Fish Pond',
+      shortLabel: 'Pond',
+      action: 'build_pond',
+      maxDist: 9.0,
+    });
+
+    // Market, Livestock, Blacksmith proxies
+    addHitProxy(this.marketPos.x, this.marketPos.y, this.marketPos.z, 4.6, 2.8, 3.2, {
+      key: 'Tap',
+      label: 'Village Market',
+      shortLabel: 'Market',
+      action: 'market',
+      maxDist: 8.2,
+    });
+    addHitProxy(this.livestockMarketPos.x, this.livestockMarketPos.y, this.livestockMarketPos.z, 4.2, 2.8, 2.8, {
+      key: 'Tap',
+      label: 'Livestock Dealer',
+      shortLabel: 'Animals',
+      action: 'livestock',
+      maxDist: 8.0,
+    });
+    addHitProxy(this.butcherPos.x, this.butcherPos.y, this.butcherPos.z, 5.4, 3.2, 4.0, {
+      key: 'Tap',
+      label: 'Butcher Store',
+      shortLabel: 'Butcher',
+      action: 'butcher',
+      maxDist: 8.5,
+    });
+    addHitProxy(this.stablePos.x, this.stablePos.y, this.stablePos.z, 8.6, 3.8, 6.2, {
+      key: 'Tap',
+      label: 'Horse & Wagon Stable',
+      shortLabel: 'Stable',
+      action: 'stable',
+      maxDist: 10.5,
+    });
+    addHitProxy(this.tavernPos.x, this.tavernPos.y, this.tavernPos.z, 12.6, 5.0, 9.0, {
+      key: 'Tap',
+      label: this.save.ownsTavern ? 'Manage Your Tavern' : 'Mead Hall Tavern (30,000g)',
+      shortLabel: 'Tavern',
+      action: 'tavern',
+      maxDist: 11.5,
+    });
+    addHitProxy(this.coopPos.x, this.coopPos.y, this.coopPos.z, 6.8, 2.2, 5.4, {
+      key: 'Tap',
+      label: this.save.coopBuilt ? 'Chicken Coop' : `Build Chicken Coop (${COOP_BUILD_COST}g)`,
+      shortLabel: this.save.coopBuilt ? 'Coop' : `Coop ${COOP_BUILD_COST}g`,
+      action: this.save.coopBuilt ? 'coop_manage' : 'build_coop',
+      maxDist: 8.5,
+    });
+    this.coopRig.waterHit.userData.interact = {
+      key: 'Tap', label: 'Fill Coop Water', shortLabel: 'Coop Water', action: 'coop_water', maxDist: 6.5,
+    };
+    this.coopRig.feedHit.userData.interact = {
+      key: 'Tap', label: 'Fill Coop Feed', shortLabel: 'Coop Feed', action: 'coop_feed', maxDist: 6.5,
+    };
+    this.coopRig.eggsHit.userData.interact = {
+      key: 'Tap', label: 'Collect Eggs', shortLabel: 'Eggs', action: 'coop_eggs', maxDist: 6.5,
+    };
+    this.interactables.push(this.coopRig.waterHit, this.coopRig.feedHit, this.coopRig.eggsHit);
+    addHitProxy(this.smithPos.x, this.smithPos.y, this.smithPos.z, 7.6, 3.6, 6.2, {
+      key: 'Tap',
+      label: 'Blacksmith Compound',
+      shortLabel: 'Smithy',
+      action: 'smith',
+      maxDist: 9.2,
+    });
+
+    // Iron Ore & Woodpile proxies
+    for (const ore of this.oreNodes) {
+      addHitProxy(ore.pos.x, ore.pos.y, ore.pos.z, 2.6, 2.1, 2.6, {
+        key: 'Tap',
+        label: 'Mine Iron Ore',
+        shortLabel: 'Mine Ore',
+        action: 'mine_ore',
+        targetId: ore.id,
+        maxDist: 6.4,
+      });
+    }
+    for (const wood of this.woodNodes) {
+      addHitProxy(wood.pos.x, wood.pos.y, wood.pos.z, 2.8, 1.8, 2.4, {
+        key: 'Tap',
+        label: 'Gather Timber',
+        shortLabel: 'Wood',
+        action: 'chop_wood',
+        targetId: wood.id,
+        maxDist: 6.4,
+      });
+    }
+
+    // Named Village NPC proxies
+    for (const npc of this.npcRigs) {
+      const def = VILLAGE_NPCS.find((v) => v.id === npc.id);
+      if (!def) continue;
+      const m = addHitProxy(npc.pos.x, npc.pos.y, npc.pos.z, 1.4, 2.4, 1.4, {
+        key: 'Tap',
+        label: `Talk to ${def.name}`,
+        shortLabel: def.name,
+        action: 'talk_npc',
+        targetId: npc.id,
+        maxDist: 7.4,
+      });
+      m.userData.npcId = npc.id;
+    }
+
+    // DEEP NORTHERN HUNTING FOREST — Far from village & safe house (z: -52 to -98!)
+    this.forestCenter.set(0, 0, -72);
+    const spawns: [AnimalKind, number, number][] = [
+      ['deer', -26, -62],
+      ['deer', 22, -68],
+      ['deer', -8, -86],
+      ['boar', -14, -56],
+      ['boar', 18, -58],
+      ['boar', 4, -76],
+      ['wolf', -32, -78],
+      ['wolf', 28, -82],
+    ];
+    this.animals = [];
+    for (const [kind, ax, az] of spawns) {
+      const ay = islandHeightAt(skagen, ax, az);
+      const rig = buildAnimal(this.textures, kind);
+      rig.group.position.set(ax, ay, az);
+      this.scene.add(rig.group);
+      const maxHp = kind === 'deer' ? 42 : kind === 'boar' ? 62 : 74;
+      this.animals.push({
+        id: this.nextEntityId++,
+        kind,
+        rig,
+        pos: new THREE.Vector3(ax, ay, az),
+        vel: new THREE.Vector3(),
+        homePos: new THREE.Vector3(ax, ay, az),
+        yaw: Math.random() * Math.PI * 2,
+        hp: maxHp,
+        maxHp,
+        speed: kind === 'deer' ? 6.8 : kind === 'wolf' ? 6.4 : 4.2,
+        aggressive: kind === 'wolf',
+        attackTimer: 0,
+        hitFlash: 0,
+        wanderTimer: 1 + Math.random() * 2,
+        wanderAngle: Math.random() * Math.PI * 2,
+        walkPhase: Math.random() * 6,
+        dead: false,
+        respawnTimer: 0,
+      });
+    }
+  }
+
+  private buildSeaRocks(): void {
+    const rockMat = new THREE.MeshStandardMaterial({
+      color: 0x5d676d,
+      roughness: 0.88,
+      metalness: 0.05,
+      flatShading: true,
+    });
+    const positions: [number, number, number][] = [
+      [152, 62, 5.2],
+      [-158, 74, 6.0],
+      [162, -135, 5.8],
+      [-168, -132, 6.4],
+      [78, -260, 5.8],
+      [-82, -278, 5.4],
+      [252, -48, 6.6],
+      [-258, -32, 6.0],
+      [0, 265, 6.2],
+      [330, 58, 7.2],
+      [-330, -64, 6.8],
+    ];
+    for (const [x, z, r] of positions) {
+      const g = new THREE.Group();
+      const main = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 0), rockMat);
+      main.scale.set(1.15, 1.45, 0.95);
+      main.position.y = r * 0.55;
+      main.castShadow = true;
+      main.receiveShadow = true;
+      const side = new THREE.Mesh(new THREE.DodecahedronGeometry(r * 0.55, 0), rockMat);
+      side.position.set(r * 0.8, r * 0.15, r * 0.35);
+      g.add(main, side);
+      g.position.set(x, -0.35, z);
+      g.rotation.y = x * 0.2;
+      this.scene.add(g);
+      this.seaRocks.push({ x, z, r, mesh: g });
+    }
+  }
+
+  private getTotalCrew(): number {
+    const c = this.save.crew;
+    return c.shield + c.berserker + c.archer + c.horseman;
+  }
+
+  private recomputePlayerStats(): void {
+    const tier = computeTier(this.save);
+    const tierHp =
+      tier === 'King' ? 85 : tier === 'Jarl' ? 55 : tier === 'Captain' ? 30 : tier === 'Sailor' ? 15 : 0;
+    this.playerMaxHp = 100 + tierHp + this.save.hpBonus;
+    this.playerShipMaxHp = this.save.hasShip ? SHIP_TIERS[this.save.shipLevel - 1].maxHp : 140;
+    if (this.playerShip) {
+      this.playerShip.updateShieldCount(Math.min(12, Math.max(0, this.getTotalCrew())));
+      const scale = this.save.hasShip ? SHIP_TIERS[this.save.shipLevel - 1].scale : 0.78;
+      this.playerShip.group.scale.setScalar(scale);
+    }
+    if (this.playerRig) {
+      const wantHorns = tier === 'Jarl';
+      const wantCrown = tier === 'King';
+      if (Boolean(this.playerRig.helmetHorns) !== wantHorns || Boolean(this.playerRig.crown) !== wantCrown) {
+        this.rebuildPlayerRig();
+      }
+    }
+  }
+
+  private spawnIslandGarrison(isl: IslandRuntime): void {
+    if (isl.spawnedGarrison || isl.def.isHome) return;
+    isl.spawnedGarrison = true;
+    const owner = this.save.islands[isl.def.id].owner;
+    const fortBonus = this.save.islands[isl.def.id].fortLevel;
+
+    for (let i = this.units.length - 1; i >= 0; i--) {
+      if (this.units[i].islandId === isl.def.id && this.units[i].faction !== 'player') {
+        this.removeUnitAt(i);
+      }
+    }
+
+    if (owner === 'player') {
+      const count = 2 + fortBonus;
+      for (let i = 0; i < count; i++) {
+        const a = (i / count) * Math.PI * 2;
+        const x = isl.def.x + Math.cos(a) * 6;
+        const z = isl.def.z + Math.sin(a) * 6;
+        const u = this.createUnit('player', i === 0 && fortBonus > 0 ? 'archer' : 'shield', x, z, isl.def.id);
+        u.holdPos.set(x, islandHeightAt(isl.def, x, z), z);
+      }
+      return;
+    }
+
+    const types: MercType[] = [];
+    (Object.keys(isl.def.garrison) as MercType[]).forEach((t) => {
+      const n = isl.def.garrison[t] ?? 0;
+      for (let k = 0; k < n; k++) types.push(t);
+    });
+    if (fortBonus > 0 && isl.def.tier >= 2) types.push('shield');
+
+    types.forEach((t, idx) => {
+      const a = isl.def.dockAngle + (idx / Math.max(1, types.length)) * Math.PI * 2;
+      const r = 7 + (idx % 3) * 3.8;
+      const x = isl.def.x + Math.cos(a) * r;
+      const z = isl.def.z + Math.sin(a) * r;
+      this.createUnit(owner, t, x, z, isl.def.id);
+    });
+
+    if (isl.def.tier >= 3) {
+      this.createUnit(owner, 'boss', isl.def.x, isl.def.z + 2.5, isl.def.id);
+    }
+  }
+
+  private createUnit(
+    faction: Faction,
+    type: MercType | 'boss',
+    x: number,
+    z: number,
+    islandId: string | null,
+  ): UnitEntity {
+    const isBoss = type === 'boss';
+    const def = isBoss ? MERC_DEFS.shield : MERC_DEFS[type];
+    const weaponMap: Record<MercType | 'boss', WeaponId> = {
+      shield: 'sword',
+      berserker: 'axe',
+      archer: 'bow',
+      horseman: 'spear',
+      boss: 'axe',
+    };
+    const isKingdomBoss = isBoss && islandId === 'valgard';
+    const helmet = isKingdomBoss
+      ? 'crown'
+      : isBoss
+        ? 'horns'
+        : type === 'archer'
+          ? 'cap'
+          : type === 'berserker'
+            ? 'horns'
+            : 'steel';
+    const hasShield = type === 'shield' || type === 'horseman' || isBoss;
+
+    const rig = buildStickmanWarrior(this.textures, {
+      faction,
+      helmet,
+      weapon: weaponMap[type],
+      hasShield,
+      scale: isBoss ? 1.24 : type === 'berserker' ? 1.05 : 0.96,
+    });
+
+    let horseRig: HorseRig | undefined;
+    if (type === 'horseman') {
+      horseRig = buildHorse(this.textures, faction === 'player' ? 0x6b4b32 : 0x3b3836);
+      horseRig.riderAnchor.add(rig.group);
+      rig.shadow.visible = false;
+      this.scene.add(horseRig.group);
+    } else {
+      this.scene.add(rig.group);
+    }
+
+    let hpBar: THREE.Mesh | undefined;
+    let hpBarFill: THREE.Mesh | undefined;
+    if (faction !== 'player') {
+      hpBar = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.15, 0.14),
+        new THREE.MeshBasicMaterial({ color: 0x16191e, side: THREE.DoubleSide }),
+      );
+      hpBar.position.set(0, isBoss ? 3.25 : 2.95, 0);
+      hpBarFill = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.06, 0.085),
+        new THREE.MeshBasicMaterial({ color: isBoss ? 0xe0ae48 : 0xd44b3c, side: THREE.DoubleSide }),
+      );
+      hpBarFill.position.z = 0.01;
+      hpBar.add(hpBarFill);
+      (horseRig ? horseRig.group : rig.group).add(hpBar);
+    }
+
+    const isl = islandId ? this.islands.find((i) => i.def.id === islandId) : null;
+    const y = isl ? islandHeightAt(isl.def, x, z) : 0;
+    const root = horseRig ? horseRig.group : rig.group;
+    root.position.set(x, y, z);
+
+    const maxHp = isBoss
+      ? 220
+      : Math.round(def.hp * (faction === 'player' ? 1 + (this.save.weaponLevel - 1) * 0.18 : 1));
+    const dmg = isBoss
+      ? 28
+      : Math.round(
+          def.damage *
+            (faction === 'player'
+              ? 1 + (this.save.weaponLevel - 1) * 0.2 + (this.save.crewForgedCount ?? 0) * SMITH_CREW_BONUS_PER_WEAPON
+              : 1),
+        );
+
+    const entity: UnitEntity = {
+      id: this.nextEntityId++,
+      faction,
+      type,
+      rig,
+      horseRig,
+      pos: new THREE.Vector3(x, y, z),
+      vel: new THREE.Vector3(),
+      yaw: 0,
+      hp: maxHp,
+      maxHp,
+      damage: dmg,
+      speed: isBoss ? 5.6 : def.speed,
+      range: isBoss ? 3.4 : def.range,
+      attackCd: isBoss ? 1.05 : def.attackCooldown,
+      attackTimer: Math.random() * 0.4,
+      swingAnim: 0,
+      hitFlash: 0,
+      hasShield,
+      islandId,
+      dead: false,
+      ragdollTime: 0,
+      ragdollRotVel: new THREE.Vector3(),
+      walkPhase: Math.random() * Math.PI * 2,
+      holdPos: new THREE.Vector3(x, y, z),
+      hpBar,
+      hpBarFill,
+    };
+    this.units.push(entity);
+    return entity;
+  }
+
+  private removeUnitAt(idx: number): void {
+    const u = this.units[idx];
+    this.scene.remove(u.horseRig ? u.horseRig.group : u.rig.group);
+    this.units.splice(idx, 1);
+  }
+
+  private spawnPlayerCrewForRaid(isl: IslandRuntime): void {
+    for (let i = this.units.length - 1; i >= 0; i--) {
+      if (this.units[i].faction === 'player' && this.units[i].islandId !== isl.def.id) {
+        this.removeUnitAt(i);
+      }
+    }
+    const orderTypes: MercType[] = ['shield', 'berserker', 'archer', 'horseman'];
+    let idx = 0;
+    for (const t of orderTypes) {
+      // Spawn up to 12 visible squad members representing larger crews cleanly on screen
+      const count = Math.min(this.save.crew[t], 4);
+      for (let k = 0; k < count; k++) {
+        const offX = ((idx % 4) - 1.5) * 2.1;
+        const offZ = Math.floor(idx / 4) * 2.1 + 1.8;
+        const ux = isl.beachPos.x + offX;
+        const uz = isl.beachPos.z + offZ;
+        const u = this.createUnit('player', t, ux, uz, isl.def.id);
+        u.holdPos.set(ux, islandHeightAt(isl.def, ux, uz), uz);
+        idx++;
+      }
+    }
+  }
+
+  private spawnEnemyShip(pos: THREE.Vector3, targetIslandId: string | null): void {
+    const rig = buildLongship(this.textures, false, targetIslandId ? 6 : 4);
+    rig.group.position.copy(pos);
+    this.scene.add(rig.group);
+    this.enemyShips.push({
+      id: this.nextEntityId++,
+      rig,
+      pos: pos.clone(),
+      yaw: Math.random() * Math.PI * 2,
+      hp: targetIslandId ? 130 : 85,
+      maxHp: targetIslandId ? 130 : 85,
+      targetIslandId,
+      patrolCenter: pos.clone(),
+      patrolAngle: Math.random() * Math.PI * 2,
+      fireTimer: 2.5,
+      dead: false,
+      sinkTimer: 0,
+    });
+  }
+
+  private spawnParticles(pos: THREE.Vector3, color: number, count: number, speed = 7, scale = 1): void {
+    const mat = new THREE.MeshBasicMaterial({ color });
+    for (let i = 0; i < count; i++) {
+      const mesh = new THREE.Mesh(this.particleGeo, mat);
+      mesh.position.copy(pos);
+      mesh.scale.setScalar(scale * (0.7 + Math.random() * 0.6));
+      this.scene.add(mesh);
+      const a = Math.random() * Math.PI * 2;
+      const sp = speed * (0.4 + Math.random() * 0.7);
+      this.particles.push({
+        mesh,
+        pos: pos.clone(),
+        vel: new THREE.Vector3(Math.cos(a) * sp, 2.5 + Math.random() * speed * 0.75, Math.sin(a) * sp),
+        life: 0,
+        maxLife: 0.45 + Math.random() * 0.35,
+        gravity: 16,
+        scale0: mesh.scale.x,
+      });
+    }
+  }
+
+  private showBanner(text: string, tone: EventBanner['tone'] = 'gold', duration = 3.2): void {
+    this.banner = { text, tone, id: this.bannerId++ };
+    this.bannerTimer = duration;
+    this.emitHud();
+  }
+
+  private addShake(strength: number, time = 0.2): void {
+    this.shakeStrength = Math.max(this.shakeStrength, strength);
+    this.shakeTime = Math.max(this.shakeTime, time);
+  }
+
+  // ---- PUBLIC CONTROLS FOR REACT / MOBILE UI ----
+  public setJoystick(x: number, y: number): void {
+    this.joyX = THREE.MathUtils.clamp(x, -1, 1);
+    this.joyY = THREE.MathUtils.clamp(y, -1, 1);
+  }
+
+  public setBlockHeld(held: boolean): void {
+    this.blockHeld = held;
+  }
+
+  public setBoostHeld(held: boolean): void {
+    this.boostHeld = held;
+  }
+
+  public toggleCameraMode(): void {
+    // Strictly First-Person View everywhere — 3rd person removed.
+    this.cameraMode = 'first';
+    this.fpvHands.group.visible = this.mode === 'land' && this.phase === 'playing';
+    this.playerRig.group.visible = false;
+    this.playerHorseRig.group.visible = false;
+  }
+
+  public dodge(): void {
+    if (this.phase !== 'playing' || this.mode !== 'land' || this.dodgeCooldown > 0 || this.dodgeTimer > 0) return;
+    if (this.playerStamina < 32) {
+      this.showBanner('Low stamina — wait a moment', 'neutral', 1.4);
+      return;
+    }
+
+    // Compute smooth directional sidestep/dash from joystick/WASD relative to camera!
+    const keyF = (this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0) - (this.keys.has('KeyS') || this.keys.has('ArrowDown') ? 1 : 0);
+    const keyR = (this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0) - (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0);
+    const moveF = THREE.MathUtils.clamp(keyF - this.joyY, -1, 1);
+    const moveR = THREE.MathUtils.clamp(keyR + this.joyX, -1, 1);
+
+    this.camera.getWorldDirection(_vecA);
+    _vecA.y = 0;
+    if (_vecA.lengthSq() < 0.001) _vecA.set(Math.sin(this.playerYaw), 0, Math.cos(this.playerYaw));
+    _vecA.normalize();
+    _vecB.crossVectors(_vecA, THREE.Object3D.DEFAULT_UP).normalize();
+
+    _vecC.set(0, 0, 0).addScaledVector(_vecA, moveF).addScaledVector(_vecB, moveR);
+    if (_vecC.lengthSq() > 0.02) {
+      _vecC.normalize();
+      this.dodgeTiltSign = moveR < -0.15 ? 1 : moveR > 0.15 ? -1 : 0;
+    } else {
+      // No input held -> crisp back-right evade step
+      _vecC.copy(_vecB).multiplyScalar(0.85).addScaledVector(_vecA, -0.52).normalize();
+      this.dodgeTiltSign = -1;
+    }
+
+    this.dodgeDirX = _vecC.x;
+    this.dodgeDirZ = _vecC.z;
+    this.dodgeDuration = 0.28;
+    this.dodgeTimer = this.dodgeDuration;
+    this.dodgeCooldown = 0.62;
+    this.playerStamina = Math.max(0, this.playerStamina - 32);
+    this.audio.playSwordSwing(false);
+    this.spawnParticles(this.playerPos.clone().add(new THREE.Vector3(0, 0.25, 0)), 0xc7bc9c, 6, 3.8, 0.65);
+  }
+
+  public eatMeat(): boolean {
+    if (this.save.inventory.meat <= 0 || this.playerHp >= this.playerMaxHp) return false;
+    this.save.inventory.meat--;
+    this.playerHp = Math.min(this.playerMaxHp, this.playerHp + MARKET_PRICES.meatHeal);
+    this.audio.playCoin();
+    this.showBanner(`Ate meat (+${MARKET_PRICES.meatHeal} Health)`, 'gold', 2.0);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public startGame(continueSave: boolean): void {
+    this.audio.unlock();
+    if (!continueSave) {
+      this.save = createInitialSave();
+      this.hasExistingSave = false;
+      this.resetWorldToSave();
+    }
+    this.phase = 'playing';
+    this.recomputePlayerStats();
+    this.playerHp = this.playerMaxHp;
+    this.playerShipHp = this.playerShipMaxHp;
+    this.weapon = this.save.unlockedWeapons.includes(this.weapon)
+      ? this.weapon
+      : this.save.unlockedWeapons[this.save.unlockedWeapons.length - 1] ?? 'unarmed';
+    this.rebuildPlayerRig();
+    this.placePlayerAtSkagenFarm();
+    this.audio.playWarHorn();
+    if (!this.save.hasShip) {
+      this.showBanner('Plant seeds on your farm, hunt north woods, save 1,000g for a boat', 'neutral', 4.6);
+    } else {
+      this.showBanner('Welcome back to Skagen! Visit the dock to sail', 'neutral', 3.4);
+    }
+    this.emitHud();
+  }
+
+  private resetWorldToSave(): void {
+    for (const u of this.units) this.scene.remove(u.horseRig ? u.horseRig.group : u.rig.group);
+    this.units = [];
+    for (const es of this.enemyShips) this.scene.remove(es.rig.group);
+    this.enemyShips = [];
+    this.farmPlots.forEach((fp, idx) => {
+      const s = this.save.farmPlots[idx] ?? { stage: 'empty', progress: 0 };
+      fp.rig.setStage(s.stage, s.progress);
+    });
+    for (const isl of this.islands) {
+      const s = this.save.islands[isl.def.id];
+      isl.banner.setOwner(s.owner);
+      isl.wallsGroup.visible = s.fortLevel > 0;
+      isl.spawnedGarrison = false;
+      isl.underAttack = false;
+      isl.chests.forEach((c, idx) => {
+        c.collected = idx >= s.chestsLeft;
+        c.group.visible = !c.collected;
+      });
+    }
+    this.spawnEnemyShip(new THREE.Vector3(170, 0, -50), null);
+    this.spawnEnemyShip(new THREE.Vector3(-170, 0, -45), null);
+    this.weapon = 'unarmed';
+    this.mounted = false;
+    this.insideHouse = false;
+    this.placingFurniture = null;
+    this.talkingNpcId = null;
+    this.fishingState = 'idle';
+    this.fishingTimer = 0;
+    this.ghostGroup.visible = false;
+    this.cameraMode = 'first';
+    if (this.fpvHands) {
+      this.fpvHands.setWeapon('unarmed');
+      this.fpvHands.group.visible = this.mode === 'land';
+    }
+    if (this.penRig) this.penRig.setBuilt(this.save.penBuilt);
+    if (this.troughsRig) this.troughsRig.setLevels(this.save.penWater, this.save.penFeed);
+    if (this.pondRig) {
+      this.pondRig.setBuilt(this.save.pondBuilt);
+      this.pondRig.setPondFish(this.save.pondFish);
+    }
+    this.rebuildHouseFurniture();
+    this.syncLivestockMeshes();
+  }
+
+  public setMuted(m: boolean): void {
+    this.audio.setMuted(m);
+    this.emitHud();
+  }
+
+  public selectWeapon(w: WeaponId): void {
+    if (!this.save.unlockedWeapons.includes(w)) return;
+    this.weapon = w;
+    this.playerRig.setWeapon(w);
+    this.playerRig.setShieldVisible(w === 'sword');
+    this.fpvHands.setWeapon(w);
+    this.emitHud();
+  }
+
+  public setOrder(order: BattleOrder): void {
+    this.audio.unlock();
+    this.order = order;
+    this.audio.playWarHorn();
+    if (this.mode === 'land') {
+      this.commandRing.position.set(this.playerPos.x, this.playerPos.y + 0.14, this.playerPos.z);
+      this.commandRingTimer = 1.6;
+      if (order === 'hold') {
+        for (const u of this.units) {
+          if (u.faction === 'player' && !u.dead) u.holdPos.copy(u.pos);
+        }
+      }
+      this.showBanner(
+        order === 'follow' ? 'Order: Follow' : order === 'charge' ? 'Order: Charge' : 'Order: Hold',
+        'neutral',
+        1.8,
+      );
+    }
+    this.emitHud();
+  }
+
+  public triggerContextAction(action?: ContextPrompt['action']): void {
+    this.audio.unlock();
+    const prompt = action ? this.findPromptByAction(action) : this.getContextPrompts().primary;
+    if (!prompt) return;
+
+    if (prompt.action === 'plant' && prompt.plotIndex !== undefined) {
+      const plot = this.save.farmPlots[prompt.plotIndex];
+      const seedType: CropType = this.save.selectedSeed ?? 'wheat';
+      const haveSeed = this.save.inventory.seedsByCrop?.[seedType] ?? 0;
+      if (haveSeed <= 0) {
+        this.showBanner(`No ${CROP_DEFS[seedType].seedName}! Buy more at Astrid's Market`, 'danger', 2.4);
+        return;
+      }
+      this.save.inventory.seedsByCrop[seedType]--;
+      this.syncSeedTotals();
+      plot.stage = 'planted';
+      plot.progress = 0;
+      plot.cropType = seedType;
+      this.farmPlots[prompt.plotIndex].rig.setStage('planted', 0, seedType);
+      this.spawnParticles(this.farmPlots[prompt.plotIndex].pos.clone().add(new THREE.Vector3(0, 0.4, 0)), 0x6ba644, 5, 4, 0.65);
+      this.audio.playHit(false);
+      this.showBanner(`Planted ${CROP_DEFS[seedType].name}! Water it to grow`, 'neutral', 2.0);
+      this.persistSave();
+      this.emitHud();
+    } else if (prompt.action === 'water' && prompt.plotIndex !== undefined) {
+      if (this.save.inventory.waterCharges <= 0) {
+        this.showBanner('Bucket empty! Refill at the stone Well', 'danger', 2.4);
+        return;
+      }
+      this.save.inventory.waterCharges--;
+      const plot = this.save.farmPlots[prompt.plotIndex];
+      plot.stage = 'watered';
+      plot.progress = 0.05;
+      this.farmPlots[prompt.plotIndex].rig.setStage('watered', 0.05, plot.cropType ?? 'wheat');
+      this.spawnParticles(this.farmPlots[prompt.plotIndex].pos.clone().add(new THREE.Vector3(0, 0.6, 0)), 0x52b6e6, 8, 5, 0.7);
+      this.audio.playSplash();
+      this.persistSave();
+      this.emitHud();
+    } else if (prompt.action === 'harvest' && prompt.plotIndex !== undefined) {
+      const plot = this.save.farmPlots[prompt.plotIndex];
+      const cropType: CropType = plot.cropType ?? 'wheat';
+      const cropDef = CROP_DEFS[cropType];
+      if (getCargoUsed(this.save.inventory) + cropDef.weight > getMaxCargo(this.save)) {
+        this.showBanner('Bag/Wagon full! Haul goods to market or store in cabin', 'danger', 2.6);
+        return;
+      }
+      plot.stage = 'empty';
+      plot.progress = 0;
+      this.farmPlots[prompt.plotIndex].rig.setStage('empty', 0, cropType);
+      this.save.inventory.cropsByType[cropType] = (this.save.inventory.cropsByType[cropType] ?? 0) + 2;
+      this.syncCropTotals();
+      this.save.renown += 2;
+      this.spawnParticles(this.farmPlots[prompt.plotIndex].pos.clone().add(new THREE.Vector3(0, 0.8, 0)), cropDef.color, 10, 6, 0.8);
+      this.audio.playCoin();
+      this.showBanner(`Harvested 2 ${cropDef.name}! Haul to Astrid's Market`, 'gold', 2.4);
+      this.persistSave();
+      this.emitHud();
+    } else if (prompt.action === 'well') {
+      this.save.inventory.waterCharges = 6;
+      this.audio.playSplash();
+      this.spawnParticles(this.wellPos.clone().add(new THREE.Vector3(0, 1.3, 0)), 0x62c1ec, 8, 5, 0.75);
+      this.showBanner('Filled watering bucket (6/6)', 'neutral', 2.0);
+      this.emitHud();
+    } else if (prompt.action === 'market') {
+      this.openVillage('skagen', 'market');
+    } else if (prompt.action === 'livestock') {
+      this.openVillage('skagen', 'livestock');
+    } else if (prompt.action === 'butcher') {
+      this.openVillage('skagen', 'butcher');
+    } else if (prompt.action === 'stable') {
+      this.openVillage('skagen', 'stable');
+    } else if (prompt.action === 'tavern') {
+      this.openVillage('skagen', 'tavern');
+    } else if (prompt.action === 'build_coop') {
+      this.buildChickenCoopAction();
+    } else if (prompt.action === 'coop_water') {
+      this.fillCoopWater();
+    } else if (prompt.action === 'coop_feed') {
+      this.fillCoopFeed();
+    } else if (prompt.action === 'coop_eggs') {
+      this.collectCoopEggs();
+    } else if (prompt.action === 'coop_manage') {
+      this.openVillage('skagen', 'coop');
+    } else if (prompt.action === 'smith') {
+      this.openVillage('skagen', 'smith');
+    } else if (prompt.action === 'mine_ore' && prompt.targetId) {
+      this.mineOreNode(prompt.targetId);
+    } else if (prompt.action === 'chop_wood' && prompt.targetId) {
+      this.chopWoodNode(prompt.targetId);
+    } else if (prompt.action === 'build_pen') {
+      this.buildAnimalPen();
+    } else if (prompt.action === 'fill_trough_water') {
+      this.fillWaterTrough();
+    } else if (prompt.action === 'fill_trough_feed') {
+      this.fillFeedTrough();
+    } else if (prompt.action === 'build_pond') {
+      this.buildFishPondAction();
+    } else if (prompt.action === 'stock_pond') {
+      this.stockFishPond();
+    } else if (prompt.action === 'feed_pond') {
+      this.feedFishPond();
+    } else if (prompt.action === 'harvest_pond') {
+      this.harvestFishPond();
+    } else if (prompt.action === 'cast_fish') {
+      this.castFishingLine();
+    } else if (prompt.action === 'reel_fish') {
+      this.reelFishingLine();
+    } else if (prompt.action === 'talk_npc' && prompt.targetId) {
+      this.talkToNpc(prompt.targetId as NpcId);
+    } else if (prompt.action === 'enter_house') {
+      this.enterHouse();
+    } else if (prompt.action === 'exit_house') {
+      this.exitHouse();
+    } else if (prompt.action === 'sleep_bed') {
+      this.sleepInBed();
+    } else if (prompt.action === 'cook_hearth') {
+      this.cookAtHearth();
+    } else if (prompt.action === 'house_rack') {
+      this.openVillage('skagen', 'house');
+    } else if (prompt.action === 'pickup_furniture' && prompt.targetId) {
+      this.pickupHouseFurniture(prompt.targetId);
+    } else if (prompt.action === 'stash') {
+      this.openVillage('skagen', 'stash');
+    } else if (prompt.action === 'land' && prompt.targetId) {
+      this.landOnIsland(prompt.targetId);
+    } else if (prompt.action === 'dock' && prompt.targetId) {
+      this.openVillage(prompt.targetId, 'shipyard');
+    } else if (prompt.action === 'board') {
+      if (!this.save.hasShip) {
+        this.openVillage('skagen', 'shipyard');
+        return;
+      }
+      this.boardShip();
+    } else if (prompt.action === 'mount') {
+      this.toggleMount();
+    } else if (prompt.action === 'claim' && prompt.targetId) {
+      this.claimIsland(prompt.targetId);
+    } else if (prompt.action === 'collect_tax' && prompt.targetId) {
+      this.collectTax(prompt.targetId);
+    }
+  }
+
+  public buildAnimalPen(): boolean {
+    if (this.save.penBuilt) return false;
+    if (this.save.gold < PEN_BUILD_COST) {
+      this.showBanner(`Need ${PEN_BUILD_COST}g to build the wooden animal pen`, 'danger', 2.6);
+      return false;
+    }
+    this.save.gold -= PEN_BUILD_COST;
+    this.save.penBuilt = true;
+    this.penRig?.setBuilt(true);
+    this.spawnParticles(this.penPos.clone().add(new THREE.Vector3(0, 1.0, 0)), 0xd6b87c, 16, 6.5, 0.9);
+    this.audio.playVictoryFanfare();
+    this.showBanner('Animal pen built! Buy livestock at the village market', 'gold', 3.4);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public buyLivestock(species: LivestockSpecies, sex: AnimalSex): boolean {
+    const def = LIVESTOCK_DEFS[species];
+    if (!this.save.penBuilt) {
+      this.showBanner('Build the wooden animal pen on your land first!', 'danger', 2.8);
+      return false;
+    }
+    const penCount = this.save.livestock.filter((a) => a.species !== 'dog').length;
+    const dogCount = this.save.livestock.filter((a) => a.species === 'dog').length;
+    if (species === 'dog' && dogCount >= MAX_GUARD_DOGS) {
+      this.showBanner(`Maximum ${MAX_GUARD_DOGS} guard dogs on homestead`, 'neutral', 2.4);
+      return false;
+    }
+    if (species !== 'dog' && penCount >= MAX_PEN_ANIMALS) {
+      this.showBanner(`Pen is full (${MAX_PEN_ANIMALS}/${MAX_PEN_ANIMALS})! Sell adult animals to make room`, 'danger', 2.6);
+      return false;
+    }
+    if (this.save.gold < def.buyCost) {
+      this.showBanner(`Need ${def.buyCost}g for a young ${def.name}`, 'danger', 2.4);
+      return false;
+    }
+    this.save.gold -= def.buyCost;
+    this.save.livestock.push({
+      id: `${species}_${Date.now()}_${Math.floor(Math.random() * 999)}`,
+      species,
+      sex,
+      stage: 'baby',
+      ageProgress: 0,
+      breedCooldown: 0,
+    });
+    this.syncLivestockMeshes();
+    this.audio.playCoin();
+    this.showBanner(`Bought a ${sex} ${def.babyName} for your homestead!`, 'gold', 2.6);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public sellLivestock(id: string): boolean {
+    const idx = this.save.livestock.findIndex((a) => a.id === id);
+    if (idx === -1) return false;
+    const item = this.save.livestock[idx];
+    const def = LIVESTOCK_DEFS[item.species];
+    const value = item.stage === 'adult' ? def.sellAdult : def.sellBaby;
+    this.save.livestock.splice(idx, 1);
+    this.save.gold += value;
+    this.syncLivestockMeshes();
+    this.audio.playCoin();
+    this.showBanner(`Sold ${item.stage === 'adult' ? def.name : def.babyName} to Bjorn for ${value}g`, 'gold', 2.4);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public butcherLivestock(id: string): boolean {
+    const idx = this.save.livestock.findIndex((a) => a.id === id);
+    if (idx === -1) return false;
+    const item = this.save.livestock[idx];
+    const def = LIVESTOCK_DEFS[item.species];
+    if (def.butcherMeat <= 0) return false;
+    const isHauled = this.save.leadingAnimalId === id || this.save.wagonAnimalIds.includes(id);
+    if (!isHauled) {
+      this.showBanner(`Lead ${item.stage === 'adult' ? def.name : def.babyName} or load it into your wagon first`, 'danger', 2.8);
+      return false;
+    }
+    const stageMult = item.stage === 'adult' ? 1 : 0.4;
+    const meatGain = Math.max(1, Math.round(def.butcherMeat * stageMult));
+    const hideGain = Math.max(1, Math.round(def.butcherHides * stageMult));
+    const fee = 6;
+    if (this.save.gold < fee) {
+      this.showBanner(`Need ${fee}g butchering fee`, 'danger', 2.2);
+      return false;
+    }
+    this.save.gold -= fee;
+    this.save.livestock.splice(idx, 1);
+    if (this.save.leadingAnimalId === id) this.save.leadingAnimalId = null;
+    this.save.wagonAnimalIds = this.save.wagonAnimalIds.filter((wid) => wid !== id);
+    this.save.inventory.meat += meatGain;
+    this.save.inventory.hides += hideGain;
+    this.syncLivestockMeshes();
+    this.audio.playHit(false);
+    this.showBanner(`Butchered ${item.stage === 'adult' ? def.name : def.babyName}: +${meatGain} Meat, +${hideGain} Hide`, 'gold', 2.8);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public sellButcherGoods(): number {
+    const meat = this.save.inventory.meat;
+    const hides = this.save.inventory.hides;
+    const earn = meat * MARKET_PRICES.meatSell + hides * MARKET_PRICES.hideSell;
+    if (earn <= 0) return 0;
+    this.save.inventory.meat = 0;
+    this.save.inventory.hides = 0;
+    this.save.gold += earn;
+    this.audio.playCoin();
+    this.showBanner(`Sold meat & hides to Bjorn for +${earn}g`, 'gold', 2.4);
+    this.persistSave();
+    this.emitHud();
+    return earn;
+  }
+
+  private syncLivestockMeshes(): void {
+    const skagen = this.islands[0]?.def;
+    if (!skagen) return;
+    const validIds = new Set(this.save.livestock.map((l) => l.id));
+
+    for (let i = this.livestockEntities.length - 1; i >= 0; i--) {
+      if (!validIds.has(this.livestockEntities[i].id)) {
+        this.scene.remove(this.livestockEntities[i].rig.group);
+        this.livestockEntities.splice(i, 1);
+      }
+    }
+
+    const existing = new Set(this.livestockEntities.map((e) => e.id));
+    this.save.livestock.forEach((item, idx) => {
+      if (existing.has(item.id)) return;
+      const rig = buildLivestock(this.textures, item.species);
+      const isDog = item.species === 'dog';
+      const angle = (idx / Math.max(1, this.save.livestock.length)) * Math.PI * 2;
+      const r = isDog ? 7.6 : this.save.penBuilt ? 2.6 : 1.4;
+      const ax = this.penPos.x + Math.cos(angle) * r;
+      const az = this.penPos.z + Math.sin(angle) * r;
+      const ay = islandHeightAt(skagen, ax, az);
+      rig.group.position.set(ax, ay, az);
+      const scale = item.stage === 'adult' ? 1.0 : 0.36 + item.ageProgress * 0.64;
+      rig.group.scale.setScalar(scale);
+      this.scene.add(rig.group);
+      this.livestockEntities.push({
+        id: item.id,
+        species: item.species,
+        rig,
+        pos: new THREE.Vector3(ax, ay, az),
+        yaw: Math.random() * Math.PI * 2,
+        wanderTimer: 1 + Math.random() * 2,
+        wanderAngle: Math.random() * Math.PI * 2,
+        walkPhase: Math.random() * 6,
+        attackTimer: 0,
+      });
+    });
+  }
+
+  public openVillage(islandId?: string, tab: HudSnapshot['initialTab'] = 'market'): void {
+    const targetId =
+      islandId ??
+      this.activeIslandId ??
+      this.islands.find((i) => this.save.islands[i.def.id].owner === 'player')?.def.id ??
+      'skagen';
+    if (this.save.islands[targetId]?.owner !== 'player') return;
+    this.activeIslandId = targetId;
+    this.initialTab = tab;
+    this.phase = 'village';
+    this.playerShipSpeed = 0;
+    this.keys.clear();
+    this.mouseDownLeft = false;
+    this.mouseDownRight = false;
+    this.joyX = 0;
+    this.joyY = 0;
+    this.emitHud();
+  }
+
+  public depositToSafeHouse(item: keyof StashState): boolean {
+    const amt = this.save.inventory[item] ?? 0;
+    if (amt <= 0) return false;
+    const weight = CARGO_WEIGHTS[item];
+    if (getCargoUsed(this.save.safeHouse) + weight > getHouseMaxStorage(this.save)) {
+      this.showBanner(`House storage is full (${getHouseMaxStorage(this.save)})! Buy another chest for 1,000g`, 'danger', 2.6);
+      return false;
+    }
+    this.save.inventory[item] = amt - 1;
+    this.save.safeHouse[item] = (this.save.safeHouse[item] ?? 0) + 1;
+    this.audio.playCoin();
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public withdrawFromSafeHouse(item: keyof StashState): boolean {
+    const amt = this.save.safeHouse[item] ?? 0;
+    if (amt <= 0) return false;
+    const weight = CARGO_WEIGHTS[item];
+    if (getCargoUsed(this.save.inventory) + weight > getMaxCargo(this.save)) {
+      this.showBanner('Your bag is full!', 'danger', 2.4);
+      return false;
+    }
+    this.save.safeHouse[item] = amt - 1;
+    this.save.inventory[item] = (this.save.inventory[item] ?? 0) + 1;
+    this.audio.playCoin();
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public depositAllToSafeHouse(): number {
+    let moved = 0;
+    const maxStore = getHouseMaxStorage(this.save);
+    const keys: (keyof StashState)[] = ['crops', 'meat', 'hides', 'feed', 'fish', 'ore', 'wood', 'plunder'];
+    for (const k of keys) {
+      while (
+        (this.save.inventory[k] ?? 0) > 0 &&
+        getCargoUsed(this.save.safeHouse) + CARGO_WEIGHTS[k] <= maxStore
+      ) {
+        this.save.inventory[k]--;
+        this.save.safeHouse[k] = (this.save.safeHouse[k] ?? 0) + 1;
+        moved++;
+      }
+    }
+    if (moved > 0) {
+      this.audio.playCoin();
+      this.showBanner(`Stored ${moved} items inside your house chest`, 'gold', 2.2);
+      this.persistSave();
+      this.emitHud();
+    }
+    return moved;
+  }
+
+  // ---- MANUAL ANIMAL CARE, FISH POND, SEA FISHING, NPCS, HOUSE & FURNITURE ----
+  public buyMarketExtra(kind: 'feed' | 'fingerlings', qty = 3): boolean {
+    const price = (kind === 'feed' ? MARKET_PRICES.feedBuy : MARKET_PRICES.fingerlingBuy) * qty;
+    const wt = kind === 'feed' ? CARGO_WEIGHTS.feed * qty : 0;
+    if (this.save.gold < price) return false;
+    if (wt > 0 && getCargoUsed(this.save.inventory) + wt > getMaxCargo(this.save)) {
+      this.showBanner('Bag full! Free cargo space before buying feed', 'danger', 2.4);
+      return false;
+    }
+    this.save.gold -= price;
+    this.save.inventory[kind] = (this.save.inventory[kind] ?? 0) + qty;
+    this.audio.playCoin();
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public buyFingerling(species: FishSpecies, qty = 2): boolean {
+    const def = FISH_DEFS[species];
+    const cost = def.fingerlingCost * qty;
+    if (this.save.gold < cost) {
+      this.showBanner(`Need ${cost}g for ${qty} ${def.fingerlingName}s`, 'danger', 2.2);
+      return false;
+    }
+    this.save.gold -= cost;
+    this.save.inventory.fingerlingsBySpecies[species] = (this.save.inventory.fingerlingsBySpecies[species] ?? 0) + qty;
+    this.syncFishTotals();
+    this.audio.playCoin();
+    this.showBanner(`Bought ${qty} ${def.fingerlingName}s for ${cost}g`, 'gold', 2.2);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  private syncFishTotals(): void {
+    this.save.inventory.fish = FISH_SPECIES_LIST.reduce(
+      (sum, sp) => sum + (this.save.inventory.fishBySpecies[sp] ?? 0),
+      0,
+    );
+    this.save.inventory.fingerlings = FISH_SPECIES_LIST.reduce(
+      (sum, sp) => sum + (this.save.inventory.fingerlingsBySpecies[sp] ?? 0),
+      0,
+    );
+  }
+
+  public sellFishSpecies(species: FishSpecies): number {
+    const count = this.save.inventory.fishBySpecies[species] ?? 0;
+    if (count <= 0) return 0;
+    const def = FISH_DEFS[species];
+    const unit = Math.round(def.sellPrice * (this.merchantHere ? this.merchantPriceMult : 1));
+    const earn = count * unit;
+    this.save.inventory.fishBySpecies[species] = 0;
+    this.syncFishTotals();
+    this.save.gold += earn;
+    this.audio.playCoin();
+    this.showBanner(`Sold ${count} ${def.name} for +${earn}g`, 'gold', 2.2);
+    this.persistSave();
+    this.emitHud();
+    return earn;
+  }
+
+  public sellFish(): number {
+    let earn = 0;
+    const mult = this.merchantHere ? this.merchantPriceMult : 1;
+    for (const sp of FISH_SPECIES_LIST) {
+      const cnt = this.save.inventory.fishBySpecies[sp] ?? 0;
+      if (cnt > 0) {
+        earn += cnt * Math.round(FISH_DEFS[sp].sellPrice * mult);
+        this.save.inventory.fishBySpecies[sp] = 0;
+      }
+    }
+    if (earn <= 0) return 0;
+    this.syncFishTotals();
+    this.save.gold += earn;
+    this.audio.playCoin();
+    this.showBanner(`Sold fresh catch for +${earn}g`, 'gold', 2.2);
+    this.persistSave();
+    this.emitHud();
+    return earn;
+  }
+
+  public eatFishSpecies(species: FishSpecies): boolean {
+    if ((this.save.inventory.fishBySpecies[species] ?? 0) <= 0 || this.playerHp >= this.playerMaxHp) return false;
+    const def = FISH_DEFS[species];
+    this.save.inventory.fishBySpecies[species]--;
+    this.syncFishTotals();
+    this.playerHp = Math.min(this.playerMaxHp, this.playerHp + def.healHp);
+    this.audio.playSplash();
+    this.showBanner(`Ate grilled ${def.name} (+${def.healHp} HP)`, 'neutral', 2.0);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public eatFish(): boolean {
+    const sp = FISH_SPECIES_LIST.find((s) => (this.save.inventory.fishBySpecies[s] ?? 0) > 0);
+    if (!sp) return false;
+    return this.eatFishSpecies(sp);
+  }
+
+  public buyFromMerchant(kind: 'ore' | 'wood' | 'feed' | 'fingerlings'): boolean {
+    if (!this.merchantHere) return false;
+    const base = kind === 'ore' ? 28 : kind === 'wood' ? 18 : kind === 'feed' ? 10 : 18;
+    const cost = Math.max(8, Math.round(base * (1.85 - this.merchantPriceMult * 0.85)));
+    if (this.save.gold < cost) {
+      this.showBanner(`Need ${cost}g for Orik's deal`, 'danger', 2.0);
+      return false;
+    }
+    const qty = kind === 'feed' || kind === 'fingerlings' ? 3 : 2;
+    this.save.gold -= cost;
+    if (kind === 'ore') this.save.inventory.ore = (this.save.inventory.ore ?? 0) + qty;
+    else if (kind === 'wood') this.save.inventory.wood = (this.save.inventory.wood ?? 0) + qty;
+    else if (kind === 'feed') this.save.inventory.feed = (this.save.inventory.feed ?? 0) + qty;
+    else {
+      this.save.inventory.fingerlingsBySpecies.salmon = (this.save.inventory.fingerlingsBySpecies.salmon ?? 0) + qty;
+      this.syncFishTotals();
+    }
+    this.audio.playCoin();
+    this.showBanner(`Bought ${qty} ${kind === 'fingerlings' ? 'Salmon Smolts' : kind} from Orik for ${cost}g`, 'gold', 2.2);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public sellToMerchant(kind: 'fish' | 'hides' | 'plunder'): boolean {
+    if (!this.merchantHere) return false;
+    if (kind === 'fish') {
+      let earn = 0;
+      const mult = Math.max(1.05, this.merchantPriceMult + 0.12);
+      for (const sp of FISH_SPECIES_LIST) {
+        const c = this.save.inventory.fishBySpecies[sp] ?? 0;
+        if (c > 0) {
+          earn += c * Math.round(FISH_DEFS[sp].sellPrice * mult);
+          this.save.inventory.fishBySpecies[sp] = 0;
+        }
+      }
+      if (earn <= 0) return false;
+      this.syncFishTotals();
+      this.save.gold += earn;
+      this.audio.playCoin();
+      this.showBanner(`Sold fresh catch to Orik for +${earn}g`, 'gold', 2.4);
+      this.persistSave();
+      this.emitHud();
+      return true;
+    }
+    const invKey = kind;
+    const count = this.save.inventory[invKey] ?? 0;
+    if (count <= 0) return false;
+    const base = kind === 'hides' ? MARKET_PRICES.hideSell : MARKET_PRICES.plunderSell;
+    const unit = Math.max(base, Math.round(base * Math.max(1.05, this.merchantPriceMult + 0.12)));
+    const earn = count * unit;
+    this.save.inventory[invKey] = 0;
+    this.save.gold += earn;
+    this.audio.playCoin();
+    this.showBanner(`Sold ${count} ${kind} to Orik for +${earn}g`, 'gold', 2.4);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public fillWaterTrough(): void {
+    if (this.save.inventory.waterCharges <= 0) {
+      this.showBanner('Bucket empty! Refill at the stone Well first', 'danger', 2.6);
+      return;
+    }
+    const used = Math.min(this.save.inventory.waterCharges, 2);
+    this.save.inventory.waterCharges -= used;
+    this.save.penWater = Math.min(100, this.save.penWater + used * 35);
+    this.troughsRig?.setLevels(this.save.penWater, this.save.penFeed);
+    this.audio.playSplash();
+    this.spawnParticles(new THREE.Vector3(-32.7, 2.2, 41.2), 0x4db8e8, 10, 4.5, 0.7);
+    this.showBanner(`Water trough filled (${Math.round(this.save.penWater)}%)`, 'neutral', 2.0);
+    this.persistSave();
+    this.emitHud();
+  }
+
+  public fillFeedTrough(): void {
+    if ((this.save.inventory.feed ?? 0) <= 0) {
+      this.showBanner('No animal feed! Buy feed at the village Market', 'danger', 2.6);
+      return;
+    }
+    this.save.inventory.feed--;
+    this.save.penFeed = Math.min(100, this.save.penFeed + 45);
+    this.troughsRig?.setLevels(this.save.penWater, this.save.penFeed);
+    this.audio.playHit(false);
+    this.spawnParticles(new THREE.Vector3(-29.3, 2.2, 41.2), 0xe6be53, 10, 4.5, 0.7);
+    this.showBanner(`Feed trough filled (${Math.round(this.save.penFeed)}%)`, 'gold', 2.0);
+    this.persistSave();
+    this.emitHud();
+  }
+
+  public buildFishPondAction(): void {
+    if (this.save.pondBuilt) return;
+    if (this.save.gold < POND_BUILD_COST) {
+      this.showBanner(`Need ${POND_BUILD_COST}g to dig a Fish Pond`, 'danger', 2.6);
+      return;
+    }
+    this.save.gold -= POND_BUILD_COST;
+    this.save.pondBuilt = true;
+    this.save.pondFeed = 55;
+    this.pondRig?.setBuilt(true);
+    this.audio.playSplash();
+    this.spawnParticles(this.pondPos.clone().add(new THREE.Vector3(0, 0.8, 0)), 0x4db8e8, 18, 6, 0.9);
+    this.showBanner('Fish Pond built! Buy fingerlings at the market to stock it', 'gold', 3.4);
+    this.persistSave();
+    this.emitHud();
+  }
+
+  public stockFishPond(species?: FishSpecies): void {
+    if (!this.save.pondBuilt) return;
+    if (this.save.pondFish.length >= MAX_POND_FISH) {
+      this.showBanner(`Pond is full (${MAX_POND_FISH}/${MAX_POND_FISH})`, 'neutral', 2.2);
+      return;
+    }
+    const chosen =
+      species && (this.save.inventory.fingerlingsBySpecies[species] ?? 0) > 0
+        ? species
+        : FISH_SPECIES_LIST.find((s) => (this.save.inventory.fingerlingsBySpecies[s] ?? 0) > 0);
+    if (!chosen) {
+      this.showBanner('Buy fingerling species at Astrid’s Market first', 'danger', 2.5);
+      return;
+    }
+    this.save.inventory.fingerlingsBySpecies[chosen]--;
+    this.syncFishTotals();
+    this.save.pondFish.push({
+      id: `pfish_${Date.now()}_${Math.floor(Math.random() * 999)}`,
+      species: chosen,
+      progress: 0,
+      stage: 'fingerling',
+    });
+    this.pondRig?.setPondFish(this.save.pondFish);
+    this.audio.playSplash();
+    this.showBanner(`Stocked a ${FISH_DEFS[chosen].fingerlingName} (${this.save.pondFish.length}/${MAX_POND_FISH})`, 'gold', 2.4);
+    this.persistSave();
+    this.emitHud();
+  }
+
+  public feedFishPond(): void {
+    if (!this.save.pondBuilt) return;
+    if ((this.save.inventory.feed ?? 0) <= 0) {
+      this.showBanner('Need Animal Feed from Astrid’s Market to feed your pond', 'danger', 2.5);
+      return;
+    }
+    this.save.inventory.feed--;
+    this.save.pondFeed = Math.min(100, this.save.pondFeed + 50);
+    this.audio.playSplash();
+    this.showBanner(`Pond fish fed (${Math.round(this.save.pondFeed)}%)`, 'neutral', 2.0);
+    this.persistSave();
+    this.emitHud();
+  }
+
+  public harvestFishPond(): void {
+    const idx = this.save.pondFish.findIndex((f) => f.stage === 'grown');
+    if (idx === -1) return;
+    if (getCargoUsed(this.save.inventory) + CARGO_WEIGHTS.fish > getMaxCargo(this.save)) {
+      this.showBanner('Bag full! Sell or store fish first', 'danger', 2.4);
+      return;
+    }
+    const [caught] = this.save.pondFish.splice(idx, 1);
+    const sp: FishSpecies = caught.species ?? 'trout';
+    this.save.inventory.fishBySpecies[sp] = (this.save.inventory.fishBySpecies[sp] ?? 0) + 1;
+    this.syncFishTotals();
+    this.pondRig?.setPondFish(this.save.pondFish);
+    this.audio.playCoin();
+    this.showBanner(`Harvested a grown ${FISH_DEFS[sp].name}!`, 'gold', 2.5);
+    this.persistSave();
+    this.emitHud();
+  }
+
+  public castFishingLine(): void {
+    if (this.mode !== 'sail' || this.fishingState !== 'idle') return;
+    this.fishingState = 'casting';
+    this.fishingTimer = 2.8 + Math.random() * 2.8;
+    this.audio.playSplash();
+    this.showBanner('Fishing line cast... wait for a bite!', 'neutral', 2.4);
+    this.emitHud();
+  }
+
+  public reelFishingLine(): void {
+    if (this.fishingState !== 'bite') return;
+    this.fishingState = 'idle';
+    if (getCargoUsed(this.save.inventory) + CARGO_WEIGHTS.fish > getMaxCargo(this.save)) {
+      this.showBanner('Cargo full! Sell goods or store fish in your house', 'danger', 2.4);
+      this.emitHud();
+      return;
+    }
+    const r = Math.random();
+    const sp: FishSpecies = r < 0.42 ? 'trout' : r < 0.72 ? 'salmon' : r < 0.9 ? 'char' : 'pike';
+    this.save.inventory.fishBySpecies[sp] = (this.save.inventory.fishBySpecies[sp] ?? 0) + 1;
+    this.syncFishTotals();
+    if (Math.random() < 0.25) {
+      const bonus = 15 + Math.floor(Math.random() * 25);
+      this.save.gold += bonus;
+      this.showBanner(`Caught a ${FISH_DEFS[sp].name} + ${bonus}g salvage!`, 'gold', 2.8);
+    } else {
+      this.showBanner(`Caught a fresh ${FISH_DEFS[sp].name}!`, 'gold', 2.4);
+    }
+    this.audio.playCoin();
+    this.persistSave();
+    this.emitHud();
+  }
+
+  public talkToNpc(npcId: NpcId): void {
+    this.talkingNpcId = npcId;
+    this.audio.unlock();
+    this.emitHud();
+  }
+
+  public closeNpcDialog(): void {
+    this.talkingNpcId = null;
+    this.emitHud();
+  }
+
+  public fulfillNpcRequest(): boolean {
+    const req = this.save.activeRequest;
+    if (!req) return false;
+    let ready = false;
+    if (req.kind === 'hides') ready = this.save.inventory.hides >= req.target;
+    else if (req.kind === 'fish') ready = (this.save.inventory.fish ?? 0) >= req.target;
+    else if (req.kind === 'crops') ready = this.save.inventory.crops >= req.target;
+    else if (req.kind === 'ore') ready = (this.save.inventory.ore ?? 0) >= req.target;
+    else if (req.kind === 'wolves' || req.kind === 'craft') ready = req.progress >= req.target;
+    if (!ready) {
+      this.showBanner('You have not finished this request yet', 'neutral', 2.2);
+      return false;
+    }
+    if (req.kind === 'hides') this.save.inventory.hides -= req.target;
+    else if (req.kind === 'fish') this.save.inventory.fish -= req.target;
+    else if (req.kind === 'crops') this.save.inventory.crops -= req.target;
+    else if (req.kind === 'ore') this.save.inventory.ore -= req.target;
+
+    this.save.gold += req.rewardGold;
+    this.save.renown += req.rewardRenown;
+    this.save.activeRequest = null;
+    this.save.nextRequestCooldown = 120 + Math.random() * 90;
+    this.audio.playVictoryFanfare();
+    this.showBanner(`Request completed! +${req.rewardGold}g · +${req.rewardRenown} Renown`, 'gold', 3.4);
+    this.talkingNpcId = null;
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public enterHouse(): void {
+    if (this.insideHouse) return;
+    this.savedOutsidePos.copy(this.playerPos);
+    this.savedOutsideYaw = this.playerYaw;
+    this.insideHouse = true;
+    this.mounted = false;
+    this.cameraMode = 'first';
+    this.playerPos.set(0, this.houseOriginY, 3.0);
+    this.playerYaw = Math.PI; // face into room toward hearth & chest!
+    this.fpvPitch = -0.05;
+    this.audio.playHit(false);
+    this.rebuildHouseFurniture();
+    this.emitHud();
+  }
+
+  public exitHouse(): void {
+    if (!this.insideHouse) return;
+    this.insideHouse = false;
+    this.placingFurniture = null;
+    this.ghostGroup.visible = false;
+    this.playerPos.copy(this.savedOutsidePos);
+    this.playerYaw = this.savedOutsideYaw;
+    this.fpvPitch = 0;
+    this.audio.playHit(false);
+    this.emitHud();
+  }
+
+  public sleepInBed(): void {
+    this.playerHp = this.playerMaxHp;
+    this.playerStamina = this.playerMaxStamina;
+    this.save.timeOfDay = 0.27; // crisp sunrise (06:30)
+    this.advanceInGameDay();
+    this.audio.playVictoryFanfare();
+    this.showBanner('Rested until morning — Full HP, Stamina & new day!', 'gold', 3.0);
+    this.persistSave();
+    this.emitHud();
+  }
+
+  public cookAtHearth(): void {
+    if ((this.save.inventory.fish ?? 0) > 0) {
+      this.save.inventory.fish--;
+      this.playerHp = this.playerMaxHp;
+      this.playerStamina = this.playerMaxStamina;
+      this.audio.playSplash();
+      this.showBanner('Cooked hearty fish stew — Full HP!', 'gold', 2.4);
+    } else if (this.save.inventory.meat > 0) {
+      this.save.inventory.meat--;
+      this.playerHp = this.playerMaxHp;
+      this.playerStamina = this.playerMaxStamina;
+      this.audio.playSplash();
+      this.showBanner('Roasted fresh meat over the hearth — Full HP!', 'gold', 2.4);
+    } else {
+      this.showBanner('Catch fish or hunt meat to cook here', 'neutral', 2.2);
+      return;
+    }
+    this.persistSave();
+    this.emitHud();
+  }
+
+  public depositGoldToVault(amount: number): void {
+    const move = Math.min(amount, this.save.gold);
+    if (move <= 0) return;
+    this.save.gold -= move;
+    this.save.houseGoldVault = (this.save.houseGoldVault ?? 0) + move;
+    this.audio.playCoin();
+    this.persistSave();
+    this.emitHud();
+  }
+
+  public withdrawGoldFromVault(amount: number): void {
+    const move = Math.min(amount, this.save.houseGoldVault ?? 0);
+    if (move <= 0) return;
+    this.save.houseGoldVault -= move;
+    this.save.gold += move;
+    this.audio.playCoin();
+    this.persistSave();
+    this.emitHud();
+  }
+
+  public buyHouseFurniture(type: HouseFurnitureType): boolean {
+    const def = HOUSE_FURNITURE_DEFS[type];
+    if (this.save.gold < def.cost) {
+      this.showBanner(`Need ${def.cost.toLocaleString()}g for ${def.name}`, 'danger', 2.4);
+      return false;
+    }
+    this.save.gold -= def.cost;
+    this.save.ownedHouseFurniture.push(type);
+    this.audio.playCoin();
+    this.showBanner(`Bought ${def.name}! Enter your house to place it`, 'gold', 2.8);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public startPlacingFurniture(type: HouseFurnitureType): void {
+    if (!this.insideHouse) this.enterHouse();
+    if (!this.save.ownedHouseFurniture.includes(type)) return;
+    this.placingFurniture = type;
+    this.ghostRotY = 0;
+    this.phase = 'playing';
+    while (this.ghostGroup.children.length > 0) this.ghostGroup.remove(this.ghostGroup.children[0]);
+    const mesh = buildHouseFurnitureMesh(this.textures, type);
+    mesh.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const m = obj as THREE.Mesh;
+        m.material = new THREE.MeshBasicMaterial({ color: 0x5ce08a, transparent: true, opacity: 0.45, wireframe: false });
+      }
+    });
+    this.ghostGroup.add(mesh);
+    this.ghostGroup.visible = true;
+    this.emitHud();
+  }
+
+  public rotatePlacingFurniture(): void {
+    this.ghostRotY = (this.ghostRotY + Math.PI / 2) % (Math.PI * 2);
+  }
+
+  public cancelPlacingFurniture(): void {
+    this.placingFurniture = null;
+    this.ghostGroup.visible = false;
+    this.emitHud();
+  }
+
+  public confirmPlaceFurniture(): boolean {
+    if (!this.placingFurniture || !this.insideHouse || !this.ghostValid) return false;
+    const type = this.placingFurniture;
+    const idx = this.save.ownedHouseFurniture.indexOf(type);
+    if (idx === -1) return false;
+    this.save.ownedHouseFurniture.splice(idx, 1);
+    this.save.houseItems.push({
+      id: `item_${Date.now()}_${Math.floor(Math.random() * 999)}`,
+      type,
+      x: this.ghostPos.x,
+      z: this.ghostPos.z,
+      rotY: this.ghostRotY,
+    });
+    this.placingFurniture = null;
+    this.ghostGroup.visible = false;
+    this.rebuildHouseFurniture();
+    this.audio.playHit(false);
+    this.showBanner(`Placed ${HOUSE_FURNITURE_DEFS[type].name}!`, 'gold', 2.2);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public pickupHouseFurniture(id: string): void {
+    const idx = this.save.houseItems.findIndex((i) => i.id === id);
+    if (idx === -1) return;
+    const item = this.save.houseItems[idx];
+    if (item.type === 'chest' && this.save.houseItems.filter((i) => i.type === 'chest').length <= 1) {
+      this.showBanner('You must keep at least 1 starter chest inside your house', 'neutral', 2.4);
+      return;
+    }
+    this.save.houseItems.splice(idx, 1);
+    this.save.ownedHouseFurniture.push(item.type);
+    this.rebuildHouseFurniture();
+    this.audio.playHit(false);
+    this.showBanner(`Picked up ${HOUSE_FURNITURE_DEFS[item.type].name}`, 'neutral', 2.0);
+    this.persistSave();
+    this.emitHud();
+  }
+
+  private rebuildHouseFurniture(): void {
+    if (!this.houseInterior) return;
+    while (this.houseInterior.furnitureGroup.children.length > 0) {
+      this.houseInterior.furnitureGroup.remove(this.houseInterior.furnitureGroup.children[0]);
+    }
+    this.houseInteractables = [this.houseInterior.exitDoorHit];
+    for (const item of this.save.houseItems ?? []) {
+      const def = HOUSE_FURNITURE_DEFS[item.type];
+      const mesh = buildHouseFurnitureMesh(this.textures, item.type);
+      mesh.position.set(item.x, 0, item.z);
+      mesh.rotation.y = item.rotY;
+      this.houseInterior.furnitureGroup.add(mesh);
+
+      const hit = new THREE.Mesh(
+        new THREE.BoxGeometry(item.type === 'rug' ? 2.6 : 1.7, item.type === 'shield_wall' ? 1.8 : 1.5, item.type === 'rug' ? 1.8 : 1.5),
+        new THREE.MeshBasicMaterial({ visible: false }),
+      );
+      hit.position.set(item.x, item.type === 'shield_wall' ? 1.9 : 0.85, item.z);
+      if (item.type === 'chest') {
+        hit.userData.interact = { key: 'Tap', label: 'Open Storage Chest', shortLabel: 'Chest', action: 'stash', targetId: item.id, maxDist: 5.5 };
+      } else if (item.type === 'bed') {
+        hit.userData.interact = { key: 'Tap', label: 'Sleep Until Morning', shortLabel: 'Sleep', action: 'sleep_bed', targetId: item.id, maxDist: 5.5 };
+      } else if (item.type === 'hearth_pot') {
+        hit.userData.interact = { key: 'Tap', label: 'Cook Stew (Full HP)', shortLabel: 'Cook', action: 'cook_hearth', targetId: item.id, maxDist: 5.5 };
+      } else if (item.type === 'weapon_rack') {
+        hit.userData.interact = { key: 'Tap', label: 'Weapon Rack & Build', shortLabel: 'Weapons', action: 'house_rack', targetId: item.id, maxDist: 5.5 };
+      } else {
+        hit.userData.interact = { key: 'Tap', label: `Move ${def.name}`, shortLabel: 'Pick Up', action: 'pickup_furniture', targetId: item.id, maxDist: 5.5 };
+      }
+      this.houseInterior.furnitureGroup.add(hit);
+      this.houseInteractables.push(hit);
+    }
+  }
+
+  public closeVillage(): void {
+    this.phase = 'playing';
+    this.emitHud();
+  }
+
+  public performAttack(): void {
+    this.audio.unlock();
+    if (this.phase !== 'playing') return;
+    if (this.mode === 'sail') this.fireShipArrow();
+    else this.playerAttack();
+  }
+
+  private syncSeedTotals(): void {
+    const sbc = this.save.inventory.seedsByCrop;
+    this.save.inventory.seeds = CROP_TYPES_LIST.reduce((sum, ct) => sum + (sbc[ct] ?? 0), 0);
+  }
+
+  private syncCropTotals(): void {
+    const cbt = this.save.inventory.cropsByType;
+    this.save.inventory.crops = CROP_TYPES_LIST.reduce((sum, ct) => sum + (cbt[ct] ?? 0), 0);
+  }
+
+  public selectSeed(crop: CropType): void {
+    this.save.selectedSeed = crop;
+    this.persistSave();
+    this.emitHud();
+  }
+
+  public buySeeds(count = 3): boolean {
+    return this.buyCropSeeds('wheat', count);
+  }
+
+  public buyCropSeeds(crop: CropType, count = 3): boolean {
+    const def = CROP_DEFS[crop];
+    const cost = count * def.seedCost;
+    if (this.save.gold < cost) return false;
+    this.save.gold -= cost;
+    this.save.inventory.seedsByCrop[crop] = (this.save.inventory.seedsByCrop[crop] ?? 0) + count;
+    this.save.selectedSeed = crop;
+    this.syncSeedTotals();
+    this.audio.playCoin();
+    this.showBanner(`Bought ${count} ${def.seedName}`, 'gold', 2.0);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  private createConsignment(store: 'market' | 'butcher', label: string, fullValue: number): void {
+    const days = 5 + Math.floor(Math.random() * 10); // 5..14 in-game days
+    this.save.consignments.push({
+      id: `cons_${Date.now()}_${Math.floor(Math.random() * 999)}`,
+      store,
+      label,
+      fullValue,
+      daysLeft: days,
+      totalDays: days,
+      createdDay: this.save.totalDaysPassed ?? 1,
+    });
+    this.showBanner(`Consigned ${label} for ${fullValue}g — pays out in ${days} days`, 'gold', 3.4);
+  }
+
+  public sellAllGoods(consign = false): number {
+    const inv = this.save.inventory;
+    let cropVal = 0;
+    const parts: string[] = [];
+    for (const ct of CROP_TYPES_LIST) {
+      const q = inv.cropsByType?.[ct] ?? 0;
+      if (q > 0) {
+        cropVal += q * CROP_DEFS[ct].sellPrice;
+        parts.push(`${q} ${CROP_DEFS[ct].name}`);
+      }
+    }
+    const eggsVal = (inv.eggs ?? 0) * MARKET_PRICES.eggSell;
+    if ((inv.eggs ?? 0) > 0) parts.push(`${inv.eggs} Eggs`);
+    const plunderVal = inv.plunder * MARKET_PRICES.plunderSell;
+    if (inv.plunder > 0) parts.push(`Plunder`);
+    const fullVal = cropVal + eggsVal + plunderVal;
+    if (fullVal <= 0) return 0;
+
+    for (const ct of CROP_TYPES_LIST) inv.cropsByType[ct] = 0;
+    inv.crops = 0;
+    inv.eggs = 0;
+    inv.plunder = 0;
+
+    if (consign) {
+      this.createConsignment('market', parts.join(', '), fullVal);
+    } else {
+      const instant = Math.max(1, Math.round(fullVal * 0.8));
+      this.save.gold += instant;
+      this.showBanner(`Instant sale (-20%): +${instant}g (full value ${fullVal}g)`, 'gold', 2.8);
+    }
+    this.audio.playCoin();
+    this.persistSave();
+    this.emitHud();
+    return consign ? fullVal : Math.round(fullVal * 0.8);
+  }
+
+  public sellButcherGoodsMode(consign = false): number {
+    const meat = this.save.inventory.meat;
+    const hides = this.save.inventory.hides;
+    const fullVal = meat * MARKET_PRICES.meatSell + hides * MARKET_PRICES.hideSell;
+    if (fullVal <= 0) return 0;
+    const label = [meat > 0 ? `${meat} Meat` : '', hides > 0 ? `${hides} Hides` : ''].filter(Boolean).join(', ');
+    this.save.inventory.meat = 0;
+    this.save.inventory.hides = 0;
+    if (consign) {
+      this.createConsignment('butcher', label, fullVal);
+    } else {
+      const instant = Math.max(1, Math.round(fullVal * 0.8));
+      this.save.gold += instant;
+      this.showBanner(`Instant butcher sale (-20%): +${instant}g`, 'gold', 2.6);
+    }
+    this.audio.playCoin();
+    this.persistSave();
+    this.emitHud();
+    return fullVal;
+  }
+
+  public buyButcherItem(kind: 'meat' | 'hide'): boolean {
+    const cost = kind === 'meat' ? MARKET_PRICES.meatBuy : MARKET_PRICES.hideBuy;
+    const wt = kind === 'meat' ? CARGO_WEIGHTS.meat : CARGO_WEIGHTS.hides;
+    if (this.save.gold < cost) return false;
+    if (getCargoUsed(this.save.inventory) + wt > getMaxCargo(this.save)) {
+      this.showBanner('Bag/Wagon full! Store goods or upgrade your wagon', 'danger', 2.2);
+      return false;
+    }
+    this.save.gold -= cost;
+    if (kind === 'meat') this.save.inventory.meat++;
+    else this.save.inventory.hides++;
+    this.audio.playCoin();
+    this.showBanner(`Bought 1 ${kind === 'meat' ? 'Raw Meat Cut' : 'Animal Hide'}`, 'gold', 2.0);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public sellLivestockMode(id: string, consign = false): boolean {
+    const idx = this.save.livestock.findIndex((a) => a.id === id);
+    if (idx === -1) return false;
+    const isBrought =
+      this.save.leadingAnimalId === id || (this.save.wagonAnimalIds ?? []).includes(id);
+    if (!isBrought) {
+      this.showBanner('Load this animal into your wagon or lead it to Bjorn first!', 'danger', 2.8);
+      return false;
+    }
+    const item = this.save.livestock[idx];
+    const def = LIVESTOCK_DEFS[item.species];
+    const fullVal = item.stage === 'adult' ? def.sellAdult : def.sellBaby;
+    const label = `${item.stage === 'adult' ? def.name : def.babyName}`;
+    this.save.livestock.splice(idx, 1);
+    this.save.wagonAnimalIds = (this.save.wagonAnimalIds ?? []).filter((aid) => aid !== id);
+    if (this.save.leadingAnimalId === id) this.save.leadingAnimalId = null;
+    if (consign) {
+      this.createConsignment('butcher', label, fullVal);
+    } else {
+      const instant = Math.max(1, Math.round(fullVal * 0.8));
+      this.save.gold += instant;
+      this.showBanner(`Sold ${label} instant (-20%): +${instant}g`, 'gold', 2.4);
+    }
+    this.syncLivestockMeshes();
+    this.audio.playCoin();
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  // ---- HORSE, WAGON & PHYSICAL ANIMAL HAULING ----
+  public buyWagon(tier: 1 | 2): boolean {
+    if (!this.save.hasHorse) {
+      this.showBanner('Buy a Horse first to pull a wagon!', 'danger', 2.4);
+      return false;
+    }
+    const def = WAGON_TIERS[tier];
+    if (this.save.wagonTier >= tier || this.save.gold < def.cost) return false;
+    this.save.gold -= def.cost;
+    this.save.wagonTier = tier;
+    this.wagonRig?.setState(tier, 0, this.save.wagonAnimalIds.length);
+    this.audio.playVictoryFanfare();
+    this.showBanner(`Purchased ${def.name}! +${def.cargoBonus} hauling & ${def.animalSlots} animal slots`, 'gold', 3.4);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public toggleLeadAnimal(id: string): void {
+    if (this.save.leadingAnimalId === id) {
+      this.save.leadingAnimalId = null;
+      this.showBanner('Returned animal to the pen', 'neutral', 2.0);
+    } else {
+      this.save.wagonAnimalIds = this.save.wagonAnimalIds.filter((aid) => aid !== id);
+      this.save.leadingAnimalId = id;
+      const a = this.save.livestock.find((l) => l.id === id);
+      this.showBanner(`Leading ${a ? LIVESTOCK_DEFS[a.species].name : 'animal'} — walk to Bjorn's Butcher`, 'gold', 2.8);
+    }
+    this.persistSave();
+    this.emitHud();
+  }
+
+  public toggleWagonAnimal(id: string): void {
+    const cap = WAGON_TIERS[this.save.wagonTier ?? 0]?.animalSlots ?? 0;
+    if (cap <= 0) {
+      this.showBanner('Buy a wagon from Gunnar at the Stable first!', 'danger', 2.4);
+      return;
+    }
+    if (this.save.wagonAnimalIds.includes(id)) {
+      this.save.wagonAnimalIds = this.save.wagonAnimalIds.filter((aid) => aid !== id);
+      this.showBanner('Unloaded animal from wagon', 'neutral', 1.8);
+    } else {
+      if (this.save.wagonAnimalIds.length >= cap) {
+        this.showBanner(`Wagon full (${cap}/${cap} animals)`, 'danger', 2.2);
+        return;
+      }
+      if (this.save.leadingAnimalId === id) this.save.leadingAnimalId = null;
+      this.save.wagonAnimalIds.push(id);
+      this.showBanner(`Loaded animal into wagon (${this.save.wagonAnimalIds.length}/${cap})`, 'gold', 2.2);
+    }
+    this.persistSave();
+    this.emitHud();
+  }
+
+  // ---- CHICKEN COOP (CHICKENS, TURKEYS & EGGS) ----
+  public buildChickenCoopAction(): boolean {
+    if (this.save.coopBuilt) return false;
+    if (this.save.gold < COOP_BUILD_COST) {
+      this.showBanner(`Need ${COOP_BUILD_COST}g to build the Chicken Coop`, 'danger', 2.4);
+      return false;
+    }
+    this.save.gold -= COOP_BUILD_COST;
+    this.save.coopBuilt = true;
+    this.coopRig?.setBuilt(true);
+    this.audio.playVictoryFanfare();
+    this.showBanner('Chicken Coop built! Buy chickens or turkeys to collect eggs', 'gold', 3.0);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public fillCoopWater(): void {
+    if (!this.save.coopBuilt) return;
+    if (this.save.inventory.waterCharges <= 0) {
+      this.showBanner('Bucket empty! Refill at the stone Well', 'danger', 2.2);
+      return;
+    }
+    this.save.inventory.waterCharges--;
+    this.save.coopWater = Math.min(100, this.save.coopWater + 50);
+    this.coopRig?.setState(this.save.coopWater, this.save.coopFeed, this.save.coopEggs);
+    this.audio.playSplash();
+    this.showBanner(`Coop water filled (${Math.round(this.save.coopWater)}%)`, 'neutral', 1.8);
+    this.persistSave();
+    this.emitHud();
+  }
+
+  public fillCoopFeed(): void {
+    if (!this.save.coopBuilt) return;
+    if ((this.save.inventory.feed ?? 0) <= 0) {
+      this.showBanner('Need Animal Feed from Astrid’s Market', 'danger', 2.2);
+      return;
+    }
+    this.save.inventory.feed--;
+    this.save.coopFeed = Math.min(100, this.save.coopFeed + 50);
+    this.coopRig?.setState(this.save.coopWater, this.save.coopFeed, this.save.coopEggs);
+    this.audio.playHit(false);
+    this.showBanner(`Coop feed filled (${Math.round(this.save.coopFeed)}%)`, 'neutral', 1.8);
+    this.persistSave();
+    this.emitHud();
+  }
+
+  public collectCoopEggs(): void {
+    if (this.save.coopEggs <= 0) {
+      this.showBanner('No eggs in the nesting boxes yet', 'neutral', 2.0);
+      return;
+    }
+    const freeWt = getMaxCargo(this.save) - getCargoUsed(this.save.inventory);
+    const take = Math.min(this.save.coopEggs, Math.max(0, freeWt));
+    if (take <= 0) {
+      this.showBanner('Bag/Wagon full! Store goods or visit market', 'danger', 2.2);
+      return;
+    }
+    this.save.coopEggs -= take;
+    this.save.inventory.eggs = (this.save.inventory.eggs ?? 0) + take;
+    this.coopRig?.setState(this.save.coopWater, this.save.coopFeed, this.save.coopEggs);
+    this.audio.playCoin();
+    this.showBanner(`Collected ${take} fresh Egg${take > 1 ? 's' : ''}!`, 'gold', 2.2);
+    this.persistSave();
+    this.emitHud();
+  }
+
+  public buyCoopBird(species: BirdSpecies, sex: AnimalSex): boolean {
+    const def = BIRD_DEFS[species];
+    if (!this.save.coopBuilt) {
+      this.showBanner('Build the Chicken Coop first!', 'danger', 2.4);
+      return false;
+    }
+    if (this.save.coopBirds.length >= MAX_COOP_BIRDS) {
+      this.showBanner(`Coop is full (${MAX_COOP_BIRDS}/${MAX_COOP_BIRDS})`, 'danger', 2.2);
+      return false;
+    }
+    if (this.save.gold < def.buyCost) return false;
+    this.save.gold -= def.buyCost;
+    this.save.coopBirds.push({
+      id: `${species}_${Date.now()}_${Math.floor(Math.random() * 999)}`,
+      species,
+      sex,
+      stage: 'baby',
+      ageProgress: 0,
+      eggTimer: def.eggSeconds,
+    });
+    this.syncBirdMeshes();
+    this.audio.playCoin();
+    this.showBanner(`Bought a ${sex} ${def.babyName} for your coop!`, 'gold', 2.2);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public sellCoopBird(id: string): boolean {
+    const idx = this.save.coopBirds.findIndex((b) => b.id === id);
+    if (idx === -1) return false;
+    const bird = this.save.coopBirds[idx];
+    const def = BIRD_DEFS[bird.species];
+    const payout = Math.round((bird.stage === 'adult' ? def.sellAdult : def.sellBaby) * 0.8);
+    this.save.coopBirds.splice(idx, 1);
+    this.save.gold += payout;
+    this.syncBirdMeshes();
+    this.audio.playCoin();
+    this.showBanner(`Sold ${def.name} for ${payout}g`, 'gold', 2.0);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  private syncBirdMeshes(): void {
+    const skagen = this.islands[0]?.def;
+    if (!skagen) return;
+    const valid = new Set(this.save.coopBirds.map((b) => b.id));
+    for (let i = this.birdEntities.length - 1; i >= 0; i--) {
+      if (!valid.has(this.birdEntities[i].id)) {
+        this.scene.remove(this.birdEntities[i].mesh);
+        this.birdEntities.splice(i, 1);
+      }
+    }
+    for (const b of this.save.coopBirds) {
+      if (this.birdEntities.some((e) => e.id === b.id)) continue;
+      const mesh = buildBirdMesh(b.species);
+      const bx = this.coopPos.x + (Math.random() - 0.5) * 4.5;
+      const bz = this.coopPos.z + (Math.random() - 0.5) * 3.0;
+      const by = islandHeightAt(skagen, bx, bz);
+      mesh.position.set(bx, by, bz);
+      this.scene.add(mesh);
+      this.birdEntities.push({
+        id: b.id,
+        species: b.species,
+        mesh,
+        pos: new THREE.Vector3(bx, by, bz),
+        yaw: Math.random() * Math.PI * 2,
+        wanderTimer: 1 + Math.random() * 2,
+        wanderAngle: Math.random() * Math.PI * 2,
+      });
+    }
+  }
+
+  // ---- 30,000g OWNABLE TAVERN ----
+  public buyTavern(): boolean {
+    if (this.save.ownsTavern) return false;
+    if (this.save.gold < TAVERN_BUY_COST) {
+      this.showBanner(`Need ${TAVERN_BUY_COST.toLocaleString()}g to buy the Mead Hall Tavern`, 'danger', 2.8);
+      return false;
+    }
+    this.save.gold -= TAVERN_BUY_COST;
+    this.save.ownsTavern = true;
+    this.save.tavernAle = 6;
+    this.save.tavernFood = 6;
+    this.audio.playVictoryFanfare();
+    this.showBanner('You bought the Mead Hall Tavern! Stock Ale & Food to earn steady gold', 'gold', 4.5);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public stockTavern(kind: 'ale' | 'food', qty = 4): boolean {
+    if (!this.save.ownsTavern) return false;
+    const cost = qty * (kind === 'ale' ? TAVERN_PRICES.aleBuy : TAVERN_PRICES.foodBuy);
+    if (this.save.gold < cost) return false;
+    if (kind === 'ale' && this.save.tavernAle >= TAVERN_PRICES.maxStock) return false;
+    if (kind === 'food' && this.save.tavernFood >= TAVERN_PRICES.maxStock) return false;
+    this.save.gold -= cost;
+    if (kind === 'ale') this.save.tavernAle = Math.min(TAVERN_PRICES.maxStock, this.save.tavernAle + qty);
+    else this.save.tavernFood = Math.min(TAVERN_PRICES.maxStock, this.save.tavernFood + qty);
+    this.audio.playCoin();
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public brewTavernAle(): boolean {
+    if (!this.save.ownsTavern) return false;
+    const grain: 'barley' | 'wheat' | null =
+      (this.save.inventory.cropsByType?.barley ?? 0) >= 2
+        ? 'barley'
+        : (this.save.inventory.cropsByType?.wheat ?? 0) >= 2
+          ? 'wheat'
+          : null;
+    if (!grain) {
+      this.showBanner('Need 2 Barley or 2 Wheat to brew Ale', 'danger', 2.2);
+      return false;
+    }
+    this.save.inventory.cropsByType[grain] -= 2;
+    this.syncCropTotals();
+    this.save.tavernAle = Math.min(TAVERN_PRICES.maxStock, this.save.tavernAle + 3);
+    this.audio.playSplash();
+    this.showBanner(`Brewed +3 Ale from 2 ${CROP_DEFS[grain].name}!`, 'gold', 2.4);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public cookTavernFood(): boolean {
+    if (!this.save.ownsTavern) return false;
+    if (this.save.inventory.meat >= 1) {
+      this.save.inventory.meat--;
+    } else if ((this.save.inventory.eggs ?? 0) >= 2) {
+      this.save.inventory.eggs -= 2;
+    } else if ((this.save.inventory.fish ?? 0) >= 1) {
+      this.save.inventory.fish--;
+    } else {
+      this.showBanner('Need 1 Meat, 1 Fish, or 2 Eggs to cook Tavern meals', 'danger', 2.4);
+      return false;
+    }
+    this.save.tavernFood = Math.min(TAVERN_PRICES.maxStock, this.save.tavernFood + 3);
+    this.audio.playSplash();
+    this.showBanner('Cooked +3 hearty Tavern Meals!', 'gold', 2.4);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public collectTavernGold(): void {
+    const amt = Math.floor(this.save.tavernGoldBank ?? 0);
+    if (amt <= 0) return;
+    this.save.tavernGoldBank -= amt;
+    this.save.gold += amt;
+    this.audio.playCoin();
+    this.showBanner(`Collected +${amt.toLocaleString()}g from the Tavern till!`, 'gold', 2.8);
+    this.persistSave();
+    this.emitHud();
+  }
+
+  private advanceInGameDay(): void {
+    this.save.totalDaysPassed = (this.save.totalDaysPassed ?? 1) + 1;
+    this.save.dayProgress = (this.save.dayProgress + 1 / 48) % 1;
+    // Process 5-14 day consignment ledger payouts!
+    let paidOutTotal = 0;
+    const paidLabels: string[] = [];
+    for (let i = this.save.consignments.length - 1; i >= 0; i--) {
+      const c = this.save.consignments[i];
+      c.daysLeft--;
+      if (c.daysLeft <= 0) {
+        this.save.gold += c.fullValue;
+        paidOutTotal += c.fullValue;
+        paidLabels.push(c.label);
+        this.save.consignments.splice(i, 1);
+      }
+    }
+    if (paidOutTotal > 0) {
+      this.audio.playVictoryFanfare();
+      this.showBanner(`Consignment sold! +${paidOutTotal.toLocaleString()}g (${paidLabels.join(', ')})`, 'gold', 4.5);
+    }
+  }
+
+  public buyWeapon(w: WeaponId): boolean {
+    const def = WEAPONS[w];
+    if (this.save.unlockedWeapons.includes(w) || this.save.gold < def.unlockCost) return false;
+    this.save.gold -= def.unlockCost;
+    this.save.unlockedWeapons.push(w);
+    this.selectWeapon(w);
+    this.rebuildPlayerRig();
+    this.audio.playCoin();
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public upgradeWeapons(): boolean {
+    if (this.save.weaponLevel >= 4) return false;
+    const cost = this.save.weaponLevel * 140;
+    if (this.save.gold < cost) return false;
+    this.save.gold -= cost;
+    this.save.weaponLevel++;
+    this.audio.playVictoryFanfare();
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  // ---- BLACKSMITH COMPOUND, MINING, CRAFTING & OWNERSHIP ----
+  private mineOreNode(nodeId: string): void {
+    const node = this.oreNodes.find((n) => n.id === nodeId);
+    if (!node || node.respawnTimer > 0) return;
+    if (getCargoUsed(this.save.inventory) + CARGO_WEIGHTS.ore > getMaxCargo(this.save)) {
+      this.showBanner('Bag full! Store ore at your Safe House or sell goods', 'danger', 2.4);
+      return;
+    }
+    const maxFit = Math.floor((getMaxCargo(this.save) - getCargoUsed(this.save.inventory)) / CARGO_WEIGHTS.ore);
+    const gained = Math.min(2, Math.max(1, maxFit));
+    this.save.inventory.ore = (this.save.inventory.ore ?? 0) + gained;
+    node.respawnTimer = 60;
+    node.mesh.scale.setScalar(0.55);
+    this.audio.playMineRock();
+    this.spawnParticles(node.pos.clone().add(new THREE.Vector3(0, 1.0, 0)), 0xb7c6d9, 10, 5.5, 0.7);
+    this.showBanner(`Mined +${gained} Iron Ore`, 'gold', 2.0);
+    this.persistSave();
+    this.emitHud();
+  }
+
+  private chopWoodNode(nodeId: string): void {
+    const node = this.woodNodes.find((n) => n.id === nodeId);
+    if (!node || node.respawnTimer > 0) return;
+    if (getCargoUsed(this.save.inventory) + CARGO_WEIGHTS.wood > getMaxCargo(this.save)) {
+      this.showBanner('Bag full! Store wood or sell goods', 'danger', 2.4);
+      return;
+    }
+    const maxFit = Math.floor((getMaxCargo(this.save) - getCargoUsed(this.save.inventory)) / CARGO_WEIGHTS.wood);
+    const gained = Math.min(3, Math.max(1, maxFit));
+    this.save.inventory.wood = (this.save.inventory.wood ?? 0) + gained;
+    node.respawnTimer = 40;
+    node.mesh.scale.setScalar(0.6);
+    this.audio.playHit(false);
+    this.spawnParticles(node.pos.clone().add(new THREE.Vector3(0, 0.8, 0)), 0xa87c49, 8, 4.5, 0.6);
+    this.showBanner(`Gathered +${gained} Timber Wood`, 'gold', 2.0);
+    this.persistSave();
+    this.emitHud();
+  }
+
+  public sellWeapon(w: WeaponId): boolean {
+    if (w === 'unarmed' || !this.save.unlockedWeapons.includes(w)) return false;
+    const def = WEAPONS[w];
+    this.save.unlockedWeapons = this.save.unlockedWeapons.filter((x) => x !== w);
+    this.save.gold += def.sellValue;
+    if (this.weapon === w) {
+      this.save.equippedCraftedId = null;
+      this.selectWeapon('unarmed');
+      this.rebuildPlayerRig();
+    }
+    this.audio.playCoin();
+    this.showBanner(`Sold ${def.name} for +${def.sellValue}g`, 'gold', 2.2);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public buyArmor(a: ArmorId): boolean {
+    if (a === 'none') return false;
+    const def = ARMOR_DEFS[a];
+    if (this.save.ownedArmors.includes(a)) {
+      this.save.armor = a;
+      this.audio.playHit(false);
+      this.persistSave();
+      this.emitHud();
+      return true;
+    }
+    if (this.save.gold < def.cost) return false;
+    this.save.gold -= def.cost;
+    this.save.ownedArmors.push(a);
+    this.save.armor = a;
+    this.audio.playCoin();
+    this.showBanner(`Equipped ${def.name} (-${Math.round(def.defensePct * 100)}% dmg)`, 'gold', 2.6);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public sellArmor(a: ArmorId): boolean {
+    if (a === 'none' || !this.save.ownedArmors.includes(a)) return false;
+    const def = ARMOR_DEFS[a];
+    this.save.ownedArmors = this.save.ownedArmors.filter((x) => x !== a);
+    this.save.gold += def.sellValue;
+    if (this.save.armor === a) {
+      this.save.armor = this.save.ownedArmors[this.save.ownedArmors.length - 1] ?? 'none';
+    }
+    this.audio.playCoin();
+    this.showBanner(`Sold ${def.name} for +${def.sellValue}g`, 'gold', 2.2);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public buyMaterial(kind: 'ore' | 'wood', qty = 1): boolean {
+    const price = (kind === 'ore' ? MARKET_PRICES.oreBuy : MARKET_PRICES.woodBuy) * qty;
+    const wt = CARGO_WEIGHTS[kind] * qty;
+    if (this.save.gold < price) return false;
+    if (getCargoUsed(this.save.inventory) + wt > getMaxCargo(this.save)) {
+      this.showBanner('Bag full! Free space before buying materials', 'danger', 2.4);
+      return false;
+    }
+    this.save.gold -= price;
+    this.save.inventory[kind] = (this.save.inventory[kind] ?? 0) + qty;
+    this.audio.playCoin();
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public sellMaterial(kind: 'ore' | 'wood', qty = 1): boolean {
+    const have = this.save.inventory[kind] ?? 0;
+    if (have < qty) return false;
+    const earnings = (kind === 'ore' ? MARKET_PRICES.oreSell : MARKET_PRICES.woodSell) * qty;
+    this.save.inventory[kind] = have - qty;
+    this.save.gold += earnings;
+    this.audio.playCoin();
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public addSmithXp(amount: number): void {
+    if (this.save.smithLevel >= 5) return;
+    this.save.smithXp += amount;
+    while (this.save.smithLevel < 5 && this.save.smithXp >= SMITH_XP_PER_LEVEL) {
+      this.save.smithXp -= SMITH_XP_PER_LEVEL;
+      this.save.smithLevel++;
+      this.audio.playVictoryFanfare();
+      this.showBanner(`Blacksmith Skill reached Level ${this.save.smithLevel}!`, 'gold', 3.4);
+    }
+    if (this.save.smithLevel >= 5) this.save.smithXp = SMITH_XP_PER_LEVEL;
+  }
+
+  public trainBlacksmith(): boolean {
+    if (this.save.smithLevel >= 5) return false;
+    const cost = SMITH_TRAIN_COSTS[this.save.smithLevel] ?? 360;
+    if (this.save.gold < cost) {
+      this.showBanner(`Need ${cost}g to train with the Master Smith`, 'danger', 2.4);
+      return false;
+    }
+    this.save.gold -= cost;
+    this.addSmithXp(SMITH_XP_PER_LEVEL);
+    this.audio.playAnvilHit(true);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public rentForge(): boolean {
+    if (this.save.ownsBlacksmith) return true;
+    if (this.save.gold < FORGE_RENTAL_COST) {
+      this.showBanner(`Need ${FORGE_RENTAL_COST}g to rent the forge for 1 day`, 'danger', 2.4);
+      return false;
+    }
+    this.save.gold -= FORGE_RENTAL_COST;
+    this.save.forgeRentalTimeLeft = FORGE_RENTAL_DURATION_SEC;
+    this.save.forgeCraftsLeft = FORGE_CRAFTS_PER_RENTAL;
+    this.audio.playBellows();
+    this.showBanner('Forge rented! Craft up to 3 weapons before time runs out', 'gold', 3.0);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public buyBlacksmithCompound(): boolean {
+    if (this.save.ownsBlacksmith) return false;
+    if (this.save.gold < BLACKSMITH_OWN_COST) {
+      this.showBanner(`Need ${BLACKSMITH_OWN_COST.toLocaleString()}g to buy the Blacksmith Compound`, 'danger', 2.8);
+      return false;
+    }
+    this.save.gold -= BLACKSMITH_OWN_COST;
+    this.save.ownsBlacksmith = true;
+    this.save.forgeRentalTimeLeft = 0;
+    this.save.forgeCraftsLeft = 99;
+    this.smithRig?.setOwned(true);
+    this.audio.playVictoryFanfare();
+    this.spawnParticles(this.smithPos.clone().add(new THREE.Vector3(0, 3.0, 0)), 0xf2c14e, 24, 8, 1.0);
+    this.showBanner('You now own the Skagen Blacksmith Compound!', 'gold', 4.2);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public collectSmithIncome(): number {
+    const amt = Math.floor(this.save.smithIncomeBank);
+    if (amt <= 0) return 0;
+    this.save.gold += amt;
+    this.save.smithIncomeBank -= amt;
+    this.audio.playCoin();
+    this.showBanner(`Collected +${amt}g smithy repair income`, 'gold', 2.4);
+    this.persistSave();
+    this.emitHud();
+    return amt;
+  }
+
+  public completeForgeCraft(blueprintId: BlueprintId, quality: CraftedQuality): CraftedWeaponItem | null {
+    const bp = FORGE_BLUEPRINTS.find((b) => b.id === blueprintId);
+    if (!bp) return null;
+    if (this.save.smithLevel < bp.minSkill) return null;
+    if (bp.requiresOwnership && !this.save.ownsBlacksmith) return null;
+    if (!this.save.ownsBlacksmith && (this.save.forgeRentalTimeLeft <= 0 || this.save.forgeCraftsLeft <= 0)) {
+      return null;
+    }
+    if (
+      (this.save.inventory.ore ?? 0) < bp.oreCost ||
+      (this.save.inventory.wood ?? 0) < bp.woodCost ||
+      this.save.inventory.hides < bp.hideCost
+    ) {
+      return null;
+    }
+
+    this.save.inventory.ore -= bp.oreCost;
+    this.save.inventory.wood -= bp.woodCost;
+    this.save.inventory.hides -= bp.hideCost;
+    if (!this.save.ownsBlacksmith) {
+      this.save.forgeCraftsLeft = Math.max(0, this.save.forgeCraftsLeft - 1);
+    }
+
+    const qMult = quality === 'Masterwork' ? 1.22 : quality === 'Standard' ? 1.0 : 0.88;
+    const sellMult = quality === 'Masterwork' ? 1.55 : quality === 'Standard' ? 1.0 : 0.72;
+    const ownerBonus = this.save.ownsBlacksmith ? 1.08 : 1.0;
+
+    const crafted: CraftedWeaponItem = {
+      id: `craft_${Date.now()}_${Math.floor(Math.random() * 999)}`,
+      blueprintId: bp.id,
+      name: `${quality} ${bp.name}`,
+      weaponType: bp.weaponType,
+      quality,
+      damage: Math.round(bp.baseDamage * qMult * ownerBonus),
+      sellValue: Math.round(bp.baseSell * sellMult),
+      weight: bp.weight,
+    };
+
+    this.save.craftedWeapons.unshift(crafted);
+    this.addSmithXp(quality === 'Masterwork' ? 50 : quality === 'Standard' ? 35 : 22);
+    if (this.save.activeRequest && this.save.activeRequest.kind === 'craft') {
+      this.save.activeRequest.progress = Math.min(
+        this.save.activeRequest.target,
+        this.save.activeRequest.progress + 1,
+      );
+      if (this.save.activeRequest.progress >= this.save.activeRequest.target) {
+        this.showBanner(`Request ready! Return to ${this.save.activeRequest.npcName}`, 'gold', 3.2);
+      }
+    }
+    this.audio.playVictoryFanfare();
+    this.persistSave();
+    this.emitHud();
+    return crafted;
+  }
+
+  public equipCraftedWeapon(id: string): boolean {
+    const item = this.save.craftedWeapons.find((c) => c.id === id);
+    if (!item) return false;
+    if (!this.save.unlockedWeapons.includes(item.weaponType)) {
+      this.save.unlockedWeapons.push(item.weaponType);
+    }
+    this.save.equippedCraftedId = item.id;
+    this.selectWeapon(item.weaponType);
+    this.rebuildPlayerRig();
+    this.audio.playAnvilHit(false);
+    this.showBanner(`Equipped ${item.name} (${item.damage} DMG)`, 'gold', 2.4);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public giveCraftedToCrew(id: string): boolean {
+    const idx = this.save.craftedWeapons.findIndex((c) => c.id === id);
+    if (idx === -1) return false;
+    if (this.save.crewForgedCount >= MAX_CREW_FORGED_GEAR) {
+      this.showBanner(`Crew already armed with max forged weapons (${MAX_CREW_FORGED_GEAR}/${MAX_CREW_FORGED_GEAR})`, 'neutral', 2.5);
+      return false;
+    }
+    const item = this.save.craftedWeapons[idx];
+    this.save.craftedWeapons.splice(idx, 1);
+    if (this.save.equippedCraftedId === id) this.save.equippedCraftedId = null;
+    this.save.crewForgedCount++;
+    this.audio.playCoin();
+    this.showBanner(`Armed crew with ${item.name}! (+${Math.round(SMITH_CREW_BONUS_PER_WEAPON * 100)}% Crew ATK)`, 'gold', 2.8);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public sellCraftedWeapon(id: string): boolean {
+    const idx = this.save.craftedWeapons.findIndex((c) => c.id === id);
+    if (idx === -1) return false;
+    const item = this.save.craftedWeapons[idx];
+    this.save.craftedWeapons.splice(idx, 1);
+    if (this.save.equippedCraftedId === id) this.save.equippedCraftedId = null;
+    this.save.gold += item.sellValue;
+    this.audio.playCoin();
+    this.showBanner(`Sold ${item.name} for +${item.sellValue}g`, 'gold', 2.4);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public playForgeBellowsSfx(): void {
+    this.audio.unlock();
+    this.audio.playBellows();
+  }
+
+  public playForgeAnvilSfx(perfect: boolean): void {
+    this.audio.unlock();
+    this.audio.playAnvilHit(perfect);
+  }
+
+  public playForgeQuenchSfx(): void {
+    this.audio.unlock();
+    this.audio.playQuenchSizzle();
+  }
+
+  public buyOrUpgradeShip(): boolean {
+    if (!this.save.hasShip) {
+      const skiff = SHIP_TIERS[0];
+      if (this.save.gold < skiff.cost) return false;
+      this.save.gold -= skiff.cost;
+      this.save.hasShip = true;
+      this.save.shipLevel = 1;
+      this.recomputePlayerStats();
+      this.playerShipHp = this.playerShipMaxHp;
+      this.rebuildPlayerRig();
+      this.audio.playVictoryFanfare();
+      this.showBanner(`Bought your first ${skiff.name}! (5 Crew · 100 Cargo)`, 'gold', 4.0);
+      this.persistSave();
+      this.emitHud();
+      return true;
+    }
+    if (this.save.shipLevel >= SHIP_TIERS.length) return false;
+    const nextTier = SHIP_TIERS[this.save.shipLevel];
+    if (this.save.gold < nextTier.cost) return false;
+    this.save.gold -= nextTier.cost;
+    this.save.shipLevel++;
+    this.recomputePlayerStats();
+    this.playerShipHp = this.playerShipMaxHp;
+    this.audio.playVictoryFanfare();
+    this.showBanner(`Upgraded to ${nextTier.name}! (${nextTier.maxCrew} Crew · ${nextTier.maxCargo} Cargo)`, 'gold', 4.0);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public repairShip(): boolean {
+    const missing = Math.ceil(this.playerShipMaxHp - this.playerShipHp);
+    if (missing <= 0) return false;
+    const cost = Math.max(15, Math.round(missing * 0.35));
+    if (this.save.gold < cost) return false;
+    this.save.gold -= cost;
+    this.playerShipHp = this.playerShipMaxHp;
+    this.playerHp = this.playerMaxHp;
+    this.audio.playCoin();
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public buyHorse(): boolean {
+    if (this.save.hasHorse || this.save.gold < 260) return false;
+    this.save.gold -= 260;
+    this.save.hasHorse = true;
+    this.audio.playCoin();
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public hireMerc(type: MercType): boolean {
+    const def = MERC_DEFS[type];
+    const cap = getMaxCrew(this.save);
+    if (!this.save.hasShip || this.getTotalCrew() >= cap || this.save.gold < def.cost) return false;
+    this.save.gold -= def.cost;
+    this.save.crew[type]++;
+    this.recomputePlayerStats();
+    this.audio.playCoin();
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public fortifyIsland(islandId: string): boolean {
+    const s = this.save.islands[islandId];
+    if (!s || s.owner !== 'player' || s.fortLevel >= 2) return false;
+    const cost = s.fortLevel === 0 ? 150 : 280;
+    if (this.save.gold < cost) return false;
+    this.save.gold -= cost;
+    s.fortLevel++;
+    const isl = this.islands.find((i) => i.def.id === islandId);
+    if (isl) {
+      isl.wallsGroup.visible = true;
+      isl.spawnedGarrison = false;
+      this.spawnIslandGarrison(isl);
+    }
+    this.audio.playVictoryFanfare();
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public collectTax(islandId?: string): void {
+    let total = 0;
+    for (const isl of Object.values(this.save.islands)) {
+      if (isl.owner === 'player' && (!islandId || isl.id === islandId)) {
+        total += Math.floor(isl.taxBank);
+        isl.taxBank = 0;
+      }
+    }
+    if (total > 0) {
+      this.save.gold += total;
+      this.audio.playCoin();
+      this.showBanner(`Collected ${total} coins in taxes`, 'gold', 2.6);
+      this.persistSave();
+      this.emitHud();
+    }
+  }
+
+  public payRansom(): void {
+    const cost = Math.min(this.save.gold, this.getRansomCost());
+    this.save.gold = Math.max(0, this.save.gold - cost);
+    this.respawnAtSkagen(1.0);
+    this.showBanner(`Paid ${cost} coins and recovered at Skagen`, 'neutral', 3.4);
+  }
+
+  public breakOutCaptivity(): void {
+    this.respawnAtSkagen(0.6);
+    this.showBanner('Woke up safe at Skagen farmstead', 'neutral', 3.4);
+  }
+
+  public chooseHeir(heir: HeirOption): void {
+    this.save.leaderName = heir.name;
+    this.save.generation++;
+    this.save.age = 16;
+    this.save.ageProgress = 0;
+    this.save.hpBonus += heir.hpBonus;
+    this.save.damageBonus += heir.damageBonus;
+    this.save.speedBonus += heir.speedBonus;
+    this.diedOfOldAge = false;
+    this.recomputePlayerStats();
+    this.respawnAtSkagen(1.0);
+    this.audio.playWarHorn();
+    this.showBanner(`${heir.name} (Age 16) inherits your legacy`, 'gold', 4.2);
+    this.persistSave();
+    this.emitHud();
+  }
+
+  public continueAfterVictory(): void {
+    this.phase = 'playing';
+    this.emitHud();
+  }
+
+  private getRansomCost(): number {
+    return Math.min(this.save.gold, Math.max(20, Math.round(this.save.gold * 0.2)));
+  }
+
+  private respawnAtSkagen(hpFraction: number): void {
+    this.phase = 'playing';
+    this.mounted = false;
+    this.diedOfOldAge = false;
+    this.playerHorseRig.group.visible = false;
+    this.playerHp = Math.round(this.playerMaxHp * hpFraction);
+    this.playerShipHp = this.playerShipMaxHp;
+    this.placePlayerAtSkagenFarm();
+    this.persistSave();
+    this.emitHud();
+  }
+
+  // ---- LANDING & BOARDING ----
+  private landOnIsland(islandId: string): void {
+    const isl = this.islands.find((i) => i.def.id === islandId);
+    if (!isl) return;
+    this.mode = 'land';
+    this.activeIslandId = islandId;
+    this.fishingState = 'idle';
+    this.fishingTimer = 0;
+    this.insideHouse = false;
+    this.placingFurniture = null;
+    this.ghostGroup.visible = false;
+    this.playerShipSpeed = 0;
+    this.playerPos.copy(isl.beachPos);
+    this.playerVel.set(0, 0, 0);
+    this.playerYaw = Math.atan2(isl.def.x - isl.beachPos.x, isl.def.z - isl.beachPos.z);
+    this.playerRig.group.visible = this.cameraMode !== 'first';
+    this.playerRig.setWeapon(this.weapon);
+    this.playerRig.setShieldVisible(this.weapon === 'sword');
+    this.fpvHands.setWeapon(this.weapon);
+    this.fpvHands.group.visible = this.cameraMode === 'first';
+    this.mounted = false;
+    if (this.save.hasHorse) {
+      this.playerHorseRig.group.visible = this.cameraMode !== 'first';
+      this.playerHorseRig.group.position.set(
+        isl.beachPos.x + 2.4,
+        islandHeightAt(isl.def, isl.beachPos.x + 2.4, isl.beachPos.z),
+        isl.beachPos.z,
+      );
+    } else {
+      this.playerHorseRig.group.visible = false;
+    }
+
+    this.spawnIslandGarrison(isl);
+    this.spawnPlayerCrewForRaid(isl);
+    this.audio.playWarHorn();
+    const owner = this.save.islands[islandId].owner;
+    this.showBanner(
+      owner === 'player'
+        ? `Arrived at ${isl.def.name}`
+        : `Raiding ${isl.def.name}!`,
+      owner === 'player' ? 'neutral' : 'danger',
+      3.0,
+    );
+    this.emitHud();
+  }
+
+  private boardShip(): void {
+    if (!this.save.hasShip) return;
+    this.mode = 'sail';
+    this.activeIslandId = null;
+    this.insideHouse = false;
+    this.placingFurniture = null;
+    this.talkingNpcId = null;
+    this.ghostGroup.visible = false;
+    if (this.mounted) this.toggleMount();
+    this.fpvHands.group.visible = false;
+    this.playerRig.group.visible = false;
+    this.playerHorseRig.group.visible = false;
+    for (let i = this.units.length - 1; i >= 0; i--) {
+      if (this.units[i].faction === 'player') this.removeUnitAt(i);
+    }
+    this.playerHp = Math.min(this.playerMaxHp, this.playerHp + 20);
+    this.audio.playSplash();
+    this.emitHud();
+  }
+
+  private toggleMount(): void {
+    if (!this.save.hasHorse || this.mode !== 'land') return;
+    this.mounted = !this.mounted;
+    if (this.mounted) {
+      this.playerHorseRig.group.visible = true;
+      this.playerHorseRig.riderAnchor.add(this.playerRig.group);
+      this.playerRig.group.position.set(0, -0.52, 0);
+      this.playerRig.group.rotation.set(0, 0, 0);
+      this.playerRig.shadow.visible = false;
+    } else {
+      this.scene.add(this.playerRig.group);
+      this.playerRig.group.position.copy(this.playerPos);
+      this.playerRig.shadow.visible = true;
+      this.playerHorseRig.group.position.set(
+        this.playerPos.x + 1.8,
+        this.playerPos.y,
+        this.playerPos.z,
+      );
+    }
+    this.emitHud();
+  }
+
+  private claimIsland(islandId: string): void {
+    const isl = this.islands.find((i) => i.def.id === islandId);
+    if (!isl) return;
+    const s = this.save.islands[islandId];
+    if (s.owner === 'player') return;
+    const aliveEnemies = this.units.filter((u) => u.islandId === islandId && u.faction !== 'player' && !u.dead).length;
+    if (aliveEnemies > 0) {
+      this.showBanner(`Defeat remaining ${aliveEnemies} defenders first`, 'danger', 2.2);
+      return;
+    }
+    const prevTier = computeTier(this.save);
+    s.owner = 'player';
+    this.save.raidsWon++;
+    const bonusGold = isl.def.tier * 135;
+    const bonusRenown = isl.def.tier * 65;
+    this.save.gold += bonusGold;
+    this.save.renown += bonusRenown;
+    isl.banner.setOwner('player');
+    this.spawnParticles(isl.bannerPos.clone().add(new THREE.Vector3(0, 6, 0)), 0xf2c14e, 18, 9, 1.3);
+    this.audio.playVictoryFanfare();
+
+    const newTier = computeTier(this.save);
+    if (newTier !== prevTier) {
+      this.recomputePlayerStats();
+      this.playerHp = this.playerMaxHp;
+      this.showBanner(`Promoted to ${newTier}! ${isl.def.name} claimed (+${bonusGold}g)`, 'gold', 4.4);
+    } else {
+      this.showBanner(`${isl.def.name} is yours! (+${bonusGold}g)`, 'gold', 3.8);
+    }
+    if (newTier === 'King' && !this.save.kingAchieved) {
+      this.save.kingAchieved = true;
+      this.phase = 'victory';
+    }
+    this.persistSave();
+    this.emitHud();
+  }
+
+  // ---- COMBAT (UNITS + WILD ANIMALS) ----
+  private playerAttack(): void {
+    if (this.playerAttackTimer > 0) return;
+    const def = WEAPONS[this.weapon];
+    this.playerAttackTimer = def.cooldown;
+    this.playerSwingAnim = 1.0;
+
+    const equippedCrafted = this.save.equippedCraftedId
+      ? this.save.craftedWeapons.find((c) => c.id === this.save.equippedCraftedId && c.weaponType === this.weapon)
+      : undefined;
+    const baseDmg = equippedCrafted ? equippedCrafted.damage : def.damage;
+
+    if (this.weapon === 'bow') {
+      this.audio.playBowShot();
+      const dir = new THREE.Vector3(Math.sin(this.playerYaw), 0.14, Math.cos(this.playerYaw));
+      let bestDist = 36;
+      // Soft auto-aim at nearest enemy or huntable animal
+      for (const u of this.units) {
+        if (u.faction === 'player' || u.dead) continue;
+        const d = u.pos.distanceTo(this.playerPos);
+        if (d < bestDist) {
+          _vecA.subVectors(u.pos, this.playerPos).normalize();
+          if (_vecA.dot(dir) > 0.38) {
+            bestDist = d;
+            dir.subVectors(u.pos, this.playerPos);
+            dir.y += 1.2 + d * 0.08;
+            dir.normalize();
+            this.playerYaw = Math.atan2(dir.x, dir.z);
+          }
+        }
+      }
+      for (const a of this.animals) {
+        if (a.dead) continue;
+        const d = a.pos.distanceTo(this.playerPos);
+        if (d < bestDist) {
+          _vecA.subVectors(a.pos, this.playerPos).normalize();
+          if (_vecA.dot(dir) > 0.35) {
+            bestDist = d;
+            dir.subVectors(a.pos, this.playerPos);
+            dir.y += 0.9 + d * 0.08;
+            dir.normalize();
+            this.playerYaw = Math.atan2(dir.x, dir.z);
+          }
+        }
+      }
+      this.spawnArrow(
+        this.playerPos.clone().add(new THREE.Vector3(0, this.mounted ? 2.5 : 1.7, 0)),
+        dir.multiplyScalar(32),
+        'player',
+        Math.round(baseDmg * (1 + (this.save.weaponLevel - 1) * 0.22 + this.save.damageBonus)),
+      );
+      return;
+    }
+
+    this.audio.playSwordSwing(this.weapon === 'axe');
+    const dmgScale = (1 + (this.save.weaponLevel - 1) * 0.24 + this.save.damageBonus) * (this.mounted ? def.horseBonus : 1);
+    const dmg = Math.round(baseDmg * dmgScale);
+    const fwdX = Math.sin(this.playerYaw);
+    const fwdZ = Math.cos(this.playerYaw);
+
+    let hitAny = false;
+    for (const u of this.units) {
+      if (u.faction === 'player' || u.dead) continue;
+      const dx = u.pos.x - this.playerPos.x;
+      const dz = u.pos.z - this.playerPos.z;
+      const dist = Math.sqrt(dx * dx + dz * dz);
+      if (dist > def.range + 0.65) continue;
+      const dot = (dx * fwdX + dz * fwdZ) / Math.max(0.001, dist);
+      if (dot < Math.cos(def.arc)) continue;
+      hitAny = true;
+      this.damageUnit(u, dmg, new THREE.Vector3(dx, 0.3, dz).normalize(), def.knockback, def.breaksShield);
+    }
+
+    for (const a of this.animals) {
+      if (a.dead) continue;
+      const dx = a.pos.x - this.playerPos.x;
+      const dz = a.pos.z - this.playerPos.z;
+      const dist = Math.sqrt(dx * dx + dz * dz);
+      if (dist > def.range + 0.9) continue;
+      const dot = (dx * fwdX + dz * fwdZ) / Math.max(0.001, dist);
+      if (dot < Math.cos(def.arc + 0.2)) continue;
+      hitAny = true;
+      this.damageAnimal(a, dmg, new THREE.Vector3(dx, 0.15, dz).normalize());
+    }
+
+    if (hitAny) {
+      this.addShake(this.weapon === 'axe' ? 0.55 : 0.22, 0.15);
+      if (this.weapon === 'axe') this.hitstopTimer = 0.04;
+    }
+  }
+
+  private damageAnimal(a: AnimalEntity, amount: number, knockDir: THREE.Vector3): void {
+    if (a.dead) return;
+    a.hp -= amount;
+    a.hitFlash = 0.16;
+    a.rig.setHitFlash(true);
+    a.rig.hpBar.visible = true;
+    const ratio = Math.max(0, a.hp / a.maxHp);
+    a.rig.hpBarFill.scale.x = ratio;
+    a.rig.hpBarFill.position.x = -(1 - ratio) * 0.51;
+    a.vel.addScaledVector(knockDir, 5.5);
+    this.audio.playHit(false);
+    this.spawnParticles(a.pos.clone().add(new THREE.Vector3(0, 0.9, 0)), 0xd6483b, 5, 5, 0.7);
+    if (a.kind === 'boar') a.aggressive = true;
+
+    if (a.hp <= 0) {
+      a.dead = true;
+      a.respawnTimer = 26;
+      a.rig.group.visible = false;
+      this.save.huntsWon++;
+      const meatDrop = a.kind === 'boar' ? 2 : 1;
+      const hideDrop = a.kind === 'deer' ? 2 : 1;
+      const maxCargo = getMaxCargo(this.save);
+      let gainedMeat = 0;
+      let gainedHide = 0;
+      for (let i = 0; i < meatDrop; i++) {
+        if (getCargoUsed(this.save.inventory) + CARGO_WEIGHTS.meat <= maxCargo) {
+          this.save.inventory.meat++;
+          gainedMeat++;
+        }
+      }
+      for (let i = 0; i < hideDrop; i++) {
+        if (getCargoUsed(this.save.inventory) + CARGO_WEIGHTS.hides <= maxCargo) {
+          this.save.inventory.hides++;
+          gainedHide++;
+        }
+      }
+      this.save.renown += a.kind === 'wolf' ? 12 : 6;
+      if (a.kind === 'wolf' && this.save.activeRequest && this.save.activeRequest.kind === 'wolves') {
+        this.save.activeRequest.progress = Math.min(
+          this.save.activeRequest.target,
+          this.save.activeRequest.progress + 1,
+        );
+      }
+      this.spawnParticles(a.pos.clone().add(new THREE.Vector3(0, 0.8, 0)), 0xf2c14e, 10, 6.5, 0.85);
+      this.audio.playCoin();
+      if (a.kind === 'wolf' && this.save.activeRequest?.kind === 'wolves' && this.save.activeRequest.progress >= this.save.activeRequest.target) {
+        this.showBanner(`Request ready! Return to ${this.save.activeRequest.npcName}`, 'gold', 3.4);
+      } else if (gainedMeat > 0 || gainedHide > 0) {
+        this.showBanner(`Hunted ${a.kind}! +${gainedMeat} Meat, +${gainedHide} Hide`, 'gold', 2.8);
+      } else {
+        this.showBanner(`Bag full! Sell meat & hides at the Market`, 'danger', 2.8);
+      }
+      this.persistSave();
+    }
+  }
+
+  private fireShipArrow(): void {
+    if (this.shipFireTimer > 0) return;
+    this.shipFireTimer = 0.55;
+    this.audio.playBowShot();
+
+    const origin = this.playerShipPos.clone().add(new THREE.Vector3(0, 3.2, 0));
+    const dir = new THREE.Vector3(Math.sin(this.playerShipYaw), 0.16, Math.cos(this.playerShipYaw));
+    let bestD = 58;
+    for (const es of this.enemyShips) {
+      if (es.dead) continue;
+      const d = es.pos.distanceTo(this.playerShipPos);
+      if (d < bestD) {
+        bestD = d;
+        dir.subVectors(es.pos, this.playerShipPos);
+        dir.y += 1.4 + d * 0.12;
+        dir.normalize();
+      }
+    }
+    const dmg = 22 + (this.save.weaponLevel - 1) * 6;
+    this.spawnArrow(origin, dir.multiplyScalar(36), 'player', dmg);
+  }
+
+  private spawnArrow(origin: THREE.Vector3, vel: THREE.Vector3, faction: Faction, damage: number): void {
+    const mesh = new THREE.Mesh(this.arrowGeo, this.arrowMat);
+    mesh.position.copy(origin);
+    mesh.lookAt(_vecA.copy(origin).add(vel));
+    this.scene.add(mesh);
+    this.projectiles.push({ mesh, pos: origin, vel, faction, damage, life: 2.6 });
+  }
+
+  private damageUnit(
+    target: UnitEntity,
+    amount: number,
+    knockDir: THREE.Vector3,
+    knockForce: number,
+    breaksShield: boolean,
+  ): void {
+    if (target.dead) return;
+    if (target.hasShield && target.type === 'shield') {
+      if (breaksShield) {
+        target.hasShield = false;
+        target.rig.setShieldVisible(false);
+        this.audio.playShieldBreak();
+        this.spawnParticles(target.pos.clone().add(new THREE.Vector3(0, 1.5, 0)), 0x8a5d3b, 9, 8, 1.1);
+      } else if (Math.random() < 0.35) {
+        amount = Math.round(amount * 0.45);
+        this.audio.playShieldBlock();
+      } else {
+        this.audio.playHit(false);
+      }
+    } else {
+      this.audio.playHit(knockForce > 12);
+    }
+
+    target.hp -= amount;
+    target.hitFlash = 0.16;
+    target.rig.setHitFlash(true);
+    target.vel.addScaledVector(knockDir, knockForce * 0.7);
+
+    if (target.hpBarFill) {
+      const ratio = Math.max(0, target.hp / target.maxHp);
+      target.hpBarFill.scale.x = ratio;
+      target.hpBarFill.position.x = -(1 - ratio) * 0.53;
+    }
+
+    this.spawnParticles(target.pos.clone().add(new THREE.Vector3(0, 1.4, 0)), 0xd6483b, 4, 5, 0.75);
+
+    if (target.hp <= 0) {
+      target.dead = true;
+      target.ragdollTime = 0;
+      target.vel.set(knockDir.x * knockForce, 5.8 + knockForce * 0.32, knockDir.z * knockForce);
+      target.ragdollRotVel.set(
+        (Math.random() - 0.5) * 14,
+        (Math.random() - 0.5) * 10,
+        (Math.random() - 0.5) * 14,
+      );
+      if (target.hpBar) target.hpBar.visible = false;
+
+      if (target.faction !== 'player') {
+        const loot = target.type === 'boss' ? 120 : 24;
+        this.save.gold += loot;
+        this.save.renown += target.type === 'boss' ? 35 : 8;
+        this.spawnParticles(target.pos.clone().add(new THREE.Vector3(0, 1.2, 0)), 0xf2c14e, 6, 6, 0.7);
+
+        if (target.islandId) {
+          const left = this.units.filter((u) => u.islandId === target.islandId && u.faction !== 'player' && !u.dead).length;
+          if (left === 0 && this.save.islands[target.islandId].owner !== 'player') {
+            this.showBanner('Defenders defeated! Raise your banner', 'gold', 3.8);
+          }
+        }
+      } else if (target.type !== 'boss' && this.save.crew[target.type] > 0) {
+        this.save.crew[target.type]--;
+        this.recomputePlayerStats();
+      }
+    }
+  }
+
+  private damagePlayer(amount: number, source: string): void {
+    if (this.phase !== 'playing' || this.playerHp <= 0 || this.dodgeTimer > 0) return;
+    const blocking =
+      this.mode === 'land' &&
+      this.weapon === 'sword' &&
+      (this.blockHeld || this.mouseDownRight || this.keys.has('KeyQ'));
+    if (blocking) {
+      amount = Math.max(2, Math.round(amount * 0.25));
+      this.fpvBlockRecoil = 1.0;
+      this.audio.playShieldBlock();
+      this.spawnParticles(this.playerPos.clone().add(new THREE.Vector3(0, 1.6, 0)), 0xf7d788, 6, 6, 0.7);
+    } else {
+      this.audio.playHit(false);
+      this.addShake(0.28, 0.14);
+    }
+    const armorDef = ARMOR_DEFS[this.save.armor ?? 'none'] ?? ARMOR_DEFS.none;
+    if (armorDef.defensePct > 0) {
+      amount = Math.max(1, Math.round(amount * (1 - armorDef.defensePct)));
+    }
+    this.playerHp = Math.max(0, this.playerHp - amount);
+    this.playerHitFlash = 0.18;
+    this.playerRig.setHitFlash(true);
+
+    if (this.playerHp <= 0) {
+      this.deathCause = source;
+      this.diedOfOldAge = false;
+      this.phase = 'dead';
+      this.keys.clear();
+      this.mouseDownLeft = false;
+      this.mouseDownRight = false;
+      this.joyX = 0;
+      this.joyY = 0;
+      this.persistSave();
+      this.emitHud();
+    }
+  }
+
+  // ---- INPUT HANDLERS ----
+  private attachEvents(): void {
+    window.addEventListener('keydown', this.onKeyDownBound);
+    window.addEventListener('keyup', this.onKeyUpBound);
+    this.renderer.domElement.addEventListener('pointerdown', this.onPointerDownBound);
+    window.addEventListener('pointerup', this.onPointerUpBound);
+    window.addEventListener('pointermove', this.onPointerMoveBound);
+    this.renderer.domElement.addEventListener('contextmenu', this.onContextMenuBound);
+    window.addEventListener('resize', this.onResizeBound);
+  }
+
+  private handleResize(): void {
+    if (this.disposed) return;
+    const w = this.container.clientWidth || window.innerWidth;
+    const h = this.container.clientHeight || window.innerHeight;
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h);
+  }
+
+  private handleKeyDown(e: KeyboardEvent): void {
+    if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
+      e.preventDefault();
+    }
+    this.keys.add(e.code);
+    if (this.phase !== 'playing') return;
+
+    if (e.code === 'KeyE') this.triggerContextAction();
+    else if (e.code === 'KeyF') this.toggleMount();
+    else if (e.code === 'KeyR') this.dodge();
+    else if (e.code === 'Digit1') this.selectWeapon('spear');
+    else if (e.code === 'Digit2') this.selectWeapon('bow');
+    else if (e.code === 'Digit3') this.selectWeapon('sword');
+    else if (e.code === 'Digit4') this.selectWeapon('axe');
+    else if (e.code === 'Digit0') this.selectWeapon('unarmed');
+    else if (e.code === 'KeyZ') this.setOrder('follow');
+    else if (e.code === 'KeyX') this.setOrder('charge');
+    else if (e.code === 'KeyC') this.setOrder('hold');
+    else if (e.code === 'KeyJ') this.performAttack();
+    else if (e.code === 'Space' && this.mode === 'land' && this.playerGrounded) {
+      this.playerVel.y = 8.4;
+      this.playerGrounded = false;
+    }
+  }
+
+  private handleKeyUp(e: KeyboardEvent): void {
+    this.keys.delete(e.code);
+  }
+
+  private handlePointerDown(e: PointerEvent): void {
+    this.audio.unlock();
+    if (this.phase !== 'playing') return;
+    if (e.button === 0) {
+      if (this.cameraMode === 'first' && this.mode === 'land') {
+        this.fpvLookPointerId = e.pointerId;
+        this.lastPointerX = e.clientX;
+        this.lastPointerY = e.clientY;
+        this.draggingCam = true;
+      } else {
+        this.mouseDownLeft = true;
+        this.performAttack();
+      }
+    } else if (e.button === 2) {
+      this.mouseDownRight = true;
+      this.draggingCam = true;
+      this.lastPointerX = e.clientX;
+      this.lastPointerY = e.clientY;
+    }
+  }
+
+  private handlePointerUp(e: PointerEvent): void {
+    if (e.button === 0) {
+      this.mouseDownLeft = false;
+      if (this.fpvLookPointerId === e.pointerId) {
+        this.fpvLookPointerId = null;
+        this.draggingCam = false;
+      }
+    }
+    if (e.button === 2) {
+      this.mouseDownRight = false;
+      this.draggingCam = false;
+    }
+  }
+
+  private handlePointerMove(e: PointerEvent): void {
+    if (!this.draggingCam) return;
+    const dx = e.clientX - this.lastPointerX;
+    const dy = e.clientY - this.lastPointerY;
+    this.lastPointerX = e.clientX;
+    this.lastPointerY = e.clientY;
+    if (this.cameraMode === 'first' && this.mode === 'land') {
+      this.playerYaw -= dx * 0.0068;
+      this.fpvPitch = THREE.MathUtils.clamp(this.fpvPitch - dy * 0.0045, -0.45, 0.55);
+    } else {
+      this.camYawOffset -= dx * 0.0065;
+    }
+  }
+
+  // ---- MAIN LOOP ----
+  private startLoop(): void {
+    const tick = () => {
+      if (this.disposed) return;
+      const rawDt = Math.min(0.05, this.clock.getDelta() || 0.016);
+      this.elapsed += rawDt;
+
+      if (this.hitstopTimer > 0) this.hitstopTimer -= rawDt;
+      else this.update(rawDt);
+
+      this.renderer.render(this.scene, this.camera);
+      this.hudEmitTimer += rawDt;
+      if (this.hudEmitTimer >= 0.12) {
+        this.hudEmitTimer = 0;
+        this.emitHud();
+      }
+
+      if (this.isSoftwareGl) this.afterDraw(tick);
+      else this.frameId = requestAnimationFrame(tick);
+    };
+    this.frameId = requestAnimationFrame(tick);
+  }
+
+  private afterDraw(cb: () => void): void {
+    const gl = this.renderer.getContext() as WebGL2RenderingContext;
+    const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    gl.flush();
+    const poll = () => {
+      if (this.disposed) return;
+      const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
+      if (state === gl.UNSIGNALED) {
+        this.frameId = window.setTimeout(poll, 5);
+      } else {
+        if (sync) gl.deleteSync(sync);
+        this.frameId = window.setTimeout(cb, 80);
+      }
+    };
+    this.frameId = window.setTimeout(poll, 5);
+  }
+
+  private update(dt: number): void {
+    this.updateSeaAndEnvironment(dt);
+
+    if (this.bannerTimer > 0) {
+      this.bannerTimer -= dt;
+      if (this.bannerTimer <= 0) this.banner = null;
+    }
+
+    if (this.phase === 'title') {
+      // Gentle scenic orbit over the expanded Skagen farmstead & village
+      const a = this.elapsed * 0.1;
+      this.camera.position.set(Math.sin(a) * 115, 38, Math.cos(a) * 115 + 24);
+      this.camera.lookAt(0, 5, 22);
+      this.animateShipBob(this.playerShip, this.playerShipPos.x, this.playerShipPos.z, 0.04);
+      this.updateAnimals(dt);
+      return;
+    }
+
+    this.updateDayNightCycle(dt);
+    this.updateFarmGrowth(dt);
+    this.updateLivestock(dt);
+    this.updateChickenCoop(dt);
+    this.updateWagonAndLead(dt);
+    this.updateBlacksmith(dt);
+    this.updateWorldExtras(dt);
+    this.updateVisitorBoatAndTavern(dt);
+    this.updateAgingAndEconomy(dt);
+
+    if (this.phase === 'playing') {
+      if (this.mode === 'sail') this.updateSailing(dt);
+      else this.updateLandPlayer(dt);
+      this.updateEnemyShips(dt);
+      this.updateUnits(dt);
+      this.updateAnimals(dt);
+      this.updateProjectiles(dt);
+    }
+
+    this.updateParticles(dt);
+    this.updateCamera(dt);
+
+    if (this.commandRingTimer > 0) {
+      this.commandRingTimer -= dt;
+      const mat = this.commandRing.material as THREE.MeshBasicMaterial;
+      mat.opacity = Math.max(0, Math.min(0.75, this.commandRingTimer * 0.6));
+      const s = 1 + (1.6 - Math.max(0, this.commandRingTimer)) * 0.9;
+      this.commandRing.scale.setScalar(s);
+    }
+  }
+
+  private updateSeaAndEnvironment(dt: number): void {
+    const pos = this.seaMesh.geometry.attributes.position;
+    const t = this.elapsed * 1.15;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const z = pos.getZ(i);
+      pos.setY(i, this.seaBaseY[i] + Math.sin(x * 0.08 + t) * 0.34 + Math.cos(z * 0.07 + t * 0.85) * 0.26);
+    }
+    pos.needsUpdate = true;
+
+    this.windTimer += dt;
+    if (this.windTimer > 28) {
+      this.windTimer = 0;
+      this.windAngle += (Math.random() - 0.5) * 1.2;
+    }
+
+    for (const isl of this.islands) {
+      isl.banner.flag.rotation.y = Math.sin(this.elapsed * 3.5 + isl.def.x) * 0.2;
+    }
+    this.playerShip.bannerFlag.rotation.y = Math.PI / 2 + Math.sin(this.elapsed * 4.5) * 0.22;
+    if (this.mode === 'land') {
+      this.animateShipBob(this.playerShip, this.playerShipPos.x, this.playerShipPos.z, 0.02);
+    }
+  }
+
+  private updateFarmGrowth(dt: number): void {
+    this.save.farmPlots.forEach((plot, idx) => {
+      const ct = plot.cropType ?? 'wheat';
+      if (plot.stage === 'watered') {
+        const growSec = CROP_DEFS[ct].growSeconds;
+        plot.progress += dt / growSec;
+        if (plot.progress >= 1) {
+          plot.progress = 1;
+          plot.stage = 'ready';
+        }
+        this.farmPlots[idx]?.rig.setStage(plot.stage, plot.progress, ct);
+      }
+    });
+  }
+
+  private updateDayNightCycle(dt: number): void {
+    // 1 full day-night cycle = 360 real seconds (6 min) — peaceful, scenic, easy to enjoy
+    if (this.phase === 'playing') {
+      const prev = this.save.timeOfDay ?? 0.34;
+      const next = (prev + dt / 360) % 1;
+      this.save.timeOfDay = next;
+      if (next < prev) {
+        this.advanceInGameDay();
+      }
+    }
+
+    const t = this.save.timeOfDay ?? 0.34; // 0 = midnight, 0.25 = dawn, 0.5 = noon, 0.75 = sunset
+    // Sun & Moon arc across sky
+    const sunAngle = (t - 0.25) * Math.PI * 2;
+    const sunY = Math.sin(sunAngle); // > 0 daytime, < 0 night
+    const sunX = Math.cos(sunAngle);
+
+    if (this.sunDisc) {
+      this.sunDisc.position.set(sunX * 260, Math.max(-45, sunY * 195), -160);
+      this.sunDisc.visible = sunY > -0.15;
+    }
+    if (this.moonDisc) {
+      this.moonDisc.position.set(-sunX * 240, Math.max(-45, -sunY * 175), -140);
+      this.moonDisc.visible = sunY < 0.15;
+    }
+
+    // Smooth sky & fog color transitions: Night -> Dawn -> Midday -> Sunset -> Dusk -> Night
+    const colNight = new THREE.Color(0x14223b);
+    const colDawn = new THREE.Color(0xd99e78);
+    const colDay = new THREE.Color(0x8dbcd9);
+    const colSunset = new THREE.Color(0xd17648);
+    const colDusk = new THREE.Color(0x2c2b54);
+
+    const skyCol = new THREE.Color();
+    let nightFactor = 0; // 0 = bright day, 1 = deep night
+    if (t < 0.20 || t >= 0.90) {
+      skyCol.copy(colNight);
+      nightFactor = 1.0;
+    } else if (t < 0.28) {
+      const k = (t - 0.20) / 0.08;
+      skyCol.lerpColors(colNight, colDawn, k);
+      nightFactor = 1.0 - k * 0.6;
+    } else if (t < 0.38) {
+      const k = (t - 0.28) / 0.10;
+      skyCol.lerpColors(colDawn, colDay, k);
+      nightFactor = 0.4 * (1 - k);
+    } else if (t < 0.68) {
+      skyCol.copy(colDay);
+      nightFactor = 0.0;
+    } else if (t < 0.77) {
+      const k = (t - 0.68) / 0.09;
+      skyCol.lerpColors(colDay, colSunset, k);
+      nightFactor = k * 0.35;
+    } else if (t < 0.84) {
+      const k = (t - 0.77) / 0.07;
+      skyCol.lerpColors(colSunset, colDusk, k);
+      nightFactor = 0.35 + k * 0.45;
+    } else {
+      const k = (t - 0.84) / 0.06;
+      skyCol.lerpColors(colDusk, colNight, k);
+      nightFactor = 0.8 + k * 0.2;
+    }
+
+    if (!this.insideHouse) {
+      this.scene.background = skyCol;
+      if (this.scene.fog) (this.scene.fog as THREE.FogExp2).color.copy(skyCol);
+    }
+
+    // Lighting — mobile-friendly cool moonlight keeps night readable!
+    if (this.keyLight) {
+      if (sunY >= -0.05) {
+        this.keyLight.position.set(sunX * 72 + this.playerPos.x * 0.2, Math.max(22, sunY * 95), 42);
+        this.keyLight.color.setHex(nightFactor > 0.25 ? 0xffb370 : 0xffe9c2);
+        this.keyLight.intensity = THREE.MathUtils.lerp(2.05, 0.85, nightFactor);
+      } else {
+        this.keyLight.position.set(-sunX * 68, Math.max(28, -sunY * 78), 32);
+        this.keyLight.color.setHex(0x8cb4e6);
+        this.keyLight.intensity = 0.78; // comfortable cool moonlight for mobile
+      }
+    }
+    if (this.hemiLight) {
+      this.hemiLight.intensity = THREE.MathUtils.lerp(0.96, 0.56, nightFactor);
+      this.hemiLight.color.setHex(nightFactor > 0.5 ? 0x5c7ca8 : 0xdcedff);
+    }
+    if (this.rimLight) {
+      this.rimLight.intensity = THREE.MathUtils.lerp(0.65, 0.42, nightFactor);
+    }
+
+    // Twinkling starfield fades in at dusk/night
+    if (this.starField) {
+      const starMat = this.starField.material as THREE.PointsMaterial;
+      starMat.opacity = THREE.MathUtils.clamp((nightFactor - 0.35) / 0.55, 0, 0.92);
+      this.starField.visible = starMat.opacity > 0.02;
+    }
+
+    // Practical warm lights (street torches, house windows, tavern, stable, ship bow lantern)
+    const lampLevel = THREE.MathUtils.clamp((nightFactor - 0.22) / 0.5, 0, 1);
+    const flicker = 0.92 + Math.sin(this.elapsed * 9.5) * 0.08 + Math.cos(this.elapsed * 14.2) * 0.05;
+    for (const wm of this.nightWindowMats) {
+      wm.emissiveIntensity = lampLevel * 1.15;
+    }
+    for (const nl of this.nightLights) {
+      nl.intensity = lampLevel * 14 * flicker;
+    }
+    for (const tr of this.streetTorches) {
+      tr.light.intensity = lampLevel * 11 * flicker;
+    }
+    if (this.shipBowLight) {
+      this.shipBowLight.intensity = lampLevel * 14 * flicker;
+    }
+    if (this.smithRig?.hearthLight) {
+      this.smithRig.hearthLight.intensity = (6 + lampLevel * 16) * flicker;
+    }
+  }
+
+  private updateChickenCoop(dt: number): void {
+    const skagen = this.islands[0]?.def;
+    if (!skagen || !this.coopRig) return;
+    this.coopRig.setBuilt(this.save.coopBuilt);
+    if (!this.save.coopBuilt) return;
+
+    const birdCount = this.save.coopBirds.length;
+    if (birdCount > 0 && this.phase === 'playing') {
+      const drain = (0.18 + birdCount * 0.05) * dt;
+      this.save.coopWater = Math.max(0, this.save.coopWater - drain);
+      this.save.coopFeed = Math.max(0, this.save.coopFeed - drain * 0.85);
+    }
+    const cared = this.save.coopWater > 1 && this.save.coopFeed > 1;
+
+    if (this.phase === 'playing') {
+      for (const b of this.save.coopBirds) {
+        const def = BIRD_DEFS[b.species];
+        if (b.stage === 'baby') {
+          if (cared) b.ageProgress += dt / def.growSeconds;
+          if (b.ageProgress >= 1) {
+            b.ageProgress = 1;
+            b.stage = 'adult';
+            this.showBanner(`Your ${def.babyName} grew into an adult ${def.name}!`, 'gold', 2.4);
+          }
+        } else if (b.sex === 'female' && cared) {
+          b.eggTimer -= dt;
+          if (b.eggTimer <= 0) {
+            b.eggTimer = def.eggSeconds;
+            if (this.save.coopEggs < MAX_COOP_EGGS) {
+              this.save.coopEggs++;
+              this.showBanner(`Fresh egg laid in your Chicken Coop (${this.save.coopEggs})`, 'gold', 2.0);
+            }
+          }
+        }
+      }
+
+      // Left-behind eggs can hatch into chicks/poults over time if coop has space & water/feed!
+      if (this.save.coopEggs >= 1 && this.save.coopBirds.length < MAX_COOP_BIRDS && cared) {
+        this.save.coopHatchTimer = (this.save.coopHatchTimer ?? 0) + dt;
+        if (this.save.coopHatchTimer >= 165) {
+          this.save.coopHatchTimer = 0;
+          this.save.coopEggs--;
+          const sp: BirdSpecies = Math.random() < 0.72 ? 'chicken' : 'turkey';
+          const sx: AnimalSex = Math.random() < 0.5 ? 'female' : 'male';
+          this.save.coopBirds.push({
+            id: `${sp}_hatch_${Date.now()}`,
+            species: sp,
+            sex: sx,
+            stage: 'baby',
+            ageProgress: 0,
+            eggTimer: BIRD_DEFS[sp].eggSeconds,
+          });
+          this.syncBirdMeshes();
+          this.showBanner(`An egg hatched into a ${BIRD_DEFS[sp].babyName} in your coop!`, 'gold', 3.0);
+          this.persistSave();
+        }
+      }
+    }
+
+    this.coopRig.setState(this.save.coopWater, this.save.coopFeed, this.save.coopEggs);
+
+    for (const ent of this.birdEntities) {
+      const sv = this.save.coopBirds.find((b) => b.id === ent.id);
+      if (!sv) continue;
+      const sc = sv.stage === 'adult' ? 1.0 : 0.38 + sv.ageProgress * 0.62;
+      ent.mesh.scale.setScalar(sc);
+      ent.wanderTimer -= dt;
+      if (ent.wanderTimer <= 0) {
+        ent.wanderTimer = 1.6 + Math.random() * 2.2;
+        ent.wanderAngle = Math.random() * Math.PI * 2;
+      }
+      ent.yaw += angleDiff(ent.yaw, ent.wanderAngle) * Math.min(1, dt * 4);
+      ent.pos.x = THREE.MathUtils.clamp(ent.pos.x + Math.sin(ent.yaw) * 0.7 * dt, this.coopPos.x - 3.2, this.coopPos.x + 3.2);
+      ent.pos.z = THREE.MathUtils.clamp(ent.pos.z + Math.cos(ent.yaw) * 0.7 * dt, this.coopPos.z - 2.1, this.coopPos.z + 2.1);
+      ent.pos.y = islandHeightAt(skagen, ent.pos.x, ent.pos.z);
+      ent.mesh.position.copy(ent.pos);
+      ent.mesh.rotation.y = ent.yaw;
+    }
+  }
+
+  private updateWagonAndLead(dt: number): void {
+    const skagen = this.islands[0]?.def;
+    if (!skagen || !this.wagonRig) return;
+    const tier = this.save.wagonTier ?? 0;
+    const cargoRatio = Math.min(1, getCargoUsed(this.save.inventory) / Math.max(1, getMaxCargo(this.save)));
+    this.wagonRig.setState(tier, cargoRatio, (this.save.wagonAnimalIds ?? []).length);
+
+    if (tier > 0 && this.mode === 'land' && !this.insideHouse) {
+      // Smoothly trail behind mounted player or park nearby
+      const followTarget = _vecA.set(
+        this.playerPos.x - Math.sin(this.playerYaw) * 4.4,
+        0,
+        this.playerPos.z - Math.cos(this.playerYaw) * 4.4,
+      );
+      if (this.mounted) {
+        const dx = followTarget.x - this.wagonPos.x;
+        const dz = followTarget.z - this.wagonPos.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 0.35) {
+          this.wagonPos.x += dx * Math.min(1, dt * 5.2);
+          this.wagonPos.z += dz * Math.min(1, dt * 5.2);
+          this.wagonYaw += angleDiff(this.wagonYaw, Math.atan2(dx, dz)) * Math.min(1, dt * 6);
+          for (const w of this.wagonRig.wheels) w.rotation.x += dist * dt * 2.4;
+        }
+      }
+      this.wagonPos.y = islandHeightAt(skagen, this.wagonPos.x, this.wagonPos.z);
+      this.wagonRig.group.position.copy(this.wagonPos);
+      this.wagonRig.group.rotation.y = this.wagonYaw;
+    }
+
+    // Visually tug a led animal right behind the player on foot
+    if (this.save.leadingAnimalId && this.mode === 'land' && !this.insideHouse) {
+      const led = this.livestockEntities.find((e) => e.id === this.save.leadingAnimalId);
+      if (led) {
+        const tx = this.playerPos.x - Math.sin(this.playerYaw) * 2.8;
+        const tz = this.playerPos.z - Math.cos(this.playerYaw) * 2.8;
+        const dx = tx - led.pos.x;
+        const dz = tz - led.pos.z;
+        if (Math.hypot(dx, dz) > 0.5) {
+          led.pos.x += dx * Math.min(1, dt * 4.0);
+          led.pos.z += dz * Math.min(1, dt * 4.0);
+          led.yaw = Math.atan2(dx, dz);
+          led.pos.y = islandHeightAt(skagen, led.pos.x, led.pos.z);
+          led.rig.group.position.copy(led.pos);
+          led.rig.group.rotation.y = led.yaw;
+        }
+      }
+    }
+  }
+
+  private updateVisitorBoatAndTavern(dt: number): void {
+    const skagen = this.islands[0]?.def;
+    if (!skagen || !this.visitorBoat) return;
+
+    if (this.visitorBoatState === 'away') {
+      this.visitorBoatTimer -= dt;
+      if (this.visitorBoatTimer <= 0) {
+        this.visitorBoatState = 'arriving';
+        this.visitorBoatZ = 215;
+        this.visitorBoat.visible = true;
+      }
+    } else if (this.visitorBoatState === 'arriving') {
+      this.visitorBoatZ -= 12 * dt;
+      this.visitorBoat.position.set(-14, Math.sin(this.elapsed * 2) * 0.14, this.visitorBoatZ);
+      if (this.visitorBoatZ <= 144) {
+        this.visitorBoatState = 'docked';
+        this.visitorBoatTimer = 90;
+        this.spawnVisitorTravelers(skagen);
+        this.showBanner('A visiting merchant boat moored at Skagen harbor!', 'gold', 3.4);
+      }
+    } else if (this.visitorBoatState === 'docked') {
+      this.visitorBoat.position.set(-14, Math.sin(this.elapsed * 2) * 0.14, 144);
+      this.visitorBoatTimer -= dt;
+      if (this.visitorBoatTimer <= 0 && this.visitorNpcs.length === 0) {
+        this.visitorBoatState = 'leaving';
+      }
+    } else if (this.visitorBoatState === 'leaving') {
+      this.visitorBoatZ += 12 * dt;
+      this.visitorBoat.position.set(-14, Math.sin(this.elapsed * 2) * 0.14, this.visitorBoatZ);
+      if (this.visitorBoatZ >= 225) {
+        this.visitorBoat.visible = false;
+        this.visitorBoatState = 'away';
+        this.visitorBoatTimer = 75;
+      }
+    }
+
+    // Move visiting NPCs from dock -> tavern -> market -> dock
+    for (let i = this.visitorNpcs.length - 1; i >= 0; i--) {
+      const v = this.visitorNpcs[i];
+      const dx = v.target.x - v.pos.x;
+      const dz = v.target.z - v.pos.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > 1.4) {
+        v.pos.x += (dx / dist) * 3.8 * dt;
+        v.pos.z += (dz / dist) * 3.8 * dt;
+        v.rig.group.rotation.y = Math.atan2(dx, dz);
+      } else {
+        v.timer -= dt;
+        if (v.timer <= 0) {
+          if (v.phase === 'to_tavern') {
+            v.phase = 'dine';
+            v.timer = 14;
+            // Dine at player's tavern if owned & stocked!
+            if (this.save.ownsTavern) this.serveTavernPatron();
+          } else if (v.phase === 'dine') {
+            v.phase = 'to_market';
+            v.target.set(52 + (Math.random() - 0.5) * 4, 0, 29);
+            v.timer = 12;
+          } else if (v.phase === 'to_market') {
+            v.phase = 'to_dock';
+            v.target.set(-4, 0, 122);
+            v.timer = 1;
+          } else {
+            this.scene.remove(v.rig.group);
+            this.visitorNpcs.splice(i, 1);
+            continue;
+          }
+        }
+      }
+      v.pos.y = islandHeightAt(skagen, v.pos.x, v.pos.z);
+      v.rig.group.position.copy(v.pos);
+    }
+
+    // Regular evening villager dining when player owns the Tavern!
+    if (this.save.ownsTavern && this.phase === 'playing') {
+      this.tavernPatronTimer -= dt;
+      if (this.tavernPatronTimer <= 0) {
+        const evening = (this.save.timeOfDay ?? 0.34) > 0.72 || (this.save.timeOfDay ?? 0.34) < 0.16;
+        this.tavernPatronTimer = evening ? 16 : 28;
+        this.serveTavernPatron();
+      }
+    }
+  }
+
+  private spawnVisitorTravelers(skagen: IslandDef): void {
+    const colors = [0x3b6e8c, 0x8c5a3b];
+    for (let i = 0; i < 2; i++) {
+      const rig = buildNpcCharacter({
+        id: 'orik',
+        name: 'Traveler',
+        role: 'Visitor',
+        x: -2 + i * 2,
+        z: 118,
+        rotY: Math.PI,
+        tunicColor: colors[i],
+        cloakColor: 0x3b3530,
+        greeting: '',
+      });
+      const px = -2 + i * 2.2;
+      const pz = 118;
+      const py = islandHeightAt(skagen, px, pz);
+      rig.group.position.set(px, py, pz);
+      this.scene.add(rig.group);
+      this.visitorNpcs.push({
+        rig,
+        pos: new THREE.Vector3(px, py, pz),
+        target: new THREE.Vector3(this.tavernPos.x + (i === 0 ? -1.8 : 1.8), 0, this.tavernPos.z - 5.8),
+        phase: 'to_tavern',
+        timer: 2,
+      });
+    }
+  }
+
+  private serveTavernPatron(): void {
+    let earned = 0;
+    if (this.save.tavernAle > 0) {
+      this.save.tavernAle--;
+      earned += TAVERN_PRICES.aleSell;
+    }
+    if (this.save.tavernFood > 0) {
+      this.save.tavernFood--;
+      earned += TAVERN_PRICES.foodSell;
+    }
+    if (earned > 0) {
+      this.save.tavernGoldBank = (this.save.tavernGoldBank ?? 0) + earned;
+      this.save.tavernTotalServed = (this.save.tavernTotalServed ?? 0) + 1;
+    }
+  }
+
+  private updateLivestock(dt: number): void {
+    const skagen = this.islands[0]?.def;
+    if (!skagen) return;
+
+    // Grow babies into adults & breed adult male+female pairs inside built pen (ONLY while watered & fed!)
+    if (this.phase === 'playing') {
+      const animalCount = this.save.livestock.length;
+      if (animalCount > 0) {
+        const drainRate = (0.35 + animalCount * 0.08) * dt;
+        this.save.penWater = Math.max(0, this.save.penWater - drainRate);
+        this.save.penFeed = Math.max(0, this.save.penFeed - drainRate * 0.85);
+      }
+      this.troughsRig?.setLevels(this.save.penWater, this.save.penFeed);
+      const caredFor = this.save.penWater > 1 && this.save.penFeed > 1;
+
+      const countsBySpecies: Partial<Record<LivestockSpecies, { adultM: number; adultF: number }>> = {};
+      for (const item of this.save.livestock) {
+        const def = LIVESTOCK_DEFS[item.species];
+        if (item.stage === 'baby') {
+          if (caredFor) item.ageProgress += dt / def.growSeconds;
+          if (item.ageProgress >= 1) {
+            item.ageProgress = 1;
+            item.stage = 'adult';
+            this.showBanner(`Your ${def.babyName} grew into an adult ${def.name}!`, 'gold', 3.0);
+          }
+        } else {
+          if (item.breedCooldown > 0) item.breedCooldown = Math.max(0, item.breedCooldown - dt);
+          if (this.save.penBuilt && caredFor && item.breedCooldown <= 0) {
+            const slot = countsBySpecies[item.species] ?? { adultM: 0, adultF: 0 };
+            if (item.sex === 'male') slot.adultM++;
+            else slot.adultF++;
+            countsBySpecies[item.species] = slot;
+          }
+        }
+      }
+
+      // Trigger breeding when pen has an adult male + female pair
+      if (this.save.penBuilt) {
+        const penCount = this.save.livestock.filter((a) => a.species !== 'dog').length;
+        const dogCount = this.save.livestock.filter((a) => a.species === 'dog').length;
+        for (const sp of Object.keys(countsBySpecies) as LivestockSpecies[]) {
+          const pair = countsBySpecies[sp];
+          if (!pair || pair.adultM < 1 || pair.adultF < 1) continue;
+          if (sp === 'dog' ? dogCount >= MAX_GUARD_DOGS : penCount >= MAX_PEN_ANIMALS) continue;
+          const def = LIVESTOCK_DEFS[sp];
+          const male = this.save.livestock.find((a) => a.species === sp && a.stage === 'adult' && a.sex === 'male' && a.breedCooldown <= 0);
+          const female = this.save.livestock.find((a) => a.species === sp && a.stage === 'adult' && a.sex === 'female' && a.breedCooldown <= 0);
+          if (male && female) {
+            male.breedCooldown = def.breedCooldown;
+            female.breedCooldown = def.breedCooldown;
+            const babySex: AnimalSex = Math.random() < 0.5 ? 'male' : 'female';
+            this.save.livestock.push({
+              id: `${sp}_baby_${Date.now()}_${Math.floor(Math.random() * 999)}`,
+              species: sp,
+              sex: babySex,
+              stage: 'baby',
+              ageProgress: 0,
+              breedCooldown: 0,
+            });
+            this.syncLivestockMeshes();
+            this.spawnParticles(this.penPos.clone().add(new THREE.Vector3(0, 1.2, 0)), 0xf2d16b, 12, 4.5, 0.8);
+            this.audio.playCoin();
+            this.showBanner(`A new ${babySex} ${def.babyName} was born in your pen!`, 'gold', 3.4);
+            this.persistSave();
+            break;
+          }
+        }
+      }
+    }
+
+    // Animate & patrol livestock + guard dogs defending homestead from wolves/raiders!
+    for (const ent of this.livestockEntities) {
+      const saveItem = this.save.livestock.find((s) => s.id === ent.id);
+      if (!saveItem) continue;
+      // Babies start genuinely tiny (0.36) and gradually mature toward full adult size (1.0)
+      const targetScale = saveItem.stage === 'adult' ? 1.0 : 0.36 + saveItem.ageProgress * 0.64;
+      ent.rig.group.scale.setScalar(targetScale);
+
+      const isDog = ent.species === 'dog';
+      if (ent.attackTimer > 0) ent.attackTimer -= dt;
+      let moving = false;
+
+      // Guard Dog AI: chase nearby wolves or hostile raiders near the farmstead!
+      if (isDog && this.phase === 'playing' && this.mode === 'land' && this.activeIslandId === 'skagen') {
+        let targetWolf: AnimalEntity | null = null;
+        let bestDist = 26;
+        for (const w of this.animals) {
+          if (w.dead || w.kind !== 'wolf') continue;
+          const dw = w.pos.distanceTo(this.penPos);
+          if (dw < 32 && w.pos.distanceTo(ent.pos) < bestDist) {
+            bestDist = w.pos.distanceTo(ent.pos);
+            targetWolf = w;
+          }
+        }
+        if (targetWolf) {
+          const dx = targetWolf.pos.x - ent.pos.x;
+          const dz = targetWolf.pos.z - ent.pos.z;
+          const dist = Math.max(0.1, Math.hypot(dx, dz));
+          ent.yaw += angleDiff(ent.yaw, Math.atan2(dx, dz)) * Math.min(1, dt * 10);
+          if (dist > 1.8) {
+            ent.pos.x += (dx / dist) * 7.8 * dt;
+            ent.pos.z += (dz / dist) * 7.8 * dt;
+            moving = true;
+          } else if (ent.attackTimer <= 0) {
+            ent.attackTimer = 0.85;
+            this.damageAnimal(targetWolf, saveItem.stage === 'adult' ? 16 : 9, new THREE.Vector3(dx / dist, 0.1, dz / dist));
+          }
+        }
+      }
+
+      if (!moving) {
+        ent.wanderTimer -= dt;
+        if (ent.wanderTimer <= 0) {
+          ent.wanderTimer = 2.0 + Math.random() * 2.8;
+          const maxR = isDog ? 9.5 : this.save.penBuilt ? 4.2 : 2.6;
+          if (ent.pos.distanceTo(this.penPos) > maxR) {
+            ent.wanderAngle = Math.atan2(this.penPos.x - ent.pos.x, this.penPos.z - ent.pos.z);
+          } else {
+            ent.wanderAngle = Math.random() * Math.PI * 2;
+          }
+        }
+        ent.yaw += angleDiff(ent.yaw, ent.wanderAngle) * Math.min(1, dt * 4);
+        const speed = isDog ? 2.1 : 1.05;
+        ent.pos.x += Math.sin(ent.yaw) * speed * dt;
+        ent.pos.z += Math.cos(ent.yaw) * speed * dt;
+        moving = true;
+      }
+
+      // Clamp livestock cleanly inside built wooden pen rails
+      if (!isDog && this.save.penBuilt) {
+        ent.pos.x = THREE.MathUtils.clamp(ent.pos.x, this.penPos.x - 4.9, this.penPos.x + 4.9);
+        ent.pos.z = THREE.MathUtils.clamp(ent.pos.z, this.penPos.z - 3.7, this.penPos.z + 3.7);
+      } else if (!isDog) {
+        ent.pos.x = THREE.MathUtils.clamp(ent.pos.x, this.penPos.x - 3.2, this.penPos.x + 3.2);
+        ent.pos.z = THREE.MathUtils.clamp(ent.pos.z, this.penPos.z - 3.2, this.penPos.z + 3.2);
+      }
+
+      ent.pos.y = islandHeightAt(skagen, ent.pos.x, ent.pos.z);
+      ent.rig.group.position.copy(ent.pos);
+      ent.rig.group.rotation.y = ent.yaw;
+      if (moving) ent.walkPhase += dt * (isDog ? 8.5 : 5.2);
+      const stride = Math.sin(ent.walkPhase) * 0.42;
+      ent.rig.legs[0].rotation.x = stride;
+      ent.rig.legs[3].rotation.x = stride;
+      ent.rig.legs[1].rotation.x = -stride;
+      ent.rig.legs[2].rotation.x = -stride;
+      ent.rig.tail.rotation.y = Math.sin(this.elapsed * 4.5 + ent.walkPhase) * 0.28;
+    }
+
+    // Occasional wild wolf ventures toward the farm once the player has animals in a built pen (gives guard dogs real work!)
+    if (this.phase === 'playing' && this.mode === 'land' && this.activeIslandId === 'skagen' && this.save.penBuilt && this.save.livestock.length > 1) {
+      this.wolfScoutTimer -= dt;
+      if (this.wolfScoutTimer <= 0) {
+        this.wolfScoutTimer = 185;
+        const wolf = this.animals.find((a) => !a.dead && a.kind === 'wolf');
+        if (wolf) {
+          wolf.pos.set(this.penPos.x + 2, islandHeightAt(skagen, this.penPos.x + 2, this.penPos.z - 22), this.penPos.z - 22);
+          wolf.aggressive = true;
+          this.showBanner('A wild wolf is prowling near your animal pen!', 'danger', 3.6);
+        }
+      }
+    }
+  }
+
+  private updateBlacksmith(dt: number): void {
+    // Animate glowing hearth flame at Skagen Blacksmith Compound
+    if (this.smithRig) {
+      const f = 0.88 + Math.sin(this.elapsed * 11.5) * 0.14 + Math.cos(this.elapsed * 17.3) * 0.08;
+      this.smithRig.flameMesh.scale.set(0.95 + Math.sin(this.elapsed * 8.2) * 0.08, f, 0.95);
+      this.smithRig.setOwned(this.save.ownsBlacksmith);
+    }
+
+    // Respawn iron ore nodes & timber woodpiles
+    for (const n of this.oreNodes) {
+      if (n.respawnTimer > 0) {
+        n.respawnTimer = Math.max(0, n.respawnTimer - dt);
+        if (n.respawnTimer === 0) n.mesh.scale.setScalar(1.0);
+      }
+    }
+    for (const w of this.woodNodes) {
+      if (w.respawnTimer > 0) {
+        w.respawnTimer = Math.max(0, w.respawnTimer - dt);
+        if (w.respawnTimer === 0) w.mesh.scale.setScalar(1.0);
+      }
+    }
+
+    // Tick daily forge rental timer (runs during active playing & smithing)
+    if (!this.save.ownsBlacksmith && this.save.forgeRentalTimeLeft > 0) {
+      this.save.forgeRentalTimeLeft = Math.max(0, this.save.forgeRentalTimeLeft - dt);
+      if (this.save.forgeRentalTimeLeft === 0) {
+        this.save.forgeCraftsLeft = 0;
+        this.showBanner('Your daily forge rental expired', 'neutral', 2.6);
+      }
+    }
+
+    // Passive income for owners of the Blacksmith Compound
+    if (this.save.ownsBlacksmith && this.phase === 'playing') {
+      this.save.smithIncomeBank = Math.min(2500, this.save.smithIncomeBank + (SMITH_INCOME_PER_MIN / 60) * dt);
+    }
+  }
+
+  private updateWorldExtras(dt: number): void {
+    // 1. Fish Pond species growth & sculpted swimming animation + surface ripples
+    if (this.pondRig) {
+      this.pondRig.setBuilt(this.save.pondBuilt);
+      if (this.save.pondBuilt) {
+        if (this.save.pondFish.length > 0 && this.save.pondFeed > 0.5) {
+          this.save.pondFeed = Math.max(0, this.save.pondFeed - dt * (0.14 + this.save.pondFish.length * 0.04));
+          for (const pf of this.save.pondFish) {
+            if (pf.stage === 'fingerling') {
+              const def = FISH_DEFS[pf.species ?? 'trout'];
+              pf.progress = Math.min(1, pf.progress + dt / def.growSeconds);
+              if (pf.progress >= 1) {
+                pf.stage = 'grown';
+                this.showBanner(`A ${def.name} in your pond is ready to harvest!`, 'gold', 3.0);
+              }
+            }
+          }
+        }
+        this.pondRig.setPondFish(this.save.pondFish);
+        this.pondRig.fishGroups.forEach((fg, idx) => {
+          if (!fg.group.visible) return;
+          const speed = 0.38 + (idx % 3) * 0.14;
+          const a = this.elapsed * speed + idx * 1.18;
+          const rx = 1.2 + (idx % 4) * 0.58;
+          const rz = 0.9 + (idx % 3) * 0.48;
+          const nx = Math.cos(a) * rx;
+          const nz = Math.sin(a) * rz;
+          fg.group.position.x = nx;
+          fg.group.position.z = nz;
+          fg.group.position.y = 0.21 + Math.sin(this.elapsed * 1.8 + idx) * 0.025;
+          // Face along tangent of ellipse path & wag tail
+          fg.group.rotation.y = Math.atan2(-Math.sin(a) * rx, Math.cos(a) * rz);
+          fg.tail.rotation.y = Math.sin(this.elapsed * (6.5 + (idx % 2) * 2) + idx) * 0.38;
+        });
+        this.pondRig.ripples.forEach((rip, i) => {
+          const cycle = (this.elapsed * 0.42 + i * 0.33) % 1;
+          rip.scale.setScalar(0.55 + cycle * 2.1);
+          const mat = rip.material as THREE.MeshBasicMaterial;
+          mat.opacity = (1 - cycle) * 0.32;
+        });
+      }
+    }
+
+    // 2. Sea Fishing bite wait timer
+    if (this.mode === 'sail' && this.fishingState === 'casting') {
+      this.fishingTimer -= dt;
+      if (this.fishingTimer <= 0) {
+        this.fishingState = 'bite';
+        this.fishingTimer = 7.5; // generous window to tap Reel In!
+        this.audio.playSplash();
+        this.showBanner('Fish on the line! Tap Reel In!', 'gold', 3.0);
+      }
+    } else if (this.mode === 'sail' && this.fishingState === 'bite') {
+      this.fishingTimer -= dt;
+      if (this.fishingTimer <= 0) {
+        this.fishingState = 'idle';
+        this.showBanner('The fish slipped off the hook', 'neutral', 2.2);
+      }
+    }
+
+    // 3. Traveling Merchant Orik arrival / departure cycle
+    this.merchantTimer -= dt;
+    if (this.merchantTimer <= 0) {
+      this.merchantHere = !this.merchantHere;
+      if (this.merchantHere) {
+        this.merchantTimer = 110; // stays ~1m50s
+        this.merchantPriceMult = 0.85 + Math.random() * 0.45; // fluctuating trade rates
+        this.showBanner('Orik the Traveling Merchant arrived near Skagen road!', 'gold', 4.0);
+      } else {
+        this.merchantTimer = 140; // departs for ~2m20s
+        if (this.talkingNpcId === 'orik') this.talkingNpcId = null;
+        this.showBanner('Orik packed his wagon and rode onward', 'neutral', 2.8);
+      }
+    }
+    if (this.merchantCart) this.merchantCart.visible = this.merchantHere;
+
+    // 4. Occasional Special Requests from named villagers
+    if (!this.save.activeRequest && this.phase === 'playing') {
+      this.save.nextRequestCooldown -= dt;
+      if (this.save.nextRequestCooldown <= 0) {
+        this.spawnNpcRequest();
+      }
+    }
+
+    // 5. Update NPC visibility, quest "!" bobbing & gentle evening migration home/tavern
+    const activeReqNpc = this.save.activeRequest?.npcId ?? null;
+    const tod = this.save.timeOfDay ?? 0.34;
+    const isEvening = tod >= 0.78 || tod < 0.22;
+    const skagen = this.islands[0]?.def;
+    for (const npc of this.npcRigs) {
+      const visible = !npc.isTraveling || this.merchantHere;
+      npc.rig.group.visible = visible;
+      if (!visible) continue;
+      // Subtle evening movement toward tavern or cottage porch (shop keepers stay accessible)
+      if (skagen && !npc.isTraveling && npc.id !== 'astrid' && npc.id !== 'torvald' && npc.id !== 'bjorn' && npc.id !== 'gunnar') {
+        const dest = isEvening
+          ? (npc.id === 'halvor' || npc.id === 'soren'
+            ? _vecC.set(this.tavernPos.x + (npc.id === 'halvor' ? -2.8 : 2.8), this.tavernPos.y, this.tavernPos.z - 6.2)
+            : npc.homePos)
+          : npc.basePos;
+        const dx = dest.x - npc.pos.x;
+        const dz = dest.z - npc.pos.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 0.35) {
+          npc.pos.x += (dx / dist) * 2.2 * dt;
+          npc.pos.z += (dz / dist) * 2.2 * dt;
+          npc.pos.y = islandHeightAt(skagen, npc.pos.x, npc.pos.z);
+          npc.rig.group.position.copy(npc.pos);
+          npc.rig.group.rotation.y = Math.atan2(dx, dz);
+        }
+      }
+      npc.rig.setHasRequest(npc.id === activeReqNpc);
+      if (npc.id === activeReqNpc) {
+        npc.rig.questMarker.position.y = 2.55 + Math.sin(this.elapsed * 4.2) * 0.14;
+        npc.rig.questMarker.rotation.y = this.elapsed * 1.8;
+      }
+    }
+  }
+
+  private spawnNpcRequest(): void {
+    const pool: { npcId: NpcId; npcName: string; kind: 'hides' | 'fish' | 'crops' | 'ore' | 'wolves' | 'craft'; target: number; title: string; rewardGold: number; rewardRenown: number }[] = [
+      { npcId: 'halvor', npcName: 'Halvor', kind: 'crops', target: 4, title: 'Deliver 4 Crops for the village storehouse', rewardGold: 65, rewardRenown: 12 },
+      { npcId: 'astrid', npcName: 'Astrid', kind: 'fish', target: 3, title: 'Bring 3 fresh Fish for market stew', rewardGold: 85, rewardRenown: 14 },
+      { npcId: 'torvald', npcName: 'Torvald', kind: 'ore', target: 3, title: 'Haul 3 Iron Ore to the Blacksmith forge', rewardGold: 95, rewardRenown: 16 },
+      { npcId: 'freya', npcName: 'Freya', kind: 'hides', target: 3, title: 'Gather 3 Animal Hides for warm winter pelts', rewardGold: 105, rewardRenown: 16 },
+      { npcId: 'sigrid', npcName: 'Sigrid', kind: 'wolves', target: 2, title: 'Hunt 2 wild Wolves near the northern road', rewardGold: 130, rewardRenown: 24 },
+      { npcId: 'torvald', npcName: 'Torvald', kind: 'craft', target: 1, title: 'Forge any weapon at the Blacksmith anvil', rewardGold: 115, rewardRenown: 20 },
+    ];
+    const pick = pool[Math.floor(Math.random() * pool.length)];
+    this.save.activeRequest = {
+      id: `req_${Date.now()}`,
+      npcId: pick.npcId,
+      npcName: pick.npcName,
+      title: pick.title,
+      kind: pick.kind,
+      target: pick.target,
+      progress: 0,
+      rewardGold: pick.rewardGold,
+      rewardRenown: pick.rewardRenown,
+    };
+    this.showBanner(`${pick.npcName} has a special request! Look for the golden !`, 'gold', 4.0);
+    this.persistSave();
+  }
+
+  private updateAgingAndEconomy(dt: number): void {
+    if (this.phase === 'playing') {
+      // Much slower, unhurried life clock: 1 full in-game year = 420 real seconds (7 minutes)!
+      const yearStep = dt / 420;
+      this.save.ageProgress += yearStep;
+      this.save.dayProgress = (this.save.dayProgress + yearStep) % 1;
+      if (this.save.ageProgress >= 1) {
+        this.save.ageProgress = 0;
+        this.save.age++;
+        this.showBanner(`You turned Age ${this.save.age}`, 'neutral', 2.6);
+        if (this.save.age >= 78) {
+          this.deathCause = 'old age';
+          this.diedOfOldAge = true;
+          this.phase = 'dead';
+          this.persistSave();
+          this.emitHud();
+          return;
+        }
+      }
+    }
+
+    this.taxTimer += dt;
+    if (this.taxTimer >= 1.0) {
+      this.taxTimer = 0;
+      for (const isl of this.islands) {
+        const s = this.save.islands[isl.def.id];
+        if (s.owner === 'player' && !isl.def.isHome) {
+          const cap = 150 + isl.def.tier * 90 + s.fortLevel * 80;
+          s.taxBank = Math.min(cap, s.taxBank + isl.def.taxPerMin / 60);
+        }
+      }
+    }
+
+    const owned = this.islands.filter((i) => this.save.islands[i.def.id].owner === 'player' && !i.def.isHome);
+    if (this.save.hasShip && owned.length > 0 && this.enemyShips.filter((e) => !e.dead && e.targetIslandId).length === 0) {
+      this.raidSpawnTimer -= dt;
+      if (this.raidSpawnTimer <= 0) {
+        this.raidSpawnTimer = 145;
+        const target = owned[Math.floor(Math.random() * owned.length)];
+        const spawnAngle = target.def.dockAngle + (Math.random() - 0.5) * 1.1;
+        this.spawnEnemyShip(
+          new THREE.Vector3(
+            target.def.x + Math.cos(spawnAngle) * 125,
+            0,
+            target.def.z + Math.sin(spawnAngle) * 125,
+          ),
+          target.def.id,
+        );
+        target.underAttack = true;
+        this.audio.playWarHorn();
+        this.showBanner(`Raiders heading for ${target.def.name}!`, 'danger', 4.0);
+      }
+    }
+  }
+
+  private animateShipBob(ship: LongshipRig, x: number, z: number, speedNorm: number): void {
+    const t = this.elapsed * 1.4;
+    const bob = Math.sin(x * 0.08 + t * 0.8) * 0.3 + Math.cos(z * 0.07 + t * 0.7) * 0.22;
+    ship.hullGroup.position.y = bob - 0.1;
+    ship.hullGroup.rotation.z = Math.sin(t + x * 0.1) * 0.04;
+    ship.hullGroup.rotation.x = Math.cos(t * 0.8 + z * 0.1) * 0.03 - speedNorm * 0.035;
+
+    const oarPhase = this.elapsed * (2.2 + speedNorm * 7.5);
+    const stroke = 0.38 * (0.18 + speedNorm * 0.85);
+    ship.oarsL.forEach((oar, i) => {
+      oar.rotation.y = Math.sin(oarPhase + i * 0.45) * stroke;
+    });
+    ship.oarsR.forEach((oar, i) => {
+      oar.rotation.y = -Math.sin(oarPhase + i * 0.45) * stroke;
+    });
+    ship.sailMesh.scale.z = 0.75 + speedNorm * 0.6 + Math.sin(this.elapsed * 2.5) * 0.08;
+  }
+
+  private updateSailing(dt: number): void {
+    const keyFwd = (this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0) - (this.keys.has('KeyS') || this.keys.has('ArrowDown') ? 1 : 0);
+    const keyTurn = (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0) - (this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0);
+
+    const throttle = THREE.MathUtils.clamp(keyFwd - this.joyY, -1, 1);
+    const steer = THREE.MathUtils.clamp(keyTurn - this.joyX, -1, 1);
+    const brace = this.boostHeld || this.keys.has('Space');
+
+    if (this.shipFireTimer > 0) this.shipFireTimer -= dt;
+    if (this.shipHitCooldown > 0) this.shipHitCooldown -= dt;
+    if (this.mouseDownLeft) this.fireShipArrow();
+
+    const tierBonus = SHIP_TIERS[Math.min(3, Math.max(0, this.save.shipLevel - 1))].speedBonus;
+    const windAlignment = Math.cos(angleDiff(this.playerShipYaw, this.windAngle));
+    const windBonus = windAlignment > 0.35 ? 1.22 : 1.0;
+    const maxSpeed = (16 + tierBonus) * (1 + this.save.speedBonus) * windBonus * (brace ? 1.18 : 1);
+
+    const turnRate = 2.0;
+    this.playerShipYaw += steer * turnRate * dt;
+
+    if (Math.abs(throttle) > 0.08) {
+      const targetSpd = throttle >= 0 ? throttle * maxSpeed : throttle * maxSpeed * 0.45;
+      this.playerShipSpeed = THREE.MathUtils.damp(this.playerShipSpeed, targetSpd, 2.5, dt);
+    } else {
+      this.playerShipSpeed = THREE.MathUtils.damp(this.playerShipSpeed, 0, 1.4, dt);
+    }
+
+    const nx = this.playerShipPos.x + Math.sin(this.playerShipYaw) * this.playerShipSpeed * dt;
+    const nz = this.playerShipPos.z + Math.cos(this.playerShipYaw) * this.playerShipSpeed * dt;
+    this.playerShipPos.set(THREE.MathUtils.clamp(nx, -540, 540), 0, THREE.MathUtils.clamp(nz, -560, 460));
+
+    for (const isl of this.islands) {
+      const dx = this.playerShipPos.x - isl.def.x;
+      const dz = this.playerShipPos.z - isl.def.z;
+      const dist = Math.sqrt(dx * dx + dz * dz);
+      const minDist = isl.def.radius + 5.2;
+      if (dist < minDist && dist > 0.001) {
+        this.playerShipPos.x += (dx / dist) * (minDist - dist);
+        this.playerShipPos.z += (dz / dist) * (minDist - dist);
+        this.playerShipSpeed *= 0.65;
+      }
+    }
+
+    for (const rock of this.seaRocks) {
+      const dx = this.playerShipPos.x - rock.x;
+      const dz = this.playerShipPos.z - rock.z;
+      const dist = Math.sqrt(dx * dx + dz * dz);
+      const minDist = rock.r + 3.1;
+      if (dist < minDist && dist > 0.001) {
+        this.playerShipPos.x += (dx / dist) * (minDist - dist);
+        this.playerShipPos.z += (dz / dist) * (minDist - dist);
+        if (Math.abs(this.playerShipSpeed) > 7 && this.shipHitCooldown <= 0) {
+          this.shipHitCooldown = 0.8;
+          this.playerShipHp = Math.max(15, this.playerShipHp - 12);
+          this.audio.playRamCrash();
+          this.addShake(0.45, 0.2);
+          this.spawnParticles(this.playerShipPos.clone().add(new THREE.Vector3(0, 1.2, 0)), 0xd8c9a8, 7, 7, 1.0);
+        }
+        this.playerShipSpeed *= -0.25;
+      }
+    }
+
+    this.playerShip.group.position.copy(this.playerShipPos);
+    this.playerShip.group.rotation.y = this.playerShipYaw;
+    const speedNorm = Math.min(1, Math.abs(this.playerShipSpeed) / 18);
+    this.animateShipBob(this.playerShip, this.playerShipPos.x, this.playerShipPos.z, speedNorm);
+
+    this.oarSplashTimer -= dt;
+    if (speedNorm > 0.2 && this.oarSplashTimer <= 0) {
+      this.oarSplashTimer = 0.14;
+      const backPos = _vecA.set(
+        this.playerShipPos.x - Math.sin(this.playerShipYaw) * 4.5,
+        0.25,
+        this.playerShipPos.z - Math.cos(this.playerShipYaw) * 4.5,
+      );
+      this.spawnParticles(backPos, 0xe8f5fc, 2, 2.2, 1.3);
+    }
+
+    for (const isl of this.islands) {
+      if (this.save.islands[isl.def.id].owner === 'player' && this.playerShipPos.distanceTo(isl.dockPos) < 20) {
+        this.playerShipHp = Math.min(this.playerShipMaxHp, this.playerShipHp + dt * 10);
+        this.playerHp = Math.min(this.playerMaxHp, this.playerHp + dt * 12);
+      }
+    }
+  }
+
+  private updateLandPlayer(dt: number): void {
+    const isl = this.islands.find((i) => i.def.id === this.activeIslandId);
+    if (!isl) return;
+
+    if (this.playerAttackTimer > 0) this.playerAttackTimer -= dt;
+    if (this.playerSwingAnim > 0) this.playerSwingAnim = Math.max(0, this.playerSwingAnim - dt * 4.2);
+    if (this.fpvBlockRecoil > 0) this.fpvBlockRecoil = Math.max(0, this.fpvBlockRecoil - dt * 5.0);
+    if (this.dodgeTimer > 0) this.dodgeTimer = Math.max(0, this.dodgeTimer - dt);
+    if (this.dodgeCooldown > 0) this.dodgeCooldown = Math.max(0, this.dodgeCooldown - dt);
+    // Smooth stamina regeneration
+    if (this.dodgeTimer <= 0) {
+      this.playerStamina = Math.min(this.playerMaxStamina, this.playerStamina + dt * 26);
+    }
+    if (this.playerHitFlash > 0) {
+      this.playerHitFlash -= dt;
+      if (this.playerHitFlash <= 0) this.playerRig.setHitFlash(false);
+    }
+
+    const keyF = (this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0) - (this.keys.has('KeyS') || this.keys.has('ArrowDown') ? 1 : 0);
+    const keyR = (this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0) - (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0);
+    const moveF = THREE.MathUtils.clamp(keyF - this.joyY, -1, 1);
+    const moveR = THREE.MathUtils.clamp(keyR + this.joyX, -1, 1);
+    const sprinting = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+
+    if (this.cameraMode === 'first') {
+      // Smooth forward/strafe relative to facing yaw in FPV
+      _vecA.set(Math.sin(this.playerYaw), 0, Math.cos(this.playerYaw));
+      _vecB.set(-Math.cos(this.playerYaw), 0, Math.sin(this.playerYaw));
+    } else {
+      this.camera.getWorldDirection(_vecA);
+      _vecA.y = 0;
+      _vecA.normalize();
+      _vecB.crossVectors(_vecA, THREE.Object3D.DEFAULT_UP).normalize();
+    }
+
+    _vecC.set(0, 0, 0);
+    _vecC.addScaledVector(_vecA, moveF);
+    _vecC.addScaledVector(_vecB, moveR);
+    const mag = Math.min(1, _vecC.length());
+    const moving = mag > 0.08;
+    if (moving) _vecC.normalize();
+
+    if (this.dodgeTimer > 0) {
+      // Smooth ease-out directional sidestep/dash curve (never stiff or teleporty!)
+      const progress = 1 - this.dodgeTimer / this.dodgeDuration;
+      const curve = Math.sin(Math.min(1, progress) * Math.PI * 0.85 + 0.15);
+      const dashSpeed = (this.mounted ? 18.5 : 15.6) * (0.45 + 0.65 * curve);
+      this.playerVel.x = THREE.MathUtils.damp(this.playerVel.x, this.dodgeDirX * dashSpeed, 18, dt);
+      this.playerVel.z = THREE.MathUtils.damp(this.playerVel.z, this.dodgeDirZ * dashSpeed, 18, dt);
+    } else {
+      const baseSpeed = this.mounted ? 14.5 : sprinting ? 10.6 : 8.4;
+      const speed = baseSpeed * (1 + this.save.speedBonus) * (moving ? Math.max(0.35, mag) : 0);
+      this.playerVel.x = THREE.MathUtils.damp(this.playerVel.x, _vecC.x * speed, 10, dt);
+      this.playerVel.z = THREE.MathUtils.damp(this.playerVel.z, _vecC.z * speed, 10, dt);
+    }
+    this.playerVel.y -= 22 * dt;
+
+    this.playerPos.addScaledVector(this.playerVel, dt);
+
+    // Gentle push-out against large forest boulders on Skagen
+    if (isl.def.isHome && this.playerPos.z < -36) {
+      for (const rc of this.forestRockColliders) {
+        const rx = this.playerPos.x - rc.x;
+        const rz = this.playerPos.z - rc.z;
+        const rd = Math.hypot(rx, rz);
+        const minRd = rc.r + 0.65;
+        if (rd < minRd && rd > 0.001) {
+          this.playerPos.x = rc.x + (rx / rd) * minRd;
+          this.playerPos.z = rc.z + (rz / rd) * minRd;
+        }
+      }
+    }
+
+    if (this.insideHouse) {
+      // Smooth collision walls inside cozy cabin (never push player back outside!)
+      this.playerPos.x = THREE.MathUtils.clamp(this.playerPos.x, -5.1, 5.1);
+      this.playerPos.z = THREE.MathUtils.clamp(this.playerPos.z, -3.5, 4.15);
+      this.playerPos.y = this.houseOriginY;
+      this.playerVel.y = 0;
+      this.playerGrounded = true;
+      // Update ghost preview box for crosshair furniture placement
+      if (this.placingFurniture) {
+        const fwdX = Math.sin(this.playerYaw);
+        const fwdZ = Math.cos(this.playerYaw);
+        const px = THREE.MathUtils.clamp(this.playerPos.x + fwdX * 2.8, -4.6, 4.6);
+        const pz = THREE.MathUtils.clamp(this.playerPos.z + fwdZ * 2.8, -3.8, 3.8);
+        this.ghostPos.set(px, this.houseOriginY, pz);
+        this.ghostGroup.position.copy(this.ghostPos);
+        this.ghostGroup.rotation.y = this.ghostRotY;
+        this.ghostValid = true;
+      }
+      if (this.houseInterior) {
+        this.houseInterior.hearthFlame.scale.set(
+          0.92 + Math.sin(this.elapsed * 10) * 0.12,
+          0.9 + Math.cos(this.elapsed * 14) * 0.16,
+          0.92,
+        );
+      }
+    } else {
+      const dx = this.playerPos.x - isl.def.x;
+      const dz = this.playerPos.z - isl.def.z;
+      const dist = Math.sqrt(dx * dx + dz * dz);
+      const maxR = isl.def.radius * 0.9;
+      if (dist > maxR && dist > 0.001) {
+        this.playerPos.x = isl.def.x + (dx / dist) * maxR;
+        this.playerPos.z = isl.def.z + (dz / dist) * maxR;
+      }
+
+      const groundY = islandHeightAt(isl.def, this.playerPos.x, this.playerPos.z);
+      if (this.playerPos.y <= groundY) {
+        this.playerPos.y = groundY;
+        this.playerVel.y = 0;
+        this.playerGrounded = true;
+      }
+    }
+
+    if (moving) {
+      if (this.cameraMode !== 'first') {
+        const targetYaw = Math.atan2(_vecC.x, _vecC.z);
+        this.playerYaw += angleDiff(this.playerYaw, targetYaw) * Math.min(1, dt * 13);
+      }
+      this.playerWalkPhase += dt * (this.mounted ? 13 : sprinting ? 14 : 10);
+    }
+
+    if (this.mounted) {
+      this.playerHorseRig.group.position.copy(this.playerPos);
+      this.playerHorseRig.group.rotation.y = this.playerYaw;
+      this.playerHorseRig.group.visible = this.cameraMode !== 'first';
+      const stride = moving ? Math.sin(this.playerWalkPhase) * 0.65 : 0;
+      this.playerHorseRig.legFL.rotation.x = stride;
+      this.playerHorseRig.legBR.rotation.x = stride;
+      this.playerHorseRig.legFR.rotation.x = -stride;
+      this.playerHorseRig.legBL.rotation.x = -stride;
+      this.playerHorseRig.body.position.y = 1.25 + (moving ? Math.abs(Math.sin(this.playerWalkPhase)) * 0.14 : 0);
+    } else {
+      this.playerRig.group.position.copy(this.playerPos);
+      this.playerRig.group.rotation.y = this.playerYaw;
+      this.playerRig.group.visible = this.cameraMode !== 'first';
+    }
+
+    const blocking =
+      this.weapon === 'sword' && (this.blockHeld || this.mouseDownRight || this.keys.has('KeyQ'));
+    const legSwing = !this.mounted && moving ? Math.sin(this.playerWalkPhase) * 0.72 : 0;
+    this.playerRig.legR.rotation.x = this.mounted ? -0.55 : legSwing;
+    this.playerRig.legL.rotation.x = this.mounted ? -0.55 : -legSwing;
+    this.playerRig.body.position.y = this.mounted
+      ? 1.0
+      : 1.05 + (moving ? Math.abs(Math.sin(this.playerWalkPhase * 2)) * 0.08 : 0);
+    this.playerRig.cape.rotation.x = 0.2 + (moving ? 0.35 + Math.sin(this.elapsed * 9) * 0.12 : 0.05);
+
+    if (this.playerSwingAnim > 0) {
+      const p = 1 - this.playerSwingAnim;
+      this.playerRig.armR.rotation.x =
+        this.weapon === 'spear' ? -1.45 - Math.sin(p * Math.PI) * 0.4 : -2.2 + p * 3.1;
+      this.playerRig.armR.rotation.z = this.weapon === 'axe' ? -0.5 + p * 1.1 : 0;
+    } else {
+      this.playerRig.armR.rotation.x = moving ? -legSwing * 0.5 : -0.15;
+      this.playerRig.armR.rotation.z = 0;
+    }
+    this.playerRig.armL.rotation.x = blocking ? -1.35 : -legSwing * 0.4;
+    this.playerRig.armL.position.z = blocking ? 0.22 : 0;
+
+    // Auto-loot chests
+    for (const chest of isl.chests) {
+      if (chest.collected) continue;
+      if (this.playerPos.distanceTo(chest.pos) < 3.4) {
+        chest.collected = true;
+        chest.group.visible = false;
+        this.save.islands[isl.def.id].chestsLeft = Math.max(0, this.save.islands[isl.def.id].chestsLeft - 1);
+        const amount = isl.def.chestGold;
+        this.save.gold += amount;
+        this.save.renown += 15;
+        this.audio.playCoin();
+        this.spawnParticles(chest.pos.clone().add(new THREE.Vector3(0, 1.0, 0)), 0xf2c14e, 14, 7.5, 0.9);
+        this.showBanner(`Plundered ${amount} coins!`, 'gold', 2.4);
+        this.persistSave();
+      }
+    }
+
+    if (this.mouseDownLeft && this.playerAttackTimer <= 0) this.playerAttack();
+  }
+
+  private updateAnimals(dt: number): void {
+    const skagen = this.islands[0].def;
+    for (const a of this.animals) {
+      if (a.dead) {
+        a.respawnTimer -= dt;
+        if (a.respawnTimer <= 0) {
+          a.dead = false;
+          a.hp = a.maxHp;
+          a.aggressive = a.kind === 'wolf';
+          a.pos.copy(a.homePos);
+          a.rig.hpBar.visible = false;
+          a.rig.group.visible = true;
+          a.rig.group.position.copy(a.pos);
+        }
+        continue;
+      }
+
+      if (a.hitFlash > 0) {
+        a.hitFlash -= dt;
+        if (a.hitFlash <= 0) a.rig.setHitFlash(false);
+      }
+      if (a.attackTimer > 0) a.attackTimer -= dt;
+      a.rig.hpBar.lookAt(this.camera.position);
+
+      const onSkagen = this.phase === 'playing' && this.mode === 'land' && this.activeIslandId === 'skagen';
+      const distToPlayer = onSkagen ? a.pos.distanceTo(this.playerPos) : 999;
+
+      let moving = false;
+      if (a.aggressive && distToPlayer < 13) {
+        const dx = this.playerPos.x - a.pos.x;
+        const dz = this.playerPos.z - a.pos.z;
+        a.yaw += angleDiff(a.yaw, Math.atan2(dx, dz)) * Math.min(1, dt * 8);
+        if (distToPlayer > 2.2) {
+          moving = true;
+          a.vel.x = THREE.MathUtils.damp(a.vel.x, (dx / distToPlayer) * a.speed, 6, dt);
+          a.vel.z = THREE.MathUtils.damp(a.vel.z, (dz / distToPlayer) * a.speed, 6, dt);
+        } else if (a.attackTimer <= 0) {
+          a.attackTimer = 1.25;
+          this.damagePlayer(a.kind === 'wolf' ? 12 : 9, a.kind === 'wolf' ? 'a wild wolf' : 'a charging boar');
+        }
+      } else if (a.kind === 'deer' && distToPlayer < 9) {
+        // Deer flees gently
+        const dx = a.pos.x - this.playerPos.x;
+        const dz = a.pos.z - this.playerPos.z;
+        const d = Math.max(0.1, Math.hypot(dx, dz));
+        a.yaw += angleDiff(a.yaw, Math.atan2(dx, dz)) * Math.min(1, dt * 8);
+        moving = true;
+        a.vel.x = THREE.MathUtils.damp(a.vel.x, (dx / d) * a.speed, 5, dt);
+        a.vel.z = THREE.MathUtils.damp(a.vel.z, (dz / d) * a.speed, 5, dt);
+      } else {
+        a.wanderTimer -= dt;
+        if (a.wanderTimer <= 0) {
+          a.wanderTimer = 2.4 + Math.random() * 2.6;
+          if (a.pos.distanceTo(a.homePos) > 10) {
+            a.wanderAngle = Math.atan2(a.homePos.x - a.pos.x, a.homePos.z - a.pos.z);
+          } else {
+            a.wanderAngle = Math.random() * Math.PI * 2;
+          }
+        }
+        a.yaw += angleDiff(a.yaw, a.wanderAngle) * Math.min(1, dt * 4);
+        moving = true;
+        a.vel.x = THREE.MathUtils.damp(a.vel.x, Math.sin(a.yaw) * a.speed * 0.35, 5, dt);
+        a.vel.z = THREE.MathUtils.damp(a.vel.z, Math.cos(a.yaw) * a.speed * 0.35, 5, dt);
+      }
+
+      a.pos.x += a.vel.x * dt;
+      a.pos.z += a.vel.z * dt;
+      // Keep wildlife deep north normally, unless a wolf is actively scouting near the farmstead pen
+      const maxZ = a.kind === 'wolf' && a.aggressive ? 42 : -44;
+      a.pos.x = THREE.MathUtils.clamp(a.pos.x, -74, 74);
+      a.pos.z = THREE.MathUtils.clamp(a.pos.z, -104, maxZ);
+      a.pos.y = islandHeightAt(skagen, a.pos.x, a.pos.z);
+
+      a.rig.group.position.copy(a.pos);
+      a.rig.group.rotation.y = a.yaw;
+      if (moving) a.walkPhase += dt * 9;
+      const stride = moving ? Math.sin(a.walkPhase) * 0.52 : 0;
+      a.rig.legs[0].rotation.x = stride;
+      a.rig.legs[3].rotation.x = stride;
+      a.rig.legs[1].rotation.x = -stride;
+      a.rig.legs[2].rotation.x = -stride;
+    }
+  }
+
+  private updateUnits(dt: number): void {
+    for (let i = this.units.length - 1; i >= 0; i--) {
+      const u = this.units[i];
+      const root = u.horseRig ? u.horseRig.group : u.rig.group;
+      const isl = u.islandId ? this.islands.find((x) => x.def.id === u.islandId) : null;
+
+      if (u.dead) {
+        u.ragdollTime += dt;
+        u.vel.y -= 20 * dt;
+        u.pos.addScaledVector(u.vel, dt);
+        const gy = isl ? islandHeightAt(isl.def, u.pos.x, u.pos.z) : 0;
+        if (u.pos.y < gy + 0.35) {
+          u.pos.y = gy + 0.35;
+          u.vel.y *= -0.35;
+          u.vel.x *= 0.72;
+          u.vel.z *= 0.72;
+          u.ragdollRotVel.multiplyScalar(0.8);
+        }
+        root.position.copy(u.pos);
+        u.rig.body.rotation.x += u.ragdollRotVel.x * dt;
+        u.rig.body.rotation.z += u.ragdollRotVel.z * dt;
+        if (u.ragdollTime > 3.2) this.removeUnitAt(i);
+        continue;
+      }
+
+      if (u.hitFlash > 0) {
+        u.hitFlash -= dt;
+        if (u.hitFlash <= 0) u.rig.setHitFlash(false);
+      }
+      if (u.attackTimer > 0) u.attackTimer -= dt;
+      if (u.swingAnim > 0) u.swingAnim = Math.max(0, u.swingAnim - dt * 4.5);
+      if (u.hpBar) u.hpBar.lookAt(this.camera.position);
+
+      let targetPos: THREE.Vector3 | null = null;
+      let targetUnit: UnitEntity | null = null;
+      let targetingPlayer = false;
+      let bestDist = u.faction === 'player' ? 42 : 34;
+
+      if (this.phase === 'playing' && this.mode === 'land') {
+        if (u.faction !== 'player') {
+          const pd = u.pos.distanceTo(this.playerPos);
+          if (pd < bestDist) {
+            bestDist = pd;
+            targetPos = this.playerPos;
+            targetingPlayer = true;
+          }
+        }
+        for (const other of this.units) {
+          if (other.dead || other.faction === u.faction || other.islandId !== u.islandId) continue;
+          const d = u.pos.distanceTo(other.pos);
+          if (d < bestDist) {
+            bestDist = d;
+            targetPos = other.pos;
+            targetUnit = other;
+            targetingPlayer = false;
+          }
+        }
+      }
+
+      let moveGoal: THREE.Vector3 | null = null;
+      if (u.faction === 'player' && this.mode === 'land') {
+        if (this.order === 'follow') {
+          if (targetPos && bestDist < 12) moveGoal = targetPos;
+          else if (u.pos.distanceTo(this.playerPos) > 5.2) moveGoal = this.playerPos;
+        } else if (this.order === 'charge') {
+          moveGoal = targetPos ?? this.playerPos;
+        } else {
+          if (targetPos && bestDist <= u.range + 1.5) moveGoal = targetPos;
+          else if (u.pos.distanceTo(u.holdPos) > 1.8) moveGoal = u.holdPos;
+        }
+      } else if (targetPos) {
+        moveGoal = targetPos;
+      }
+
+      let moving = false;
+      if (moveGoal) {
+        const dx = moveGoal.x - u.pos.x;
+        const dz = moveGoal.z - u.pos.z;
+        const d = Math.sqrt(dx * dx + dz * dz);
+        const stopDist = targetPos === moveGoal ? (u.type === 'archer' ? 16 : u.range * 0.78) : 1.6;
+        u.yaw += angleDiff(u.yaw, Math.atan2(dx, dz)) * Math.min(1, dt * 8);
+
+        if (d > stopDist) {
+          moving = true;
+          u.vel.x = THREE.MathUtils.damp(u.vel.x, (dx / d) * u.speed, 7, dt);
+          u.vel.z = THREE.MathUtils.damp(u.vel.z, (dz / d) * u.speed, 7, dt);
+        } else {
+          u.vel.x = THREE.MathUtils.damp(u.vel.x, 0, 10, dt);
+          u.vel.z = THREE.MathUtils.damp(u.vel.z, 0, 10, dt);
+        }
+
+        if (targetPos === moveGoal && d <= u.range + 0.5 && u.attackTimer <= 0) {
+          u.attackTimer = u.attackCd;
+          u.swingAnim = 1.0;
+          if (u.type === 'archer') {
+            const dir = new THREE.Vector3(dx, 1.4 + d * 0.08, dz).normalize();
+            this.spawnArrow(u.pos.clone().add(new THREE.Vector3(0, 1.7, 0)), dir.multiplyScalar(27), u.faction, u.damage);
+          } else if (targetingPlayer) {
+            this.damagePlayer(u.damage, u.type === 'boss' ? 'a rival Jarl' : 'enemy raiders');
+          } else if (targetUnit) {
+            this.damageUnit(
+              targetUnit,
+              u.damage,
+              new THREE.Vector3(dx, 0.25, dz).normalize(),
+              u.type === 'berserker' || u.type === 'boss' ? 12 : 6,
+              u.type === 'berserker' || u.type === 'boss',
+            );
+          }
+        }
+      } else {
+        u.vel.x = THREE.MathUtils.damp(u.vel.x, 0, 8, dt);
+        u.vel.z = THREE.MathUtils.damp(u.vel.z, 0, 8, dt);
+      }
+
+      for (let j = i - 1; j >= 0; j--) {
+        const o = this.units[j];
+        if (o.dead || o.islandId !== u.islandId) continue;
+        const sx = u.pos.x - o.pos.x;
+        const sz = u.pos.z - o.pos.z;
+        const sdSq = sx * sx + sz * sz;
+        if (sdSq < 2.25 && sdSq > 0.001) {
+          const sd = Math.sqrt(sdSq);
+          const push = (1.5 - sd) * 3.5 * dt;
+          u.pos.x += (sx / sd) * push;
+          u.pos.z += (sz / sd) * push;
+          o.pos.x -= (sx / sd) * push;
+          o.pos.z -= (sz / sd) * push;
+        }
+      }
+
+      u.pos.x += u.vel.x * dt;
+      u.pos.z += u.vel.z * dt;
+      if (isl) {
+        const dx = u.pos.x - isl.def.x;
+        const dz = u.pos.z - isl.def.z;
+        const dist = Math.sqrt(dx * dx + dz * dz);
+        const maxR = isl.def.radius * 0.85;
+        if (dist > maxR && dist > 0.001) {
+          u.pos.x = isl.def.x + (dx / dist) * maxR;
+          u.pos.z = isl.def.z + (dz / dist) * maxR;
+        }
+        u.pos.y = islandHeightAt(isl.def, u.pos.x, u.pos.z);
+      }
+
+      root.position.copy(u.pos);
+      root.rotation.y = u.yaw;
+
+      if (moving) u.walkPhase += dt * (u.horseRig ? 11 : 9);
+      const legSwing = moving ? Math.sin(u.walkPhase) * 0.65 : 0;
+      if (u.horseRig) {
+        u.horseRig.legFL.rotation.x = legSwing;
+        u.horseRig.legBR.rotation.x = legSwing;
+        u.horseRig.legFR.rotation.x = -legSwing;
+        u.horseRig.legBL.rotation.x = -legSwing;
+        u.rig.legR.rotation.x = -0.5;
+        u.rig.legL.rotation.x = -0.5;
+        u.rig.group.position.set(0, -0.5, 0);
+      } else {
+        u.rig.legR.rotation.x = legSwing;
+        u.rig.legL.rotation.x = -legSwing;
+      }
+      u.rig.armR.rotation.x = u.swingAnim > 0 ? -2.1 + (1 - u.swingAnim) * 2.9 : -0.2;
+    }
+  }
+
+  private updateEnemyShips(dt: number): void {
+    for (let i = this.enemyShips.length - 1; i >= 0; i--) {
+      const es = this.enemyShips[i];
+      if (es.dead) {
+        es.sinkTimer += dt;
+        es.rig.group.position.y -= dt * 1.6;
+        es.rig.hullGroup.rotation.z += dt * 0.4;
+        if (es.sinkTimer > 3.2) {
+          this.scene.remove(es.rig.group);
+          this.enemyShips.splice(i, 1);
+        }
+        continue;
+      }
+
+      let moveSpeed = 7.5;
+      let targetYaw = es.yaw;
+
+      if (es.targetIslandId) {
+        const isl = this.islands.find((x) => x.def.id === es.targetIslandId);
+        if (isl) {
+          const dx = isl.dockPos.x - es.pos.x;
+          const dz = isl.dockPos.z - es.pos.z;
+          const d = Math.sqrt(dx * dx + dz * dz);
+          targetYaw = Math.atan2(dx, dz);
+          if (d < 10) {
+            const s = this.save.islands[isl.def.id];
+            isl.underAttack = false;
+            if (s.fortLevel > 0) {
+              this.showBanner(`${isl.def.name} repelled rival raiders!`, 'gold', 3.4);
+            } else {
+              const stolen = Math.min(Math.floor(s.taxBank), 45);
+              s.taxBank = Math.max(0, s.taxBank - stolen);
+              this.showBanner(`Raiders hit ${isl.def.name}! Lost ${stolen}g`, 'danger', 3.8);
+            }
+            es.targetIslandId = null;
+          }
+        }
+      } else {
+        const pd = es.pos.distanceTo(this.playerShipPos);
+        if (this.mode === 'sail' && pd < 52) {
+          targetYaw = Math.atan2(this.playerShipPos.x - es.pos.x, this.playerShipPos.z - es.pos.z);
+          moveSpeed = 9.2;
+          es.fireTimer -= dt;
+          if (es.fireTimer <= 0 && pd < 44) {
+            es.fireTimer = 2.6;
+            const dir = _vecA.subVectors(this.playerShipPos, es.pos);
+            dir.y += 1.6 + pd * 0.1;
+            dir.normalize();
+            this.spawnArrow(es.pos.clone().add(new THREE.Vector3(0, 3.0, 0)), dir.multiplyScalar(30), 'raider', 11);
+          }
+        } else {
+          es.patrolAngle += dt * 0.25;
+          const tx = es.patrolCenter.x + Math.cos(es.patrolAngle) * 20;
+          const tz = es.patrolCenter.z + Math.sin(es.patrolAngle) * 20;
+          targetYaw = Math.atan2(tx - es.pos.x, tz - es.pos.z);
+        }
+      }
+
+      es.yaw += angleDiff(es.yaw, targetYaw) * Math.min(1, dt * 1.4);
+      es.pos.x += Math.sin(es.yaw) * moveSpeed * dt;
+      es.pos.z += Math.cos(es.yaw) * moveSpeed * dt;
+      es.rig.group.position.copy(es.pos);
+      es.rig.group.rotation.y = es.yaw;
+      this.animateShipBob(es.rig, es.pos.x, es.pos.z, 0.7);
+
+      if (this.mode === 'sail') {
+        const dist = es.pos.distanceTo(this.playerShipPos);
+        if (dist < 7.8) {
+          const ramForce = Math.abs(this.playerShipSpeed);
+          if (ramForce > 5.5) {
+            es.hp -= Math.round(ramForce * 3.8);
+            this.playerShipSpeed *= 0.4;
+            this.audio.playRamCrash();
+            this.addShake(0.65, 0.25);
+            this.spawnParticles(
+              es.pos.clone().lerp(this.playerShipPos, 0.5).add(new THREE.Vector3(0, 1.5, 0)),
+              0x9e7448,
+              14,
+              9,
+              1.1,
+            );
+            const push = _vecA.subVectors(es.pos, this.playerShipPos).normalize();
+            es.pos.addScaledVector(push, 4.2);
+            if (es.hp <= 0) this.sinkEnemyShip(es);
+          } else {
+            const push = _vecA.subVectors(this.playerShipPos, es.pos).normalize();
+            this.playerShipPos.addScaledVector(push, 1.5);
+          }
+        }
+      }
+    }
+
+    if (this.enemyShips.filter((e) => !e.dead).length < 2 && Math.random() < dt * 0.08) {
+      const a = Math.random() * Math.PI * 2;
+      this.spawnEnemyShip(new THREE.Vector3(Math.cos(a) * 105, 0, Math.sin(a) * 105 - 40), null);
+    }
+  }
+
+  private sinkEnemyShip(es: EnemyShip): void {
+    es.dead = true;
+    es.sinkTimer = 0;
+    if (es.targetIslandId) {
+      const isl = this.islands.find((i) => i.def.id === es.targetIslandId);
+      if (isl) isl.underAttack = false;
+    }
+    const reward = es.targetIslandId ? 150 : 85;
+    this.save.gold += reward;
+    this.save.renown += es.targetIslandId ? 40 : 20;
+    this.audio.playVictoryFanfare();
+    this.showBanner(`Sank rival ship! (+${reward} coins)`, 'gold', 3.2);
+    this.persistSave();
+  }
+
+  private updateProjectiles(dt: number): void {
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      const p = this.projectiles[i];
+      p.life -= dt;
+      p.vel.y -= 14 * dt;
+      p.pos.addScaledVector(p.vel, dt);
+      p.mesh.position.copy(p.pos);
+      p.mesh.lookAt(_vecA.copy(p.pos).add(p.vel));
+
+      let remove = p.life <= 0 || p.pos.y < -0.5;
+      if (!remove) {
+        if (p.faction === 'player') {
+          for (const u of this.units) {
+            if (u.dead || u.faction === 'player') continue;
+            _vecTmp.copy(u.pos);
+            _vecTmp.y += 1.3;
+            if (p.pos.distanceToSquared(_vecTmp) < 2.2) {
+              this.damageUnit(u, p.damage, _vecB.copy(p.vel).normalize(), 5, false);
+              remove = true;
+              break;
+            }
+          }
+          if (!remove) {
+            for (const a of this.animals) {
+              if (a.dead) continue;
+              _vecTmp.copy(a.pos);
+              _vecTmp.y += 1.0;
+              if (p.pos.distanceToSquared(_vecTmp) < 2.3) {
+                this.damageAnimal(a, p.damage, _vecB.copy(p.vel).normalize());
+                remove = true;
+                break;
+              }
+            }
+          }
+          if (!remove) {
+            for (const es of this.enemyShips) {
+              if (es.dead) continue;
+              _vecTmp.copy(es.pos);
+              _vecTmp.y += 1.8;
+              if (p.pos.distanceTo(_vecTmp) < 4.8) {
+                es.hp -= p.damage;
+                this.audio.playHit(false);
+                this.spawnParticles(p.pos, 0xa87e4e, 5, 6, 0.7);
+                if (es.hp <= 0) this.sinkEnemyShip(es);
+                remove = true;
+                break;
+              }
+            }
+          }
+        } else {
+          _vecTmp.copy(this.playerPos);
+          _vecTmp.y += 1.4;
+          if (this.mode === 'land' && p.pos.distanceTo(_vecTmp) < 1.55) {
+            this.damagePlayer(p.damage, 'enemy archers');
+            remove = true;
+          } else if (this.mode === 'sail') {
+            _vecTmp.copy(this.playerShipPos);
+            _vecTmp.y += 1.6;
+            if (p.pos.distanceTo(_vecTmp) < 4.8) {
+              this.playerShipHp = Math.max(0, this.playerShipHp - p.damage);
+              this.audio.playHit(false);
+              this.addShake(0.22, 0.12);
+              this.spawnParticles(p.pos, 0xa87e4e, 5, 6, 0.7);
+              if (this.playerShipHp <= 0) this.damagePlayer(999, 'sea raiders');
+              remove = true;
+            }
+          }
+          if (!remove) {
+            for (const u of this.units) {
+              if (u.dead || u.faction !== 'player') continue;
+              _vecTmp.copy(u.pos);
+              _vecTmp.y += 1.3;
+              if (p.pos.distanceToSquared(_vecTmp) < 1.8) {
+                this.damageUnit(u, p.damage, _vecB.copy(p.vel).normalize(), 4, false);
+                remove = true;
+                break;
+              }
+            }
+          }
+        }
+      }
+
+      if (remove) {
+        this.scene.remove(p.mesh);
+        this.projectiles.splice(i, 1);
+      }
+    }
+  }
+
+  private updateParticles(dt: number): void {
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const pt = this.particles[i];
+      pt.life += dt;
+      if (pt.life >= pt.maxLife) {
+        this.scene.remove(pt.mesh);
+        this.particles.splice(i, 1);
+        continue;
+      }
+      pt.vel.y -= pt.gravity * dt;
+      pt.pos.addScaledVector(pt.vel, dt);
+      pt.mesh.position.copy(pt.pos);
+      pt.mesh.scale.setScalar(Math.max(0.05, pt.scale0 * (1 - pt.life / pt.maxLife)));
+    }
+  }
+
+  private updateCamera(dt: number): void {
+    const blocking =
+      this.mode === 'land' &&
+      this.weapon === 'sword' &&
+      (this.blockHeld || this.mouseDownRight || this.keys.has('KeyQ'));
+
+    // Smooth camera tilt on directional dodge
+    const targetTilt = this.dodgeTimer > 0 ? this.dodgeTiltSign * 0.085 : 0;
+    this.fpvTilt = THREE.MathUtils.damp(this.fpvTilt, targetTilt, 12, dt);
+
+    if (this.mode === 'sail') {
+      // TRUE FIRST-PERSON HELM VIEW over the Viking longship bow & sea!
+      this.fpvHands.group.visible = false;
+      const yaw = this.playerShipYaw + this.camYawOffset;
+      _camTarget.set(
+        this.playerShipPos.x - Math.sin(this.playerShipYaw) * 3.8,
+        this.playerShipPos.y + 4.35,
+        this.playerShipPos.z - Math.cos(this.playerShipYaw) * 3.8,
+      );
+      _lookAt.set(
+        this.playerShipPos.x + Math.sin(yaw) * 28,
+        this.playerShipPos.y + 2.4 + this.fpvPitch * 12,
+        this.playerShipPos.z + Math.cos(yaw) * 28,
+      );
+      this.keyLight.position.set(this.playerShipPos.x + 42, 72, this.playerShipPos.z + 36);
+      this.keyLight.target.position.copy(this.playerShipPos);
+      this.camera.position.lerp(_camTarget, Math.min(1, dt * 10));
+      this.camera.lookAt(_lookAt);
+    } else {
+      // FIRST-PERSON VIEW EVERYWHERE ON LAND & INDOORS
+      this.fpvHands.group.visible = this.phase === 'playing';
+      const moveSpeed = Math.hypot(this.playerVel.x, this.playerVel.z);
+      const bobAmp = this.dodgeTimer > 0 ? 0.03 : Math.min(1, moveSpeed / 8.4) * 0.07;
+      const bobY = Math.sin(this.playerWalkPhase * 2) * bobAmp - (this.dodgeTimer > 0 ? 0.14 : 0);
+      const eyeH = (this.mounted ? 2.85 : 1.98) + bobY;
+
+      _camTarget.set(this.playerPos.x, this.playerPos.y + eyeH, this.playerPos.z);
+      this.camera.position.lerp(_camTarget, Math.min(1, dt * 22));
+      if (this.shakeTime > 0) {
+        this.shakeTime -= dt;
+        this.camera.position.x += (Math.random() - 0.5) * this.shakeStrength * 0.65;
+        this.camera.position.y += (Math.random() - 0.5) * this.shakeStrength * 0.65;
+      }
+
+      this.camera.rotation.order = 'YXZ';
+      this.camera.rotation.y = this.playerYaw + Math.PI;
+      this.camera.rotation.x = this.fpvPitch;
+      this.camera.rotation.z = this.fpvTilt;
+
+      this.keyLight.position.set(this.playerPos.x + 38, 68, this.playerPos.z + 32);
+      this.keyLight.target.position.copy(this.playerPos);
+
+      // Animate First-Person Weapon & Shield Hands
+      this.fpvBlockLerp = THREE.MathUtils.damp(this.fpvBlockLerp, blocking ? 1 : 0, 14, dt);
+      const swayX = Math.cos(this.playerWalkPhase) * bobAmp * 0.45;
+      const swayY = Math.sin(this.playerWalkPhase * 2) * bobAmp * 0.55;
+      const idleBreath = Math.sin(this.elapsed * 2.1) * 0.008;
+
+      // Left hand / Shield raise + recoil on block
+      const recoilZ = this.fpvBlockRecoil * 0.12;
+      this.fpvHands.leftHand.position.set(
+        THREE.MathUtils.lerp(-0.36, -0.11, this.fpvBlockLerp) - swayX * 0.6,
+        THREE.MathUtils.lerp(-0.34, -0.17, this.fpvBlockLerp) + swayY * 0.6 + idleBreath,
+        THREE.MathUtils.lerp(-0.58, -0.44, this.fpvBlockLerp) + recoilZ,
+      );
+      this.fpvHands.leftHand.rotation.set(
+        THREE.MathUtils.lerp(0, -0.18, this.fpvBlockLerp),
+        THREE.MathUtils.lerp(0, 0.25, this.fpvBlockLerp),
+        this.fpvBlockRecoil * 0.14,
+      );
+
+      // Right hand / Weighty weapon swing, thrust & axe cleave animations
+      let rx = 0.36 + swayX;
+      let ry = -0.32 + swayY + idleBreath;
+      let rz = -0.58;
+      let rotX = 0;
+      let rotY = 0;
+      let rotZ = 0;
+
+      if (this.playerSwingAnim > 0) {
+        const p = 1 - this.playerSwingAnim;
+        if (this.weapon === 'spear') {
+          // Sharp weighty forward spear thrust
+          const thrust = Math.sin(p * Math.PI);
+          rz -= thrust * 0.34;
+          ry += thrust * 0.06;
+          rotX = -thrust * 0.12;
+        } else if (this.weapon === 'axe') {
+          // Heavy Viking overhead cleave
+          const arc = Math.sin(p * Math.PI);
+          rx -= p * 0.26;
+          ry += Math.sin(p * Math.PI * 1.1) * 0.14 - p * 0.18;
+          rz -= arc * 0.18;
+          rotX = -1.25 * p + 0.35 * (1 - p);
+          rotZ = 0.65 * p - 0.3;
+        } else if (this.weapon === 'bow') {
+          // Subtle bow draw pullback
+          const draw = Math.sin(p * Math.PI);
+          rz += draw * 0.14;
+          this.fpvHands.leftHand.position.z += draw * 0.04;
+        } else {
+          // Snappy diagonal sword slash / fist jab
+          const slash = Math.sin(p * Math.PI);
+          rx -= slash * 0.28;
+          ry += Math.sin(p * Math.PI * 1.2) * 0.12 - p * 0.08;
+          rz -= slash * 0.22;
+          rotX = -0.95 * slash;
+          rotY = 0.55 * (p - 0.4);
+          rotZ = 0.52 * slash;
+        }
+      }
+      this.fpvHands.rightHand.position.set(rx, ry, rz);
+      this.fpvHands.rightHand.rotation.set(rotX, rotY, rotZ);
+    }
+  }
+
+  private getContextPrompts(): { primary: ContextPrompt | null; secondary: ContextPrompt | null } {
+    let primary: ContextPrompt | null = null;
+    let secondary: ContextPrompt | null = null;
+    if (this.phase !== 'playing') return { primary, secondary };
+
+    if (this.mode === 'sail') {
+      let nearest: IslandRuntime | null = null;
+      let bestDist = 42;
+      for (const isl of this.islands) {
+        const d = Math.hypot(this.playerShipPos.x - isl.def.x, this.playerShipPos.z - isl.def.z) - isl.def.radius;
+        if (d < bestDist) {
+          bestDist = d;
+          nearest = isl;
+        }
+      }
+      if (nearest && bestDist < 24) {
+        const owner = this.save.islands[nearest.def.id].owner;
+        if (owner === 'player') {
+          primary = { key: 'E', label: `Manage ${nearest.def.name}`, shortLabel: 'Harbor', action: 'dock', targetId: nearest.def.id };
+          secondary = { key: 'Land', label: 'Go Ashore', shortLabel: 'Land', action: 'land', targetId: nearest.def.id };
+        } else {
+          primary = { key: 'E', label: `Raid ${nearest.def.name}`, shortLabel: 'Raid', action: 'land', targetId: nearest.def.id };
+        }
+      } else if (this.fishingState === 'bite') {
+        primary = { key: 'E', label: 'Fish On! Reel In!', shortLabel: 'Reel In!', action: 'reel_fish' };
+      } else if (this.fishingState === 'idle') {
+        secondary = { key: 'F', label: 'Cast Fishing Line', shortLabel: 'Cast Line', action: 'cast_fish' };
+      }
+    } else if (this.insideHouse) {
+      // ABSOLUTE CENTER-SCREEN CROSSHAIR RAYCASTING INSIDE HOUSE
+      this.raycaster.setFromCamera(this.centerNdc, this.camera);
+      const hits = this.raycaster.intersectObjects(this.houseInteractables, false);
+      for (const hit of hits) {
+        const data = hit.object.userData.interact as (ContextPrompt & { maxDist: number }) | undefined;
+        if (!data) continue;
+        if (hit.distance <= data.maxDist) {
+          primary = { key: data.key, label: data.label, shortLabel: data.shortLabel, action: data.action, targetId: data.targetId };
+          break;
+        }
+      }
+    } else if (this.activeIslandId) {
+      const isl = this.islands.find((i) => i.def.id === this.activeIslandId);
+      if (isl) {
+        if (isl.def.isHome) {
+          // ABSOLUTE CENTER-SCREEN CROSSHAIR RAYCASTING (No standing-on-top trigger bug!)
+          this.raycaster.setFromCamera(this.centerNdc, this.camera);
+          const hits = this.raycaster.intersectObjects(this.interactables, false);
+          for (const hit of hits) {
+            const data = hit.object.userData.interact as (ContextPrompt & { maxDist: number }) | undefined;
+            if (!data || hit.distance > data.maxDist) continue;
+            if (data.action === 'build_pen' && this.save.penBuilt) continue;
+            if (data.action === 'talk_npc' && data.targetId === 'orik' && !this.merchantHere) continue;
+            if (data.action === 'mine_ore') {
+              const node = this.oreNodes.find((n) => n.id === data.targetId);
+              if (!node || node.respawnTimer > 0) continue;
+            }
+            if (data.action === 'chop_wood') {
+              const node = this.woodNodes.find((w) => w.id === data.targetId);
+              if (!node || node.respawnTimer > 0) continue;
+            }
+
+            if (data.plotIndex !== undefined) {
+              const plot = this.save.farmPlots[data.plotIndex];
+              const st = plot.stage;
+              const cropName = CROP_DEFS[plot.cropType ?? 'wheat'].name;
+              const seedName = CROP_DEFS[this.save.selectedSeed ?? 'wheat'].name;
+              if (st === 'empty') primary = { key: 'Tap', label: `Plant ${seedName}`, shortLabel: `Plant ${seedName}`, action: 'plant', plotIndex: data.plotIndex };
+              else if (st === 'planted') primary = { key: 'Tap', label: `Water ${cropName}`, shortLabel: 'Water', action: 'water', plotIndex: data.plotIndex };
+              else if (st === 'ready') primary = { key: 'Tap', label: `Harvest ${cropName}`, shortLabel: 'Harvest', action: 'harvest', plotIndex: data.plotIndex };
+              else continue;
+            } else if (data.action === 'coop_manage' || data.action === 'build_coop') {
+              primary = this.save.coopBuilt
+                ? { key: 'Tap', label: `Chicken Coop (${this.save.coopBirds.length}/${MAX_COOP_BIRDS})`, shortLabel: 'Coop', action: 'coop_manage' }
+                : { key: 'Tap', label: `Build Chicken Coop (${COOP_BUILD_COST}g)`, shortLabel: `Coop ${COOP_BUILD_COST}g`, action: 'build_coop' };
+            } else if (data.action === 'coop_eggs') {
+              if (!this.save.coopBuilt || this.save.coopEggs <= 0) continue;
+              primary = { key: 'Tap', label: `Collect ${this.save.coopEggs} Egg${this.save.coopEggs > 1 ? 's' : ''}`, shortLabel: 'Collect Eggs', action: 'coop_eggs' };
+            } else if (data.action === 'coop_water') {
+              if (!this.save.coopBuilt) continue;
+              primary = { key: 'Tap', label: `Fill Coop Water (${Math.round(this.save.coopWater)}%)`, shortLabel: 'Coop Water', action: 'coop_water' };
+            } else if (data.action === 'coop_feed') {
+              if (!this.save.coopBuilt) continue;
+              primary = { key: 'Tap', label: `Fill Coop Feed (${Math.round(this.save.coopFeed)}%)`, shortLabel: 'Coop Feed', action: 'coop_feed' };
+            } else if (data.action === 'tavern') {
+              primary = {
+                key: 'Tap',
+                label: this.save.ownsTavern ? 'Manage Your Tavern' : 'Mead Hall Tavern (30,000g)',
+                shortLabel: 'Tavern',
+                action: 'tavern',
+              };
+            } else if (data.action === 'build_pond') {
+              if (!this.save.pondBuilt) {
+                primary = { key: 'Tap', label: `Dig Fish Pond (${POND_BUILD_COST}g)`, shortLabel: `Pond ${POND_BUILD_COST}g`, action: 'build_pond' };
+              } else if (this.save.pondFish.some((f) => f.stage === 'grown')) {
+                primary = { key: 'Tap', label: 'Harvest Grown Fish', shortLabel: 'Harvest Fish', action: 'harvest_pond' };
+              } else if ((this.save.inventory.fingerlings ?? 0) > 0 && this.save.pondFish.length < MAX_POND_FISH) {
+                primary = { key: 'Tap', label: 'Stock Fingerling Fish', shortLabel: 'Stock Fish', action: 'stock_pond' };
+              } else if ((this.save.inventory.feed ?? 0) > 0 && this.save.pondFeed < 90) {
+                primary = { key: 'Tap', label: `Feed Pond (${Math.round(this.save.pondFeed)}%)`, shortLabel: 'Feed Pond', action: 'feed_pond' };
+              } else continue;
+            } else if (data.action === 'fill_trough_water') {
+              primary = { key: 'Tap', label: `Fill Water Trough (${Math.round(this.save.penWater)}%)`, shortLabel: 'Water Trough', action: 'fill_trough_water' };
+            } else if (data.action === 'fill_trough_feed') {
+              primary = { key: 'Tap', label: `Fill Feed Trough (${Math.round(this.save.penFeed)}%)`, shortLabel: 'Feed Trough', action: 'fill_trough_feed' };
+            } else {
+              primary = { key: data.key, label: data.label, shortLabel: data.shortLabel, action: data.action, targetId: data.targetId };
+            }
+            break;
+          }
+        }
+
+        const s = this.save.islands[isl.def.id];
+        const aliveEnemies = this.units.filter((u) => u.islandId === isl.def.id && u.faction !== 'player' && !u.dead).length;
+        if (!primary) {
+          if (s.owner !== 'player' && aliveEnemies === 0 && this.playerPos.distanceTo(isl.bannerPos) < 12) {
+            primary = { key: 'Tap', label: `Claim ${isl.def.name}`, shortLabel: 'Claim', action: 'claim', targetId: isl.def.id };
+          } else if (s.owner === 'player' && s.taxBank >= 10 && this.playerPos.distanceTo(isl.bannerPos) < 8) {
+            primary = { key: 'Tap', label: `Collect ${Math.floor(s.taxBank)}g`, shortLabel: 'Collect', action: 'collect_tax', targetId: isl.def.id };
+          } else if (this.playerPos.distanceTo(isl.beachPos) < 11) {
+            primary = this.save.hasShip
+              ? { key: 'Tap', label: 'Board Ship', shortLabel: 'Sail', action: 'board' }
+              : { key: 'Tap', label: 'Shipyard (1,000g)', shortLabel: 'Shipyard', action: 'dock', targetId: isl.def.id };
+          }
+        }
+      }
+    }
+
+    return { primary, secondary };
+  }
+
+  private findPromptByAction(action: ContextPrompt['action']): ContextPrompt | null {
+    const { primary, secondary } = this.getContextPrompts();
+    if (primary?.action === action) return primary;
+    if (secondary?.action === action) return secondary;
+    if (action === 'mount' && this.save.hasHorse && this.mode === 'land') {
+      return { key: 'F', label: this.mounted ? 'Dismount' : 'Mount', shortLabel: this.mounted ? 'Off' : 'Mount', action: 'mount' };
+    }
+    if (action === 'board' && this.mode === 'land' && this.save.hasShip) {
+      return { key: 'E', label: 'Board Ship', shortLabel: 'Sail', action: 'board' };
+    }
+    return null;
+  }
+
+  private emitHud(): void {
+    const activeIsl = this.activeIslandId ? this.islands.find((i) => i.def.id === this.activeIslandId) : null;
+    const aliveAllies = this.units.filter((u) => u.faction === 'player' && !u.dead).length;
+    const activeEnemies = activeIsl
+      ? this.units.filter((u) => u.islandId === activeIsl.def.id && u.faction !== 'player' && !u.dead).length
+      : 0;
+    const ownedCount = Object.values(this.save.islands).filter((i) => i.owner === 'player').length;
+    const totalTaxReady = Object.values(this.save.islands)
+      .filter((i) => i.owner === 'player')
+      .reduce((sum, i) => sum + Math.floor(i.taxBank), 0);
+    const underAttackIsl = this.islands.find((i) => i.underAttack)?.def.name ?? null;
+    const { primary, secondary } = this.getContextPrompts();
+    const windAlignment = Math.cos(angleDiff(this.playerShipYaw, this.windAngle));
+    const shipDef = this.save.hasShip ? SHIP_TIERS[this.save.shipLevel - 1] : null;
+
+    const seasonIdx = Math.min(3, Math.floor((this.save.dayProgress ?? 0) * 4));
+    const seasons: HudSnapshot['season'][] = ['Spring', 'Summer', 'Autumn', 'Winter'];
+    const dayOfYear = Math.floor((this.save.dayProgress ?? 0) * 48) + 1;
+    const tod = this.save.timeOfDay ?? 0.34;
+    const hrs = Math.floor(tod * 24);
+    const mins = Math.floor(((tod * 24) - hrs) * 60);
+    const timeLabel = `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
+    const phaseOfDay: HudSnapshot['phaseOfDay'] =
+      tod >= 0.22 && tod < 0.34 ? 'Dawn'
+        : tod >= 0.34 && tod < 0.70 ? 'Day'
+          : tod >= 0.70 && tod < 0.79 ? 'Sunset'
+            : tod >= 0.79 && tod < 0.87 ? 'Dusk'
+              : 'Night';
+
+    this.onHudUpdate({
+      phase: this.phase,
+      mode: this.mode,
+      cameraMode: this.cameraMode,
+      leaderName: this.save.leaderName,
+      generation: this.save.generation,
+      age: this.save.age,
+      season: seasons[seasonIdx],
+      dayOfYear,
+      totalDaysPassed: this.save.totalDaysPassed ?? 1,
+      timeOfDay: tod,
+      timeLabel,
+      phaseOfDay,
+      tier: computeTier(this.save),
+      gold: this.save.gold,
+      renown: this.save.renown,
+      hp: Math.round(this.playerHp),
+      maxHp: this.playerMaxHp,
+      stamina: Math.round(this.playerStamina),
+      maxStamina: this.playerMaxStamina,
+      shipHp: Math.round(this.playerShipHp),
+      shipMaxHp: this.playerShipMaxHp,
+      hasShip: this.save.hasShip,
+      shipName: shipDef ? shipDef.name : 'No Ship',
+      shipLevel: this.save.shipLevel,
+      cargoUsed: getCargoUsed(this.save.inventory),
+      cargoMax: getMaxCargo(this.save),
+      safeHouseUsed: getCargoUsed(this.save.safeHouse),
+      safeHouseMax: getHouseMaxStorage(this.save),
+      safeHouse: { ...this.save.safeHouse },
+      penBuilt: this.save.penBuilt,
+      livestock: this.save.livestock.map((l) => ({ ...l })),
+      penWater: Math.round(this.save.penWater ?? 0),
+      penFeed: Math.round(this.save.penFeed ?? 0),
+      coopBuilt: Boolean(this.save.coopBuilt),
+      coopBirds: (this.save.coopBirds ?? []).map((b) => ({ ...b })),
+      coopWater: Math.round(this.save.coopWater ?? 0),
+      coopFeed: Math.round(this.save.coopFeed ?? 0),
+      coopEggs: this.save.coopEggs ?? 0,
+      wagonTier: this.save.wagonTier ?? 0,
+      wagonAnimalIds: [...(this.save.wagonAnimalIds ?? [])],
+      leadingAnimalId: this.save.leadingAnimalId ?? null,
+      selectedSeed: this.save.selectedSeed ?? 'wheat',
+      consignments: (this.save.consignments ?? []).map((c) => ({ ...c })),
+      ownsTavern: Boolean(this.save.ownsTavern),
+      tavernAle: this.save.tavernAle ?? 0,
+      tavernFood: this.save.tavernFood ?? 0,
+      tavernGoldBank: Math.floor(this.save.tavernGoldBank ?? 0),
+      tavernTotalServed: this.save.tavernTotalServed ?? 0,
+      tavernPatrons: this.visitorNpcs.length,
+      pondBuilt: Boolean(this.save.pondBuilt),
+      pondFeed: Math.round(this.save.pondFeed ?? 0),
+      pondFish: (this.save.pondFish ?? []).map((f) => ({ ...f })),
+      fishingState: this.fishingState,
+      insideHouse: this.insideHouse,
+      houseGoldVault: this.save.houseGoldVault ?? 0,
+      houseItems: (this.save.houseItems ?? []).map((i) => ({ ...i })),
+      ownedHouseFurniture: [...(this.save.ownedHouseFurniture ?? [])],
+      placingFurniture: this.placingFurniture,
+      merchantHere: this.merchantHere,
+      merchantTimeLeft: Math.ceil(Math.max(0, this.merchantTimer)),
+      merchantPriceMult: Number(this.merchantPriceMult.toFixed(2)),
+      visitorBoatHere: this.visitorBoatState === 'docked',
+      activeRequest: this.save.activeRequest ? { ...this.save.activeRequest } : null,
+      talkingNpcId: this.talkingNpcId,
+      maxCrew: getMaxCrew(this.save),
+      inventory: {
+        ...this.save.inventory,
+        seedsByCrop: { ...(this.save.inventory.seedsByCrop ?? { wheat: 0, carrot: 0, barley: 0, tomato: 0, pumpkin: 0 }) },
+        cropsByType: { ...(this.save.inventory.cropsByType ?? { wheat: 0, carrot: 0, barley: 0, tomato: 0, pumpkin: 0 }) },
+        fishBySpecies: { ...(this.save.inventory.fishBySpecies ?? { trout: 0, salmon: 0, char: 0, pike: 0 }) },
+        fingerlingsBySpecies: { ...(this.save.inventory.fingerlingsBySpecies ?? { trout: 0, salmon: 0, char: 0, pike: 0 }) },
+      },
+      initialTab: this.initialTab,
+      armor: this.save.armor ?? 'none',
+      ownedArmors: [...(this.save.ownedArmors ?? ['none'])],
+      smithLevel: this.save.smithLevel ?? 1,
+      smithXp: this.save.smithXp ?? 0,
+      forgeRentalTimeLeft: Math.ceil(this.save.forgeRentalTimeLeft ?? 0),
+      forgeCraftsLeft: this.save.forgeCraftsLeft ?? 0,
+      ownsBlacksmith: Boolean(this.save.ownsBlacksmith),
+      smithIncomeBank: Math.floor(this.save.smithIncomeBank ?? 0),
+      craftedWeapons: (this.save.craftedWeapons ?? []).map((c) => ({ ...c })),
+      equippedCraftedId: this.save.equippedCraftedId ?? null,
+      crewForgedCount: this.save.crewForgedCount ?? 0,
+      mounted: this.mounted,
+      hasHorse: this.save.hasHorse,
+      blocking:
+        this.mode === 'land' &&
+        this.weapon === 'sword' &&
+        (this.blockHeld || this.mouseDownRight || this.keys.has('KeyQ')),
+      weapon: this.weapon,
+      unlockedWeapons: [...this.save.unlockedWeapons],
+      order: this.order,
+      crew: { ...this.save.crew },
+      aliveAllies,
+      activeIslandId: activeIsl?.def.id ?? null,
+      activeIslandName: activeIsl?.def.name ?? null,
+      activeIslandOwner: activeIsl ? this.save.islands[activeIsl.def.id].owner : null,
+      activeIslandEnemies: activeEnemies,
+      activeIslandChests: activeIsl ? this.save.islands[activeIsl.def.id].chestsLeft : 0,
+      ownedCount,
+      totalIslands: ISLAND_DEFS.length,
+      totalTaxReady,
+      weaponLevel: this.save.weaponLevel,
+      speedKnots: Math.round(Math.abs(this.playerShipSpeed) * 0.8),
+      windBoost: windAlignment > 0.35 && this.playerShipSpeed > 2,
+      contextPrompt: primary,
+      secondaryPrompt: secondary,
+      banner: this.banner,
+      underAttackIsland: underAttackIsl,
+      hasSave: this.hasExistingSave,
+      muted: this.audio.muted,
+      islands: JSON.parse(JSON.stringify(this.save.islands)),
+      deathCause: this.deathCause,
+      diedOfOldAge: this.diedOfOldAge,
+      ransomCost: this.getRansomCost(),
+      raidsWon: this.save.raidsWon,
+      huntsWon: this.save.huntsWon,
+      minimap: {
+        playerX: this.playerPos.x,
+        playerZ: this.playerPos.z,
+        playerYaw: this.playerYaw,
+        shipX: this.playerShipPos.x,
+        shipZ: this.playerShipPos.z,
+        shipYaw: this.playerShipYaw,
+        hasShip: this.save.hasShip,
+        mode: this.mode,
+        windAngle: this.windAngle,
+        islands: this.islands.map((i) => ({
+          id: i.def.id,
+          name: i.def.name,
+          x: i.def.x,
+          z: i.def.z,
+          radius: i.def.radius,
+          owner: this.save.islands[i.def.id].owner,
+          underAttack: i.underAttack,
+          hasTax: this.save.islands[i.def.id].taxBank >= 20,
+          chestsLeft: this.save.islands[i.def.id].chestsLeft,
+        })),
+        landmarks: {
+          safeHouse: { x: this.safeHousePos.x, z: this.safeHousePos.z },
+          pen: { x: this.penPos.x, z: this.penPos.z },
+          coop: { x: this.coopPos.x, z: this.coopPos.z },
+          pond: { x: this.pondPos.x, z: this.pondPos.z },
+          smith: { x: this.smithPos.x, z: this.smithPos.z },
+          market: { x: this.marketPos.x, z: this.marketPos.z },
+          butcher: { x: this.butcherPos.x, z: this.butcherPos.z },
+          stable: { x: this.stablePos.x, z: this.stablePos.z },
+          tavern: { x: this.tavernPos.x, z: this.tavernPos.z },
+          forest: { x: this.forestCenter.x, z: this.forestCenter.z },
+          merchant: this.merchantHere ? { x: 38, z: 22 } : null,
+        },
+        enemyShips: this.enemyShips.filter((e) => !e.dead).map((e) => ({ x: e.pos.x, z: e.pos.z })),
+        rocks: this.seaRocks.map((r) => ({ x: r.x, z: r.z, r: r.r })),
+      },
+    });
+  }
+
+  public dispose(): void {
+    this.disposed = true;
+    cancelAnimationFrame(this.frameId);
+    clearTimeout(this.frameId);
+    window.removeEventListener('keydown', this.onKeyDownBound);
+    window.removeEventListener('keyup', this.onKeyUpBound);
+    this.renderer.domElement.removeEventListener('pointerdown', this.onPointerDownBound);
+    window.removeEventListener('pointerup', this.onPointerUpBound);
+    window.removeEventListener('pointermove', this.onPointerMoveBound);
+    this.renderer.domElement.removeEventListener('contextmenu', this.onContextMenuBound);
+    window.removeEventListener('resize', this.onResizeBound);
+    this.textures.dispose();
+    this.particleGeo.dispose();
+    this.arrowGeo.dispose();
+    this.arrowMat.dispose();
+    this.renderer.dispose();
+    if (this.renderer.domElement.parentNode === this.container) {
+      this.container.removeChild(this.renderer.domElement);
+    }
+  }
+}

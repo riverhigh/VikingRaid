@@ -1,0 +1,6 @@
+{
+  "name": "Fjordfall",
+  "description": "A low-poly 3D stickman Viking sailing, beach raiding, horseback combat, and island conquest game.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
