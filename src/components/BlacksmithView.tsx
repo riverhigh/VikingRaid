@@ -15,10 +15,14 @@ import {
   HudSnapshot,
   MARKET_PRICES,
   MAX_CREW_FORGED_GEAR,
+  SMITH_APPRENTICESHIP_COST,
   SMITH_CREW_BONUS_PER_WEAPON,
   SMITH_INCOME_PER_MIN,
-  SMITH_TRAIN_COSTS,
-  SMITH_XP_PER_LEVEL,
+  SMITH_RANK_NAMES,
+  SMITH_RANK_XP_THRESHOLDS,
+  SMITH_RARITY_ODDS,
+  WEAPON_RARITY_DEFS,
+  WEAPON_RARITY_ORDER,
   WeaponId,
   WEAPONS,
 } from '../game/types';
@@ -37,7 +41,7 @@ interface BlacksmithViewProps {
   onRentForge: () => void;
   onBuyCompound: () => void;
   onCollectIncome: () => void;
-  onCompleteForge: (bp: BlueprintId, q: CraftedQuality) => CraftedWeaponItem | null;
+  onCompleteForge: (bp: BlueprintId, q: CraftedQuality, hammerScore: number) => CraftedWeaponItem | null;
   onEquipCrafted: (id: string) => void;
   onGiveCraftedToCrew: (id: string) => void;
   onSellCrafted: (id: string) => void;
@@ -76,7 +80,11 @@ export function BlacksmithView({
   const wood = hud.inventory.wood ?? 0;
   const hides = hud.inventory.hides ?? 0;
   const rentalActive = hud.ownsBlacksmith || (hud.forgeRentalTimeLeft > 0 && hud.forgeCraftsLeft > 0);
-  const trainCost = SMITH_TRAIN_COSTS[hud.smithLevel] ?? 360;
+  const rankName = hud.smithApprenticed ? (SMITH_RANK_NAMES[hud.smithLevel] ?? 'Apprentice') : 'Uninitiated';
+  const curThreshold = SMITH_RANK_XP_THRESHOLDS[hud.smithLevel] ?? 0;
+  const nextThreshold = hud.smithLevel >= 5 ? SMITH_RANK_XP_THRESHOLDS[5] : (SMITH_RANK_XP_THRESHOLDS[hud.smithLevel + 1] ?? 920);
+  const xpPct = hud.smithLevel >= 5 ? 100 : Math.max(0, Math.min(100, ((hud.smithXp - curThreshold) / Math.max(1, nextThreshold - curThreshold)) * 100));
+  const odds = SMITH_RARITY_ODDS[Math.max(1, Math.min(5, hud.smithLevel))] ?? SMITH_RARITY_ODDS[1];
   const weaponUpgradeCost = hud.weaponLevel * 140;
 
   if (activeBlueprint) {
@@ -85,10 +93,11 @@ export function BlacksmithView({
         blueprint={activeBlueprint}
         smithLevel={hud.smithLevel}
         ownsBlacksmith={hud.ownsBlacksmith}
+        exoticIngots={hud.exoticIngots}
         onPlayBellows={onPlayBellows}
         onPlayAnvil={onPlayAnvil}
         onPlayQuench={onPlayQuench}
-        onComplete={(q) => onCompleteForge(activeBlueprint.id, q)}
+        onComplete={(q, hammerScore) => onCompleteForge(activeBlueprint.id, q, hammerScore)}
         onEquip={onEquipCrafted}
         onGiveCrew={onGiveCraftedToCrew}
         onSell={onSellCrafted}
@@ -335,7 +344,7 @@ export function BlacksmithView({
         </div>
       )}
 
-      {/* TRAIN: Master Smith Apprenticeship */}
+      {/* TRAIN: 1,000g One-Time Apprenticeship + Forging Rank Odds */}
       {subTab === 'train' && (
         <div className="space-y-3">
           <div
@@ -344,31 +353,35 @@ export function BlacksmithView({
           >
             <div className="flex items-center justify-between gap-2">
               <div className="font-display text-lg text-amber-300">
-                Blacksmith Skill · Level {hud.smithLevel}/5
+                {rankName} Smith {hud.smithApprenticed ? `· Tier ${hud.smithLevel}/5` : ''}
               </div>
               <span className="text-xs text-stone-300 tabular-nums">
-                {hud.smithLevel >= 5 ? 'Master' : `${hud.smithXp}/${SMITH_XP_PER_LEVEL} XP`}
+                {!hud.smithApprenticed
+                  ? 'Locked'
+                  : hud.smithLevel >= 5
+                    ? 'Max Rank'
+                    : `${hud.smithXp}/${nextThreshold} XP`}
               </span>
             </div>
             <div className="h-2 rounded bg-black/50 overflow-hidden mt-2">
               <div
                 className="h-full bg-amber-400 transition-all duration-150"
-                style={{ width: `${hud.smithLevel >= 5 ? 100 : (hud.smithXp / SMITH_XP_PER_LEVEL) * 100}%` }}
+                style={{ width: `${hud.smithApprenticed ? xpPct : 0}%` }}
               />
             </div>
-            <div className="grid grid-cols-2 gap-2 mt-3 text-xs text-stone-300 tabular-nums">
-              <div className="p-2 rounded bg-black/30">
-                <div className="text-stone-400 text-[10px]">Sweet-Spot Ring</div>
-                <div className="font-semibold text-amber-200">
-                  {Math.round((9 + (hud.smithLevel - 1) * 2.6) * 2)}% Width
-                </div>
-              </div>
-              <div className="p-2 rounded bg-black/30">
-                <div className="text-stone-400 text-[10px]">Heat Retention</div>
-                <div className="font-semibold text-orange-200">
-                  +{Math.round((hud.smithLevel - 1) * 16)}% Slower Cooling
-                </div>
-              </div>
+            <div className="grid grid-cols-5 gap-1 mt-3 text-center">
+              {WEAPON_RARITY_ORDER.map((rKey, idx) => {
+                const rDef = WEAPON_RARITY_DEFS[rKey];
+                return (
+                  <div
+                    key={rKey}
+                    className={`py-1.5 px-1 rounded border text-[10px] tabular-nums ${rDef.borderClass} bg-black/35`}
+                  >
+                    <div className="font-semibold truncate" style={{ color: rDef.color }}>{rDef.label}</div>
+                    <div className="text-stone-300 mt-0.5">{odds[idx]}%</div>
+                  </div>
+                );
+              })}
             </div>
           </div>
 
@@ -377,25 +390,29 @@ export function BlacksmithView({
             style={{ backgroundColor: 'rgba(255,255,255,0.03)' }}
           >
             <div>
-              <div className="font-semibold text-sm">Learn Blacksmithing from Master Smith</div>
+              <div className="font-semibold text-sm">
+                {hud.smithApprenticed ? 'Self-Driven Smithing Mastery' : 'Learn Basic Blacksmithing'}
+              </div>
               <p className="text-xs text-stone-400 mt-0.5">
-                Unlocks higher weapon blueprints, widens the anvil sweet spot, and keeps the furnace hotter longer.
+                {hud.smithApprenticed
+                  ? 'Ranks climb purely by forging weapons: Apprentice → Journeyman → Master → Legendary → Mystical.'
+                  : 'One-time 1,000g apprenticeship unlocks the forge and basics. Afterwards, every weapon you forge earns rank XP.'}
               </p>
             </div>
-            {hud.smithLevel < 5 ? (
+            {!hud.smithApprenticed ? (
               <button
                 onClick={onTrainSmith}
-                disabled={hud.gold < trainCost}
+                disabled={hud.gold < SMITH_APPRENTICESHIP_COST}
                 className={`px-4 py-2 rounded text-xs font-bold tabular-nums whitespace-nowrap shrink-0 cursor-pointer ${
-                  hud.gold >= trainCost
+                  hud.gold >= SMITH_APPRENTICESHIP_COST
                     ? 'bg-amber-400 text-stone-950 hover:bg-amber-300'
                     : 'bg-white/5 text-stone-500 cursor-not-allowed'
                 }`}
               >
-                Train · {trainCost}g
+                Enroll · {SMITH_APPRENTICESHIP_COST.toLocaleString()}g
               </button>
             ) : (
-              <span className="text-xs font-bold text-emerald-300 whitespace-nowrap">Master Smith</span>
+              <span className="text-xs font-bold text-emerald-300 whitespace-nowrap">Apprenticed</span>
             )}
           </div>
         </div>
@@ -438,12 +455,44 @@ export function BlacksmithView({
             </div>
           )}
 
+          {!hud.smithApprenticed && (
+            <div
+              className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 p-3 rounded border border-amber-400/45"
+              style={{ backgroundColor: 'rgba(224,174,72,0.1)' }}
+            >
+              <div>
+                <div className="font-semibold text-sm text-amber-200">Apprenticeship Required to Forge</div>
+                <p className="text-xs text-stone-300 mt-0.5">
+                  Pay Torvald&apos;s one-time {SMITH_APPRENTICESHIP_COST.toLocaleString()}g fee to learn the forge basics.
+                </p>
+              </div>
+              <button
+                onClick={onTrainSmith}
+                disabled={hud.gold < SMITH_APPRENTICESHIP_COST}
+                className={`px-3.5 py-2 rounded text-xs font-bold tabular-nums whitespace-nowrap shrink-0 cursor-pointer ${
+                  hud.gold >= SMITH_APPRENTICESHIP_COST
+                    ? 'bg-amber-400 text-stone-950 hover:bg-amber-300'
+                    : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                }`}
+              >
+                Enroll · {SMITH_APPRENTICESHIP_COST.toLocaleString()}g
+              </button>
+            </div>
+          )}
+
+          {hud.exoticIngots > 0 && (
+            <div className="px-3 py-1.5 rounded border border-teal-400/40 bg-teal-500/10 text-[11px] text-teal-200 tabular-nums">
+              Sky-Iron Ingots ready: <strong>{hud.exoticIngots}</strong> (next forge auto-boosts Rare–Mystical odds!)
+            </div>
+          )}
+
           {/* Blueprint List */}
           {FORGE_BLUEPRINTS.map((bp) => {
             const meetsSkill = hud.smithLevel >= bp.minSkill;
             const meetsOwner = !bp.requiresOwnership || hud.ownsBlacksmith;
+            const meetsScroll = bp.id !== 'sunblade' || hud.hasRunicBlueprint;
             const hasMats = ore >= bp.oreCost && wood >= bp.woodCost && hides >= bp.hideCost;
-            const canForge = rentalActive && meetsSkill && meetsOwner && hasMats;
+            const canForge = hud.smithApprenticed && rentalActive && meetsSkill && meetsOwner && meetsScroll && hasMats;
             return (
               <div
                 key={bp.id}
@@ -455,10 +504,13 @@ export function BlacksmithView({
                     <Hammer className="w-3.5 h-3.5 text-amber-300 shrink-0" />
                     <span className="font-semibold text-sm">{bp.name}</span>
                     <span className={`text-[10px] tabular-nums ${meetsSkill ? 'text-stone-400' : 'text-red-300'}`}>
-                      Lv {bp.minSkill}
+                      {SMITH_RANK_NAMES[bp.minSkill] ?? `Lv ${bp.minSkill}`}
                     </span>
                     {bp.requiresOwnership && (
                       <span className="text-[10px] text-amber-300 font-semibold">Owner</span>
+                    )}
+                    {bp.id === 'sunblade' && !hud.hasRunicBlueprint && (
+                      <span className="text-[10px] text-teal-300 font-semibold">Orik Scroll</span>
                     )}
                   </div>
                   <div className="text-[11px] text-stone-400 mt-0.5 tabular-nums">
@@ -526,19 +578,25 @@ export function BlacksmithView({
           ) : (
             hud.craftedWeapons.map((item) => {
               const isEquipped = hud.equippedCraftedId === item.id;
+              const rDef = WEAPON_RARITY_DEFS[item.rarity ?? 'Normal'];
               return (
                 <div
                   key={item.id}
-                  className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 p-2.5 px-3 rounded border border-white/10"
-                  style={{ backgroundColor: 'rgba(255,255,255,0.03)' }}
+                  className={`flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 p-2.5 px-3 rounded border ${rDef.borderClass}`}
+                  style={{
+                    backgroundColor: item.rarity === 'Mystical' ? 'rgba(45, 212, 191, 0.08)' : 'rgba(255,255,255,0.03)',
+                  }}
                 >
                   <div>
-                    <div className="flex items-center gap-2 text-sm font-semibold">
-                      <span>{item.name}</span>
+                    <div className="flex flex-wrap items-center gap-1.5 text-sm font-semibold">
+                      <span style={{ color: rDef.color }}>{item.name}</span>
+                      <span className={`px-1.5 py-0.5 rounded border text-[9.5px] font-bold uppercase tracking-wide ${rDef.badgeClass}`}>
+                        {rDef.label}
+                      </span>
                       {isEquipped && <span className="text-[10px] text-emerald-300">Equipped</span>}
                     </div>
-                    <div className="text-[11px] text-stone-400 tabular-nums">
-                      {item.damage} DMG · {item.weight} wt · {item.quality}
+                    <div className="text-[11px] text-stone-400 tabular-nums mt-0.5">
+                      {item.damage} DMG · Dur {item.durability ?? rDef.durability}/{item.maxDurability ?? rDef.durability} · {item.weight} wt · {item.quality}
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">

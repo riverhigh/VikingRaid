@@ -10,7 +10,7 @@ export function Minimap({ data }: MinimapProps) {
   const [zoomMode, setZoomMode] = useState<'auto' | 'island' | 'sea'>('auto');
 
   const onSkagenLand =
-    data.mode === 'land' && Math.hypot(data.playerX, data.playerZ) < 142;
+    data.mode === 'land' && Math.hypot(data.playerX, data.playerZ) < 224;
   const isIslandView =
     zoomMode === 'island' ? true : zoomMode === 'sea' ? false : onSkagenLand;
 
@@ -34,15 +34,15 @@ export function Minimap({ data }: MinimapProps) {
     let scale: number;
 
     if (isIslandView) {
-      // Focused Skagen map: radius 128 centered at (0, 6)
-      scale = 0.51;
+      // Focused Skagen map: enlarged radius 212 centered near town center
+      scale = 0.31;
       toX = (wx: number) => w * 0.5 + wx * scale;
-      toY = (wz: number) => h * 0.49 + wz * scale;
+      toY = (wz: number) => h * 0.47 + wz * scale;
     } else {
-      // Full 3x archipelago: roughly [-395..395] x [-530..240]
-      scale = 0.172;
+      // Full open-sea archipelago: roughly [-896..868] x [-1188..400]
+      scale = 0.072;
       toX = (wx: number) => w * 0.5 + wx * scale;
-      toY = (wz: number) => h * 0.67 + wz * scale;
+      toY = (wz: number) => h * 0.5 + (wz + 394) * scale;
     }
 
     // Subtle compass ring
@@ -123,26 +123,57 @@ export function Minimap({ data }: MinimapProps) {
       const { safeHouse, pen, market, forest } = data.landmarks;
 
       if (isIslandView) {
-        // Subtle dirt trails connecting Safe House <-> Pen <-> Market <-> Forest <-> Harbor
-        ctx.strokeStyle = 'rgba(196, 166, 118, 0.55)';
-        ctx.lineWidth = 2;
+        // Main fenced harbor road (0, 192) -> Earl's Town House (0, -56) -> Forest gate (0, -140)
+        // plus West Homestead Lane, Harbor Market Plaza, and Craft Lane
+        ctx.strokeStyle = 'rgba(204, 174, 122, 0.62)';
+        ctx.lineWidth = 2.0;
         ctx.beginPath();
-        ctx.moveTo(toX(safeHouse.x), toY(safeHouse.z));
-        ctx.lineTo(toX(pen.x), toY(pen.z));
-        ctx.lineTo(toX(0), toY(24));
-        ctx.lineTo(toX(market.x), toY(market.z));
-        ctx.moveTo(toX(0), toY(24));
-        ctx.lineTo(toX(forest.x), toY(forest.z));
-        ctx.moveTo(toX(0), toY(24));
-        ctx.lineTo(toX(0), toY(118));
+        ctx.moveTo(toX(0), toY(192));
+        ctx.lineTo(toX(0), toY(-140));
+        ctx.moveTo(toX(-132), toY(20));
+        ctx.lineTo(toX(0), toY(20));
+        ctx.moveTo(toX(-54), toY(152));
+        ctx.lineTo(toX(72), toY(152));
+        ctx.moveTo(toX(0), toY(78));
+        ctx.lineTo(toX(88), toY(78));
         ctx.stroke();
+
+        // Dedicated enlarged homestead property fence (x: -148..-76, z: -18..52, East Gate z: 14..26)
+        ctx.save();
+        ctx.strokeStyle = 'rgba(232, 196, 132, 0.85)';
+        ctx.lineWidth = 1.15;
+        ctx.setLineDash([3, 2]);
+        ctx.beginPath();
+        ctx.moveTo(toX(-76), toY(14));
+        ctx.lineTo(toX(-76), toY(-18));
+        ctx.lineTo(toX(-148), toY(-18));
+        ctx.lineTo(toX(-148), toY(52));
+        ctx.lineTo(toX(-76), toY(52));
+        ctx.lineTo(toX(-76), toY(26));
+        ctx.stroke();
+        ctx.restore();
+
+        // Earl's Town House fenced compound (x: -28..28, z: -78..-22, South Gate x: -7.6..7.6)
+        ctx.save();
+        ctx.strokeStyle = 'rgba(246, 200, 95, 0.88)';
+        ctx.lineWidth = 1.15;
+        ctx.setLineDash([3, 2]);
+        ctx.beginPath();
+        ctx.moveTo(toX(-7.6), toY(-22));
+        ctx.lineTo(toX(-28), toY(-22));
+        ctx.lineTo(toX(-28), toY(-78));
+        ctx.lineTo(toX(28), toY(-78));
+        ctx.lineTo(toX(28), toY(-22));
+        ctx.lineTo(toX(7.6), toY(-22));
+        ctx.stroke();
+        ctx.restore();
 
         // Deep forest canopy patch (north)
         const fx = toX(forest.x);
         const fy = toY(forest.z);
         ctx.fillStyle = 'rgba(27, 56, 30, 0.9)';
         ctx.beginPath();
-        ctx.ellipse(fx, fy, 36, 17, 0, 0, Math.PI * 2);
+        ctx.ellipse(fx, fy, 34, 14, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.strokeStyle = 'rgba(118, 176, 108, 0.5)';
         ctx.lineWidth = 1;
@@ -155,9 +186,25 @@ export function Minimap({ data }: MinimapProps) {
 
         // Harbor dock tip (south)
         const dx = toX(0);
-        const dy = toY(128);
+        const dy = toY(198);
         ctx.fillStyle = '#9b7b4e';
-        ctx.fillRect(dx - 3, dy - 6, 6, 12);
+        ctx.fillRect(dx - 3, dy - 7, 6, 14);
+
+        // Harbor Well dot
+        if (data.landmarks.harborWell) {
+          ctx.fillStyle = '#5ec4ee';
+          ctx.beginPath();
+          ctx.arc(toX(data.landmarks.harborWell.x), toY(data.landmarks.harborWell.z), 3, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Homestead Campfire dot
+        if (data.landmarks.campfire) {
+          ctx.fillStyle = '#ff8b3d';
+          ctx.beginPath();
+          ctx.arc(toX(data.landmarks.campfire.x), toY(data.landmarks.campfire.z), 2.8, 0, Math.PI * 2);
+          ctx.fill();
+        }
 
         // Safe House marker (emerald/gold square + H)
         const hx = toX(safeHouse.x);
@@ -261,6 +308,17 @@ export function Minimap({ data }: MinimapProps) {
           ctx.fillRect(cpx - 3, cpy - 3, 6, 6);
         }
 
+        // Player Horse Stable marker near farmstead (brown rectangle + h)
+        if (data.landmarks.horseStable) {
+          const hsx = toX(data.landmarks.horseStable.x);
+          const hsy = toY(data.landmarks.horseStable.z);
+          ctx.fillStyle = '#7a5230';
+          ctx.fillRect(hsx - 4.5, hsy - 3.5, 9, 7);
+          ctx.strokeStyle = '#f2d382';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(hsx - 4.5, hsy - 3.5, 9, 7);
+        }
+
         // Horse & Wagon Stable marker (brown square + S)
         if (data.landmarks.stable) {
           const stx = toX(data.landmarks.stable.x);
@@ -287,6 +345,48 @@ export function Minimap({ data }: MinimapProps) {
           ctx.fillStyle = '#fff6e0';
           ctx.font = 'bold 8px sans-serif';
           ctx.fillText('V', tvx, tvy + 0.5);
+        }
+
+        // Earl's Town House marker (gold-trimmed crimson hall + E)
+        if (data.landmarks.earlHall) {
+          const ehx = toX(data.landmarks.earlHall.x);
+          const ehy = toY(data.landmarks.earlHall.z);
+          ctx.fillStyle = '#7d1f1f';
+          ctx.fillRect(ehx - 8, ehy - 6, 16, 12);
+          ctx.strokeStyle = '#f6c85f';
+          ctx.lineWidth = 1.5;
+          ctx.strokeRect(ehx - 8, ehy - 6, 16, 12);
+          ctx.fillStyle = '#fff5d6';
+          ctx.font = 'bold 8.5px sans-serif';
+          ctx.fillText('E', ehx, ehy + 0.5);
+        }
+
+        // Harbor Watchtower marker (timber square + W)
+        if (data.landmarks.watchtower) {
+          const wtx = toX(data.landmarks.watchtower.x);
+          const wty = toY(data.landmarks.watchtower.z);
+          ctx.fillStyle = '#5c4632';
+          ctx.fillRect(wtx - 4.5, wty - 4.5, 9, 9);
+          ctx.strokeStyle = '#e5cfa0';
+          ctx.lineWidth = 1.1;
+          ctx.strokeRect(wtx - 4.5, wty - 4.5, 9, 9);
+          ctx.fillStyle = '#fff7e6';
+          ctx.font = 'bold 7.5px sans-serif';
+          ctx.fillText('W', wtx, wty + 0.5);
+        }
+
+        // Town Barracks marker (crimson/slate square + R)
+        if (data.landmarks.barracks) {
+          const rkx = toX(data.landmarks.barracks.x);
+          const rky = toY(data.landmarks.barracks.z);
+          ctx.fillStyle = '#6f2630';
+          ctx.fillRect(rkx - 6, rky - 5.5, 12, 11);
+          ctx.strokeStyle = '#d9dee3';
+          ctx.lineWidth = 1.2;
+          ctx.strokeRect(rkx - 6, rky - 5.5, 12, 11);
+          ctx.fillStyle = '#fff5f5';
+          ctx.font = 'bold 8px sans-serif';
+          ctx.fillText('R', rkx, rky + 0.5);
         }
       } else {
         // Tiny colored dots on full sea chart
@@ -374,7 +474,7 @@ export function Minimap({ data }: MinimapProps) {
       <div className="flex items-center justify-between gap-1 px-2 py-1 text-[9.5px] text-stone-300 border-t border-white/10">
         {isIslandView ? (
           <span className="truncate">
-            H Home · B Smith · M Mkt · K Btch
+            H Home · E Earl · R Bks · M Mkt
           </span>
         ) : (
           <span className="tabular-nums text-amber-300">

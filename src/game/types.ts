@@ -16,8 +16,18 @@ export type BirdSpecies = 'chicken' | 'turkey';
 export type WagonTier = 0 | 1 | 2;
 export type ArmorId = 'none' | 'leather' | 'mail' | 'plate';
 export type CraftedQuality = 'Crude' | 'Standard' | 'Masterwork';
-export type BlueprintId = 'spear' | 'bow' | 'sword' | 'axe' | 'warblade';
-export type FishSpecies = 'trout' | 'salmon' | 'char' | 'pike';
+export type WeaponRarity = 'Normal' | 'Rare' | 'Epic' | 'Legendary' | 'Mystical';
+export type BlueprintId = 'spear' | 'bow' | 'sword' | 'axe' | 'warblade' | 'sunblade';
+export type FishSpecies = 'perch' | 'trout' | 'salmon' | 'char' | 'pike' | 'sturgeon' | 'moonfin';
+export type HorseGait = 'walk' | 'gallop';
+export type CookedFoodId = 'roasted_meat' | 'grilled_fish' | 'carrot_soup' | 'pumpkin_broth' | 'viking_stew' | 'seafood_chowder';
+export type ExoticItemId =
+  | 'sky_ingot'
+  | 'exotic_spice'
+  | 'relic_saber'
+  | 'runic_scroll'
+  | 'amber_brazier'
+  | 'varangian_cloak';
 export type NpcId =
   | 'halvor'
   | 'astrid'
@@ -29,7 +39,8 @@ export type NpcId =
   | 'gunnar'
   | 'maren'
   | 'soren'
-  | 'eira';
+  | 'eira'
+  | 'earl_hakon';
 export type FishingState = 'idle' | 'casting' | 'bite';
 export type HouseFurnitureType =
   | 'chest'
@@ -40,7 +51,8 @@ export type HouseFurnitureType =
   | 'rug'
   | 'shield_wall'
   | 'lantern'
-  | 'hearth_pot';
+  | 'hearth_pot'
+  | 'amber_brazier';
 
 export interface NpcDef {
   id: NpcId;
@@ -59,92 +71,105 @@ export interface NpcDef {
 
 export const VILLAGE_NPCS: NpcDef[] = [
   {
+    id: 'earl_hakon',
+    name: 'Earl Hakon',
+    role: 'Earl of Skagen',
+    x: 0,
+    z: -56,
+    homeX: 0,
+    homeZ: -56,
+    rotY: 0.0,
+    tunicColor: 0x6b1d1d,
+    cloakColor: 0xd4a442,
+    greeting: 'Every hearth under my banner owes monthly tribute. Pay promptly, earn true Reputation across the fjord, and challenge me only when worthy.',
+  },
+  {
     id: 'halvor',
     name: 'Halvor',
     role: 'Village Elder',
-    x: 42,
-    z: 30,
-    homeX: 43,
-    homeZ: 14,
-    rotY: -1.1,
+    x: 16,
+    z: 142,
+    homeX: 82,
+    homeZ: 128,
+    rotY: -1.4,
     tunicColor: 0x4b5c6e,
     cloakColor: 0x8d3a2c,
-    greeting: 'Welcome, young landholder. Tend your farmstead well and Skagen will prosper.',
+    greeting: 'Your inherited homestead lies far west inside its own fenced yard. All markets now line the harbor dock for easy trading!',
   },
   {
     id: 'astrid',
     name: 'Astrid',
     role: 'Market Grocer',
-    x: 54,
-    z: 27,
-    homeX: 60,
-    homeZ: 14,
-    rotY: -0.4,
+    x: 24,
+    z: 154,
+    homeX: 98,
+    homeZ: 72,
+    rotY: -1.45,
     tunicColor: 0x6f4a6b,
     cloakColor: 0x3b6e57,
-    greeting: 'Wheat, carrots, barley, tomatoes, and pumpkins—carry harvests here to sell or consign for full value.',
+    greeting: 'Produce, seeds, feed, and fingerlings right by the harbor pier! Wheat grows in two weeks; pumpkins take three months.',
   },
   {
     id: 'torvald',
     name: 'Torvald',
     role: 'Master Blacksmith',
-    x: 29,
-    z: 35,
-    homeX: 25,
-    homeZ: 18,
-    rotY: -0.2,
+    x: 62,
+    z: 82,
+    homeX: 98,
+    homeZ: 16,
+    rotY: -1.3,
     tunicColor: 0x473a32,
     cloakColor: 0x2f2a28,
-    greeting: 'Bring iron ore and timber, and I will teach you how to sing steel on the anvil.',
+    greeting: 'Apprenticeship costs 1,000 coins to master the forge basics. From there, only hammer and anvil raise your rank.',
   },
   {
     id: 'freya',
     name: 'Freya',
     role: 'Livestock Keeper',
-    x: 45,
-    z: 25,
-    homeX: 43,
-    homeZ: 14,
-    rotY: 0.25,
+    x: -28,
+    z: 154,
+    homeX: 82,
+    homeZ: 128,
+    rotY: 1.4,
     tunicColor: 0x4a7542,
     cloakColor: 0x7c5c36,
-    greeting: 'Keep your troughs full of water and feed so your herd, chickens, and turkeys thrive.',
+    greeting: 'Inspect every breed in our harbor display pens right beside the stall before buying.',
   },
   {
     id: 'bjorn',
     name: 'Bjorn',
     role: 'Master Butcher',
-    x: 51,
-    z: 37,
-    homeX: 56,
-    homeZ: 50,
-    rotY: -1.65,
+    x: 54,
+    z: 154,
+    homeX: 96,
+    homeZ: 158,
+    rotY: -1.5,
     tunicColor: 0x6e2626,
     cloakColor: 0x3b2d26,
-    greeting: 'Bring animals on foot or in your wagon for silver, or pay 6g to dress them into rich cuts and hides.',
+    greeting: 'Bring animals to the harbor butcher! Remember—never eat raw meat or fish; roast them over a campfire first.',
   },
   {
     id: 'gunnar',
     name: 'Gunnar',
     role: 'Stablemaster',
-    x: 16,
-    z: 45,
-    homeX: 12,
-    homeZ: 36,
-    rotY: -0.2,
+    x: 30,
+    z: 118,
+    homeX: 36,
+    homeZ: 118,
+    rotY: -1.5,
     tunicColor: 0x5c4a34,
     cloakColor: 0x3e5240,
-    greeting: 'A good horse saves your boots, and a timber wagon hauls crops and live animals straight to market.',
+    greeting: 'A good horse saves your boots—walk calmly or gallop down the road, and hitch a wagon to haul goods straight to the harbor.',
   },
   {
     id: 'maren',
     name: 'Maren',
     role: 'Tavern Keeper',
-    x: -4,
-    z: 48,
-    homeX: -4,
-    homeZ: 52,
-    rotY: 0.0,
+    x: -28,
+    z: 98,
+    homeX: -36,
+    homeZ: 98,
+    rotY: 1.5,
     tunicColor: 0x7e4232,
     cloakColor: 0xc2933f,
     greeting: 'Every traveler craves warm stew and foaming mead. Save 30,000g and this great hall is yours to run!',
@@ -153,51 +178,51 @@ export const VILLAGE_NPCS: NpcDef[] = [
     id: 'soren',
     name: 'Soren',
     role: 'Carpenter & Boatwright',
-    x: 36,
-    z: 54,
-    homeX: 38,
-    homeZ: 58,
-    rotY: -2.4,
+    x: -46,
+    z: 136,
+    homeX: -58,
+    homeZ: 136,
+    rotY: 1.4,
     tunicColor: 0x4b6375,
     cloakColor: 0x705136,
-    greeting: 'Fine oak frames keep the winter wind out. Watch the docks—merchant boats call here often.',
+    greeting: 'The Earl moved back north behind a walled compound and heavy guard. Watch the pier watchtower and barracks!',
   },
   {
     id: 'eira',
     name: 'Eira',
     role: 'Village Herbalist',
-    x: 61,
-    z: 14,
-    homeX: 64,
-    homeZ: 12,
-    rotY: -1.1,
+    x: 84,
+    z: 76,
+    homeX: 98,
+    homeZ: 72,
+    rotY: -1.4,
     tunicColor: 0x3f6e59,
     cloakColor: 0x574636,
-    greeting: 'Fresh barley makes stout ale, and warm hearth stew keeps travelers cheerful on dark fjord nights.',
+    greeting: 'Cook carrots, tomatoes, and pumpkins with water and meat at any campfire for hearty soups and stews!',
   },
   {
     id: 'sigrid',
     name: 'Sigrid',
     role: 'Harbor Master',
-    x: 6,
-    z: 112,
-    homeX: 16,
-    homeZ: 96,
-    rotY: Math.PI,
+    x: 12,
+    z: 174,
+    homeX: 48,
+    homeZ: 176,
+    rotY: -2.2,
     tunicColor: 0x2e5f80,
     cloakColor: 0x475563,
-    greeting: 'Calm seas today. Foreign boats moor here regularly—keep the village tavern stocked for their silver!',
+    greeting: 'Fish off the pier for perch, trout, and salmon. For rare char, pike, sturgeon, and moonfin, sail into the deep ocean!',
   },
   {
     id: 'orik',
     name: 'Orik',
-    role: 'Traveling Merchant',
-    x: 38,
-    z: 22,
-    rotY: -0.6,
+    role: 'Exotic Trader',
+    x: -16,
+    z: 168,
+    rotY: 1.25,
     tunicColor: 0x1d7074,
     cloakColor: 0xd99b26,
-    greeting: 'Far-sea rarities, discounted iron, and fair coin for your best catch—while I am in town!',
+    greeting: 'No turnips or fish on my cart—only sky-iron, Eastern spices, rare relics, and Varangian steel from beyond the fjord!',
     isTraveling: true,
   },
 ];
@@ -210,6 +235,7 @@ export interface CropDef {
   sellPrice: number;
   weight: number;
   growSeconds: number;
+  growDays: number; // 14 (2 weeks) up to 84 (3 months)
   color: number;
   accentColor: number;
   description: string;
@@ -225,10 +251,11 @@ export const CROP_DEFS: Record<CropType, CropDef> = {
     seedCost: 8,
     sellPrice: 26,
     weight: 2,
-    growSeconds: 155,
+    growSeconds: 5040,
+    growDays: 14, // 2 weeks
     color: 0xe5b73a,
     accentColor: 0x528f34,
-    description: 'Golden staple grain for selling or tavern bread',
+    description: 'Golden staple grain · matures in 2 weeks (14d)',
   },
   carrot: {
     type: 'carrot',
@@ -237,10 +264,11 @@ export const CROP_DEFS: Record<CropType, CropDef> = {
     seedCost: 12,
     sellPrice: 38,
     weight: 2,
-    growSeconds: 175,
+    growSeconds: 7560,
+    growDays: 21, // 3 weeks
     color: 0xe87b2b,
     accentColor: 0x489c3b,
-    description: 'Crisp orange roots prized in village stews',
+    description: 'Crisp orange roots · matures in 3 weeks (21d)',
   },
   barley: {
     type: 'barley',
@@ -249,10 +277,11 @@ export const CROP_DEFS: Record<CropType, CropDef> = {
     seedCost: 14,
     sellPrice: 42,
     weight: 2,
-    growSeconds: 185,
+    growSeconds: 10080,
+    growDays: 28, // 1 month
     color: 0xd9c77e,
     accentColor: 0x6b9444,
-    description: 'Hearty northern grain — ideal for brewing Tavern Ale',
+    description: 'Hearty northern grain · matures in 1 month (28d)',
   },
   tomato: {
     type: 'tomato',
@@ -261,10 +290,11 @@ export const CROP_DEFS: Record<CropType, CropDef> = {
     seedCost: 18,
     sellPrice: 56,
     weight: 3,
-    growSeconds: 215,
+    growSeconds: 20160,
+    growDays: 56, // 2 months
     color: 0xd63b2f,
     accentColor: 0x3b7d31,
-    description: 'Bright staked vine fruit fetching strong silver',
+    description: 'Bright staked vine fruit · matures in 2 months (56d)',
   },
   pumpkin: {
     type: 'pumpkin',
@@ -273,10 +303,11 @@ export const CROP_DEFS: Record<CropType, CropDef> = {
     seedCost: 26,
     sellPrice: 82,
     weight: 4,
-    growSeconds: 250,
+    growSeconds: 30240,
+    growDays: 84, // 3 months
     color: 0xe06b1b,
     accentColor: 0x3b6e29,
-    description: 'Heavy ribbed autumn gourds worth a handsome payout',
+    description: 'Heavy ribbed gourds · matures in 3 months (84d)',
   },
 };
 
@@ -289,6 +320,7 @@ export interface BirdDef {
   sellAdult: number;
   eggValue: number;
   growSeconds: number;
+  growDays: number; // 56 (2 months) to 168 (6 months)
   eggSeconds: number;
   description: string;
 }
@@ -302,9 +334,10 @@ export const BIRD_DEFS: Record<BirdSpecies, BirdDef> = {
     sellBaby: 12,
     sellAdult: 46,
     eggValue: 14,
-    growSeconds: 260,
+    growSeconds: 20160,
+    growDays: 56, // 2 months
     eggSeconds: 95,
-    description: 'Lays steady eggs; hatch left eggs into more chicks',
+    description: 'Matures in 2 months (56d) · steady eggs & hatching',
   },
   turkey: {
     species: 'turkey',
@@ -314,9 +347,10 @@ export const BIRD_DEFS: Record<BirdSpecies, BirdDef> = {
     sellBaby: 22,
     sellAdult: 88,
     eggValue: 22,
-    growSeconds: 340,
+    growSeconds: 25200,
+    growDays: 70, // 2.5 months
     eggSeconds: 125,
-    description: 'Plump prized bird laying rich eggs for market & tavern',
+    description: 'Matures in 2.5 months (70d) · rich prized eggs',
   },
 };
 
@@ -330,6 +364,7 @@ export interface CoopBirdSave {
   sex: AnimalSex;
   stage: AnimalStage;
   ageProgress: number;
+  ageDays?: number;
   eggTimer: number;
 }
 
@@ -399,12 +434,31 @@ export interface FishSpeciesDef {
   sellPrice: number;
   healHp: number;
   growSeconds: number;
+  fishingZone: 'pier' | 'ocean';
+  isRare?: boolean;
   description: string;
 }
 
-export const FISH_SPECIES_LIST: FishSpecies[] = ['trout', 'salmon', 'char', 'pike'];
+export const PIER_FISH_SPECIES: FishSpecies[] = ['perch', 'trout', 'salmon'];
+export const OCEAN_FISH_SPECIES: FishSpecies[] = ['char', 'pike', 'sturgeon', 'moonfin'];
+export const FISH_SPECIES_LIST: FishSpecies[] = ['perch', 'trout', 'salmon', 'char', 'pike', 'sturgeon', 'moonfin'];
 
 export const FISH_DEFS: Record<FishSpecies, FishSpeciesDef> = {
+  perch: {
+    species: 'perch',
+    name: 'Harbor Perch',
+    fingerlingName: 'Perch Fry',
+    bodyColor: 0x8ea064,
+    finColor: 0xd96e3b,
+    scaleMult: 0.72,
+    fingerlingCost: 10,
+    sellPrice: 22,
+    healHp: 22,
+    growSeconds: 200,
+    fishingZone: 'pier',
+    isRare: false,
+    description: 'Common coastal perch caught right off the harbor pier',
+  },
   trout: {
     species: 'trout',
     name: 'Fjord Trout',
@@ -415,8 +469,10 @@ export const FISH_DEFS: Record<FishSpecies, FishSpeciesDef> = {
     fingerlingCost: 12,
     sellPrice: 28,
     healHp: 28,
-    growSeconds: 240, // 4 min slow pond growth
-    description: 'Hardy speckled trout ideal for starter ponds',
+    growSeconds: 240,
+    fishingZone: 'pier',
+    isRare: false,
+    description: 'Hardy speckled trout ideal for piers and starter ponds',
   },
   salmon: {
     species: 'salmon',
@@ -427,9 +483,11 @@ export const FISH_DEFS: Record<FishSpecies, FishSpeciesDef> = {
     scaleMult: 1.0,
     fingerlingCost: 18,
     sellPrice: 44,
-    healHp: 38,
-    growSeconds: 300, // 5 min
-    description: 'Bright pink-fleshed salmon prized at market',
+    healHp: 36,
+    growSeconds: 300,
+    fishingZone: 'pier',
+    isRare: false,
+    description: 'Bright pink-fleshed salmon caught near harbor currents',
   },
   char: {
     species: 'char',
@@ -437,12 +495,14 @@ export const FISH_DEFS: Record<FishSpecies, FishSpeciesDef> = {
     fingerlingName: 'Char Fry',
     bodyColor: 0xd96b43,
     finColor: 0xf4c991,
-    scaleMult: 0.92,
-    fingerlingCost: 22,
-    sellPrice: 54,
+    scaleMult: 0.96,
+    fingerlingCost: 26,
+    sellPrice: 68,
     healHp: 45,
-    growSeconds: 330, // 5.5 min
-    description: 'Scarlet-bellied cold-water delicacy',
+    growSeconds: 330,
+    fishingZone: 'ocean',
+    isRare: true,
+    description: 'Rare scarlet-bellied delicacy found only in deep ocean',
   },
   pike: {
     species: 'pike',
@@ -451,13 +511,128 @@ export const FISH_DEFS: Record<FishSpecies, FishSpeciesDef> = {
     bodyColor: 0x4b7447,
     finColor: 0x9ab06b,
     scaleMult: 1.24,
-    fingerlingCost: 28,
-    sellPrice: 74,
-    healHp: 58,
-    growSeconds: 380, // 6.3 min
-    description: 'Long ambush hunter worth a handsome pouch of silver',
+    fingerlingCost: 34,
+    sellPrice: 92,
+    healHp: 56,
+    growSeconds: 380,
+    fishingZone: 'ocean',
+    isRare: true,
+    description: 'Rare ambush hunter caught exclusively out on deep water',
+  },
+  sturgeon: {
+    species: 'sturgeon',
+    name: 'Royal Sturgeon',
+    fingerlingName: 'Sturgeon Fry',
+    bodyColor: 0x5c7288,
+    finColor: 0xe0c87d,
+    scaleMult: 1.48,
+    fingerlingCost: 65,
+    sellPrice: 185,
+    healHp: 68,
+    growSeconds: 450,
+    fishingZone: 'ocean',
+    isRare: true,
+    description: 'Rare deep-sea prized catch reserved for true voyagers',
+  },
+  moonfin: {
+    species: 'moonfin',
+    name: 'Silver Moonfin',
+    fingerlingName: 'Moonfin Fry',
+    bodyColor: 0x9ce2f2,
+    finColor: 0xffffff,
+    scaleMult: 1.38,
+    fingerlingCost: 90,
+    sellPrice: 260,
+    healHp: 82,
+    growSeconds: 500,
+    fishingZone: 'ocean',
+    isRare: true,
+    description: 'Legendary shimmering deep-ocean fish worth a fortune',
   },
 };
+
+export interface CookingRecipeDef {
+  id: CookedFoodId;
+  name: string;
+  description: string;
+  needsMeat?: number;
+  needsFish?: number;
+  needsWater?: number;
+  needsCrops?: Partial<Record<CropType, number>>;
+  hungerRestore: number;
+  thirstRestore: number;
+  hpRestore: number;
+  vigorSeconds: number;
+}
+
+export const COOKING_RECIPES: CookingRecipeDef[] = [
+  {
+    id: 'roasted_meat',
+    name: 'Roasted Meat',
+    description: 'Fire-seared cut over hot embers. Safe to eat and filling.',
+    needsMeat: 1,
+    hungerRestore: 42,
+    thirstRestore: 0,
+    hpRestore: 35,
+    vigorSeconds: 0,
+  },
+  {
+    id: 'grilled_fish',
+    name: 'Grilled Fish',
+    description: 'Crispy smoked fillet cooked over the fire.',
+    needsFish: 1,
+    hungerRestore: 36,
+    thirstRestore: 4,
+    hpRestore: 32,
+    vigorSeconds: 0,
+  },
+  {
+    id: 'carrot_soup',
+    name: 'Carrot Soup',
+    description: 'Warm sweet broth restoring hunger, thirst, and mild vigor.',
+    needsCrops: { carrot: 2 },
+    needsWater: 1,
+    hungerRestore: 38,
+    thirstRestore: 42,
+    hpRestore: 45,
+    vigorSeconds: 60,
+  },
+  {
+    id: 'pumpkin_broth',
+    name: 'Pumpkin Barley Broth',
+    description: 'Golden autumn potage with long-lasting warmth and stamina.',
+    needsCrops: { pumpkin: 1, barley: 1 },
+    needsWater: 1,
+    hungerRestore: 56,
+    thirstRestore: 50,
+    hpRestore: 58,
+    vigorSeconds: 90,
+  },
+  {
+    id: 'seafood_chowder',
+    name: 'Fjord Seafood Chowder',
+    description: 'Rich kettle of fresh fish, carrot, and spring water.',
+    needsFish: 1,
+    needsCrops: { carrot: 1 },
+    needsWater: 1,
+    hungerRestore: 64,
+    thirstRestore: 54,
+    hpRestore: 70,
+    vigorSeconds: 120,
+  },
+  {
+    id: 'viking_stew',
+    name: 'Hearty Viking Stew',
+    description: 'Feast-grade meat, grain, tomato, and water for peak vigor.',
+    needsMeat: 1,
+    needsCrops: { wheat: 1, tomato: 1 },
+    needsWater: 1,
+    hungerRestore: 75,
+    thirstRestore: 48,
+    hpRestore: 80,
+    vigorSeconds: 150,
+  },
+];
 
 export interface NpcRequest {
   id: string;
@@ -548,6 +723,12 @@ export const HOUSE_FURNITURE_DEFS: Record<HouseFurnitureType, HouseFurnitureDef>
     name: 'Cooking Hearth Pot',
     cost: 110,
     description: 'Simmer fresh fish or meat indoors to restore full health',
+  },
+  amber_brazier: {
+    type: 'amber_brazier',
+    name: 'Baltic Amber Brazier',
+    cost: 290,
+    description: 'Exotic carved bronze-and-amber brazier sold by Orik the Traveling Merchant',
   },
 };
 
@@ -690,7 +871,208 @@ export const FORGE_BLUEPRINTS: ForgeBlueprintDef[] = [
     weight: 4,
     description: 'Masterwork lordly blade exclusive to compound owners',
   },
+  {
+    id: 'sunblade',
+    name: 'Sunfire Runeblade',
+    weaponType: 'sword',
+    minSkill: 3,
+    oreCost: 6,
+    woodCost: 2,
+    hideCost: 2,
+    baseDamage: 56,
+    baseSell: 680,
+    weight: 4,
+    description: 'Exotic rune-etched blueprint sold only by Orik the Traveling Merchant',
+  },
 ];
+
+export interface WeaponRarityDef {
+  id: WeaponRarity;
+  label: string;
+  color: string;
+  borderClass: string;
+  badgeClass: string;
+  dmgMult: number;
+  sellMult: number;
+  durability: number;
+}
+
+export const WEAPON_RARITY_ORDER: WeaponRarity[] = ['Normal', 'Rare', 'Epic', 'Legendary', 'Mystical'];
+
+export const WEAPON_RARITY_DEFS: Record<WeaponRarity, WeaponRarityDef> = {
+  Normal: {
+    id: 'Normal',
+    label: 'Normal',
+    color: '#d6d3d1',
+    borderClass: 'border-stone-500/40',
+    badgeClass: 'bg-stone-500/20 text-stone-200 border-stone-400/40',
+    dmgMult: 1.0,
+    sellMult: 1.0,
+    durability: 60,
+  },
+  Rare: {
+    id: 'Rare',
+    label: 'Rare',
+    color: '#38bdf8',
+    borderClass: 'border-sky-400/50',
+    badgeClass: 'bg-sky-500/20 text-sky-200 border-sky-400/50',
+    dmgMult: 1.18,
+    sellMult: 1.45,
+    durability: 85,
+  },
+  Epic: {
+    id: 'Epic',
+    label: 'Epic',
+    color: '#c084fc',
+    borderClass: 'border-purple-400/60',
+    badgeClass: 'bg-purple-500/20 text-purple-200 border-purple-400/55',
+    dmgMult: 1.38,
+    sellMult: 2.1,
+    durability: 115,
+  },
+  Legendary: {
+    id: 'Legendary',
+    label: 'Legendary',
+    color: '#fbbf24',
+    borderClass: 'border-amber-400/70',
+    badgeClass: 'bg-amber-500/25 text-amber-200 border-amber-300/70',
+    dmgMult: 1.65,
+    sellMult: 3.2,
+    durability: 155,
+  },
+  Mystical: {
+    id: 'Mystical',
+    label: 'Mystical',
+    color: '#2dd4bf',
+    borderClass: 'border-teal-300/80',
+    badgeClass: 'bg-teal-400/25 text-teal-100 border-teal-300/80 shadow-[0_0_10px_rgba(45,212,191,0.35)]',
+    dmgMult: 2.05,
+    sellMult: 5.0,
+    durability: 220,
+  },
+};
+
+export const SMITH_RANK_NAMES = ['Uninitiated', 'Apprentice', 'Journeyman', 'Master', 'Legendary', 'Mystical'] as const;
+export const SMITH_APPRENTICESHIP_COST = 1000;
+export const SMITH_RANK_XP_THRESHOLDS = [0, 0, 120, 300, 560, 920]; // cumulative total XP for levels 1..5
+
+// Odds by smithLevel (1..5): [Normal, Rare, Epic, Legendary, Mystical] (sum = 100)
+export const SMITH_RARITY_ODDS: Record<number, [number, number, number, number, number]> = {
+  1: [76, 20, 3.6, 0.35, 0.05],
+  2: [58, 30, 10, 1.8, 0.2],
+  3: [38, 36, 21, 4.2, 0.8],
+  4: [22, 35, 35.5, 5.5, 2.0], // Legendary Blacksmith ~5.5% (~1 in 20) Legendary!
+  5: [10, 28, 42, 14, 6],
+};
+
+export function rollWeaponRarity(
+  smithLevel: number,
+  hammerScore: number,
+  usedSkyIron = false,
+): WeaponRarity {
+  const base = SMITH_RARITY_ODDS[Math.max(1, Math.min(5, smithLevel))] ?? SMITH_RARITY_ODDS[1];
+  const luckBonus = Math.max(-0.15, hammerScore - 0.5) * 0.45 + (usedSkyIron ? 0.35 : 0);
+  const wNormal = Math.max(4, base[0] * (1 - luckBonus * 0.6));
+  const wRare = Math.max(5, base[1] * (1 + luckBonus * 0.2));
+  const wEpic = Math.max(1, base[2] * (1 + luckBonus * 0.55));
+  const wLeg = Math.max(0.1, base[3] * (1 + luckBonus * 0.75));
+  const wMys = Math.max(0.02, base[4] * (1 + luckBonus * 0.9));
+  const total = wNormal + wRare + wEpic + wLeg + wMys;
+  let r = Math.random() * total;
+  if ((r -= wNormal) <= 0) return 'Normal';
+  if ((r -= wRare) <= 0) return 'Rare';
+  if ((r -= wEpic) <= 0) return 'Epic';
+  if ((r -= wLeg) <= 0) return 'Legendary';
+  return 'Mystical';
+}
+
+export interface ExoticGoodDef {
+  id: ExoticItemId;
+  name: string;
+  baseCost: number;
+  sellHint: string;
+  description: string;
+}
+
+export const EXOTIC_GOODS: ExoticGoodDef[] = [
+  {
+    id: 'sky_ingot',
+    name: 'Sky-Iron Ingot',
+    baseCost: 165,
+    sellHint: 'Forge Boost',
+    description: 'Meteorite ingot consumed automatically at the forge for boosted Rare–Mystical odds.',
+  },
+  {
+    id: 'exotic_spice',
+    name: 'Saffron & Silk Dyes',
+    baseCost: 115,
+    sellHint: 'Luxury Trade',
+    description: 'Rare eastern cargo prized by noble halls and tavern keepers (+185g resale on voyages).',
+  },
+  {
+    id: 'relic_saber',
+    name: 'Varangian Curved Saber',
+    baseCost: 480,
+    sellHint: 'Rare/Epic Blade',
+    description: 'Exotic foreign steel blade added directly to your crafted armory.',
+  },
+  {
+    id: 'runic_scroll',
+    name: 'Sunfire Runeblade Scroll',
+    baseCost: 560,
+    sellHint: 'Blueprint',
+    description: 'Unlocks the exotic Sunfire Runeblade blueprint at the Blacksmith forge.',
+  },
+  {
+    id: 'amber_brazier',
+    name: 'Baltic Amber Brazier',
+    baseCost: 290,
+    sellHint: 'Unique Furniture',
+    description: 'Glowing carved amber brazier you can place inside your cabin.',
+  },
+  {
+    id: 'varangian_cloak',
+    name: 'Gilded Varangian Mantle',
+    baseCost: 620,
+    sellHint: 'Exotic Armor',
+    description: 'Silk-lined imperial cloak that grants +20 Max HP and +6% raid speed.',
+  },
+];
+
+export const MONTHS_PER_YEAR = 13;
+export const DAYS_PER_MONTH = 28;
+export const DAYS_PER_YEAR = MONTHS_PER_YEAR * DAYS_PER_MONTH; // 364 days/year
+export const EARLSHIP_GOLD_COST = 15000;
+export const EARLSHIP_RENOWN_REQ = 250;
+
+// Reputation System (slow-growing prestige gated for challenging/dethroning the Earl)
+// Adjust REPUTATION_GAIN_MULT for balance/testing (1 = standard slow progression)
+export const REPUTATION_GAIN_MULT = 1;
+export const EARL_CHALLENGE_REPUTATION = 1_000_000;
+
+export interface ReputationLogEntry {
+  id: string;
+  source: string;
+  amount: number;
+  day: number;
+}
+
+export function formatCalendarDate(totalDaysPassed: number): { day: number; month: number; year: number; label: string } {
+  const idx = Math.max(0, Math.floor(totalDaysPassed) - 1);
+  const year = Math.floor(idx / DAYS_PER_YEAR) + 1;
+  const rem = idx % DAYS_PER_YEAR;
+  const month = Math.floor(rem / DAYS_PER_MONTH) + 1;
+  const day = (rem % DAYS_PER_MONTH) + 1;
+  return { day, month, year, label: `Day ${day} · Mo ${month} · Yr ${year}` };
+}
+
+export function formatAnimalAge(ageDays = 0): string {
+  const d = Math.max(0, Math.floor(ageDays));
+  if (d < DAYS_PER_MONTH) return `${d}d`;
+  const m = Math.floor(d / DAYS_PER_MONTH);
+  const rem = d % DAYS_PER_MONTH;
+  return rem > 0 ? `${m}m ${rem}d` : `${m}m`;
+}
 
 export interface CraftedWeaponItem {
   id: string;
@@ -698,6 +1080,9 @@ export interface CraftedWeaponItem {
   name: string;
   weaponType: WeaponId;
   quality: CraftedQuality;
+  rarity?: WeaponRarity;
+  durability?: number;
+  maxDurability?: number;
   damage: number;
   sellValue: number;
   weight: number;
@@ -708,7 +1093,7 @@ export const FORGE_RENTAL_DURATION_SEC = 180; // generous 3 real min rental wind
 export const FORGE_CRAFTS_PER_RENTAL = 3;
 export const BLACKSMITH_OWN_COST = 10000;
 export const SMITH_INCOME_PER_MIN = 45;
-export const SMITH_TRAIN_COSTS = [0, 45, 110, 220, 360]; // index = current level 1..4 to train to next
+export const SMITH_TRAIN_COSTS = [0, 0, 0, 0, 0]; // 1,000g one-time fee via SMITH_APPRENTICESHIP_COST; ranks grow purely by forging!
 export const SMITH_XP_PER_LEVEL = 100;
 export const SMITH_CREW_BONUS_PER_WEAPON = 0.08;
 export const MAX_CREW_FORGED_GEAR = 6;
@@ -724,6 +1109,7 @@ export interface LivestockDef {
   butcherMeat: number;
   butcherHides: number;
   growSeconds: number;
+  growDays: number; // 56 (2 months) to 168 (6 months)
   breedCooldown: number;
   role: string;
 }
@@ -738,9 +1124,10 @@ export const LIVESTOCK_DEFS: Record<LivestockSpecies, LivestockDef> = {
     sellAdult: 85,
     butcherMeat: 3,
     butcherHides: 1,
-    growSeconds: 420, // 7 min unhurried growth
+    growSeconds: 30240,
+    growDays: 84, // 3 months
     breedCooldown: 320,
-    role: 'Hearty farm pig that breeds reliably for steady silver',
+    role: 'Hearty pink pig · matures in 3 months (84d)',
   },
   goat: {
     species: 'goat',
@@ -751,9 +1138,10 @@ export const LIVESTOCK_DEFS: Record<LivestockSpecies, LivestockDef> = {
     sellAdult: 115,
     butcherMeat: 3,
     butcherHides: 2,
-    growSeconds: 470, // ~7.8 min
+    growSeconds: 35280,
+    growDays: 98, // 3.5 months
     breedCooldown: 350,
-    role: 'Sure-footed Nordic goat prized for meat and hide',
+    role: 'Horned Nordic goat · matures in 3.5 months (98d)',
   },
   sheep: {
     species: 'sheep',
@@ -764,9 +1152,10 @@ export const LIVESTOCK_DEFS: Record<LivestockSpecies, LivestockDef> = {
     sellAdult: 135,
     butcherMeat: 3,
     butcherHides: 2,
-    growSeconds: 510, // 8.5 min
+    growSeconds: 40320,
+    growDays: 112, // 4 months
     breedCooldown: 370,
-    role: 'Thick wool fleece fetches high prices at market',
+    role: 'Thick wool fleece · matures in 4 months (112d)',
   },
   cow: {
     species: 'cow',
@@ -777,9 +1166,10 @@ export const LIVESTOCK_DEFS: Record<LivestockSpecies, LivestockDef> = {
     sellAdult: 240,
     butcherMeat: 6,
     butcherHides: 3,
-    growSeconds: 600, // 10 min
+    growSeconds: 50400,
+    growDays: 140, // 5 months
     breedCooldown: 420,
-    role: 'Prized highland cattle worth a small fortune grown',
+    role: 'Highland cattle · matures in 5 months (140d)',
   },
   dog: {
     species: 'dog',
@@ -790,9 +1180,10 @@ export const LIVESTOCK_DEFS: Record<LivestockSpecies, LivestockDef> = {
     sellAdult: 140,
     butcherMeat: 0,
     butcherHides: 0,
-    growSeconds: 440,
+    growSeconds: 40320,
+    growDays: 112, // 4 months
     breedCooldown: 380,
-    role: 'Patrols your pen and attacks wolves or raiders',
+    role: 'Patrols your pen & attacks wolves · matures in 4m (112d)',
   },
 };
 
@@ -800,13 +1191,35 @@ export const PEN_BUILD_COST = 60;
 export const MAX_PEN_ANIMALS = 12;
 export const MAX_GUARD_DOGS = 3;
 
+export const HORSE_STABLE_BUILD_COST = 180;
+export const HORSE_PRICE = 320; // ~2.9x the 110g cow price
+export const HORSE_GROW_DAYS = 168; // 6 months
+export const MAX_STABLE_HORSES = 4;
+export const HORSE_COATS = [0x6b4426, 0x3b2c22, 0x9c7b52, 0x7a7f85] as const;
+export const HORSE_NAMES = ['Skadi', 'Baldr', 'Valkyr', 'Stormur'] as const;
+
+export interface HorseSave {
+  id: string;
+  name: string;
+  coatColor: number;
+  water: number; // 0..100
+  feed: number; // 0..100
+  health: number; // 0..100
+  stamina: number; // 0..100
+  homeSlot: number; // 0..3 stall index inside player Horse Stable
+  ageDays?: number;
+}
+
 export interface LivestockSave {
   id: string;
   species: LivestockSpecies;
   sex: AnimalSex;
   stage: AnimalStage;
   ageProgress: number; // 0..1 baby -> adult
+  ageDays?: number;
   breedCooldown: number; // seconds left before eligible to breed
+  hunger?: number; // 0..100 (primarily for guard dogs fed meat)
+  fedPower?: number; // bonus scale/strength from meat feedings (0..1)
 }
 
 export interface ShipTierDef {
@@ -825,29 +1238,29 @@ export const SHIP_TIERS: ShipTierDef[] = [
   {
     level: 1,
     name: 'Skiff',
-    cost: 1000,
+    cost: 5000,
     maxCrew: 5,
     maxCargo: 100,
     maxHp: 140,
     speedBonus: 0,
     scale: 0.78,
-    description: 'Small fishing boat for trading runs and light raids',
+    description: 'Small coastal vessel for trading voyages and light raids',
   },
   {
     level: 2,
     name: 'Longboat',
-    cost: 2200,
+    cost: 12500,
     maxCrew: 25,
     maxCargo: 250,
     maxHp: 240,
     speedBonus: 3.2,
     scale: 0.96,
-    description: 'Nimble raider built to assault guarded coastal villages',
+    description: 'Nimble raider built to cross open sea and assault villages',
   },
   {
     level: 3,
     name: 'Drakkar',
-    cost: 4800,
+    cost: 26000,
     maxCrew: 60,
     maxCargo: 450,
     maxHp: 380,
@@ -858,7 +1271,7 @@ export const SHIP_TIERS: ShipTierDef[] = [
   {
     level: 4,
     name: 'Great Flagship',
-    cost: 9500,
+    cost: 48000,
     maxCrew: 100,
     maxCargo: 700,
     maxHp: 560,
@@ -1151,8 +1564,8 @@ export const ISLAND_DEFS: IslandDef[] = [
     name: 'Skagen',
     x: 0,
     z: 0,
-    radius: 128,
-    maxHeight: 6.4,
+    radius: 212,
+    maxHeight: 6.8,
     dockAngle: Math.PI * 0.5,
     tier: 1,
     initialOwner: 'player',
@@ -1163,14 +1576,14 @@ export const ISLAND_DEFS: IslandDef[] = [
     buildings: 5,
     hasWalls: false,
     isHome: true,
-    description: 'Your sprawling homeland with farmstead, distant market, deep woods, and harbor',
+    description: 'Your sprawling homeland with enclosed homestead, barracks, distant market, deep woods, and harbor',
     color: 0x5c823e,
   },
   {
     id: 'linden',
     name: 'Linden Holm',
-    x: 268,
-    z: 112,
+    x: 680,
+    z: 260,
     radius: 74,
     maxHeight: 6.2,
     dockAngle: Math.PI * 1.15,
@@ -1188,8 +1601,8 @@ export const ISLAND_DEFS: IslandDef[] = [
   {
     id: 'birka',
     name: 'Birka Cove',
-    x: -272,
-    z: 138,
+    x: -700,
+    z: 320,
     radius: 80,
     maxHeight: 7.4,
     dockAngle: -Math.PI * 0.15,
@@ -1207,8 +1620,8 @@ export const ISLAND_DEFS: IslandDef[] = [
   {
     id: 'ironfjord',
     name: 'Ironfjord',
-    x: 300,
-    z: -210,
+    x: 780,
+    z: -560,
     radius: 88,
     maxHeight: 9.2,
     dockAngle: Math.PI * 0.78,
@@ -1226,8 +1639,8 @@ export const ISLAND_DEFS: IslandDef[] = [
   {
     id: 'ravenrock',
     name: 'Ravenrock',
-    x: -302,
-    z: -225,
+    x: -800,
+    z: -590,
     radius: 96,
     maxHeight: 10.6,
     dockAngle: Math.PI * 0.25,
@@ -1246,7 +1659,7 @@ export const ISLAND_DEFS: IslandDef[] = [
     id: 'valgard',
     name: 'Valgard',
     x: 0,
-    z: -415,
+    z: -1080,
     radius: 108,
     maxHeight: 12.8,
     dockAngle: Math.PI * 0.5,
@@ -1319,12 +1732,19 @@ export interface SaveState {
   ageProgress: number; // 0..1 per year
   gold: number;
   renown: number;
+  reputation: number;
+  reputationLog: ReputationLogEntry[];
   raidsWon: number;
   huntsWon: number;
   hasShip: boolean;
   shipLevel: number; // 1..4 (only active when hasShip is true)
   weaponLevel: number; // 1..4
   hasHorse: boolean;
+  horseStableBuilt: boolean;
+  horses: HorseSave[];
+  activeHorseId: string | null;
+  leadingHorseId: string | null;
+  hitchedHorseId: string | null;
   wagonTier: WagonTier;
   wagonAnimalIds: string[];
   leadingAnimalId: string | null;
@@ -1332,15 +1752,25 @@ export interface SaveState {
   unlockedWeapons: WeaponId[];
   armor: ArmorId;
   ownedArmors: ArmorId[];
-  smithLevel: number; // 1..5
-  smithXp: number; // 0..100 toward next level
+  smithApprenticed: boolean; // paid 1,000g one-time apprenticeship fee
+  smithLevel: number; // 1..5 (Apprentice -> Journeyman -> Master -> Legendary -> Mystical)
+  smithXp: number; // cumulative forging XP
   forgeRentalTimeLeft: number; // real seconds remaining on daily rental
   forgeCraftsLeft: number; // crafts remaining in current rental
   ownsBlacksmith: boolean;
   smithIncomeBank: number;
+  hasRunicBlueprint: boolean;
+  hasVarangianCloak: boolean;
+  exoticIngots: number;
+  exoticSpices: number;
   craftedWeapons: CraftedWeaponItem[];
   equippedCraftedId: string | null;
   crewForgedCount: number; // forged weapons given to crew for bonus ATK
+  taxMonth: number;
+  taxOwed: number;
+  taxDueDays: number;
+  taxPaidMonths: number;
+  ownsSkagenTitle: boolean;
   crew: Record<MercType, number>;
   inventory: InventoryState;
   safeHouse: StashState;
@@ -1377,6 +1807,10 @@ export interface SaveState {
   damageBonus: number;
   speedBonus: number;
   kingAchieved: boolean;
+  hunger: number;
+  thirst: number;
+  cookedFoods: Record<CookedFoodId, number>;
+  vigorTimer: number;
 }
 
 export const SAVE_STORAGE_KEY = 'fjordfall_save_v4';
@@ -1399,12 +1833,19 @@ export function createInitialSave(): SaveState {
     ageProgress: 0,
     gold: 28,
     renown: 0,
+    reputation: 0,
+    reputationLog: [],
     raidsWon: 0,
     huntsWon: 0,
     hasShip: false,
     shipLevel: 1,
     weaponLevel: 1,
     hasHorse: false,
+    horseStableBuilt: false,
+    horses: [],
+    activeHorseId: null,
+    leadingHorseId: null,
+    hitchedHorseId: null,
     wagonTier: 0,
     wagonAnimalIds: [],
     leadingAnimalId: null,
@@ -1412,15 +1853,25 @@ export function createInitialSave(): SaveState {
     unlockedWeapons: ['unarmed'],
     armor: 'none',
     ownedArmors: ['none'],
+    smithApprenticed: false,
     smithLevel: 1,
     smithXp: 0,
     forgeRentalTimeLeft: 0,
     forgeCraftsLeft: 0,
     ownsBlacksmith: false,
     smithIncomeBank: 0,
+    hasRunicBlueprint: false,
+    hasVarangianCloak: false,
+    exoticIngots: 0,
+    exoticSpices: 0,
     craftedWeapons: [],
     equippedCraftedId: null,
     crewForgedCount: 0,
+    taxMonth: 1,
+    taxOwed: 0,
+    taxDueDays: 0,
+    taxPaidMonths: 0,
+    ownsSkagenTitle: false,
     crew: {
       shield: 0,
       berserker: 0,
@@ -1438,8 +1889,8 @@ export function createInitialSave(): SaveState {
       feed: 2,
       fish: 0,
       fingerlings: 0,
-      fishBySpecies: { trout: 0, salmon: 0, char: 0, pike: 0 },
-      fingerlingsBySpecies: { trout: 0, salmon: 0, char: 0, pike: 0 },
+      fishBySpecies: { perch: 0, trout: 0, salmon: 0, char: 0, pike: 0, sturgeon: 0, moonfin: 0 },
+      fingerlingsBySpecies: { perch: 0, trout: 0, salmon: 0, char: 0, pike: 0, sturgeon: 0, moonfin: 0 },
       ore: 0,
       wood: 2,
       plunder: 0,
@@ -1507,6 +1958,17 @@ export function createInitialSave(): SaveState {
     damageBonus: 0,
     speedBonus: 0,
     kingAchieved: false,
+    hunger: 100,
+    thirst: 100,
+    cookedFoods: {
+      roasted_meat: 0,
+      grilled_fish: 0,
+      carrot_soup: 0,
+      pumpkin_broth: 0,
+      viking_stew: 0,
+      seafood_chowder: 0,
+    },
+    vigorTimer: 0,
   };
 }
 
@@ -1583,7 +2045,14 @@ export interface MinimapSnapshot {
     market: { x: number; z: number };
     butcher: { x: number; z: number };
     stable?: { x: number; z: number };
+    horseStable?: { x: number; z: number };
     tavern?: { x: number; z: number };
+    earlHall?: { x: number; z: number };
+    barracks?: { x: number; z: number };
+    watchtower?: { x: number; z: number };
+    campfire?: { x: number; z: number };
+    harborWell?: { x: number; z: number };
+    earlCompound?: { x: number; z: number };
     forest: { x: number; z: number };
     merchant?: { x: number; z: number } | null;
   };
@@ -1629,13 +2098,28 @@ export interface ContextPrompt {
     | 'smith'
     | 'mine_ore'
     | 'chop_wood'
+    | 'cut_tree'
+    | 'feed_dog'
+    | 'build_horse_stable'
+    | 'horse_stable_water'
+    | 'horse_stable_feed'
+    | 'mount_horse'
+    | 'lead_horse'
+    | 'hitch_horse'
+    | 'unhitch_horse'
+    | 'drive_wagon'
     | 'talk_npc'
     | 'enter_house'
     | 'exit_house'
+    | 'enter_earl_hall'
+    | 'exit_earl_hall'
     | 'sleep_bed'
     | 'cook_hearth'
     | 'house_rack'
-    | 'pickup_furniture';
+    | 'pickup_furniture'
+    | 'drink_well'
+    | 'open_cooking'
+    | 'pier_fish';
   targetId?: string;
   plotIndex?: number;
 }
@@ -1655,6 +2139,9 @@ export interface HudSnapshot {
   age: number;
   season: 'Spring' | 'Summer' | 'Autumn' | 'Winter';
   dayOfYear: number;
+  calendarDay: number;
+  calendarMonth: number;
+  calendarYear: number;
   totalDaysPassed: number;
   timeOfDay: number;
   timeLabel: string;
@@ -1662,10 +2149,21 @@ export interface HudSnapshot {
   tier: RankTier;
   gold: number;
   renown: number;
+  reputation: number;
+  reputationLog: ReputationLogEntry[];
+  earlChallengeActive: boolean;
   hp: number;
   maxHp: number;
   stamina: number;
   maxStamina: number;
+  hunger: number;
+  thirst: number;
+  cookedFoods: Record<CookedFoodId, number>;
+  vigorTimer: number;
+  horseGait: HorseGait;
+  cookingOpen: boolean;
+  pierFishingOpen: boolean;
+  onPier: boolean;
   shipHp: number;
   shipMaxHp: number;
   hasShip: boolean;
@@ -1701,6 +2199,7 @@ export interface HudSnapshot {
   pondFish: PondFishSave[];
   fishingState: FishingState;
   insideHouse: boolean;
+  insideEarlHall: boolean;
   houseGoldVault: number;
   houseItems: HouseItemSave[];
   ownedHouseFurniture: HouseFurnitureType[];
@@ -1716,17 +2215,34 @@ export interface HudSnapshot {
   initialTab: 'market' | 'smith' | 'stash' | 'livestock' | 'butcher' | 'stable' | 'coop' | 'tavern' | 'house' | 'shipyard' | 'armory' | 'crew' | 'realm';
   armor: ArmorId;
   ownedArmors: ArmorId[];
+  smithApprenticed: boolean;
   smithLevel: number;
   smithXp: number;
   forgeRentalTimeLeft: number;
   forgeCraftsLeft: number;
   ownsBlacksmith: boolean;
   smithIncomeBank: number;
+  hasRunicBlueprint: boolean;
+  hasVarangianCloak: boolean;
+  exoticIngots: number;
+  exoticSpices: number;
   craftedWeapons: CraftedWeaponItem[];
   equippedCraftedId: string | null;
   crewForgedCount: number;
+  taxMonth: number;
+  taxOwed: number;
+  taxDueDays: number;
+  taxPaidMonths: number;
+  monthlyTaxRate: number;
+  ownsSkagenTitle: boolean;
   mounted: boolean;
+  drivingWagon: boolean;
   hasHorse: boolean;
+  horseStableBuilt: boolean;
+  horses: HorseSave[];
+  activeHorseId: string | null;
+  leadingHorseId: string | null;
+  hitchedHorseId: string | null;
   blocking: boolean;
   weapon: WeaponId;
   unlockedWeapons: WeaponId[];

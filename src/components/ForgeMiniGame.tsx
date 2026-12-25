@@ -4,16 +4,20 @@ import {
   CraftedQuality,
   CraftedWeaponItem,
   ForgeBlueprintDef,
+  SMITH_RANK_NAMES,
+  SMITH_RARITY_ODDS,
+  WEAPON_RARITY_DEFS,
 } from '../game/types';
 
 interface ForgeMiniGameProps {
   blueprint: ForgeBlueprintDef;
   smithLevel: number;
   ownsBlacksmith: boolean;
+  exoticIngots?: number;
   onPlayBellows: () => void;
   onPlayAnvil: (perfect: boolean) => void;
   onPlayQuench: () => void;
-  onComplete: (quality: CraftedQuality) => CraftedWeaponItem | null;
+  onComplete: (quality: CraftedQuality, hammerScore: number) => CraftedWeaponItem | null;
   onEquip: (id: string) => void;
   onGiveCrew: (id: string) => void;
   onSell: (id: string) => void;
@@ -46,6 +50,7 @@ export function ForgeMiniGame({
   blueprint,
   smithLevel,
   ownsBlacksmith,
+  exoticIngots = 0,
   onPlayBellows,
   onPlayAnvil,
   onPlayQuench,
@@ -220,11 +225,12 @@ export function ForgeMiniGame({
     setSteamActive(true);
     onPlayQuench();
 
-    const avg = scoreSum / TOTAL_STRIKES + (ownsBlacksmith ? 0.08 : 0) + (smithLevel - 1) * 0.03;
+    const hammerScore = Math.max(0, Math.min(1, scoreSum / TOTAL_STRIKES));
+    const avg = hammerScore + (ownsBlacksmith ? 0.08 : 0) + (smithLevel - 1) * 0.03;
     const quality: CraftedQuality = avg >= 0.78 ? 'Masterwork' : avg >= 0.52 ? 'Standard' : 'Crude';
 
     window.setTimeout(() => {
-      const item = onComplete(quality);
+      const item = onComplete(quality, hammerScore);
       setCrafted(item);
       setStep('done');
     }, 680);
@@ -242,7 +248,8 @@ export function ForgeMiniGame({
             Forging: {blueprint.name}
           </h3>
           <p className="text-[11px] text-stone-400 tabular-nums">
-            Smith Lv {smithLevel} · Sweet-Spot {Math.round(sweetHalfWidth * 2)}% · Heat Hold +{Math.round((smithLevel - 1) * 16)}%
+            {SMITH_RANK_NAMES[smithLevel] ?? `Lv ${smithLevel}`} Smith · Leg {(SMITH_RARITY_ODDS[smithLevel]?.[3] ?? 0.35)}% · Mys {(SMITH_RARITY_ODDS[smithLevel]?.[4] ?? 0.05)}%
+            {exoticIngots > 0 && <span className="text-teal-300 font-semibold"> · Sky-Iron Boost Active</span>}
           </p>
         </div>
         <button
@@ -542,22 +549,30 @@ export function ForgeMiniGame({
         )}
 
         {/* DONE: REVEAL FINISHED WEAPON */}
-        {step === 'done' && crafted && (
+        {step === 'done' && crafted && (() => {
+          const rarity = crafted.rarity ?? 'Normal';
+          const rDef = WEAPON_RARITY_DEFS[rarity];
+          return (
           <div className="flex flex-col items-center text-center gap-3 w-full max-w-sm">
-            <span
-              className={`px-3 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider border ${
-                crafted.quality === 'Masterwork'
-                  ? 'border-amber-300 text-amber-200 bg-amber-500/20'
-                  : crafted.quality === 'Standard'
-                    ? 'border-emerald-300/60 text-emerald-200 bg-emerald-500/15'
-                    : 'border-stone-400/50 text-stone-300 bg-stone-500/15'
-              }`}
+            <div className="flex items-center gap-1.5">
+              <span className={`px-3 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider border ${rDef.badgeClass}`}>
+                {rDef.label}
+              </span>
+              <span className="px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold border border-white/15 text-stone-300 bg-white/5">
+                {crafted.quality}
+              </span>
+            </div>
+            <div
+              className="font-display text-xl font-bold"
+              style={{
+                color: rDef.color,
+                textShadow: rarity === 'Mystical' ? '0 0 18px rgba(45, 212, 191, 0.6)' : undefined,
+              }}
             >
-              {crafted.quality} Quality
-            </span>
-            <div className="font-display text-xl font-bold text-[#f6efe2]">{crafted.name}</div>
+              {crafted.name}
+            </div>
             <div className="text-xs text-stone-300 tabular-nums">
-              {crafted.damage} DMG · {crafted.weight} wt · Sell Value <strong className="text-amber-300">{crafted.sellValue}g</strong>
+              {crafted.damage} DMG · Dur {crafted.durability ?? rDef.durability} · {crafted.weight} wt · Value <strong className="text-amber-300">{crafted.sellValue}g</strong>
             </div>
             <div className="flex flex-wrap justify-center gap-2 pt-1">
               <button
@@ -589,7 +604,8 @@ export function ForgeMiniGame({
               </button>
             </div>
           </div>
-        )}
+          );
+        })()}
       </div>
     </div>
   );

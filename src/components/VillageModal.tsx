@@ -36,17 +36,21 @@ import {
   FISH_DEFS,
   FISH_SPECIES_LIST,
   FishSpecies,
+  formatAnimalAge,
   HOUSE_FURNITURE_DEFS,
   HouseFurnitureType,
   HudSnapshot,
   ISLAND_DEFS,
   LIVESTOCK_DEFS,
   LivestockSpecies,
+  HORSE_PRICE,
+  HORSE_STABLE_BUILD_COST,
   MARKET_PRICES,
   MAX_COOP_BIRDS,
   MAX_GUARD_DOGS,
   MAX_PEN_ANIMALS,
   MAX_POND_FISH,
+  MAX_STABLE_HORSES,
   MERC_DEFS,
   MercType,
   PEN_BUILD_COST,
@@ -73,6 +77,11 @@ interface VillageModalProps {
   onBuyOrUpgradeShip: () => void;
   onRepairShip: () => void;
   onBuyHorse: () => void;
+  onBuildHorseStable: () => void;
+  onFeedHorse: (id: string) => void;
+  onWaterHorse: (id: string) => void;
+  onHitchHorse: (id: string) => void;
+  onUnhitchHorse: () => void;
   onBuyWagon: (tier: 1 | 2) => void;
   onToggleLeadAnimal: (id: string) => void;
   onToggleWagonAnimal: (id: string) => void;
@@ -106,7 +115,7 @@ interface VillageModalProps {
   onRentForge: () => void;
   onBuyCompound: () => void;
   onCollectSmithIncome: () => void;
-  onCompleteForge: (bp: BlueprintId, q: CraftedQuality) => CraftedWeaponItem | null;
+  onCompleteForge: (bp: BlueprintId, q: CraftedQuality, hammerScore?: number) => CraftedWeaponItem | null;
   onEquipCrafted: (id: string) => void;
   onGiveCraftedToCrew: (id: string) => void;
   onSellCrafted: (id: string) => void;
@@ -375,7 +384,7 @@ export function VillageModal(props: VillageModalProps) {
                             <span className="text-xs text-stone-400 tabular-nums">· Owned {owned}{active ? ' · Equipped' : ''}</span>
                           </div>
                           <p className="text-xs text-stone-400 mt-0.5 tabular-nums">
-                            {def.description} · Sells {def.sellPrice}g · Wt {def.weight} · ~{Math.round(def.growSeconds / 60)} min
+                            {def.description} · Sells {def.sellPrice}g · Wt {def.weight} · {def.growDays}d ({(def.growDays / 28).toFixed(def.growDays % 28 === 0 ? 0 : 1)} mo)
                           </p>
                         </button>
                         <button
@@ -424,6 +433,13 @@ export function VillageModal(props: VillageModalProps) {
                               style={{ backgroundColor: `#${def.bodyColor.toString(16).padStart(6, '0')}` }}
                             />
                             <span>{def.fingerlingName}</span>
+                            <span
+                              className={`text-[10px] font-semibold ${
+                                def.fishingZone === 'ocean' ? 'text-sky-300' : 'text-emerald-300'
+                              }`}
+                            >
+                              {def.fishingZone === 'ocean' ? 'Rare Ocean' : 'Pier / Pond'}
+                            </span>
                             <span className="text-xs text-stone-400 tabular-nums">· Owned {owned}</span>
                           </div>
                           <p className="text-xs text-stone-400 mt-0.5 tabular-nums">
@@ -456,20 +472,21 @@ export function VillageModal(props: VillageModalProps) {
                       <div key={sp} className="flex items-center justify-between py-2.5 gap-3">
                         <div className="min-w-0 text-sm">
                           <span className="font-medium">{def.name}</span>
+                          <span
+                            className={`text-[10px] font-semibold ml-1.5 ${
+                              def.fishingZone === 'ocean' ? 'text-sky-300' : 'text-emerald-300'
+                            }`}
+                          >
+                            {def.fishingZone === 'ocean' ? 'Rare Ocean' : 'Pier / Pond'}
+                          </span>
                           <span className="text-xs text-stone-400 ml-2 tabular-nums">
-                            {qty} in bag · {price}g each · +{def.healHp} HP
+                            {qty} in bag · {price}g each
                           </span>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
-                          <button
-                            onClick={() => props.onEatFishSpecies(sp)}
-                            disabled={qty <= 0 || hud.hp >= hud.maxHp}
-                            className={`px-3 py-1.5 rounded text-xs font-medium cursor-pointer ${
-                              qty > 0 && hud.hp < hud.maxHp ? 'bg-white/12 text-stone-100 hover:bg-white/20' : 'bg-white/5 text-stone-500 cursor-not-allowed'
-                            }`}
-                          >
-                            Eat
-                          </button>
+                          <span className="px-2 py-1 text-[10px] text-amber-300/80 whitespace-nowrap">
+                            Cook to Eat
+                          </span>
                           <button
                             onClick={() => props.onSellFishSpecies(sp)}
                             disabled={qty <= 0}
@@ -563,7 +580,7 @@ export function VillageModal(props: VillageModalProps) {
               )}
 
               <div className="space-y-2.5">
-                <div className="text-xs font-semibold text-stone-300">Buy Young Animals (Adult ♂ + ♀ Breed)</div>
+                <div className="text-xs font-semibold text-stone-300">Buy Young Animals (See Display Pens Beside Freya · Adult ♂ + ♀ Breed)</div>
                 <div className="divide-y divide-white/8 border-t border-b border-white/10">
                   {(['pig', 'goat', 'sheep', 'cow', 'dog'] as LivestockSpecies[]).map((sp) => {
                     const def = LIVESTOCK_DEFS[sp];
@@ -573,11 +590,30 @@ export function VillageModal(props: VillageModalProps) {
                       : hud.livestock.filter((a) => a.species !== 'dog').length;
                     const cap = isDog ? MAX_GUARD_DOGS : MAX_PEN_ANIMALS;
                     const canBuy = hud.penBuilt && count < cap && hud.gold >= def.buyCost;
+                    const coatColors: Record<LivestockSpecies, string> = {
+                      pig: '#e8a79c',
+                      goat: '#cbbda5',
+                      sheep: '#f5f2e8',
+                      cow: '#704528',
+                      dog: '#c43528',
+                    };
+                    const growMo = (def.growDays / 28).toFixed(def.growDays % 28 === 0 ? 0 : 1);
                     return (
                       <div key={sp} className="flex flex-wrap sm:flex-nowrap items-center justify-between py-3 gap-3">
                         <div className="min-w-0">
-                          <div className="text-sm font-medium">
-                            {def.babyName} <span className="text-xs text-stone-400 tabular-nums">· {def.buyCost}g · Matures in ~{Math.round(def.growSeconds / 60)} min</span>
+                          <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
+                            <span
+                              className="w-3 h-3 rounded-full border border-white/30 shrink-0"
+                              style={{ backgroundColor: coatColors[sp] }}
+                            />
+                            <span>{def.babyName}</span>
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-400/20 border border-amber-400/45 text-amber-300 text-xs font-bold tabular-nums">
+                              <Coins className="w-3 h-3 shrink-0" />
+                              {def.buyCost}g
+                            </span>
+                            <span className="text-xs text-stone-400 tabular-nums">
+                              {def.growDays}d ({growMo} mo)
+                            </span>
                           </div>
                           <p className="text-xs text-stone-400 mt-0.5">{def.role}</p>
                         </div>
@@ -650,15 +686,9 @@ export function VillageModal(props: VillageModalProps) {
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                    <button
-                      onClick={props.onEatMeat}
-                      disabled={hud.inventory.meat <= 0 || hud.hp >= hud.maxHp}
-                      className={`px-2.5 py-2 rounded text-xs font-medium cursor-pointer ${
-                        hud.inventory.meat > 0 && hud.hp < hud.maxHp ? 'bg-white/12 text-stone-100 hover:bg-white/20' : 'bg-white/5 text-stone-500 cursor-not-allowed'
-                      }`}
-                    >
-                      Eat
-                    </button>
+                    <span className="px-2 py-1 text-[10.5px] text-amber-300/80 whitespace-nowrap">
+                      Cook at Campfire to Eat
+                    </span>
                     <button
                       onClick={() => props.onSellButcherGoods(false)}
                       disabled={butcherGoodsValue <= 0}
@@ -743,7 +773,7 @@ export function VillageModal(props: VillageModalProps) {
                                 {item.sex === 'male' ? '♂' : '♀'}
                               </span>
                               <span className="text-xs text-stone-400 font-normal ml-2 tabular-nums">
-                                {item.stage === 'adult' ? 'Adult' : `Growing ${growPct}%`} · {inWagon ? 'In Wagon' : isLed ? 'Leading' : 'At Pen'}
+                                {item.stage === 'adult' ? 'Adult' : `Growing ${growPct}%`} · Age {formatAnimalAge(item.ageDays)} · {inWagon ? 'In Wagon' : isLed ? 'Leading' : 'At Pen'}
                               </span>
                             </div>
                           </div>
@@ -805,30 +835,115 @@ export function VillageModal(props: VillageModalProps) {
           {/* 4B. GUNNAR'S HORSE & WAGON STABLE ONLY */}
           {isStable && (
             <>
+              {!hud.horseStableBuilt && (
+                <div className="flex items-center justify-between gap-4 pb-3 border-b border-white/10">
+                  <div>
+                    <div className="font-semibold text-sm text-amber-300">Build Homestead Horse Stable</div>
+                    <p className="text-xs text-stone-400 mt-0.5">
+                      4-stall timber stable on your land with manual feed &amp; water troughs.
+                    </p>
+                  </div>
+                  <button
+                    onClick={props.onBuildHorseStable}
+                    disabled={hud.gold < HORSE_STABLE_BUILD_COST}
+                    className={`px-3.5 py-2 rounded text-xs font-semibold tabular-nums whitespace-nowrap shrink-0 cursor-pointer ${
+                      hud.gold >= HORSE_STABLE_BUILD_COST ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                    }`}
+                  >
+                    Build · {HORSE_STABLE_BUILD_COST}g
+                  </button>
+                </div>
+              )}
+
               <div className="divide-y divide-white/8 border-t border-b border-white/10">
                 <div className="flex items-center justify-between py-3 gap-3">
                   <div>
-                    <div className="text-sm font-medium">Norse Riding Horse</div>
-                    <p className="text-xs text-stone-400">Fast travel across Skagen &amp; required to hitch wagons</p>
+                    <div className="text-sm font-medium">
+                      Norse Horse <span className="text-xs text-stone-400 tabular-nums">({hud.horses.length}/{MAX_STABLE_HORSES})</span>
+                    </div>
+                    <p className="text-xs text-stone-400">
+                      Fast travel or hitch directly to a wagon · needs daily water &amp; feed
+                    </p>
                   </div>
-                  {hud.hasHorse ? (
-                    <span className="text-xs text-emerald-300 font-medium">Owned</span>
+                  {hud.horses.length >= MAX_STABLE_HORSES ? (
+                    <span className="text-xs text-emerald-300 font-medium">Stable Full</span>
                   ) : (
                     <button
                       onClick={props.onBuyHorse}
-                      disabled={hud.gold < 260}
-                      className={`px-3.5 py-2 rounded text-xs font-semibold tabular-nums cursor-pointer ${
-                        hud.gold >= 260 ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                      disabled={hud.gold < HORSE_PRICE}
+                      className={`px-3.5 py-2 rounded text-xs font-semibold tabular-nums whitespace-nowrap shrink-0 cursor-pointer ${
+                        hud.gold >= HORSE_PRICE ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
                       }`}
                     >
-                      Buy · 260g
+                      Buy · {HORSE_PRICE}g
                     </button>
                   )}
                 </div>
+
+                {hud.horses.length > 0 && (
+                  <div className="py-2.5 space-y-2">
+                    <div className="text-xs font-semibold text-stone-300">Your Horses</div>
+                    {hud.horses.map((h) => {
+                      const isHitched = hud.hitchedHorseId === h.id;
+                      const waterPct = Math.round(h.water);
+                      const feedPct = Math.round(h.feed);
+                      const coatHex = `#${h.coatColor.toString(16).padStart(6, '0')}`;
+                      return (
+                        <div
+                          key={h.id}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded bg-white/5 px-2.5 py-2"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 text-xs font-semibold text-stone-100">
+                              <span className="w-2.5 h-2.5 rounded-full inline-block border border-white/25" style={{ backgroundColor: coatHex }} />
+                              <span>{h.name}</span>
+                              {isHitched && <span className="text-[10px] text-amber-300 font-medium">· Hitched</span>}
+                            </div>
+                            <div className="text-[10.5px] text-stone-400 tabular-nums mt-0.5">
+                              Water {waterPct}% · Feed {feedPct}% · Age {formatAnimalAge(h.ageDays)}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1">
+                            <button
+                              onClick={() => props.onWaterHorse(h.id)}
+                              className="px-2 py-1 rounded text-[11px] font-medium bg-sky-500/20 text-sky-200 hover:bg-sky-500/35 cursor-pointer"
+                            >
+                              Water
+                            </button>
+                            <button
+                              onClick={() => props.onFeedHorse(h.id)}
+                              className="px-2 py-1 rounded text-[11px] font-medium bg-amber-500/20 text-amber-200 hover:bg-amber-500/35 cursor-pointer"
+                            >
+                              Feed
+                            </button>
+                            {hud.wagonTier > 0 && (
+                              isHitched ? (
+                                <button
+                                  onClick={props.onUnhitchHorse}
+                                  className="px-2 py-1 rounded text-[11px] font-semibold bg-rose-500/80 text-white hover:bg-rose-400 cursor-pointer"
+                                >
+                                  Unhitch
+                                </button>
+                              ) : (
+                                <button
+                                  onClick={() => props.onHitchHorse(h.id)}
+                                  className="px-2 py-1 rounded text-[11px] font-semibold bg-emerald-400 text-stone-950 hover:bg-emerald-300 cursor-pointer"
+                                >
+                                  Hitch
+                                </button>
+                              )
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
                 {([1, 2] as const).map((tier) => {
                   const def = WAGON_TIERS[tier];
                   const owned = hud.wagonTier >= tier;
-                  const canBuy = hud.hasHorse && !owned && hud.gold >= def.cost;
+                  const canBuy = (hud.horses.length > 0 || hud.hasHorse) && !owned && hud.gold >= def.cost;
                   return (
                     <div key={tier} className="flex items-center justify-between py-3 gap-3">
                       <div>
@@ -985,7 +1100,7 @@ export function VillageModal(props: VillageModalProps) {
                             <div key={b.id} className="flex items-center justify-between py-2 text-xs tabular-nums">
                               <span>
                                 {b.stage === 'adult' ? def.name : def.babyName} {b.sex === 'male' ? '♂' : '♀'} ·{' '}
-                                {b.stage === 'adult' ? 'Adult' : `${Math.round(b.ageProgress * 100)}%`}
+                                {b.stage === 'adult' ? 'Adult' : `${Math.round(b.ageProgress * 100)}%`} · {formatAnimalAge(b.ageDays)}
                               </span>
                               <button
                                 onClick={() => props.onSellCoopBird(b.id)}
@@ -1341,20 +1456,22 @@ export function VillageModal(props: VillageModalProps) {
                 )}
                 <div className="flex items-center justify-between py-3 gap-3">
                   <div>
-                    <div className="text-sm font-medium">Norse Warhorse</div>
-                    <p className="text-xs text-stone-400">Faster travel &amp; mounted spear charges</p>
+                    <div className="text-sm font-medium">
+                      Norse Horse <span className="text-xs text-stone-400 tabular-nums">({hud.horses.length}/{MAX_STABLE_HORSES})</span>
+                    </div>
+                    <p className="text-xs text-stone-400">Faster travel, mounted charges &amp; wagon pulling</p>
                   </div>
-                  {hud.hasHorse ? (
-                    <span className="text-xs text-emerald-300 font-medium">Owned</span>
+                  {hud.horses.length >= MAX_STABLE_HORSES ? (
+                    <span className="text-xs text-emerald-300 font-medium">Stable Full</span>
                   ) : (
                     <button
                       onClick={props.onBuyHorse}
-                      disabled={hud.gold < 260}
+                      disabled={hud.gold < HORSE_PRICE}
                       className={`px-3.5 py-2 rounded text-xs font-semibold tabular-nums cursor-pointer ${
-                        hud.gold >= 260 ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                        hud.gold >= HORSE_PRICE ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
                       }`}
                     >
-                      Buy · 260g
+                      Buy · {HORSE_PRICE}g
                     </button>
                   )}
                 </div>
@@ -1365,7 +1482,7 @@ export function VillageModal(props: VillageModalProps) {
           {isHarbor && harborTab === 'crew' && (
             !hud.hasShip ? (
               <p className="text-sm text-stone-300 py-8 text-center">
-                Buy a <strong className="text-amber-300">Skiff (1,000g)</strong> under Boats &amp; Mount first to hire crew.
+                Buy a <strong className="text-amber-300">Skiff (5,000g)</strong> under Boats &amp; Mount first to hire crew.
               </p>
             ) : (
               <div className="divide-y divide-white/8 border-t border-b border-white/10">

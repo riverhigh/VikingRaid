@@ -468,7 +468,22 @@ export function buildHorse(textures: GameTextures, coatColor = 0x5f432c): HorseR
   headMesh.castShadow = true;
   const maneMesh = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.82, 0.16), mane);
   maneMesh.position.set(0, 0.42, -0.25);
-  neck.add(neckMesh, headMesh, maneMesh);
+  const earGeo = new THREE.ConeGeometry(0.06, 0.22, 4);
+  const earL = new THREE.Mesh(earGeo, coat);
+  earL.position.set(-0.12, 0.99, 0.04);
+  earL.rotation.x = -0.25;
+  const earR = new THREE.Mesh(earGeo, coat);
+  earR.position.set(0.12, 0.99, 0.04);
+  earR.rotation.x = -0.25;
+  const bridle = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.08, 0.12), saddleMat);
+  bridle.position.set(0, 0.68, 0.46);
+  const reinL = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.03, 0.92), mane);
+  reinL.position.set(-0.22, 0.48, 0.02);
+  reinL.rotation.x = 0.25;
+  const reinR = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.03, 0.92), mane);
+  reinR.position.set(0.22, 0.48, 0.02);
+  reinR.rotation.x = 0.25;
+  neck.add(neckMesh, headMesh, maneMesh, earL, earR, bridle, reinL, reinR);
   body.add(neck);
 
   const tail = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.78, 5), mane);
@@ -1229,12 +1244,14 @@ export function buildLonghouse(textures: GameTextures, owner: Faction): THREE.Gr
   base.receiveShadow = true;
 
   const roofShape = new THREE.Shape();
+  // Explicit CCW winding so outward face normals shade properly day & night
   roofShape.moveTo(-3.4, 0);
-  roofShape.lineTo(0, 2.8);
   roofShape.lineTo(3.4, 0);
+  roofShape.lineTo(0, 2.8);
   roofShape.closePath();
   const roofGeo = new THREE.ExtrudeGeometry(roofShape, { depth: 9.8, bevelEnabled: false });
   roofGeo.translate(0, 0, -4.9);
+  roofGeo.computeVertexNormals();
   const roof = new THREE.Mesh(roofGeo, thatch);
   roof.position.y = 2.15;
   roof.castShadow = true;
@@ -1870,7 +1887,11 @@ export interface FpvHandsRig {
   rightHand: THREE.Group;
   leftHand: THREE.Group;
   shield: THREE.Mesh;
+  reinsGroup: THREE.Group;
+  reinL: THREE.Mesh;
+  reinR: THREE.Mesh;
   setWeapon: (w: WeaponId) => void;
+  setDrivingReins: (driving: boolean) => void;
 }
 
 export function buildFpvHands(textures: GameTextures): FpvHandsRig {
@@ -1992,7 +2013,29 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
     m.visible = false;
   });
 
-  group.add(leftHand, rightHand);
+  // Visible leather wagon reins extending forward from both fists toward the horse collar
+  const leatherReinMat = makeMat(0x4a2e19, 0.78, 0.08);
+  const reinsGroup = new THREE.Group();
+  const reinCurveL = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.34, -0.30, -0.58),
+    new THREE.Vector3(-0.28, -0.44, -1.25),
+    new THREE.Vector3(-0.22, -0.52, -2.05),
+    new THREE.Vector3(-0.18, -0.44, -2.75),
+  ]);
+  const reinCurveR = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0.34, -0.30, -0.58),
+    new THREE.Vector3(0.28, -0.44, -1.25),
+    new THREE.Vector3(0.22, -0.52, -2.05),
+    new THREE.Vector3(0.18, -0.44, -2.75),
+  ]);
+  const reinL = new THREE.Mesh(new THREE.TubeGeometry(reinCurveL, 12, 0.022, 6, false), leatherReinMat);
+  const reinR = new THREE.Mesh(new THREE.TubeGeometry(reinCurveR, 12, 0.022, 6, false), leatherReinMat);
+  const brassCross = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.03, 0.03), gold);
+  brassCross.position.set(0, -0.46, -2.55);
+  reinsGroup.add(reinL, reinR, brassCross);
+  reinsGroup.visible = false;
+
+  group.add(leftHand, rightHand, reinsGroup);
   group.visible = false;
 
   return {
@@ -2000,12 +2043,25 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
     rightHand,
     leftHand,
     shield,
+    reinsGroup,
+    reinL,
+    reinR,
     setWeapon(w: WeaponId) {
       (Object.keys(fpvWeapons) as WeaponId[]).forEach((k) => {
         const m = fpvWeapons[k];
         if (m) m.visible = k === w;
       });
       shield.visible = w === 'sword';
+    },
+    setDrivingReins(driving: boolean) {
+      reinsGroup.visible = driving;
+      if (driving) {
+        (Object.keys(fpvWeapons) as WeaponId[]).forEach((k) => {
+          const m = fpvWeapons[k];
+          if (m) m.visible = false;
+        });
+        shield.visible = false;
+      }
     },
   };
 }
@@ -3028,6 +3084,19 @@ export function buildHouseFurnitureMesh(textures: GameTextures, type: HouseFurni
     soup.rotation.x = -Math.PI / 2;
     soup.position.y = 0.68;
     g.add(tripod, soup);
+  } else if (type === 'amber_brazier') {
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.44, 0.62, 8), makeMat(0x8c6d3f, 0.42, 0.68));
+    base.position.y = 0.31;
+    const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.28, 0.3, 8), makeMat(0xb08642, 0.38, 0.72));
+    bowl.position.y = 0.72;
+    const amber = new THREE.Mesh(
+      new THREE.DodecahedronGeometry(0.32, 0),
+      new THREE.MeshBasicMaterial({ color: 0xffb347 }),
+    );
+    amber.position.y = 0.96;
+    const light = new THREE.PointLight(0xffa73b, 15, 11, 1.5);
+    light.position.y = 1.25;
+    g.add(base, bowl, amber, light);
   }
   return g;
 }
@@ -3108,20 +3177,36 @@ export function buildChickenCoop(textures: GameTextures): ChickenCoopRig {
     builtGroup.add(r1, r2);
   }
 
-  // Cute A-frame Coop House inside back-left corner
+  // Cute A-frame Coop House inside back-left corner (properly outward-pitched roof!)
   const house = new THREE.Mesh(new THREE.BoxGeometry(2.8, 1.9, 2.2), postMat);
   house.position.set(-2.3, 1.0, -1.65);
   house.castShadow = true;
-  const roofL = new THREE.Mesh(new THREE.BoxGeometry(3.15, 0.18, 1.65), roofMat);
-  roofL.position.set(-2.3, 2.2, -2.28);
-  roofL.rotation.x = 0.62;
-  const roofR = new THREE.Mesh(new THREE.BoxGeometry(3.15, 0.18, 1.65), roofMat);
-  roofR.position.set(-2.3, 2.2, -1.02);
-  roofR.rotation.x = -0.62;
+  const coopAngle = 0.62;
+  const coopRun = 0.825 * Math.cos(coopAngle);
+  const roofL = new THREE.Mesh(new THREE.BoxGeometry(3.15, 0.18, 1.75), roofMat);
+  roofL.position.set(-2.3, 2.38, -1.65 - coopRun);
+  roofL.rotation.x = -coopAngle;
+  roofL.castShadow = true;
+  const roofR = new THREE.Mesh(new THREE.BoxGeometry(3.15, 0.18, 1.75), roofMat);
+  roofR.position.set(-2.3, 2.38, -1.65 + coopRun);
+  roofR.rotation.x = coopAngle;
+  const coopRidge = new THREE.Mesh(new THREE.BoxGeometry(3.25, 0.18, 0.2), postMat);
+  coopRidge.position.set(-2.3, 2.86, -1.65);
+  const coopGableShape = new THREE.Shape();
+  coopGableShape.moveTo(-1.12, 0);
+  coopGableShape.lineTo(1.12, 0);
+  coopGableShape.lineTo(0, 0.96);
+  coopGableShape.closePath();
+  const coopGableGeo = new THREE.ExtrudeGeometry(coopGableShape, { depth: 2.74, bevelEnabled: false });
+  coopGableGeo.rotateY(Math.PI / 2);
+  coopGableGeo.translate(-1.37, 0, 0);
+  coopGableGeo.computeVertexNormals();
+  const coopGable = new THREE.Mesh(coopGableGeo, postMat);
+  coopGable.position.set(-2.3, 1.92, -1.65);
   const ramp = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.1, 1.5), postMat);
   ramp.position.set(-2.3, 0.42, -0.1);
   ramp.rotation.x = 0.46;
-  builtGroup.add(house, roofL, roofR, ramp);
+  builtGroup.add(house, coopGable, roofL, roofR, coopRidge, ramp);
 
   // Straw Nesting Box with visible eggs
   const nest = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.42, 1.2), postMat);
@@ -3263,12 +3348,23 @@ export function buildWagonRig(textures: GameTextures): WagonRig {
   frontRail.position.set(0, 1.42, 1.58);
   const backRail = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.65, 0.14), darkWood);
   backRail.position.set(0, 1.32, -1.58);
-  // Hitch shafts extending forward to horse
-  const shaftL = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 2.2), darkWood);
-  shaftL.position.set(-0.55, 0.98, 2.65);
+  // Elevated driver's seat bench & footrest at front of wagon (FPV driving view!)
+  const driverSeat = new THREE.Mesh(new THREE.BoxGeometry(2.06, 0.18, 0.56), darkWood);
+  driverSeat.position.set(0, 1.88, 1.15);
+  driverSeat.castShadow = true;
+  const seatBack = new THREE.Mesh(new THREE.BoxGeometry(2.06, 0.42, 0.12), darkWood);
+  seatBack.position.set(0, 2.12, 0.88);
+  const footBoard = new THREE.Mesh(new THREE.BoxGeometry(1.96, 0.1, 0.46), wood);
+  footBoard.position.set(0, 1.24, 1.82);
+  footBoard.rotation.x = -0.22;
+  // Hitch shafts extending forward to horse harness
+  const shaftL = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.11, 2.55), darkWood);
+  shaftL.position.set(-0.56, 1.06, 2.82);
   const shaftR = shaftL.clone();
-  shaftR.position.x = 0.55;
-  group.add(bed, sideL, sideR, frontRail, backRail, shaftL, shaftR);
+  shaftR.position.x = 0.56;
+  const yokeBar = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.12, 0.12), iron);
+  yokeBar.position.set(0, 1.06, 3.85);
+  group.add(bed, sideL, sideR, frontRail, backRail, driverSeat, seatBack, footBoard, shaftL, shaftR, yokeBar);
 
   // Wheels
   const wheels: THREE.Mesh[] = [];
@@ -3359,13 +3455,32 @@ export function buildStableBuilding(textures: GameTextures): LitBuildingResult {
     post.castShadow = true;
     group.add(post);
   }
-  const roofL = new THREE.Mesh(new THREE.BoxGeometry(11.2, 0.28, 4.5), roofMat);
-  roofL.position.set(0, 4.6, -1.85);
-  roofL.rotation.x = 0.42;
-  const roofR = new THREE.Mesh(new THREE.BoxGeometry(11.2, 0.28, 4.5), roofMat);
-  roofR.position.set(0, 4.6, 1.85);
-  roofR.rotation.x = -0.42;
-  group.add(roofL, roofR);
+  const stableAngle = 0.42;
+  const stableRun = 2.02;
+  const roofL = new THREE.Mesh(new THREE.BoxGeometry(11.2, 0.28, 4.55), roofMat);
+  roofL.position.set(0, 4.55, -stableRun);
+  roofL.rotation.x = -stableAngle;
+  roofL.castShadow = true;
+  roofL.receiveShadow = true;
+  const roofR = new THREE.Mesh(new THREE.BoxGeometry(11.2, 0.28, 4.55), roofMat);
+  roofR.position.set(0, 4.55, stableRun);
+  roofR.rotation.x = stableAngle;
+  roofR.castShadow = true;
+  roofR.receiveShadow = true;
+  const stableRidge = new THREE.Mesh(new THREE.BoxGeometry(11.4, 0.26, 0.34), darkWood);
+  stableRidge.position.set(0, 5.48, 0);
+  const sGableShape = new THREE.Shape();
+  sGableShape.moveTo(-3.1, 0);
+  sGableShape.lineTo(3.1, 0);
+  sGableShape.lineTo(0, 1.65);
+  sGableShape.closePath();
+  const sGableGeo = new THREE.ExtrudeGeometry(sGableShape, { depth: 9.5, bevelEnabled: false });
+  sGableGeo.rotateY(Math.PI / 2);
+  sGableGeo.translate(-4.75, 0, 0);
+  sGableGeo.computeVertexNormals();
+  const sGable = new THREE.Mesh(sGableGeo, wood);
+  sGable.position.set(0, 3.76, 0);
+  group.add(sGable, roofL, roofR, stableRidge);
 
   // Hay bales & parked cart wheel sign
   for (const [hx, hz] of [[-3.1, -1.5], [-2.0, -1.8], [3.2, -1.5]]) {
@@ -3415,18 +3530,35 @@ export function buildTavernBuilding(textures: GameTextures): LitBuildingResult {
   hall.receiveShadow = true;
   group.add(hall);
 
-  // Steep Norse pitched roof + crossed ridge dragon finials
-  const roofL = new THREE.Mesh(new THREE.BoxGeometry(13.4, 0.38, 6.2), roofMat);
-  roofL.position.set(0, 6.9, -2.55);
-  roofL.rotation.x = 0.66;
-  const roofR = new THREE.Mesh(new THREE.BoxGeometry(13.4, 0.38, 6.2), roofMat);
-  roofR.position.set(0, 6.9, 2.55);
-  roofR.rotation.x = -0.66;
+  // Steep Norse pitched roof (properly facing outward/downward!) + enclosed gable ends
+  const tavernAngle = 0.66;
+  const tavernRun = 2.45;
+  const roofL = new THREE.Mesh(new THREE.BoxGeometry(13.4, 0.38, 6.25), roofMat);
+  roofL.position.set(0, 7.05, -tavernRun);
+  roofL.rotation.x = -tavernAngle;
+  roofL.castShadow = true;
+  roofL.receiveShadow = true;
+  const roofR = new THREE.Mesh(new THREE.BoxGeometry(13.4, 0.38, 6.25), roofMat);
+  roofR.position.set(0, 7.05, tavernRun);
+  roofR.rotation.x = tavernAngle;
+  roofR.castShadow = true;
+  roofR.receiveShadow = true;
   const ridge = new THREE.Mesh(new THREE.BoxGeometry(13.8, 0.35, 0.42), darkWood);
-  ridge.position.y = 8.92;
+  ridge.position.y = 8.95;
+  const tGableShape = new THREE.Shape();
+  tGableShape.moveTo(-4.15, 0);
+  tGableShape.lineTo(4.15, 0);
+  tGableShape.lineTo(0, 3.65);
+  tGableShape.closePath();
+  const tGableGeo = new THREE.ExtrudeGeometry(tGableShape, { depth: 12.16, bevelEnabled: false });
+  tGableGeo.rotateY(Math.PI / 2);
+  tGableGeo.translate(-6.08, 0, 0);
+  tGableGeo.computeVertexNormals();
+  const tGable = new THREE.Mesh(tGableGeo, wood);
+  tGable.position.y = 5.26;
   const chimney = new THREE.Mesh(new THREE.BoxGeometry(1.5, 3.2, 1.5), stone);
   chimney.position.set(-4.2, 8.5, -1.8);
-  group.add(roofL, roofR, ridge, chimney);
+  group.add(tGable, roofL, roofR, ridge, chimney);
 
   // Heavy double oak door & glowing windows on all sides
   const door = new THREE.Mesh(new THREE.BoxGeometry(2.1, 2.9, 0.28), darkWood);
@@ -3496,12 +3628,31 @@ export function buildVillagerHouse(textures: GameTextures, roofColor = 0x5c4a38)
   body.position.y = 2.02;
   body.castShadow = true;
   body.receiveShadow = true;
-  const roofL = new THREE.Mesh(new THREE.BoxGeometry(6.9, 0.26, 3.6), roofMat);
-  roofL.position.set(0, 4.45, -1.52);
-  roofL.rotation.x = 0.6;
-  const roofR = new THREE.Mesh(new THREE.BoxGeometry(6.9, 0.26, 3.6), roofMat);
-  roofR.position.set(0, 4.45, 1.52);
-  roofR.rotation.x = -0.6;
+  const vhAngle = 0.6;
+  const vhRun = 1.48;
+  const roofL = new THREE.Mesh(new THREE.BoxGeometry(6.9, 0.26, 3.7), roofMat);
+  roofL.position.set(0, 4.48, -vhRun);
+  roofL.rotation.x = -vhAngle;
+  roofL.castShadow = true;
+  roofL.receiveShadow = true;
+  const roofR = new THREE.Mesh(new THREE.BoxGeometry(6.9, 0.26, 3.7), roofMat);
+  roofR.position.set(0, 4.48, vhRun);
+  roofR.rotation.x = vhAngle;
+  roofR.castShadow = true;
+  roofR.receiveShadow = true;
+  const vhRidge = new THREE.Mesh(new THREE.BoxGeometry(7.1, 0.24, 0.28), darkWood);
+  vhRidge.position.y = 5.5;
+  const vhGableShape = new THREE.Shape();
+  vhGableShape.moveTo(-2.52, 0);
+  vhGableShape.lineTo(2.52, 0);
+  vhGableShape.lineTo(0, 1.9);
+  vhGableShape.closePath();
+  const vhGableGeo = new THREE.ExtrudeGeometry(vhGableShape, { depth: 6.16, bevelEnabled: false });
+  vhGableGeo.rotateY(Math.PI / 2);
+  vhGableGeo.translate(-3.08, 0, 0);
+  vhGableGeo.computeVertexNormals();
+  const vhGable = new THREE.Mesh(vhGableGeo, wood);
+  vhGable.position.y = 3.58;
   const door = new THREE.Mesh(new THREE.BoxGeometry(1.25, 2.2, 0.18), darkWood);
   door.position.set(0, 1.5, 2.55);
   const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.9, 2.1, 0.9), stone);
@@ -3512,7 +3663,7 @@ export function buildVillagerHouse(textures: GameTextures, roofColor = 0x5c4a38)
   winFL.position.x = -1.85;
   const lan = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.32, 0.24), winMat);
   lan.position.set(0.95, 2.35, 2.72);
-  group.add(plinth, body, roofL, roofR, door, chimney, winF, winFL, lan);
+  group.add(plinth, body, vhGable, roofL, roofR, vhRidge, door, chimney, winF, winFL, lan);
 
   return { group, windowMats, lanternLights };
 }
@@ -3552,6 +3703,991 @@ export function buildVisitorBoat(textures: GameTextures): THREE.Group {
   return g;
 }
 
+export interface PlayerHorseStableRig {
+  group: THREE.Group;
+  builtGroup: THREE.Group;
+  outlineGroup: THREE.Group;
+  waterMesh: THREE.Mesh;
+  feedMesh: THREE.Mesh;
+  waterHit: THREE.Mesh;
+  feedHit: THREE.Mesh;
+  setBuilt: (built: boolean) => void;
+  setLevels: (waterPct: number, feedPct: number) => void;
+}
 
+export function buildPlayerHorseStable(textures: GameTextures): PlayerHorseStableRig {
+  const group = new THREE.Group();
+  const builtGroup = new THREE.Group();
+  const outlineGroup = new THREE.Group();
 
+  const wood = makeMat(0x745030, 0.88, 0.03, { map: textures.wood });
+  const darkWood = makeMat(0x452d19, 0.9, 0.02);
+  const roofMat = makeMat(0x6e4028, 0.86, 0.03);
+  const stone = makeMat(0x6e6a62, 0.94, 0.03);
+  const hayMat = makeMat(0xd9b85b, 0.94, 0);
+  const waterMat = makeMat(0x3ba0d4, 0.2, 0.18, { transparent: true, opacity: 0.88 });
+  const dirtMat = makeMat(0x735c3e, 0.95, 0);
+
+  // Unbuilt outline stakes
+  for (const [sx, sz] of [[-5.6, -3.2], [5.6, -3.2], [-5.6, 3.2], [5.6, 3.2]]) {
+    const stake = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.17, 1.15, 6), wood);
+    stake.position.set(sx, 0.57, sz);
+    outlineGroup.add(stake);
+  }
+  const outlineRing = new THREE.Mesh(
+    new THREE.RingGeometry(5.6, 6.0, 20),
+    new THREE.MeshBasicMaterial({ color: 0xe3b85b, transparent: true, opacity: 0.45, side: THREE.DoubleSide }),
+  );
+  outlineRing.rotation.x = -Math.PI / 2;
+  outlineRing.position.y = 0.08;
+  outlineGroup.add(outlineRing);
+
+  // Foundation & packed straw floor
+  const floor = new THREE.Mesh(new THREE.BoxGeometry(11.6, 0.22, 6.8), stone);
+  floor.position.y = 0.11;
+  floor.receiveShadow = true;
+  const bedding = new THREE.Mesh(new THREE.BoxGeometry(10.8, 0.08, 6.0), dirtMat);
+  bedding.position.y = 0.23;
+  bedding.receiveShadow = true;
+  builtGroup.add(floor, bedding);
+
+  // Back wall, side walls, and stall divider rails (4 horse stalls!)
+  const backWall = new THREE.Mesh(new THREE.BoxGeometry(11.2, 3.5, 0.34), wood);
+  backWall.position.set(0, 1.86, -3.1);
+  backWall.castShadow = true;
+  backWall.receiveShadow = true;
+  const sideL = new THREE.Mesh(new THREE.BoxGeometry(0.34, 3.5, 6.4), wood);
+  sideL.position.set(-5.45, 1.86, 0);
+  sideL.castShadow = true;
+  const sideR = sideL.clone();
+  sideR.position.x = 5.45;
+  builtGroup.add(backWall, sideL, sideR);
+
+  for (const dx of [-2.75, 0, 2.75]) {
+    const div = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.5, 4.2), darkWood);
+    div.position.set(dx, 0.98, -0.8);
+    builtGroup.add(div);
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.28, 3.55, 0.28), darkWood);
+    post.position.set(dx, 1.9, 2.95);
+    post.castShadow = true;
+    builtGroup.add(post);
+  }
+  for (const px of [-5.35, 5.35]) {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.32, 3.55, 0.32), darkWood);
+    post.position.set(px, 1.9, 2.95);
+    post.castShadow = true;
+    builtGroup.add(post);
+  }
+  const frontBeam = new THREE.Mesh(new THREE.BoxGeometry(11.2, 0.28, 0.32), darkWood);
+  frontBeam.position.set(0, 3.68, 2.95);
+  builtGroup.add(frontBeam);
+
+  // Properly outward-pitched gabled roof (never inverted!)
+  const angle = 0.46;
+  const halfLen = 2.38;
+  const run = halfLen * Math.cos(angle);
+  const roofL = new THREE.Mesh(new THREE.BoxGeometry(12.2, 0.28, halfLen * 2), roofMat);
+  roofL.position.set(0, 4.55, -run);
+  roofL.rotation.x = -angle;
+  roofL.castShadow = true;
+  roofL.receiveShadow = true;
+  const roofR = new THREE.Mesh(new THREE.BoxGeometry(12.2, 0.28, halfLen * 2), roofMat);
+  roofR.position.set(0, 4.55, run);
+  roofR.rotation.x = angle;
+  roofR.castShadow = true;
+  roofR.receiveShadow = true;
+  const ridge = new THREE.Mesh(new THREE.BoxGeometry(12.5, 0.28, 0.36), darkWood);
+  ridge.position.set(0, 5.62, 0);
+
+  const gableShape = new THREE.Shape();
+  gableShape.moveTo(-3.2, 0);
+  gableShape.lineTo(3.2, 0);
+  gableShape.lineTo(0, 1.95);
+  gableShape.closePath();
+  const gableGeo = new THREE.ExtrudeGeometry(gableShape, { depth: 10.9, bevelEnabled: false });
+  gableGeo.rotateY(Math.PI / 2);
+  gableGeo.translate(-5.45, 0, 0);
+  gableGeo.computeVertexNormals();
+  const gable = new THREE.Mesh(gableGeo, wood);
+  gable.position.set(0, 3.58, 0);
+  builtGroup.add(gable, roofL, roofR, ridge);
+
+  // Front Horseshoe Signboard
+  const sign = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.09, 6, 10, Math.PI * 1.4), makeMat(0xc9963b, 0.45, 0.72));
+  sign.rotation.z = -Math.PI * 1.2;
+  sign.position.set(0, 3.25, 3.16);
+  builtGroup.add(sign);
+
+  // Decorative hay bales inside back corner
+  for (const [hx, hz] of [[-4.1, -2.0], [4.1, -2.0]]) {
+    const bale = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.7, 0.8), hayMat);
+    bale.position.set(hx, 0.62, hz);
+    builtGroup.add(bale);
+  }
+
+  // Manual Water Trough (front-left)
+  const wFrame = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.7, 0.95), darkWood);
+  wFrame.position.set(-3.2, 0.45, 3.85);
+  wFrame.castShadow = true;
+  const waterMesh = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.14, 0.72), waterMat);
+  waterMesh.position.set(-3.2, 0.74, 3.85);
+  builtGroup.add(wFrame, waterMesh);
+
+  // Manual Feed / Hay Trough (front-right)
+  const fFrame = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.7, 0.95), darkWood);
+  fFrame.position.set(3.2, 0.45, 3.85);
+  fFrame.castShadow = true;
+  const feedMesh = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.24, 0.72), hayMat);
+  feedMesh.position.set(3.2, 0.76, 3.85);
+  builtGroup.add(fFrame, feedMesh);
+
+  // Raycast hit proxies for troughs
+  const waterHit = new THREE.Mesh(
+    new THREE.BoxGeometry(2.7, 1.5, 1.5),
+    new THREE.MeshBasicMaterial({ visible: false }),
+  );
+  waterHit.position.set(-3.2, 0.8, 3.85);
+  const feedHit = new THREE.Mesh(
+    new THREE.BoxGeometry(2.7, 1.5, 1.5),
+    new THREE.MeshBasicMaterial({ visible: false }),
+  );
+  feedHit.position.set(3.2, 0.8, 3.85);
+  builtGroup.add(waterHit, feedHit);
+
+  group.add(outlineGroup, builtGroup);
+
+  return {
+    group,
+    builtGroup,
+    outlineGroup,
+    waterMesh,
+    feedMesh,
+    waterHit,
+    feedHit,
+    setBuilt(built: boolean) {
+      builtGroup.visible = built;
+      outlineGroup.visible = !built;
+    },
+    setLevels(waterPct: number, feedPct: number) {
+      const w = Math.max(0, Math.min(1, waterPct / 100));
+      const f = Math.max(0, Math.min(1, feedPct / 100));
+      waterMesh.visible = w > 0.03;
+      waterMesh.scale.set(1, 0.4 + w * 0.9, 1);
+      waterMesh.position.y = 0.52 + w * 0.24;
+      feedMesh.visible = f > 0.03;
+      feedMesh.scale.set(1, 0.35 + f * 1.15, 1);
+      feedMesh.position.y = 0.52 + f * 0.26;
+    },
+  };
+}
+
+export function buildTreeStump(scale = 1): THREE.Group {
+  const g = new THREE.Group();
+  const barkMat = makeMat(0x563922, 0.92, 0.02);
+  const cutMat = makeMat(0xcfa672, 0.86, 0.0);
+  const stump = new THREE.Mesh(new THREE.CylinderGeometry(0.28 * scale, 0.39 * scale, 0.55 * scale, 7), barkMat);
+  stump.position.y = 0.27 * scale;
+  stump.castShadow = true;
+  const top = new THREE.Mesh(new THREE.CircleGeometry(0.27 * scale, 7), cutMat);
+  top.rotation.x = -Math.PI / 2;
+  top.position.y = 0.552 * scale;
+  g.add(stump, top);
+  return g;
+}
+
+// =====================================================================
+// HISTORICAL VIKING TRADING TOWN: FENCES, PALISADE, WATCHTOWER, JETTY & EARL HALL
+// =====================================================================
+
+export function buildFenceSegment(length: number, textures: GameTextures): THREE.Group {
+  const g = new THREE.Group();
+  const postMat = makeMat(0x5e4026, 0.92, 0.02, { map: textures.wood });
+  const railMat = makeMat(0x785535, 0.9, 0.02, { map: textures.wood });
+  const posts = Math.max(2, Math.round(length / 2.8) + 1);
+  for (let i = 0; i < posts; i++) {
+    const px = -length / 2 + (i / (posts - 1)) * length;
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 1.32, 6), postMat);
+    post.position.set(px, 0.62, 0);
+    post.castShadow = true;
+    post.receiveShadow = true;
+    g.add(post);
+  }
+  const rail1 = new THREE.Mesh(new THREE.BoxGeometry(length, 0.13, 0.09), railMat);
+  rail1.position.set(0, 0.44, 0);
+  rail1.castShadow = true;
+  const rail2 = new THREE.Mesh(new THREE.BoxGeometry(length, 0.13, 0.09), railMat);
+  rail2.position.set(0, 0.92, 0);
+  rail2.castShadow = true;
+  g.add(rail1, rail2);
+  return g;
+}
+
+export function buildPalisadeWall(length: number, textures: GameTextures): THREE.Group {
+  const g = new THREE.Group();
+  const logMat = makeMat(0x5b3f27, 0.94, 0.02, { map: textures.wood });
+  const darkMat = makeMat(0x3f2b1b, 0.94, 0.02);
+  const count = Math.max(3, Math.round(length / 0.85));
+  for (let i = 0; i < count; i++) {
+    const px = -length / 2 + (i / (count - 1)) * length;
+    const h = 3.25 + ((i * 17) % 5) * 0.12;
+    const log = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, h, 6), logMat);
+    log.position.set(px, h / 2 - 0.1, 0);
+    log.castShadow = true;
+    log.receiveShadow = true;
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.68, 6), darkMat);
+    tip.position.set(px, h + 0.24, 0);
+    g.add(log, tip);
+  }
+  const brace = new THREE.Mesh(new THREE.BoxGeometry(length, 0.24, 0.22), darkMat);
+  brace.position.set(0, 1.9, -0.32);
+  g.add(brace);
+  return g;
+}
+
+export function buildHarborWatchtower(textures: GameTextures): LitBuildingResult {
+  const group = new THREE.Group();
+  const timber = makeMat(0x5a3d24, 0.92, 0.02, { map: textures.wood });
+  const dark = makeMat(0x3d2919, 0.92, 0.02);
+  const roofMat = makeMat(0x4b4036, 0.9, 0.04, { map: textures.wood });
+  const winMat = new THREE.MeshStandardMaterial({ color: 0x3b352c, emissive: 0xffb347, emissiveIntensity: 0, roughness: 0.4, metalness: 0.1 });
+  const windowMats: THREE.MeshStandardMaterial[] = [winMat];
+  const lanternLights: THREE.PointLight[] = [];
+
+  // 4 corner timber legs
+  for (const [lx, lz] of [[-1.9, -1.9], [1.9, -1.9], [-1.9, 1.9], [1.9, 1.9]]) {
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.46, 9.6, 0.46), dark);
+    leg.position.set(lx, 4.7, lz);
+    leg.castShadow = true;
+    group.add(leg);
+  }
+  // Cross braces
+  for (const by of [2.4, 5.2]) {
+    for (const [bx, bz, ry] of [[0, -1.9, 0], [0, 1.9, 0], [-1.9, 0, Math.PI / 2], [1.9, 0, Math.PI / 2]]) {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(4.1, 0.26, 0.26), timber);
+      b.position.set(bx, by, bz);
+      b.rotation.y = ry;
+      group.add(b);
+    }
+  }
+  // Lookout deck & parapet railings
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.42, 5.2), timber);
+  deck.position.y = 7.4;
+  deck.castShadow = true;
+  deck.receiveShadow = true;
+  group.add(deck);
+  for (const [px, pz, sx, sz] of [
+    [0, 2.45, 5.2, 0.26], [0, -2.45, 5.2, 0.26], [2.45, 0, 0.26, 5.2], [-2.45, 0, 0.26, 5.2],
+  ]) {
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(sx, 1.15, sz), timber);
+    wall.position.set(px, 8.15, pz);
+    wall.castShadow = true;
+    group.add(wall);
+  }
+  // Roof posts & outward-sloping pyramid roof
+  for (const [lx, lz] of [[-2.0, -2.0], [2.0, -2.0], [-2.0, 2.0], [2.0, 2.0]]) {
+    const p = new THREE.Mesh(new THREE.BoxGeometry(0.32, 3.0, 0.32), dark);
+    p.position.set(lx, 9.6, lz);
+    group.add(p);
+  }
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(4.3, 2.9, 4), roofMat);
+  roof.position.y = 12.25;
+  roof.rotation.y = Math.PI / 4;
+  roof.castShadow = true;
+  group.add(roof);
+
+  // Hanging beacon lantern
+  const lantern = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.65, 0.55), winMat);
+  lantern.position.set(0, 9.4, 2.1);
+  group.add(lantern);
+  const beacon = new THREE.PointLight(0xffb85c, 22, 26, 1.4);
+  beacon.position.set(0, 9.5, 2.4);
+  group.add(beacon);
+  lanternLights.push(beacon);
+
+  return { group, windowMats, lanternLights };
+}
+
+export function buildHarborJetty(textures: GameTextures): THREE.Group {
+  const g = new THREE.Group();
+  const deckMat = makeMat(0x7c5838, 0.9, 0.04, { map: textures.wood });
+  const postMat = makeMat(0x47301d, 0.94, 0.02);
+  const crateMat = makeMat(0x8e6942, 0.88, 0.02, { map: textures.wood });
+
+  // Wide cargo quay along shoreline
+  const quay = new THREE.Mesh(new THREE.BoxGeometry(28, 1.1, 7.5), deckMat);
+  quay.position.set(0, 0.55, 0);
+  quay.castShadow = true;
+  quay.receiveShadow = true;
+  g.add(quay);
+
+  // Long seaward jetty pier
+  const pier = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.9, 24), deckMat);
+  pier.position.set(0, 0.5, 14.5);
+  pier.castShadow = true;
+  pier.receiveShadow = true;
+  g.add(pier);
+
+  // Side mooring spur for foreign trading ships
+  const spur = new THREE.Mesh(new THREE.BoxGeometry(11, 0.85, 5.2), deckMat);
+  spur.position.set(-8.5, 0.45, 20.5);
+  spur.castShadow = true;
+  g.add(spur);
+
+  // Support pilings & bollards
+  const pilings: [number, number][] = [
+    [-12, -3], [12, -3], [-12, 3], [12, 3],
+    [-3.4, 8], [3.4, 8], [-3.4, 15], [3.4, 15], [-3.4, 24], [3.4, 24],
+    [-13.5, 18.2], [-13.5, 22.8],
+  ];
+  for (const [px, pz] of pilings) {
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 3.8, 7), postMat);
+    post.position.set(px, -0.35, pz);
+    post.castShadow = true;
+    g.add(post);
+  }
+  // Stacked cargo barrels/crates on quay
+  for (const [cx, cz, s] of [[-9, 1.2, 1.2], [-7.5, 1.6, 0.9], [8.5, 0.8, 1.3], [10.2, -0.6, 1.0]]) {
+    const crate = new THREE.Mesh(new THREE.BoxGeometry(s, s, s), crateMat);
+    crate.position.set(cx, 1.1 + s / 2, cz);
+    crate.rotation.y = cx * 0.3;
+    crate.castShadow = true;
+    g.add(crate);
+  }
+  return g;
+}
+
+export function buildEarlTownHouse(textures: GameTextures): LitBuildingResult {
+  const group = new THREE.Group();
+  const wallMat = makeMat(0x6e4e31, 0.9, 0.03, { map: textures.wood });
+  const darkMat = makeMat(0x3a2819, 0.92, 0.02);
+  const roofMat = makeMat(0x4b2420, 0.86, 0.06, { map: textures.wood });
+  const goldMat = makeMat(0xd4a442, 0.38, 0.78);
+  const stoneMat = makeMat(0x73777a, 0.94, 0.02, { map: textures.stone });
+  const winMat = new THREE.MeshStandardMaterial({ color: 0x3b352c, emissive: 0xffb347, emissiveIntensity: 0, roughness: 0.4, metalness: 0.1 });
+  const windowMats: THREE.MeshStandardMaterial[] = [winMat];
+  const lanternLights: THREE.PointLight[] = [];
+
+  // Raised stone foundation plinth
+  const plinth = new THREE.Mesh(new THREE.BoxGeometry(20.5, 1.1, 13.5), stoneMat);
+  plinth.position.y = 0.55;
+  plinth.castShadow = true;
+  plinth.receiveShadow = true;
+  group.add(plinth);
+
+  // Wide timber front steps facing south (+Z) straight down the main market road!
+  const step1 = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.4, 1.8), stoneMat);
+  step1.position.set(0, 0.2, 7.6);
+  const step2 = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.72, 1.0), stoneMat);
+  step2.position.set(0, 0.36, 7.0);
+  group.add(step1, step2);
+
+  // Main longhouse walls
+  const body = new THREE.Mesh(new THREE.BoxGeometry(19.0, 5.4, 11.4), wallMat);
+  body.position.y = 3.8;
+  body.castShadow = true;
+  body.receiveShadow = true;
+  group.add(body);
+
+  // Corner carved timber columns
+  for (const [cx, cz] of [[-9.4, -5.6], [9.4, -5.6], [-9.4, 5.6], [9.4, 5.6], [-2.8, 5.75], [2.8, 5.75]]) {
+    const col = new THREE.Mesh(new THREE.BoxGeometry(0.55, 5.6, 0.55), darkMat);
+    col.position.set(cx, 3.85, cz);
+    col.castShadow = true;
+    group.add(col);
+  }
+
+  // Grand double doorway & glowing arched windows
+  const door = new THREE.Mesh(new THREE.BoxGeometry(3.4, 3.6, 0.35), darkMat);
+  door.position.set(0, 2.9, 5.72);
+  const doorTrim = new THREE.Mesh(new THREE.BoxGeometry(3.9, 0.35, 0.42), goldMat);
+  doorTrim.position.set(0, 4.75, 5.74);
+  group.add(door, doorTrim);
+
+  for (const wx of [-6.4, -4.4, 4.4, 6.4]) {
+    const win = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.35, 0.2), winMat);
+    win.position.set(wx, 3.8, 5.72);
+    group.add(win);
+  }
+
+  // Outward-pitched double roof with proper gable ends & ridge beam
+  const halfLen = 10.6;
+  const halfSpan = 6.9;
+  const rise = 4.6;
+  const slopeLen = Math.hypot(halfSpan, rise);
+  const angle = Math.atan2(rise, halfSpan);
+
+  const roofBack = new THREE.Mesh(new THREE.BoxGeometry(halfLen * 2, 0.38, slopeLen), roofMat);
+  roofBack.position.set(0, 6.5 + rise * 0.5, -halfSpan * 0.5);
+  roofBack.rotation.x = -angle;
+  roofBack.castShadow = true;
+  roofBack.receiveShadow = true;
+
+  const roofFront = new THREE.Mesh(new THREE.BoxGeometry(halfLen * 2, 0.38, slopeLen), roofMat);
+  roofFront.position.set(0, 6.5 + rise * 0.5, halfSpan * 0.5);
+  roofFront.rotation.x = angle;
+  roofFront.castShadow = true;
+  roofFront.receiveShadow = true;
+
+  const ridge = new THREE.Mesh(new THREE.BoxGeometry(halfLen * 2 + 1.0, 0.52, 0.52), darkMat);
+  ridge.position.set(0, 6.5 + rise + 0.12, 0);
+  group.add(roofBack, roofFront, ridge);
+
+  // Gable triangles on left/right ends
+  const gableShape = new THREE.Shape();
+  gableShape.moveTo(-5.7, 0);
+  gableShape.lineTo(5.7, 0);
+  gableShape.lineTo(0, rise);
+  gableShape.closePath();
+  const gableGeo = new THREE.ExtrudeGeometry(gableShape, { depth: 0.35, bevelEnabled: false });
+  gableGeo.rotateY(Math.PI / 2);
+  gableGeo.computeVertexNormals();
+  const gableL = new THREE.Mesh(gableGeo, wallMat);
+  gableL.position.set(-9.5, 6.48, 0);
+  const gableR = new THREE.Mesh(gableGeo, wallMat);
+  gableR.position.set(9.15, 6.48, 0);
+  group.add(gableL, gableR);
+
+  // Crossed dragon-head finials on roof ridge
+  for (const fx of [-halfLen - 0.1, halfLen + 0.1]) {
+    const f1 = new THREE.Mesh(new THREE.BoxGeometry(0.28, 1.85, 0.28), goldMat);
+    f1.position.set(fx, 6.5 + rise + 0.72, 0);
+    f1.rotation.x = 0.45;
+    const f2 = new THREE.Mesh(new THREE.BoxGeometry(0.28, 1.85, 0.28), goldMat);
+    f2.position.set(fx, 6.5 + rise + 0.72, 0);
+    f2.rotation.x = -0.45;
+    group.add(f1, f2);
+  }
+
+  // Royal crimson & gold hanging banners flanking entrance
+  const bannerMat = makeMat(0x8e1f1f, 0.85, 0.05);
+  for (const bx of [-2.8, 2.8]) {
+    const cloth = new THREE.Mesh(new THREE.BoxGeometry(1.1, 3.2, 0.08), bannerMat);
+    cloth.position.set(bx, 3.8, 6.12);
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.28, 3.2, 0.1), goldMat);
+    stripe.position.set(bx, 3.8, 6.14);
+    group.add(cloth, stripe);
+  }
+
+  // Warm porch lantern light
+  const porchLight = new THREE.PointLight(0xffb85c, 22, 18, 1.5);
+  porchLight.position.set(0, 5.1, 7.2);
+  group.add(porchLight);
+  lanternLights.push(porchLight);
+
+  return { group, windowMats, lanternLights };
+}
+
+export interface EarlHallInteriorRig {
+  group: THREE.Group;
+  exitDoorHit: THREE.Mesh;
+  earlHit: THREE.Mesh;
+  ledgerHit: THREE.Mesh;
+}
+
+export function buildEarlHallInterior(textures: GameTextures): EarlHallInteriorRig {
+  const group = new THREE.Group();
+  const floorMat = makeMat(0x523923, 0.9, 0.02, { map: textures.wood });
+  const wallMat = makeMat(0x473322, 0.92, 0.02, { map: textures.wood });
+  const stoneMat = makeMat(0x63676a, 0.94, 0.02, { map: textures.stone });
+  const bannerMat = makeMat(0x7a1c1c, 0.86, 0.05);
+  const goldMat = makeMat(0xd4a442, 0.35, 0.8);
+
+  const floor = new THREE.Mesh(new THREE.BoxGeometry(16, 0.4, 14), floorMat);
+  floor.position.y = -0.2;
+  floor.receiveShadow = true;
+  group.add(floor);
+
+  const ceiling = new THREE.Mesh(new THREE.BoxGeometry(16.4, 0.4, 14.4), wallMat);
+  ceiling.position.y = 6.2;
+  group.add(ceiling);
+
+  // Walls
+  for (const [wx, wz, sx, sz] of [
+    [0, -7, 16.4, 0.4], [0, 7, 16.4, 0.4], [-8, 0, 0.4, 14.4], [8, 0, 0.4, 14.4],
+  ]) {
+    const w = new THREE.Mesh(new THREE.BoxGeometry(sx, 6.4, sz), wallMat);
+    w.position.set(wx, 3.0, wz);
+    group.add(w);
+  }
+
+  // Long red woven runner down center
+  const carpet = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.06, 10.5), bannerMat);
+  carpet.position.set(0, 0.03, 0.5);
+  group.add(carpet);
+
+  // Raised royal dais & carved High Seat Throne at back (-Z)
+  const dais = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.52, 3.4), stoneMat);
+  dais.position.set(0, 0.26, -4.8);
+  const throneSeat = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.95, 1.3), makeMat(0x3a2414, 0.85, 0.08));
+  throneSeat.position.set(0, 0.95, -5.2);
+  const throneBack = new THREE.Mesh(new THREE.BoxGeometry(1.75, 2.75, 0.3), makeMat(0x3a2414, 0.85, 0.08));
+  throneBack.position.set(0, 2.15, -5.7);
+  const crest = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.35, 0.14), goldMat);
+  crest.position.set(0, 3.2, -5.52);
+  group.add(dais, throneSeat, throneBack, crest);
+
+  // Central stone hearth fire pit
+  const hearth = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.4, 2.0), stoneMat);
+  hearth.position.set(0, 0.2, 0.4);
+  const fire = new THREE.Mesh(new THREE.ConeGeometry(0.6, 1.15, 7), new THREE.MeshBasicMaterial({ color: 0xff9a2e }));
+  fire.position.set(0, 0.92, 0.4);
+  const fireLight = new THREE.PointLight(0xffb347, 36, 18, 1.2);
+  fireLight.position.set(0, 2.4, 0.4);
+  group.add(hearth, fire, fireLight);
+
+  // Tax Ledger table on east side
+  const table = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.95, 1.3), makeMat(0x5b3b20, 0.88, 0.05));
+  table.position.set(4.8, 0.48, -1.8);
+  const scroll = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.06, 0.6), makeMat(0xe8d9b5, 0.88, 0));
+  scroll.position.set(4.8, 0.98, -1.8);
+  group.add(table, scroll);
+
+  // Hanging royal wall tapestries
+  for (const bx of [-4.6, 4.6]) {
+    const tap = new THREE.Mesh(new THREE.BoxGeometry(1.5, 3.6, 0.08), bannerMat);
+    tap.position.set(bx, 3.4, -6.72);
+    group.add(tap);
+  }
+
+  // Exit door at +Z
+  const door = new THREE.Mesh(new THREE.BoxGeometry(2.6, 3.2, 0.25), makeMat(0x3a2414, 0.9, 0.02));
+  door.position.set(0, 1.6, 6.72);
+  group.add(door);
+
+  const exitDoorHit = new THREE.Mesh(new THREE.BoxGeometry(3.2, 3.6, 1.4), new THREE.MeshBasicMaterial({ visible: false }));
+  exitDoorHit.position.set(0, 1.8, 6.2);
+  const earlHit = new THREE.Mesh(new THREE.BoxGeometry(2.2, 3.0, 2.2), new THREE.MeshBasicMaterial({ visible: false }));
+  earlHit.position.set(0, 1.6, -4.4);
+  const ledgerHit = new THREE.Mesh(new THREE.BoxGeometry(3.0, 2.2, 1.8), new THREE.MeshBasicMaterial({ visible: false }));
+  ledgerHit.position.set(4.8, 1.2, -1.8);
+  group.add(exitDoorHit, earlHit, ledgerHit);
+
+  // Soft warm ambient light inside hall
+  const amb = new THREE.PointLight(0xffe1b0, 18, 22, 1.2);
+  amb.position.set(0, 4.8, -3.5);
+  group.add(amb);
+
+  return { group, exitDoorHit, earlHit, ledgerHit };
+}
+
+// ---- LUNAR PHASE TEXTURE (Half -> Full -> Waning -> New -> Half across 28 days) ----
+export function drawMoonPhaseCanvas(ctx: CanvasRenderingContext2D, phase01: number): void {
+  const size = ctx.canvas.width;
+  const cx = size * 0.5;
+  const cy = size * 0.5;
+  const r = size * 0.38;
+  const p = ((phase01 % 1) + 1) % 1;
+
+  ctx.clearRect(0, 0, size, size);
+
+  // Soft outer glow halo scaled by illumination
+  const illum = 0.5 - 0.5 * Math.cos(p * Math.PI * 2);
+  const halo = ctx.createRadialGradient(cx, cy, r * 0.72, cx, cy, size * 0.49);
+  halo.addColorStop(0, `rgba(218, 232, 255, ${(0.18 + illum * 0.36).toFixed(3)})`);
+  halo.addColorStop(1, 'rgba(180, 205, 245, 0)');
+  ctx.fillStyle = halo;
+  ctx.beginPath();
+  ctx.arc(cx, cy, size * 0.49, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Base dark moon disc (subtle earthshine so crescent/half stays readable)
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.clip();
+
+  ctx.fillStyle = '#1f2b3d';
+  ctx.fillRect(0, 0, size, size);
+
+  // Lit hemisphere + terminator ellipse (exact 3D sphere shading along x)
+  const cosP = Math.cos(p * Math.PI * 2);
+  const waxing = p <= 0.5;
+  ctx.fillStyle = '#f2f0df';
+  ctx.beginPath();
+  if (waxing) {
+    // Right semicircle lit
+    ctx.arc(cx, cy, r, -Math.PI / 2, Math.PI / 2, false);
+    // Terminator curve (concave for crescent when cosP>0, convex for gibbous when cosP<0)
+    const rx = Math.abs(cosP) * r;
+    ctx.ellipse(cx, cy, Math.max(0.5, rx), r, 0, Math.PI / 2, -Math.PI / 2, cosP < 0);
+  } else {
+    // Left semicircle lit
+    ctx.arc(cx, cy, r, Math.PI / 2, -Math.PI / 2, false);
+    const rx = Math.abs(cosP) * r;
+    ctx.ellipse(cx, cy, Math.max(0.5, rx), r, 0, -Math.PI / 2, Math.PI / 2, cosP < 0);
+  }
+  ctx.closePath();
+  ctx.fill();
+
+  // Subtle lunar maria craters tinted gently across the lit face
+  const craters: [number, number, number, number][] = [
+    [-0.32, -0.22, 0.2, 0.14],
+    [0.24, -0.3, 0.16, 0.12],
+    [0.12, 0.2, 0.22, 0.11],
+    [-0.18, 0.34, 0.14, 0.1],
+    [0.36, 0.08, 0.11, 0.13],
+    [-0.04, -0.05, 0.15, 0.09],
+  ];
+  for (const [ox, oy, cr, a] of craters) {
+    ctx.fillStyle = `rgba(140, 146, 158, ${a})`;
+    ctx.beginPath();
+    ctx.arc(cx + ox * r, cy + oy * r, cr * r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
+
+export function createMoonPhaseTexture(initialPhase01 = 0.25): {
+  texture: THREE.CanvasTexture;
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+} {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+  drawMoonPhaseCanvas(ctx, initialPhase01);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return { texture, canvas, ctx };
+}
+
+// ---- TOWN BARRACKS & DRILLING GARRISON (Every Town) ----
+export interface BarracksRig {
+  group: THREE.Group;
+  soldiers: {
+    rig: StickmanRig;
+    baseX: number;
+    baseZ: number;
+    phase: number;
+    role: 'march' | 'spar' | 'archer';
+  }[];
+  bannerMats: THREE.MeshStandardMaterial[];
+}
+
+export function buildBarracks(textures: GameTextures, owner: Faction): BarracksRig {
+  const group = new THREE.Group();
+  const stoneMat = makeMat(0x64686d, 0.92, 0.04, { map: textures.stone });
+  const timberMat = makeMat(0x5c4028, 0.88, 0.02, { map: textures.wood });
+  const darkWood = makeMat(0x3a2617, 0.9, 0.02);
+  const roofMat = makeMat(0x463427, 0.86, 0.03, { map: textures.wood });
+  const ironMat = makeMat(0x88929e, 0.35, 0.85);
+  const fCol = FACTION_COLORS[owner];
+  const bannerMat = makeMat(fCol.flag, 0.82, 0.04, { side: THREE.DoubleSide });
+  const bannerMats = [bannerMat];
+
+  // Stone parade ground courtyard (+Z in front of hall)
+  const yard = new THREE.Mesh(new THREE.BoxGeometry(16, 0.24, 15), stoneMat);
+  yard.position.set(0, 0.12, 1.5);
+  yard.receiveShadow = true;
+  group.add(yard);
+
+  // Main timber barracks hall at back (-Z)
+  const hallW = 13.5;
+  const hallD = 7.2;
+  const hallH = 4.2;
+  const hallZ = -2.4;
+  const hall = new THREE.Mesh(new THREE.BoxGeometry(hallW, hallH, hallD), timberMat);
+  hall.position.set(0, hallH * 0.5 + 0.2, hallZ);
+  hall.castShadow = true;
+  hall.receiveShadow = true;
+  group.add(hall);
+
+  // Low timber framing posts along front
+  for (const px of [-6.5, -2.5, 2.5, 6.5]) {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.36, hallH + 0.2, 0.36), darkWood);
+    post.position.set(px, hallH * 0.5 + 0.2, hallZ + hallD * 0.5);
+    post.castShadow = true;
+    group.add(post);
+  }
+
+  // Heavy double doorway facing parade ground
+  const door = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.8, 0.24), darkWood);
+  door.position.set(0, 1.6, hallZ + hallD * 0.5 + 0.06);
+  group.add(door);
+
+  // Properly outward/downward pitched roof (north slope & south slope)
+  const slopeLen = 4.9;
+  const roofRise = 2.6;
+  const slopeAngle = Math.atan2(roofRise, hallD * 0.5 + 0.45);
+  const roofF = new THREE.Mesh(new THREE.BoxGeometry(hallW + 1.0, 0.26, slopeLen), roofMat);
+  roofF.position.set(0, hallH + 0.2 + roofRise * 0.48, hallZ + hallD * 0.26);
+  roofF.rotation.x = slopeAngle;
+  roofF.castShadow = true;
+  roofF.receiveShadow = true;
+  const roofB = new THREE.Mesh(new THREE.BoxGeometry(hallW + 1.0, 0.26, slopeLen), roofMat);
+  roofB.position.set(0, hallH + 0.2 + roofRise * 0.48, hallZ - hallD * 0.26);
+  roofB.rotation.x = -slopeAngle;
+  roofB.castShadow = true;
+  roofB.receiveShadow = true;
+  const ridge = new THREE.Mesh(new THREE.BoxGeometry(hallW + 1.3, 0.3, 0.38), darkWood);
+  ridge.position.set(0, hallH + 0.2 + roofRise, hallZ);
+  group.add(roofF, roofB, ridge);
+
+  // Gable triangles on left & right ends
+  const gableShape = new THREE.Shape();
+  gableShape.moveTo(-hallD * 0.5, 0);
+  gableShape.lineTo(hallD * 0.5, 0);
+  gableShape.lineTo(0, roofRise);
+  gableShape.closePath();
+  const gableGeo = new THREE.ExtrudeGeometry(gableShape, { depth: 0.32, bevelEnabled: false });
+  gableGeo.rotateY(Math.PI / 2);
+  gableGeo.computeVertexNormals();
+  const gL = new THREE.Mesh(gableGeo, timberMat);
+  gL.position.set(-hallW * 0.5, hallH + 0.16, hallZ);
+  const gR = new THREE.Mesh(gableGeo, timberMat);
+  gR.position.set(hallW * 0.5 - 0.32, hallH + 0.16, hallZ);
+  group.add(gL, gR);
+
+  // Hanging faction banners flanking doorway
+  for (const bx of [-2.4, 2.4]) {
+    const pole = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.12, 0.12), darkWood);
+    pole.position.set(bx, 3.65, hallZ + hallD * 0.5 + 0.28);
+    const cloth = new THREE.Mesh(new THREE.BoxGeometry(0.95, 2.2, 0.06), bannerMat);
+    cloth.position.set(bx, 2.55, hallZ + hallD * 0.5 + 0.28);
+    group.add(pole, cloth);
+  }
+
+  // Spear / weapon rack on east flank of courtyard
+  const rackBase = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.28, 3.0), darkWood);
+  rackBase.position.set(6.4, 0.38, 3.6);
+  const rackRail = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 3.0), timberMat);
+  rackRail.position.set(6.4, 1.45, 3.6);
+  group.add(rackBase, rackRail);
+  for (let i = 0; i < 4; i++) {
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 2.4, 5), timberMat);
+    shaft.position.set(6.4, 1.55, 2.6 + i * 0.65);
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.32, 4), ironMat);
+    tip.position.set(6.4, 2.86, 2.6 + i * 0.65);
+    group.add(shaft, tip);
+  }
+
+  // Training straw dummy & archery target on west flank
+  const dummyPost = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 1.9, 6), darkWood);
+  dummyPost.position.set(-6.2, 1.1, 2.8);
+  const dummyArms = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.14, 0.14), timberMat);
+  dummyArms.position.set(-6.2, 1.55, 2.8);
+  const dummyBody = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.3, 0.9, 7), makeMat(0xc4a45a, 0.92, 0));
+  dummyBody.position.set(-6.2, 1.38, 2.8);
+  group.add(dummyPost, dummyArms, dummyBody);
+
+  const targetStand = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.8, 0.16), darkWood);
+  targetStand.position.set(-6.2, 1.0, 6.2);
+  targetStand.rotation.z = 0.12;
+  const targetDisc = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.68, 0.16, 14), makeMat(0xebe3cd, 0.85, 0));
+  targetDisc.rotation.z = Math.PI / 2;
+  targetDisc.position.set(-6.02, 1.48, 6.2);
+  const bull = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.19, 10), makeMat(0xb82e24, 0.8, 0));
+  bull.rotation.z = Math.PI / 2;
+  bull.position.set(-6.0, 1.48, 6.2);
+  group.add(targetStand, targetDisc, bull);
+
+  // Corner brazier torches
+  for (const bx of [-7.2, 7.2]) {
+    const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.3, 1.65, 6), ironMat);
+    stand.position.set(bx, 1.0, 8.2);
+    const flame = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.56, 6), new THREE.MeshBasicMaterial({ color: 0xffa638 }));
+    flame.position.set(bx, 2.02, 8.2);
+    group.add(stand, flame);
+  }
+
+  // 6 visible drilling soldiers in formation
+  const soldiers: BarracksRig['soldiers'] = [];
+  const formation: { x: number; z: number; role: 'march' | 'spar' | 'archer'; w: WeaponId; shield: boolean }[] = [
+    { x: -2.0, z: 3.4, role: 'march', w: 'spear', shield: true },
+    { x: 0.0, z: 3.4, role: 'march', w: 'spear', shield: true },
+    { x: 2.0, z: 3.4, role: 'march', w: 'spear', shield: true },
+    { x: -1.8, z: 5.8, role: 'march', w: 'sword', shield: true },
+    { x: 0.8, z: 5.8, role: 'spar', w: 'axe', shield: false },
+    { x: 3.2, z: 5.8, role: 'archer', w: 'bow', shield: false },
+  ];
+  formation.forEach((f, idx) => {
+    const rig = buildStickmanWarrior(textures, {
+      faction: owner,
+      helmet: idx === 0 ? 'horns' : 'steel',
+      weapon: f.w,
+      hasShield: f.shield,
+      scale: 0.96,
+    });
+    rig.group.position.set(f.x, 0.24, f.z);
+    group.add(rig.group);
+    soldiers.push({ rig, baseX: f.x, baseZ: f.z, phase: idx * 0.9, role: f.role });
+  });
+
+  return { group, soldiers, bannerMats };
+}
+
+// ---- DISTINCT LIVESTOCK MARKET DISPLAY PENS (Species & Maturity Identifiable at a Glance) ----
+export interface LivestockDisplayPenRig {
+  group: THREE.Group;
+  animals: { rig: LivestockRig; phase: number; baseY: number; baseYaw: number }[];
+}
+
+export function buildLivestockDisplayPen(textures: GameTextures): LivestockDisplayPenRig {
+  const group = new THREE.Group();
+  const fenceMat = makeMat(0x6e4e2e, 0.88, 0.02, { map: textures.wood });
+  const darkWood = makeMat(0x46311d, 0.9, 0.02);
+  const hayMat = makeMat(0xd4b65e, 0.92, 0.0);
+  const dirtMat = makeMat(0x7c6445, 0.96, 0.0);
+
+  // Split-rail fenced paddock divided into 5 clear visual stalls along Z
+  const pad = new THREE.Mesh(new THREE.BoxGeometry(10.8, 0.14, 15.2), dirtMat);
+  pad.position.set(0, 0.04, 0);
+  pad.receiveShadow = true;
+  group.add(pad);
+
+  // Perimeter posts & rails (west side faces the market stall with clear viewing gaps!)
+  const addFenceRun = (x1: number, z1: number, x2: number, z2: number) => {
+    const len = Math.hypot(x2 - x1, z2 - z1);
+    const angle = Math.atan2(z2 - z1, x2 - x1);
+    const posts = Math.max(2, Math.round(len / 3.0) + 1);
+    for (let i = 0; i < posts; i++) {
+      const t = i / (posts - 1);
+      const p = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.15, 0.16), darkWood);
+      p.position.set(x1 + (x2 - x1) * t, 0.58, z1 + (z2 - z1) * t);
+      p.castShadow = true;
+      group.add(p);
+    }
+    for (const ry of [0.45, 0.9]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(len, 0.1, 0.09), fenceMat);
+      rail.position.set((x1 + x2) * 0.5, ry, (z1 + z2) * 0.5);
+      rail.rotation.y = -angle;
+      group.add(rail);
+    }
+  };
+
+  addFenceRun(-5.2, -7.4, 5.2, -7.4);
+  addFenceRun(-5.2, 7.4, 5.2, 7.4);
+  addFenceRun(-5.2, -7.4, -5.2, 7.4);
+  addFenceRun(5.2, -7.4, 5.2, 7.4);
+
+  // Internal stall dividers between the 5 species
+  const stallZs = [-4.4, -1.5, 1.5, 4.4];
+  for (const dz of stallZs) {
+    addFenceRun(-5.2, dz, 5.2, dz);
+  }
+
+  // Hay mound & water bucket accents per stall
+  const speciesList: { sp: LivestockSpecies; z: number; yaw: number; adultScale: number; babyScale: number }[] = [
+    { sp: 'pig', z: -5.9, yaw: -Math.PI * 0.42, adultScale: 1.02, babyScale: 0.56 },
+    { sp: 'goat', z: -2.95, yaw: -Math.PI * 0.5, adultScale: 1.02, babyScale: 0.58 },
+    { sp: 'sheep', z: 0.0, yaw: -Math.PI * 0.35, adultScale: 1.04, babyScale: 0.58 },
+    { sp: 'cow', z: 2.95, yaw: -Math.PI * 0.55, adultScale: 1.06, babyScale: 0.54 },
+    { sp: 'dog', z: 5.9, yaw: -Math.PI * 0.4, adultScale: 1.0, babyScale: 0.58 },
+  ];
+
+  const animals: LivestockDisplayPenRig['animals'] = [];
+  speciesList.forEach((entry, idx) => {
+    // Adult showcase specimen (clearly visible near west rail)
+    const adult = buildLivestock(textures, entry.sp);
+    adult.group.scale.setScalar(entry.adultScale);
+    adult.group.position.set(-1.3, 0.08, entry.z);
+    adult.group.rotation.y = entry.yaw;
+    group.add(adult.group);
+    animals.push({ rig: adult, phase: idx * 1.1, baseY: 0.08, baseYaw: entry.yaw });
+
+    // Young/baby specimen beside adult so maturity difference reads immediately
+    const baby = buildLivestock(textures, entry.sp);
+    baby.group.scale.setScalar(entry.babyScale);
+    baby.group.position.set(1.4, 0.08, entry.z + (idx % 2 === 0 ? 0.5 : -0.5));
+    baby.group.rotation.y = entry.yaw + 0.35;
+    group.add(baby.group);
+    animals.push({ rig: baby, phase: idx * 1.1 + 1.8, baseY: 0.08, baseYaw: entry.yaw + 0.35 });
+
+    // Small hay patch & species-colored timber stall post marker
+    const hay = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.85, 0.22, 7), hayMat);
+    hay.position.set(3.6, 0.14, entry.z);
+    group.add(hay);
+
+    const markerColor =
+      entry.sp === 'pig' ? 0xe8a79c :
+        entry.sp === 'goat' ? 0xcbbda5 :
+          entry.sp === 'sheep' ? 0xf5f2e8 :
+            entry.sp === 'cow' ? 0x704528 : 0xc43528;
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.38, 0.38), makeMat(markerColor, 0.65, 0.05));
+    cap.position.set(-5.2, 1.32, entry.z);
+    group.add(cap);
+  });
+
+  return { group, animals };
+}
+
+export interface CampfireRig {
+  group: THREE.Group;
+  flame: THREE.Mesh;
+  light: THREE.PointLight;
+}
+
+export function buildCampfire(textures: GameTextures): CampfireRig {
+  const group = new THREE.Group();
+  const stoneMat = makeMat(0x5e6368, 0.94, 0.04, { map: textures.stone });
+  const logMat = makeMat(0x4a2f1c, 0.92, 0.02, { map: textures.wood });
+  const ironMat = makeMat(0x272b30, 0.55, 0.72);
+  const ashMat = makeMat(0x2a2420, 0.98, 0);
+
+  // Ash base bed
+  const ash = new THREE.Mesh(new THREE.CylinderGeometry(0.92, 1.05, 0.14, 9), ashMat);
+  ash.position.y = 0.07;
+  group.add(ash);
+
+  // Ring of 8 rounded hearth stones
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    const st = new THREE.Mesh(new THREE.DodecahedronGeometry(0.28 + (i % 2) * 0.04, 0), stoneMat);
+    st.position.set(Math.cos(a) * 0.98, 0.16, Math.sin(a) * 0.98);
+    st.scale.set(1.1, 0.75, 1.0);
+    st.castShadow = true;
+    group.add(st);
+  }
+
+  // Crossed firewood logs
+  for (let i = 0; i < 3; i++) {
+    const log = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 1.28, 6), logMat);
+    log.position.y = 0.2;
+    log.rotation.z = Math.PI * 0.5 - 0.14;
+    log.rotation.y = (i / 3) * Math.PI;
+    log.castShadow = true;
+    group.add(log);
+  }
+
+  // Tripod cooking poles
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2 + 0.35;
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.06, 2.35, 5), logMat);
+    pole.position.set(Math.cos(a) * 0.68, 1.02, Math.sin(a) * 0.68);
+    pole.rotation.z = Math.cos(a) * 0.29;
+    pole.rotation.x = -Math.sin(a) * 0.29;
+    pole.castShadow = true;
+    group.add(pole);
+  }
+
+  // Hanging iron cooking cauldron
+  const chain = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.62, 5), ironMat);
+  chain.position.y = 1.62;
+  const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.32, 0.42, 8), ironMat);
+  pot.position.y = 1.15;
+  pot.castShadow = true;
+  const broth = new THREE.Mesh(
+    new THREE.CircleGeometry(0.33, 8),
+    makeMat(0xb86e2d, 0.45, 0.08, { emissive: 0x3b1f05, emissiveIntensity: 0.4 }),
+  );
+  broth.rotation.x = -Math.PI * 0.5;
+  broth.position.y = 1.33;
+  group.add(chain, pot, broth);
+
+  // Flame cone + point light
+  const flame = new THREE.Mesh(
+    new THREE.ConeGeometry(0.36, 0.88, 6),
+    new THREE.MeshBasicMaterial({ color: 0xff8e26 }),
+  );
+  flame.position.y = 0.52;
+  group.add(flame);
+
+  const light = new THREE.PointLight(0xff8c28, 3.2, 16, 1.5);
+  light.position.y = 1.25;
+  group.add(light);
+
+  return { group, flame, light };
+}
 

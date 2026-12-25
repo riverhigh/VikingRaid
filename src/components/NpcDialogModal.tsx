@@ -1,5 +1,17 @@
-import { Coins, Store, X } from 'lucide-react';
-import { FISH_DEFS, FISH_SPECIES_LIST, HudSnapshot, MARKET_PRICES, NpcId, VILLAGE_NPCS } from '../game/types';
+import { Coins, Crown, Landmark, Sparkles, Store, Swords, X } from 'lucide-react';
+import {
+  DAYS_PER_MONTH,
+  EARL_CHALLENGE_REPUTATION,
+  EARLSHIP_GOLD_COST,
+  EARLSHIP_RENOWN_REQ,
+  EXOTIC_GOODS,
+  ExoticItemId,
+  HudSnapshot,
+  MARKET_PRICES,
+  NpcId,
+  REPUTATION_GAIN_MULT,
+  VILLAGE_NPCS,
+} from '../game/types';
 
 interface NpcDialogModalProps {
   hud: HudSnapshot;
@@ -7,8 +19,11 @@ interface NpcDialogModalProps {
   onClose: () => void;
   onFulfillRequest: () => void;
   onOpenVillageTab: (tab: HudSnapshot['initialTab']) => void;
-  onBuyMerchant: (kind: 'ore' | 'wood' | 'feed' | 'fingerlings') => void;
-  onSellMerchant: (kind: 'fish' | 'hides' | 'plunder') => void;
+  onBuyMerchant: (kind: ExoticItemId) => void;
+  onSellMerchant: (kind: 'plunder' | 'exotic_spice') => void;
+  onPayTax: () => void;
+  onClaimEarlship: () => void;
+  onChallengeEarl: () => void;
 }
 
 export function NpcDialogModal({
@@ -19,10 +34,14 @@ export function NpcDialogModal({
   onOpenVillageTab,
   onBuyMerchant,
   onSellMerchant,
+  onPayTax,
+  onClaimEarlship,
+  onChallengeEarl,
 }: NpcDialogModalProps) {
   const npc = VILLAGE_NPCS.find((n) => n.id === npcId);
   if (!npc) return null;
 
+  const isEarl = npcId === 'earl_hakon';
   const req = hud.activeRequest?.npcId === npcId ? hud.activeRequest : null;
   const reqCount = req
     ? req.kind === 'hides'
@@ -37,17 +56,28 @@ export function NpcDialogModal({
     : 0;
   const reqReady = req ? reqCount >= req.target : false;
 
-  const mBuyPrice = (base: number) => Math.max(8, Math.round(base * (1.85 - hud.merchantPriceMult * 0.85)));
-  const mSellPrice = (base: number) => Math.max(base, Math.round(base * Math.max(1.05, hud.merchantPriceMult + 0.12)));
+  const exoticPrice = (baseCost: number) =>
+    Math.max(40, Math.round(baseCost * (1.5 - hud.merchantPriceMult * 0.5)));
+  const spiceSellUnit = Math.round(185 * Math.max(1.0, hud.merchantPriceMult));
+  const plunderSellUnit = Math.max(
+    MARKET_PRICES.plunderSell,
+    Math.round(MARKET_PRICES.plunderSell * Math.max(1.1, hud.merchantPriceMult + 0.18)),
+  );
 
-  const totalFishCount = FISH_SPECIES_LIST.reduce((s, sp) => s + (hud.inventory.fishBySpecies?.[sp] ?? 0), 0);
-  const avgFishBase =
-    totalFishCount > 0
-      ? Math.round(
-          FISH_SPECIES_LIST.reduce((s, sp) => s + (hud.inventory.fishBySpecies?.[sp] ?? 0) * FISH_DEFS[sp].sellPrice, 0) /
-            totalFishCount,
-        )
-      : FISH_DEFS.trout.sellPrice;
+  const canClaimEarl =
+    !hud.ownsSkagenTitle &&
+    hud.taxOwed <= 0 &&
+    hud.renown >= EARLSHIP_RENOWN_REQ &&
+    hud.gold >= EARLSHIP_GOLD_COST;
+
+  const repPct = Math.max(
+    0,
+    Math.min(100, (hud.reputation / EARL_CHALLENGE_REPUTATION) * 100),
+  );
+  const canChallengeEarl =
+    !hud.ownsSkagenTitle &&
+    hud.reputation >= EARL_CHALLENGE_REPUTATION &&
+    !hud.earlChallengeActive;
 
   const quickStore: { label: string; tab: HudSnapshot['initialTab'] } | null =
     npcId === 'astrid'
@@ -69,7 +99,7 @@ export function NpcDialogModal({
   return (
     <div
       className="fixed inset-0 z-40 flex items-center justify-center p-4"
-      style={{ backgroundColor: 'rgba(8, 12, 16, 0.72)' }}
+      style={{ backgroundColor: 'rgba(8, 12, 16, 0.76)' }}
     >
       <div
         className="w-full max-w-md rounded-lg border border-white/15 text-[#f2ede4] overflow-hidden shadow-2xl"
@@ -80,6 +110,7 @@ export function NpcDialogModal({
             <h2 className="font-display text-xl text-[#f5efe4] tracking-wide flex items-center gap-2">
               {npc.name}
               {npc.isTraveling && <Store className="w-4 h-4 text-teal-300" />}
+              {isEarl && <Landmark className="w-4 h-4 text-amber-300" />}
             </h2>
             <p className="text-xs text-stone-400 mt-0.5">{npc.role}</p>
           </div>
@@ -118,67 +149,266 @@ export function NpcDialogModal({
             </div>
           )}
 
+          {/* EARL HAKON: Monthly Taxes, Standing & Earlship of Skagen */}
+          {isEarl && (
+            <div className="space-y-3 pt-3 border-t border-white/10">
+              <div className="grid grid-cols-2 gap-2 text-xs tabular-nums">
+                <div className="p-2.5 rounded border border-white/10 bg-white/[0.03]">
+                  <div className="text-[10.5px] text-stone-400">Tax Month</div>
+                  <div className="font-semibold text-stone-100 mt-0.5">
+                    Month {hud.taxMonth} <span className="text-stone-500">(every {DAYS_PER_MONTH}d)</span>
+                  </div>
+                </div>
+                <div className="p-2.5 rounded border border-white/10 bg-white/[0.03]">
+                  <div className="text-[10.5px] text-stone-400">Monthly Rate</div>
+                  <div className="font-semibold text-amber-300 mt-0.5">
+                    {hud.ownsSkagenTitle ? '0g (Earl)' : `${hud.monthlyTaxRate}g / month`}
+                  </div>
+                </div>
+                <div className="p-2.5 rounded border border-white/10 bg-white/[0.03]">
+                  <div className="text-[10.5px] text-stone-400">Taxes Owed</div>
+                  <div className={`font-semibold mt-0.5 ${hud.taxOwed > 0 ? 'text-red-300' : 'text-emerald-300'}`}>
+                    {hud.taxOwed > 0 ? `${hud.taxOwed}g (${hud.taxDueDays}d left)` : 'Paid in Full'}
+                  </div>
+                </div>
+                <div className="p-2.5 rounded border border-white/10 bg-white/[0.03]">
+                  <div className="text-[10.5px] text-stone-400">Standing</div>
+                  <div className="font-semibold text-sky-300 mt-0.5">
+                    {hud.renown} Renown · {hud.taxPaidMonths} mo paid
+                  </div>
+                </div>
+              </div>
+
+              {/* Reputation Progress & Source Log (1,000,000 Rep gates Earl Challenge) */}
+              <div
+                className="p-3 rounded border border-rose-400/35 space-y-2"
+                style={{ backgroundColor: 'rgba(130, 32, 36, 0.14)' }}
+              >
+                <div className="flex items-center justify-between gap-2 text-xs tabular-nums">
+                  <span className="font-semibold text-rose-200 flex items-center gap-1.5">
+                    <Swords className="w-3.5 h-3.5 text-rose-300" />
+                    <span>Reputation</span>
+                  </span>
+                  <span className="text-stone-200 font-semibold">
+                    {hud.reputation.toLocaleString()} / {EARL_CHALLENGE_REPUTATION.toLocaleString()}
+                  </span>
+                </div>
+                <div className="h-1.5 rounded-sm bg-black/55 overflow-hidden">
+                  <div
+                    className="h-full bg-rose-400 transition-all duration-150"
+                    style={{ width: `${repPct}%` }}
+                  />
+                </div>
+                <div className="flex items-center justify-between text-[10.5px] text-stone-400">
+                  <span>Earned from raids, defense, exotic trades &amp; requests</span>
+                  <span className="tabular-nums shrink-0 text-stone-300">×{REPUTATION_GAIN_MULT}</span>
+                </div>
+                {hud.reputationLog.length > 0 && (
+                  <div className="pt-1.5 border-t border-white/10 space-y-1">
+                    <div className="text-[10px] font-semibold text-stone-400 uppercase tracking-wide">
+                      Recent Reputation Log
+                    </div>
+                    {hud.reputationLog.slice(0, 5).map((entry, idx) => (
+                      <div
+                        key={`${entry.day}-${entry.source}-${idx}`}
+                        className="flex items-center justify-between gap-2 text-[10.5px] tabular-nums text-stone-300"
+                      >
+                        <span className="truncate">{entry.source}</span>
+                        <span className="shrink-0 text-emerald-300">
+                          +{entry.amount.toLocaleString()} <span className="text-stone-500">· D{entry.day}</span>
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {!hud.ownsSkagenTitle ? (
+                <>
+                  <button
+                    onClick={onPayTax}
+                    disabled={hud.taxOwed <= 0 || hud.gold < hud.taxOwed}
+                    className={`w-full py-2.5 rounded text-xs font-bold tabular-nums cursor-pointer ${
+                      hud.taxOwed > 0 && hud.gold >= hud.taxOwed
+                        ? 'bg-amber-400 hover:bg-amber-300 text-stone-950'
+                        : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                    }`}
+                  >
+                    {hud.taxOwed > 0 ? `Pay Monthly Tax · ${hud.taxOwed}g` : 'No Taxes Currently Due'}
+                  </button>
+
+                  <div
+                    className="p-3.5 rounded border border-rose-400/45 space-y-2"
+                    style={{ backgroundColor: 'rgba(155, 38, 32, 0.14)' }}
+                  >
+                    <div className="flex items-center gap-1.5 font-display text-sm font-bold text-rose-200">
+                      <Swords className="w-4 h-4 text-rose-300" />
+                      <span>Challenge Earl Hakon</span>
+                    </div>
+                    <p className="text-xs text-stone-300 leading-relaxed">
+                      Face Earl Hakon and his scaled Skagen garrison of Shield-Bearers, Berserkers, Archers, and Horsemen to seize the town by force.
+                    </p>
+                    <div className="text-[11px] text-stone-300 tabular-nums">
+                      Req: {EARL_CHALLENGE_REPUTATION.toLocaleString()} Reputation · Victory: Earlship + 5,000g
+                    </div>
+                    <button
+                      onClick={() => {
+                        onClose();
+                        onChallengeEarl();
+                      }}
+                      disabled={!canChallengeEarl}
+                      className={`w-full py-2 rounded text-xs font-bold tabular-nums cursor-pointer ${
+                        canChallengeEarl
+                          ? 'bg-rose-500 hover:bg-rose-400 text-white'
+                          : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                      }`}
+                    >
+                      {hud.earlChallengeActive
+                        ? 'Challenge In Progress'
+                        : hud.reputation >= EARL_CHALLENGE_REPUTATION
+                          ? 'Challenge Earl Hakon'
+                          : `Need ${(EARL_CHALLENGE_REPUTATION - hud.reputation).toLocaleString()} More Rep`}
+                    </button>
+                  </div>
+
+                  <div
+                    className="p-3.5 rounded border border-amber-400/40 space-y-2"
+                    style={{ backgroundColor: 'rgba(224, 174, 72, 0.08)' }}
+                  >
+                    <div className="flex items-center gap-1.5 font-display text-sm font-bold text-amber-300">
+                      <Crown className="w-4 h-4" />
+                      <span>Claim Earlship of Skagen</span>
+                    </div>
+                    <p className="text-xs text-stone-300 leading-relaxed">
+                      Waives monthly land taxes forever and pays <strong className="text-amber-200">+260g</strong> monthly town tribute directly to you.
+                    </p>
+                    <div className="text-[11px] text-stone-300 tabular-nums">
+                      Req: {EARLSHIP_GOLD_COST.toLocaleString()}g · {EARLSHIP_RENOWN_REQ} Renown · Taxes Paid
+                    </div>
+                    <button
+                      onClick={onClaimEarlship}
+                      disabled={!canClaimEarl}
+                      className={`w-full py-2 rounded text-xs font-bold tabular-nums cursor-pointer ${
+                        canClaimEarl
+                          ? 'bg-amber-400 hover:bg-amber-300 text-stone-950'
+                          : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                      }`}
+                    >
+                      Claim Earlship · {EARLSHIP_GOLD_COST.toLocaleString()}g
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <div
+                  className="p-3.5 rounded border border-emerald-400/45 text-center space-y-1"
+                  style={{ backgroundColor: 'rgba(52, 211, 153, 0.1)' }}
+                >
+                  <div className="flex items-center justify-center gap-1.5 font-display text-sm font-bold text-emerald-200">
+                    <Crown className="w-4 h-4 text-amber-300" />
+                    <span>Earl of Skagen</span>
+                  </div>
+                  <p className="text-xs text-stone-300">
+                    You rule this trading town. Taxes are waived and monthly tribute flows to your purse.
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* ORIK: EXOTIC GOODS ONLY (NO fish, feed, basic ore/wood, or fingerlings) */}
           {npc.isTraveling && (
             <div className="space-y-3 pt-3 border-t border-white/10">
               <div className="flex items-center justify-between text-xs text-stone-300 tabular-nums">
-                <span>Leaves in ~{Math.ceil(hud.merchantTimeLeft / 60)} min</span>
+                <span className="flex items-center gap-1 text-teal-300 font-semibold">
+                  <Sparkles className="w-3.5 h-3.5" /> Exotic Goods Only
+                </span>
                 <span className="flex items-center gap-1 text-amber-300 font-semibold">
                   <Coins className="w-3.5 h-3.5" /> {hud.gold.toLocaleString()}g
                 </span>
               </div>
+              <div className="text-[11px] text-stone-400 tabular-nums">
+                Departing in ~{Math.ceil(hud.merchantTimeLeft / 60)} min · Sky-Iron Ingots: <strong className="text-sky-300">{hud.exoticIngots}</strong> · Spices: <strong className="text-amber-200">{hud.exoticSpices}</strong>
+              </div>
 
               <div className="divide-y divide-white/8 border-t border-b border-white/10">
-                {([
-                  ['ore', 'Iron Ore ×2', 28],
-                  ['wood', 'Timber ×2', 18],
-                  ['feed', 'Animal Feed ×3', 10],
-                  ['fingerlings', 'Salmon Smolts ×3', 18],
-                ] as const).map(([id, label, base]) => {
-                  const cost = mBuyPrice(base);
-                  const can = hud.gold >= cost;
+                {EXOTIC_GOODS.map((item) => {
+                  const cost = exoticPrice(item.baseCost);
+                  const ownedUnique =
+                    (item.id === 'runic_scroll' && hud.hasRunicBlueprint) ||
+                    (item.id === 'varangian_cloak' && hud.hasVarangianCloak) ||
+                    (item.id === 'amber_brazier' && hud.ownedHouseFurniture.includes('amber_brazier'));
+                  const canBuy = !ownedUnique && hud.gold >= cost;
                   return (
-                    <div key={id} className="flex items-center justify-between py-2.5">
-                      <span className="text-xs font-medium text-stone-100">{label}</span>
-                      <button
-                        onClick={() => onBuyMerchant(id)}
-                        disabled={!can}
-                        className={`px-3 py-1.5 rounded text-xs font-semibold tabular-nums cursor-pointer ${
-                          can ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
-                        }`}
-                      >
-                        Buy · {cost}g
-                      </button>
+                    <div key={item.id} className="flex items-center justify-between gap-2.5 py-2.5">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 text-xs font-semibold text-stone-100">
+                          <span className="truncate">{item.name}</span>
+                          <span className="text-[10px] text-teal-300/90 shrink-0">· {item.sellHint}</span>
+                        </div>
+                        <p className="text-[10.5px] text-stone-400 mt-0.5 leading-snug">{item.description}</p>
+                      </div>
+                      {ownedUnique ? (
+                        <span className="text-[11px] font-semibold text-emerald-300 shrink-0">Owned</span>
+                      ) : (
+                        <button
+                          onClick={() => onBuyMerchant(item.id)}
+                          disabled={!canBuy}
+                          className={`px-3 py-1.5 rounded text-xs font-semibold tabular-nums whitespace-nowrap shrink-0 cursor-pointer ${
+                            canBuy
+                              ? 'bg-teal-400 text-stone-950 hover:bg-teal-300'
+                              : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                          }`}
+                        >
+                          {cost}g
+                        </button>
+                      )}
                     </div>
                   );
                 })}
               </div>
 
-              <div className="divide-y divide-white/8">
-                {([
-                  ['fish', 'All Fresh Fish', totalFishCount, avgFishBase],
-                  ['hides', 'Animal Hides', hud.inventory.hides, MARKET_PRICES.hideSell],
-                  ['plunder', 'Raid Plunder', hud.inventory.plunder, MARKET_PRICES.plunderSell],
-                ] as const).map(([id, label, qty, base]) => {
-                  const unit = mSellPrice(base);
-                  return (
-                    <div key={id} className="flex items-center justify-between py-2.5">
-                      <div className="text-xs">
-                        <span className="font-medium text-stone-100">{label}</span>
-                        <span className="text-stone-400 ml-2 tabular-nums">({qty})</span>
-                      </div>
-                      <button
-                        onClick={() => onSellMerchant(id)}
-                        disabled={qty <= 0}
-                        className={`px-3 py-1.5 rounded text-xs font-semibold tabular-nums cursor-pointer ${
-                          qty > 0 ? 'bg-white/15 text-stone-100 hover:bg-white/25' : 'bg-white/5 text-stone-500 cursor-not-allowed'
-                        }`}
-                      >
-                        Sell · {unit}g ea
-                      </button>
+              <div className="space-y-1">
+                <div className="text-[11px] font-semibold text-stone-400">Sell Exotic Cargo to Orik</div>
+                <div className="divide-y divide-white/8">
+                  <div className="flex items-center justify-between py-2">
+                    <div className="text-xs">
+                      <span className="font-medium text-stone-100">Saffron &amp; Silk Dyes</span>
+                      <span className="text-stone-400 ml-2 tabular-nums">({hud.exoticSpices})</span>
                     </div>
-                  );
-                })}
+                    <button
+                      onClick={() => onSellMerchant('exotic_spice')}
+                      disabled={hud.exoticSpices <= 0}
+                      className={`px-3 py-1.5 rounded text-xs font-semibold tabular-nums cursor-pointer ${
+                        hud.exoticSpices > 0
+                          ? 'bg-amber-400 text-stone-950 hover:bg-amber-300'
+                          : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                      }`}
+                    >
+                      Sell · {spiceSellUnit}g ea
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between py-2">
+                    <div className="text-xs">
+                      <span className="font-medium text-stone-100">Raid Plunder Relics</span>
+                      <span className="text-stone-400 ml-2 tabular-nums">({hud.inventory.plunder})</span>
+                    </div>
+                    <button
+                      onClick={() => onSellMerchant('plunder')}
+                      disabled={hud.inventory.plunder <= 0}
+                      className={`px-3 py-1.5 rounded text-xs font-semibold tabular-nums cursor-pointer ${
+                        hud.inventory.plunder > 0
+                          ? 'bg-white/15 text-stone-100 hover:bg-white/25'
+                          : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                      }`}
+                    >
+                      Sell · {plunderSellUnit}g ea
+                    </button>
+                  </div>
+                </div>
               </div>
+              <p className="text-[10.5px] text-stone-500">
+                Regular fish, feed, timber, and ore are traded at Skagen&apos;s village stalls.
+              </p>
             </div>
           )}
         </div>
