@@ -9,7 +9,6 @@ import {
   Droplets,
   Egg,
   Fish,
-  Flame,
   Footprints,
   Gem,
   Hand,
@@ -35,6 +34,7 @@ import {
   CROP_DEFS,
   CROP_TYPES_LIST,
   DroppableItemKey,
+  FISHING_ROD_MAX_USES,
   formatStatBonusSummary,
   GAUNTLETS_DEFS,
   GauntletsId,
@@ -298,23 +298,25 @@ export function InventoryModal({
       onPrimaryAction: hud.inventory.waterCharges > 0 ? onDrinkWaterskin : undefined,
       hotbarConfig: { kind: 'water', id: 'waterskin', label: 'Water' },
     });
-    list.push({
-      key: 'tool:fishing_rod',
-      category: 'misc',
-      name: 'Harbor Fishing Rod',
-      qty: 1,
-      weightEach: 1,
-      rarity: 'Normal',
-      subtitle: 'Use at the Harbor Pier',
-      equipped: hud.offHand === 'fishing_rod',
-      icon: 'fish',
-      primaryLabel: hud.offHand === 'fishing_rod' ? 'Unequip' : 'Equip',
-      onPrimaryAction:
-        hud.offHand === 'fishing_rod'
-          ? () => onUnequip('offHand')
-          : () => onEquipOffHand('fishing_rod'),
-      hotbarConfig: { kind: 'tool', id: 'fishing_rod', label: 'Rod' },
-    });
+    if (hud.hasFishingRod && hud.fishingRodDurability > 0) {
+      list.push({
+        key: 'tool:fishing_rod',
+        category: 'misc',
+        name: 'Harbor Fishing Rod',
+        qty: 1,
+        weightEach: 1,
+        rarity: 'Normal',
+        subtitle: 'Use at the Harbor Pier or Boat',
+        durabilityText: `${hud.fishingRodDurability}/${FISHING_ROD_MAX_USES} uses`,
+        equipped: hud.offHand === 'fishing_rod',
+        icon: 'fish',
+        primaryLabel: hud.offHand === 'fishing_rod' ? 'Unequip' : 'Equip',
+        onPrimaryAction:
+          hud.offHand === 'fishing_rod'
+            ? () => onUnequip('offHand')
+            : () => onEquipOffHand('fishing_rod'),
+      });
+    }
 
     // Cooked Food
     for (const rec of COOKING_RECIPES) {
@@ -462,7 +464,9 @@ export function InventoryModal({
       itemName:
         hud.weapon === 'sword' ? 'Oak Shield' :
         hud.offHand === 'waterskin' ? `Waterskin (${hud.inventory.waterCharges}/6)` :
-        hud.offHand === 'fishing_rod' ? 'Fishing Rod' : 'Empty',
+        hud.offHand === 'fishing_rod' && hud.hasFishingRod
+          ? `Fishing Rod (${hud.fishingRodDurability}/${FISHING_ROD_MAX_USES})`
+          : 'Empty',
       slotKey: 'offHand',
       filled: hud.weapon === 'sword' || hud.offHand !== 'none',
       icon: hud.weapon === 'sword' ? 'shield' : hud.offHand === 'fishing_rod' ? 'fish' : 'water',
@@ -687,19 +691,6 @@ export function InventoryModal({
               <div><div className="text-stone-400">SPD</div><div className="font-bold text-emerald-300">{hud.stats.spd}{hud.statBonuses.spd > 0 ? `+${hud.statBonuses.spd}` : ''}</div></div>
               <div><div className="text-stone-400">DEX</div><div className="font-bold text-amber-300">{hud.stats.dex}{hud.statBonuses.dex > 0 ? `+${hud.statBonuses.dex}` : ''}</div></div>
             </div>
-
-            {/* Quick-Use Hotbar Current Preview */}
-            <div className="p-2.5 rounded-lg border border-white/10 bg-black/25 space-y-1.5">
-              <div className="text-[10px] font-semibold uppercase tracking-wide text-stone-400">Quick-Use Hotbar</div>
-              <div className="grid grid-cols-4 gap-1">
-                {hud.hotbarSlots.map((hs, idx) => (
-                  <div key={idx} className="px-1.5 py-1 rounded border border-white/10 bg-white/[0.04] text-center">
-                    <div className="text-[9px] text-amber-300 font-bold">{idx + 1}</div>
-                    <div className="text-[10px] text-stone-200 truncate">{hs.label}</div>
-                  </div>
-                ))}
-              </div>
-            </div>
           </div>
 
           {/* RIGHT: Categorized Bag */}
@@ -848,24 +839,6 @@ export function InventoryModal({
                         </button>
                       )}
                     </>
-                  )}
-
-                  {selected.hotbarConfig && (
-                    <div className="flex items-center gap-1 ml-auto">
-                      <Flame className="w-3 h-3 text-amber-300" />
-                      <span className="text-[10px] text-stone-400">Pin:</span>
-                      {[0, 1, 2, 3].map((idx) => (
-                        <button
-                          key={idx}
-                          type="button"
-                          onClick={() => onSetHotbarSlot(idx, selected.hotbarConfig!)}
-                          className="w-6 h-6 rounded bg-white/10 hover:bg-amber-400 hover:text-stone-950 text-[10px] font-bold cursor-pointer"
-                          title={`Pin to Hotbar Slot ${idx + 1}`}
-                        >
-                          {idx + 1}
-                        </button>
-                      ))}
-                    </div>
                   )}
                 </div>
               </div>

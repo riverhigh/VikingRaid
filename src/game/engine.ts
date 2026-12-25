@@ -142,6 +142,8 @@ import {
   Faction,
   FISH_DEFS,
   FISH_SPECIES_LIST,
+  FISHING_ROD_COST_SILVER,
+  FISHING_ROD_MAX_USES,
   FishingState,
   FishSpecies,
   FORGE_BLUEPRINTS,
@@ -1187,6 +1189,15 @@ export class FjordfallEngine {
       if (!Array.isArray(parsed.completedBoardTasks)) parsed.completedBoardTasks = [];
       if (typeof parsed.taskBoardDay !== 'number') parsed.taskBoardDay = parsed.totalDaysPassed ?? 1;
       if (typeof parsed.offHand !== 'string') parsed.offHand = 'waterskin';
+      if (typeof parsed.hasFishingRod !== 'boolean') parsed.hasFishingRod = false;
+      if (typeof parsed.fishingRodDurability !== 'number' || !Number.isFinite(parsed.fishingRodDurability)) {
+        parsed.fishingRodDurability = parsed.hasFishingRod ? FISHING_ROD_MAX_USES : 0;
+      }
+      if (!parsed.hasFishingRod || parsed.fishingRodDurability <= 0) {
+        parsed.hasFishingRod = false;
+        parsed.fishingRodDurability = 0;
+        if (parsed.offHand === 'fishing_rod') parsed.offHand = 'waterskin';
+      }
       if (!parsed.wagonStorage) {
         parsed.wagonStorage = { crops: 0, meat: 0, hides: 0, eggs: 0, feed: 0, fish: 0, ore: 0, wood: 0, plunder: 0 };
       } else {
@@ -4473,6 +4484,11 @@ export class FjordfallEngine {
   }
 
   public equipOffHand(id: OffHandItemId): void {
+    if (id === 'fishing_rod' && (!this.save.hasFishingRod || (this.save.fishingRodDurability ?? 0) <= 0)) {
+      this.showBanner("No fishing rod! Buy one at Astrid's Market (48s · 20 uses).", 'danger', 2.6);
+      this.emitHud();
+      return;
+    }
     this.save.offHand = id;
     this.audio.playHit(false);
     this.persistSave();
@@ -4538,12 +4554,15 @@ export class FjordfallEngine {
         this.showBanner('Buy an Axe at Torvald\'s Blacksmith', 'danger', 2.0);
       }
     } else if (slot.kind === 'tool' && slot.id === 'fishing_rod') {
+      if (!this.save.hasFishingRod || (this.save.fishingRodDurability ?? 0) <= 0) {
+        this.showBanner("No fishing rod! Buy one at Astrid's Market (48s · 20 uses).", 'danger', 2.6);
+        this.emitHud();
+        return;
+      }
       this.save.offHand = 'fishing_rod';
       const onPier =
         !this.insideHouse &&
         !this.insideEarlHall &&
-        !this.insideTavern &&
-        !this.insideTavern &&
         !this.insideTavern &&
         this.activeIslandId === 'skagen' &&
         Math.abs(this.playerPos.x) <= 8.5 &&
@@ -4552,7 +4571,7 @@ export class FjordfallEngine {
       if (onPier) {
         this.openPierFishing();
       } else {
-        this.showBanner('Fishing Rod ready — head to the Harbor Pier to fish!', 'neutral', 2.0);
+        this.showBanner(`Fishing Rod ready (${this.save.fishingRodDurability}/${FISHING_ROD_MAX_USES} uses) — head to the Harbor Pier!`, 'neutral', 2.2);
       }
       this.emitHud();
     } else if (slot.kind === 'weapon') {
@@ -4792,6 +4811,41 @@ export class FjordfallEngine {
     this.persistSave();
     this.emitHud();
     return true;
+  }
+
+  public buyFishingRod(): boolean {
+    if (this.save.hasFishingRod && (this.save.fishingRodDurability ?? 0) > 0) {
+      this.showBanner(
+        `You already have a fishing rod (${this.save.fishingRodDurability}/${FISHING_ROD_MAX_USES} uses left).`,
+        'neutral',
+        2.2,
+      );
+      return false;
+    }
+    if (this.getTotalSilver() < FISHING_ROD_COST_SILVER) {
+      this.showBanner(`Need ${formatMoney(FISHING_ROD_COST_SILVER)} to buy a fishing rod.`, 'danger', 2.4);
+      return false;
+    }
+    this.spendSilver(FISHING_ROD_COST_SILVER);
+    this.save.hasFishingRod = true;
+    this.save.fishingRodDurability = FISHING_ROD_MAX_USES;
+    this.audio.playCoin();
+    this.showBanner(`Bought Harbor Fishing Rod (${FISHING_ROD_MAX_USES} uses).`, 'gold', 2.4);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  private consumeFishingRodUse(): boolean {
+    const next = Math.max(0, (this.save.fishingRodDurability ?? 0) - 1);
+    this.save.fishingRodDurability = next;
+    if (next <= 0) {
+      this.save.hasFishingRod = false;
+      this.save.fishingRodDurability = 0;
+      if (this.save.offHand === 'fishing_rod') this.save.offHand = 'waterskin';
+      return true;
+    }
+    return false;
   }
 
   public buyFingerling(species: FishSpecies, qty = 2): boolean {
@@ -5094,16 +5148,26 @@ export class FjordfallEngine {
 
   public castFishingLine(): void {
     if (this.mode !== 'sail' || this.fishingState !== 'idle') return;
+    if (!this.save.hasFishingRod || (this.save.fishingRodDurability ?? 0) <= 0) {
+      this.showBanner(`Need a fishing rod! Buy one at Astrid's Market (${formatMoney(FISHING_ROD_COST_SILVER)} · ${FISHING_ROD_MAX_USES} uses).`, 'danger', 2.8);
+      this.emitHud();
+      return;
+    }
     this.fishingState = 'casting';
     this.fishingTimer = 2.8 + Math.random() * 2.8;
     this.audio.playSplash();
-    this.showBanner('Fishing line cast... wait for a bite!', 'neutral', 2.4);
+    this.showBanner(`Fishing line cast (${this.save.fishingRodDurability}/${FISHING_ROD_MAX_USES} rod uses left)...`, 'neutral', 2.4);
     this.emitHud();
   }
 
   public reelFishingLine(): void {
     if (this.fishingState !== 'bite') return;
     this.fishingState = 'idle';
+    if (!this.save.hasFishingRod || (this.save.fishingRodDurability ?? 0) <= 0) {
+      this.showBanner("No fishing rod! Buy one at Astrid's Market.", 'danger', 2.4);
+      this.emitHud();
+      return;
+    }
     if (getCargoUsed(this.save.inventory) + CARGO_WEIGHTS.fish > getMaxCargo(this.save)) {
       this.showBanner('Cargo full! Sell goods or store fish in your house', 'danger', 2.4);
       this.emitHud();
@@ -5118,12 +5182,25 @@ export class FjordfallEngine {
             : 'moonfin';
     this.save.inventory.fishBySpecies[sp] = (this.save.inventory.fishBySpecies[sp] ?? 0) + 1;
     this.syncFishTotals();
+    const broke = this.consumeFishingRodUse();
     if (Math.random() < 0.25) {
       const bonus = 25 + Math.floor(Math.random() * 45);
       this.save.gold += bonus;
-      this.showBanner(`Rare deep-sea catch: ${FISH_DEFS[sp].name} + ${bonus}g salvage!`, 'gold', 3.0);
+      this.showBanner(
+        broke
+          ? `Caught ${FISH_DEFS[sp].name} + ${bonus}g — your fishing rod snapped after ${FISHING_ROD_MAX_USES} uses!`
+          : `Rare deep-sea catch: ${FISH_DEFS[sp].name} + ${bonus}g salvage!`,
+        broke ? 'danger' : 'gold',
+        broke ? 3.8 : 3.0,
+      );
     } else {
-      this.showBanner(`Rare deep-sea catch: ${FISH_DEFS[sp].name}!`, 'gold', 2.6);
+      this.showBanner(
+        broke
+          ? `Caught ${FISH_DEFS[sp].name} — your fishing rod snapped after ${FISHING_ROD_MAX_USES} uses!`
+          : `Rare deep-sea catch: ${FISH_DEFS[sp].name}! (${this.save.fishingRodDurability}/${FISHING_ROD_MAX_USES} rod left)`,
+        broke ? 'danger' : 'gold',
+        broke ? 3.8 : 2.6,
+      );
     }
     this.audio.playCoin();
     this.persistSave();
@@ -6119,6 +6196,12 @@ export class FjordfallEngine {
 
   public openPierFishing(): void {
     if (this.mode !== 'land' || this.insideHouse || this.insideEarlHall) return;
+    if (!this.save.hasFishingRod || (this.save.fishingRodDurability ?? 0) <= 0) {
+      this.showBanner(`No fishing rod! Buy one at Astrid's Market (${formatMoney(FISHING_ROD_COST_SILVER)} · ${FISHING_ROD_MAX_USES} uses).`, 'danger', 2.8);
+      this.emitHud();
+      return;
+    }
+    this.save.offHand = 'fishing_rod';
     this.pierFishingOpen = true;
     this.emitHud();
   }
@@ -6129,6 +6212,12 @@ export class FjordfallEngine {
   }
 
   public completePierCatch(): FishSpecies | null {
+    if (!this.save.hasFishingRod || (this.save.fishingRodDurability ?? 0) <= 0) {
+      this.pierFishingOpen = false;
+      this.showBanner("No fishing rod! Buy one at Astrid's Market.", 'danger', 2.6);
+      this.emitHud();
+      return null;
+    }
     if (getCargoUsed(this.save.inventory) + CARGO_WEIGHTS.fish > getMaxCargo(this.save)) {
       this.showBanner('Bag full! Sell or store fish first', 'danger', 2.4);
       this.emitHud();
@@ -6139,8 +6228,15 @@ export class FjordfallEngine {
     const sp: FishSpecies = r < 0.45 ? 'perch' : r < 0.8 ? 'trout' : 'salmon';
     this.save.inventory.fishBySpecies[sp] = (this.save.inventory.fishBySpecies[sp] ?? 0) + 1;
     this.syncFishTotals();
+    const broke = this.consumeFishingRodUse();
     this.audio.playCoin();
-    this.showBanner(`Caught a fresh ${FISH_DEFS[sp].name} off the pier!`, 'gold', 2.6);
+    this.showBanner(
+      broke
+        ? `Caught ${FISH_DEFS[sp].name} — your fishing rod snapped after ${FISHING_ROD_MAX_USES} uses!`
+        : `Caught a fresh ${FISH_DEFS[sp].name}! (${this.save.fishingRodDurability}/${FISHING_ROD_MAX_USES} rod left)`,
+      broke ? 'danger' : 'gold',
+      broke ? 3.8 : 2.6,
+    );
     this.persistSave();
     this.emitHud();
     return sp;
@@ -11635,7 +11731,10 @@ export class FjordfallEngine {
       } else if (this.fishingState === 'bite') {
         primary = { key: 'E', label: 'Fish On! Reel In!', shortLabel: 'Reel In!', action: 'reel_fish' };
       } else if (this.fishingState === 'idle') {
-        secondary = { key: 'F', label: 'Cast Fishing Line', shortLabel: 'Cast Line', action: 'cast_fish' };
+        const hasRod = Boolean(this.save.hasFishingRod && (this.save.fishingRodDurability ?? 0) > 0);
+        secondary = hasRod
+          ? { key: 'F', label: `Cast Line (${this.save.fishingRodDurability}/${FISHING_ROD_MAX_USES})`, shortLabel: `Cast (${this.save.fishingRodDurability})`, action: 'cast_fish' }
+          : { key: 'F', label: "Need Fishing Rod (Astrid's Market)", shortLabel: 'No Rod', action: 'cast_fish' };
       }
     } else if (this.insideHouse) {
       // ABSOLUTE CENTER-SCREEN CROSSHAIR RAYCASTING INSIDE HOUSE
@@ -11960,7 +12059,10 @@ export class FjordfallEngine {
             this.playerPos.z >= 194 &&
             this.playerPos.z <= 222
           ) {
-            primary = { key: 'Tap', label: 'Fish off Pier (Common Fish)', shortLabel: 'Pier Fish', action: 'pier_fish' };
+            const hasRod = Boolean(this.save.hasFishingRod && (this.save.fishingRodDurability ?? 0) > 0);
+            primary = hasRod
+              ? { key: 'Tap', label: `Fish off Pier (${this.save.fishingRodDurability}/${FISHING_ROD_MAX_USES} uses)`, shortLabel: `Fish (${this.save.fishingRodDurability})`, action: 'pier_fish' }
+              : { key: 'Tap', label: "Need Fishing Rod (Buy at Astrid's Market)", shortLabel: 'Need Rod', action: 'pier_fish' };
           }
         }
       }
@@ -12302,6 +12404,8 @@ export class FjordfallEngine {
       inventorySlotsMax: getInventorySlotsMax(this.save),
       overEncumbered: getCargoUsed(this.save.inventory) > this.getEffectiveMaxCargo(),
       offHand: this.save.offHand ?? 'waterskin',
+      hasFishingRod: Boolean(this.save.hasFishingRod && (this.save.fishingRodDurability ?? 0) > 0),
+      fishingRodDurability: Math.max(0, Math.round(this.save.fishingRodDurability ?? 0)),
       wagonStorage: { ...(this.save.wagonStorage ?? { crops: 0, meat: 0, hides: 0, eggs: 0, feed: 0, fish: 0, ore: 0, wood: 0, plunder: 0 }) },
       wagonStorageUsed: getCargoUsed(this.save.wagonStorage ?? { crops: 0, meat: 0, hides: 0, eggs: 0, feed: 0, fish: 0, ore: 0, wood: 0, plunder: 0 }),
       wagonStorageMax: getWagonStorageMax(this.save),

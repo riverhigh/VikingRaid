@@ -50,6 +50,7 @@ import {
   CROP_DEFS,
   CROP_TYPES_LIST,
   DEFAULT_GAME_SETTINGS,
+  FISHING_ROD_MAX_USES,
   GameSettings,
   HOUSE_FURNITURE_DEFS,
   HudSnapshot,
@@ -709,42 +710,77 @@ export default function App() {
             )}
           </div>
 
-          {/* QUICK-USE 4-SLOT HOTBAR (Bottom-center on wide screens, neatly above controls on narrow mobile) */}
-          {hud.mode === 'land' && !hud.placingFurniture && (
-            <div className="absolute left-1/2 -translate-x-1/2 bottom-[max(10.5rem,calc(env(safe-area-inset-bottom)+9.5rem))] md:bottom-4 z-20 flex items-center gap-1.5 pointer-events-auto">
-              {hud.hotbarSlots.map((slot, idx) => {
-                const icon =
-                  slot.kind === 'tool' && slot.id === 'axe' ? <Axe className="w-4 h-4 text-orange-300" /> :
-                  slot.kind === 'tool' && slot.id === 'fishing_rod' ? <Fish className="w-4 h-4 text-teal-300" /> :
-                  slot.kind === 'weapon' ? <Swords className="w-4 h-4 text-amber-300" /> :
-                  slot.kind === 'water' ? <Droplets className="w-4 h-4 text-sky-400" /> :
-                  <Utensils className="w-4 h-4 text-amber-200" />;
-                const isActive =
-                  (slot.kind === 'tool' && slot.id === 'axe' && hud.weapon === 'axe') ||
-                  (slot.kind === 'tool' && slot.id === 'fishing_rod' && hud.offHand === 'fishing_rod') ||
-                  (slot.kind === 'weapon' && (slot.id === hud.weapon || (slot.id === 'best' && hud.weapon !== 'unarmed' && hud.weapon !== 'axe')));
-                return (
+          {/* CONTEXTUAL QUICK-ACTION PILLS (Only shown when relevant: fishing, chopping wood, battle, or hungry/hurt) */}
+          {hud.mode === 'land' && !hud.placingFurniture && (() => {
+            const showAxe =
+              (hud.contextPrompt?.action === 'cut_tree' || hud.contextPrompt?.action === 'chop_wood') &&
+              hud.unlockedWeapons.includes('axe') &&
+              hud.weapon !== 'axe';
+            const showRod = hud.onPier || hud.contextPrompt?.action === 'pier_fish';
+            const combatOrder: WeaponId[] = ['sword', 'spear', 'bow'];
+            const bestCombat = combatOrder.find((w) => hud.unlockedWeapons.includes(w));
+            const showWeapon =
+              Boolean(bestCombat) &&
+              (hud.battleActive || hud.earlChallengeActive || hud.activeIslandEnemies > 0) &&
+              (hud.weapon === 'unarmed' || hud.weapon === 'axe');
+            const hasCookedFood = Object.values(hud.cookedFoods ?? {}).some((q) => q > 0);
+            const showFood = hasCookedFood && (hud.hunger < 65 || hud.hp < hud.maxHp * 0.7);
+            if (!showAxe && !showRod && !showWeapon && !showFood) return null;
+            return (
+              <div className="absolute left-1/2 -translate-x-1/2 bottom-[max(10.5rem,calc(env(safe-area-inset-bottom)+9.5rem))] md:bottom-4 z-20 flex items-center gap-1.5 pointer-events-auto">
+                {showAxe && (
                   <button
-                    key={idx}
                     type="button"
-                    onClick={() => engineRef.current?.useHotbarSlot(idx)}
-                    className={`flex flex-col items-center justify-center w-12 h-11 rounded-lg border text-[9px] font-semibold transition-transform active:scale-95 cursor-pointer shadow-lg ${
-                      isActive
-                        ? 'border-amber-300 text-amber-200'
-                        : 'border-white/20 text-stone-200 hover:border-amber-300/60'
-                    }`}
-                    style={{
-                      backgroundColor: isActive ? 'rgba(60, 42, 16, 0.92)' : 'rgba(12, 16, 22, 0.86)',
-                    }}
-                    title={`Hotbar ${idx + 1}: ${slot.label}`}
+                    onClick={() => engineRef.current?.selectWeapon('axe')}
+                    className="flex flex-col items-center justify-center min-w-[52px] h-11 px-2 rounded-lg border border-orange-300/60 text-orange-200 text-[9px] font-semibold transition-transform active:scale-95 cursor-pointer shadow-lg"
+                    style={{ backgroundColor: 'rgba(12, 16, 22, 0.9)' }}
                   >
-                    {icon}
-                    <span className="mt-0.5 truncate max-w-[44px] leading-none">{slot.label}</span>
+                    <Axe className="w-4 h-4 text-orange-300" />
+                    <span className="mt-0.5 leading-none">Axe</span>
                   </button>
-                );
-              })}
-            </div>
-          )}
+                )}
+                {showRod && (
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.openPierFishing()}
+                    className={`flex flex-col items-center justify-center min-w-[56px] h-11 px-2 rounded-lg border text-[9px] font-semibold transition-transform active:scale-95 cursor-pointer shadow-lg ${
+                      hud.hasFishingRod
+                        ? 'border-teal-300/70 text-teal-200'
+                        : 'border-rose-400/60 text-rose-200'
+                    }`}
+                    style={{ backgroundColor: 'rgba(12, 16, 22, 0.9)' }}
+                  >
+                    <Fish className={`w-4 h-4 ${hud.hasFishingRod ? 'text-teal-300' : 'text-rose-300'}`} />
+                    <span className="mt-0.5 leading-none tabular-nums">
+                      {hud.hasFishingRod ? `Rod ${hud.fishingRodDurability}/${FISHING_ROD_MAX_USES}` : 'No Rod'}
+                    </span>
+                  </button>
+                )}
+                {showWeapon && bestCombat && (
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.selectWeapon(bestCombat)}
+                    className="flex flex-col items-center justify-center min-w-[52px] h-11 px-2 rounded-lg border border-amber-300/70 text-amber-200 text-[9px] font-semibold transition-transform active:scale-95 cursor-pointer shadow-lg"
+                    style={{ backgroundColor: 'rgba(12, 16, 22, 0.9)' }}
+                  >
+                    <Swords className="w-4 h-4 text-amber-300" />
+                    <span className="mt-0.5 leading-none">{WEAPONS[bestCombat].shortName}</span>
+                  </button>
+                )}
+                {showFood && (
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.openCooking()}
+                    className="flex flex-col items-center justify-center min-w-[52px] h-11 px-2 rounded-lg border border-amber-300/70 text-amber-200 text-[9px] font-semibold transition-transform active:scale-95 cursor-pointer shadow-lg"
+                    style={{ backgroundColor: 'rgba(12, 16, 22, 0.9)' }}
+                  >
+                    <Utensils className="w-4 h-4 text-amber-200" />
+                    <span className="mt-0.5 leading-none">Food</span>
+                  </button>
+                )}
+              </div>
+            );
+          })()}
 
           {/* BOTTOM-LEFT: Touch-Friendly Virtual Joystick */}
           <div className="absolute bottom-[max(1rem,calc(env(safe-area-inset-bottom)+0.5rem))] left-[max(0.75rem,calc(env(safe-area-inset-left)+0.25rem))] sm:bottom-5 sm:left-5 z-20 flex flex-col items-start gap-2">
@@ -949,17 +985,6 @@ export default function App() {
                     </button>
                   )}
 
-                  {Object.values(hud.cookedFoods ?? {}).some((q) => q > 0) && (
-                    <button
-                      onClick={() => engineRef.current?.openCooking()}
-                      className="flex items-center gap-1 px-3 py-2.5 rounded-full border border-amber-400/40 text-amber-200 font-semibold text-xs cursor-pointer whitespace-nowrap"
-                      style={{ backgroundColor: 'rgba(14, 18, 24, 0.86)' }}
-                    >
-                      <Utensils className="w-3.5 h-3.5 shrink-0" />
-                      <span>Meal</span>
-                    </button>
-                  )}
-
                   {hud.mounted && !hud.drivingWagon && (
                     <button
                       onClick={() => engineRef.current?.toggleHorseGait()}
@@ -1139,6 +1164,7 @@ export default function App() {
           onEnterHouse={() => engineRef.current?.enterHouse()}
           onExitHouse={() => engineRef.current?.exitHouse()}
           onBuyArrows={() => engineRef.current?.buyArrows()}
+          onBuyFishingRod={() => engineRef.current?.buyFishingRod()}
         />
       )}
 
@@ -1156,6 +1182,8 @@ export default function App() {
       {/* HARBOR PIER FISHING MINI-GAME (Common Fish Only) */}
       {hud && hud.phase === 'playing' && hud.pierFishingOpen && (
         <PierFishingModal
+          rodUses={hud.fishingRodDurability}
+          maxRodUses={FISHING_ROD_MAX_USES}
           onCatch={() => engineRef.current?.completePierCatch() ?? null}
           onClose={() => engineRef.current?.closePierFishing()}
         />

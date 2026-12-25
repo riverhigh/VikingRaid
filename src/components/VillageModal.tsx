@@ -39,6 +39,8 @@ import {
   EXTRA_CHEST_COST,
   FISH_DEFS,
   FISH_SPECIES_LIST,
+  FISHING_ROD_COST_SILVER,
+  FISHING_ROD_MAX_USES,
   FishSpecies,
   formatAnimalAge,
   formatMoney,
@@ -165,6 +167,7 @@ interface VillageModalProps {
   onEnterHouse: () => void;
   onExitHouse: () => void;
   onBuyArrows: () => void;
+  onBuyFishingRod: () => void;
 }
 
 type HarborTab = 'shipyard' | 'crew' | 'realm';
@@ -480,6 +483,28 @@ export function VillageModal(props: VillageModalProps) {
                       }`}
                     >
                       {hud.arrows >= MAX_ARROWS ? 'Full' : `Buy · ${formatMoney(ARROW_BUNDLE_SILVER)}`}
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between py-3 gap-3">
+                    <div>
+                      <div className="font-medium text-sm">Harbor Fishing Rod ({FISHING_ROD_MAX_USES} uses)</div>
+                      <p className="text-xs text-stone-400 tabular-nums">
+                        For pier &amp; ocean fishing · Breaks after {FISHING_ROD_MAX_USES} catches ·{' '}
+                        {hud.hasFishingRod
+                          ? `Owned (${hud.fishingRodDurability}/${FISHING_ROD_MAX_USES} left)`
+                          : 'Not owned'}
+                      </p>
+                    </div>
+                    <button
+                      onClick={props.onBuyFishingRod}
+                      disabled={hud.hasFishingRod || totalPurseSilver < FISHING_ROD_COST_SILVER}
+                      className={`px-3.5 py-2 rounded text-xs font-semibold tabular-nums whitespace-nowrap cursor-pointer ${
+                        !hud.hasFishingRod && totalPurseSilver >= FISHING_ROD_COST_SILVER
+                          ? 'bg-amber-400 text-stone-950 hover:bg-amber-300'
+                          : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                      }`}
+                    >
+                      {hud.hasFishingRod ? 'Owned' : `Buy · ${formatMoney(FISHING_ROD_COST_SILVER)}`}
                     </button>
                   </div>
                 </div>

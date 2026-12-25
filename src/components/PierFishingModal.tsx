@@ -3,13 +3,15 @@ import { Anchor, Fish, X } from 'lucide-react';
 import { FISH_DEFS, type FishSpecies } from '../game/types';
 
 interface PierFishingModalProps {
+  rodUses: number;
+  maxRodUses: number;
   onCatch: () => FishSpecies | null;
   onClose: () => void;
 }
 
 type Phase = 'ready' | 'waiting' | 'bite' | 'reeling' | 'caught';
 
-export const PierFishingModal: React.FC<PierFishingModalProps> = ({ onCatch, onClose }) => {
+export const PierFishingModal: React.FC<PierFishingModalProps> = ({ rodUses, maxRodUses, onCatch, onClose }) => {
   const [phase, setPhase] = useState<Phase>('ready');
   const [markerPos, setMarkerPos] = useState(50);
   const [zoneCenter, setZoneCenter] = useState(50);
@@ -112,7 +114,7 @@ export const PierFishingModal: React.FC<PierFishingModalProps> = ({ onCatch, onC
     const down = (e: KeyboardEvent) => {
       if (e.code === 'Space') {
         e.preventDefault();
-        if (phase === 'ready') startCast();
+        if (phase === 'ready' && rodUses > 0) startCast();
         else if (phase === 'bite') startReel();
         else if (phase === 'reeling') setHoldingReel(true);
       }
@@ -126,9 +128,10 @@ export const PierFishingModal: React.FC<PierFishingModalProps> = ({ onCatch, onC
       window.removeEventListener('keydown', down);
       window.removeEventListener('keyup', up);
     };
-  }, [phase]);
+  }, [phase, rodUses]);
 
   const startCast = () => {
+    if (rodUses <= 0) return;
     setCaughtSpecies(null);
     setPhase('waiting');
   };
@@ -154,7 +157,16 @@ export const PierFishingModal: React.FC<PierFishingModalProps> = ({ onCatch, onC
           <div className="flex items-center gap-2">
             <Fish className="h-4 w-4 text-sky-400" />
             <div>
-              <h3 className="font-['Cinzel'] text-sm font-bold text-sky-200">Harbor Pier Fishing</h3>
+              <div className="flex items-center gap-2">
+                <h3 className="font-['Cinzel'] text-sm font-bold text-sky-200">Harbor Pier Fishing</h3>
+                <span
+                  className={`text-[10px] font-semibold tabular-nums ${
+                    rodUses <= 0 ? 'text-rose-400' : rodUses <= 4 ? 'text-amber-300' : 'text-teal-300'
+                  }`}
+                >
+                  Rod {rodUses}/{maxRodUses}
+                </span>
+              </div>
               <p className="text-[10px] text-stone-400">
                 Common fish: Perch, Trout &amp; Salmon · Rare fish live in deep ocean
               </p>
@@ -260,13 +272,20 @@ export const PierFishingModal: React.FC<PierFishingModalProps> = ({ onCatch, onC
                 ? `Caught a ${FISH_DEFS[caughtSpecies].name}!`
                 : 'Bag full — sell or store fish first.'}
             </p>
+            {rodUses <= 0 && (
+              <p className="text-xs font-semibold text-rose-300">
+                Your fishing rod snapped after {maxRodUses} uses! Buy a new one at Astrid&apos;s Market.
+              </p>
+            )}
             <div className="flex gap-2">
-              <button
-                onClick={startCast}
-                className="rounded-lg bg-sky-600 px-4 py-2 text-xs font-bold text-stone-950 hover:bg-sky-500"
-              >
-                Cast Again
-              </button>
+              {rodUses > 0 && (
+                <button
+                  onClick={startCast}
+                  className="rounded-lg bg-sky-600 px-4 py-2 text-xs font-bold text-stone-950 hover:bg-sky-500"
+                >
+                  Cast Again ({rodUses}/{maxRodUses})
+                </button>
+              )}
               <button
                 onClick={onClose}
                 className="rounded-lg border border-stone-700 bg-stone-800 px-4 py-2 text-xs font-semibold text-stone-200 hover:bg-stone-700"

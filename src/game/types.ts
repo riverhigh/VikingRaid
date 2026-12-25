@@ -1237,6 +1237,8 @@ export const MAX_MASTERY_LEVEL = 100;
 export const ARROW_BUNDLE_SIZE = 12;
 export const ARROW_BUNDLE_SILVER = 20;
 export const MAX_ARROWS = 60;
+export const FISHING_ROD_COST_SILVER = 48;
+export const FISHING_ROD_MAX_USES = 20;
 
 export const MASTERY_META: Record<WeaponMasteryKey, { label: string; short: string; desc: string; barColor: string }> = {
   sword: {
@@ -2724,6 +2726,8 @@ export interface SaveState {
   completedBoardTasks: string[];
   taskBoardDay: number;
   offHand: OffHandItemId;
+  hasFishingRod: boolean;
+  fishingRodDurability: number;
   wagonStorage: StashState;
   hotbarSlots: HotbarSlotConfig[];
   droppedItems: DroppedItemSave[];
@@ -2922,6 +2926,8 @@ export function createInitialSave(): SaveState {
     completedBoardTasks: [],
     taskBoardDay: 1,
     offHand: 'waterskin',
+    hasFishingRod: false,
+    fishingRodDurability: 0,
     wagonStorage: {
       crops: 0,
       meat: 0,
@@ -3519,6 +3525,8 @@ export interface HudSnapshot {
   inventorySlotsMax: number;
   overEncumbered: boolean;
   offHand: OffHandItemId;
+  hasFishingRod: boolean;
+  fishingRodDurability: number;
   wagonStorage: StashState;
   wagonStorageUsed: number;
   wagonStorageMax: number;
