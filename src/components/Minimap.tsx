@@ -123,48 +123,55 @@ export function Minimap({ data }: MinimapProps) {
       const { safeHouse, pen, market, forest } = data.landmarks;
 
       if (isIslandView) {
-        // Main fenced harbor road (0, 192) -> Earl's Town House (0, -56) -> Forest gate (0, -140)
+        // Grand wide Kingsroad (0, 192) -> Earl's Compound Gate (0, -24) -> Forest gate (0, -140)
         // plus West Homestead Lane, Harbor Market Plaza, and Craft Lane
-        ctx.strokeStyle = 'rgba(204, 174, 122, 0.62)';
-        ctx.lineWidth = 2.0;
+        ctx.strokeStyle = 'rgba(204, 174, 122, 0.72)';
+        ctx.lineWidth = 7.8;
         ctx.beginPath();
         ctx.moveTo(toX(0), toY(192));
-        ctx.lineTo(toX(0), toY(-140));
-        ctx.moveTo(toX(-88), toY(20));
-        ctx.lineTo(toX(0), toY(20));
-        ctx.moveTo(toX(-54), toY(152));
-        ctx.lineTo(toX(72), toY(152));
-        ctx.moveTo(toX(0), toY(78));
-        ctx.lineTo(toX(88), toY(78));
+        ctx.lineTo(toX(0), toY(-24));
         ctx.stroke();
 
-        // Dedicated homestead property fence shifted east toward main road (x: -100..-28, z: -18..52, East Gate z: 14..26)
+        ctx.strokeStyle = 'rgba(204, 174, 122, 0.62)';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(toX(0), toY(-24));
+        ctx.lineTo(toX(0), toY(-140));
+        ctx.moveTo(toX(-95), toY(20));
+        ctx.lineTo(toX(0), toY(20));
+        ctx.moveTo(toX(-61), toY(152));
+        ctx.lineTo(toX(79), toY(152));
+        ctx.moveTo(toX(0), toY(78));
+        ctx.lineTo(toX(95), toY(78));
+        ctx.stroke();
+
+        // Dedicated homestead property fence shifted west of Kingsroad (x: -107..-35, z: -18..52, East Gate z: 14..26)
         ctx.save();
         ctx.strokeStyle = 'rgba(232, 196, 132, 0.85)';
         ctx.lineWidth = 1.15;
         ctx.setLineDash([3, 2]);
         ctx.beginPath();
-        ctx.moveTo(toX(-28), toY(14));
-        ctx.lineTo(toX(-28), toY(-18));
-        ctx.lineTo(toX(-100), toY(-18));
-        ctx.lineTo(toX(-100), toY(52));
-        ctx.lineTo(toX(-28), toY(52));
-        ctx.lineTo(toX(-28), toY(26));
+        ctx.moveTo(toX(-35), toY(14));
+        ctx.lineTo(toX(-35), toY(-18));
+        ctx.lineTo(toX(-107), toY(-18));
+        ctx.lineTo(toX(-107), toY(52));
+        ctx.lineTo(toX(-35), toY(52));
+        ctx.lineTo(toX(-35), toY(26));
         ctx.stroke();
         ctx.restore();
 
-        // Joined Earl's Town House & enlarged Barracks compound (x: -56..28, z: -74..-24, sole South Gate x: -7.6..7.6)
+        // Joined Earl's Town House & enlarged Barracks compound (x: -63..35, z: -74..-24, Kingsroad Gate x: -14..14)
         ctx.save();
         ctx.strokeStyle = 'rgba(246, 200, 95, 0.88)';
         ctx.lineWidth = 1.15;
         ctx.setLineDash([3, 2]);
         ctx.beginPath();
-        ctx.moveTo(toX(-7.6), toY(-24));
-        ctx.lineTo(toX(-56), toY(-24));
-        ctx.lineTo(toX(-56), toY(-74));
-        ctx.lineTo(toX(28), toY(-74));
-        ctx.lineTo(toX(28), toY(-24));
-        ctx.lineTo(toX(7.6), toY(-24));
+        ctx.moveTo(toX(-14), toY(-24));
+        ctx.lineTo(toX(-63), toY(-24));
+        ctx.lineTo(toX(-63), toY(-74));
+        ctx.lineTo(toX(35), toY(-74));
+        ctx.lineTo(toX(35), toY(-24));
+        ctx.lineTo(toX(14), toY(-24));
         ctx.stroke();
         ctx.restore();
 

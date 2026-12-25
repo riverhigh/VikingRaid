@@ -453,25 +453,25 @@ export class FjordfallEngine {
   private seaRocks: SeaRock[] = [];
   private enemyShips: EnemyShip[] = [];
   private farmPlots: FarmPlotRuntime[] = [];
-  private wellPos = new THREE.Vector3(-78, 0, 4);
-  private harborWellPos = new THREE.Vector3(-14, 0, 136);
-  private homesteadCampfirePos = new THREE.Vector3(-70, 0, 18);
-  private villageCampfirePos = new THREE.Vector3(14, 0, 136);
+  private wellPos = new THREE.Vector3(-85, 0, 4);
+  private harborWellPos = new THREE.Vector3(-21, 0, 136);
+  private homesteadCampfirePos = new THREE.Vector3(-77, 0, 18);
+  private villageCampfirePos = new THREE.Vector3(21, 0, 136);
   private campfires: CampfireRig[] = [];
-  private marketPos = new THREE.Vector3(26, 0, 152);
-  private livestockMarketPos = new THREE.Vector3(-30, 0, 152);
-  private livestockDisplayPenPos = new THREE.Vector3(-42, 0, 152);
-  private butcherPos = new THREE.Vector3(58, 0, 154);
-  private stablePos = new THREE.Vector3(36, 0, 118);
-  private tavernPos = new THREE.Vector3(-36, 0, 98);
-  private coopPos = new THREE.Vector3(-66, 0, 38);
-  private penPos = new THREE.Vector3(-50, 0, 10);
-  private smithPos = new THREE.Vector3(66, 0, 78);
+  private marketPos = new THREE.Vector3(33, 0, 152);
+  private livestockMarketPos = new THREE.Vector3(-37, 0, 152);
+  private livestockDisplayPenPos = new THREE.Vector3(-49, 0, 152);
+  private butcherPos = new THREE.Vector3(65, 0, 154);
+  private stablePos = new THREE.Vector3(43, 0, 118);
+  private tavernPos = new THREE.Vector3(-43, 0, 98);
+  private coopPos = new THREE.Vector3(-73, 0, 38);
+  private penPos = new THREE.Vector3(-57, 0, 10);
+  private smithPos = new THREE.Vector3(73, 0, 78);
   private earlHallPos = new THREE.Vector3(0, 0, -54);
-  private barracksPos = new THREE.Vector3(-38, 0, -52);
-  private watchtowerPos = new THREE.Vector3(34, 0, 182);
-  private playerHorseStablePos = new THREE.Vector3(-50, 0, -8);
-  private taskBoardPos = new THREE.Vector3(-11.5, 0, 148);
+  private barracksPos = new THREE.Vector3(-45, 0, -52);
+  private watchtowerPos = new THREE.Vector3(41, 0, 182);
+  private playerHorseStablePos = new THREE.Vector3(-57, 0, -8);
+  private taskBoardPos = new THREE.Vector3(-18.5, 0, 148);
   private earlStableHorses: HorseRig[] = [];
   private npcTiedHorses: { rig: HorseRig; phase: number }[] = [];
   private mountedPatrols: {
@@ -495,7 +495,7 @@ export class FjordfallEngine {
   private coopRig!: ChickenCoopRig;
   private birdEntities: { id: string; species: BirdSpecies; mesh: THREE.Group; pos: THREE.Vector3; yaw: number; wanderTimer: number; wanderAngle: number; hitProxy?: THREE.Mesh }[] = [];
   private wagonRig!: WagonRig;
-  private wagonPos = new THREE.Vector3(-60, 0, 22);
+  private wagonPos = new THREE.Vector3(-67, 0, 22);
   private wagonYaw = 0;
   private wagonHitProxy: THREE.Mesh | null = null;
   private horseEntities: HorseEntity[] = [];
@@ -523,7 +523,7 @@ export class FjordfallEngine {
   private penRig!: AnimalPenRig;
   private troughsRig!: AnimalTroughsRig;
   private pondRig!: FishPondRig;
-  private pondPos = new THREE.Vector3(-38, 0, 36);
+  private pondPos = new THREE.Vector3(-45, 0, 36);
   private houseInterior!: HouseInteriorRig;
   private houseOriginY = 80;
   private houseInteractables: THREE.Object3D[] = [];
@@ -606,7 +606,7 @@ export class FjordfallEngine {
   private cameraMode: CameraMode = 'first';
   private insideHouse = false;
   private insideEarlHall = false;
-  private savedOutsidePos = new THREE.Vector3(-78, 4, 18);
+  private savedOutsidePos = new THREE.Vector3(-85, 4, 18);
   private savedOutsideYaw = 0;
   private placingFurniture: HouseFurnitureType | null = null;
   private fishingState: FishingState = 'idle';
@@ -1212,9 +1212,9 @@ export class FjordfallEngine {
     if (this.houseInterior) this.houseInterior.group.visible = false;
     if (this.earlHallInterior) this.earlHallInterior.group.visible = false;
     this.streamIslandTown('skagen');
-    this.playerPos.set(-62, islandHeightAt(skagen.def, -62, 14), 14);
+    this.playerPos.set(-69, islandHeightAt(skagen.def, -69, 14), 14);
     this.playerYaw = Math.PI * 0.5;
-    this.savedOutsidePos.set(-78, islandHeightAt(skagen.def, -78, 18), 18);
+    this.savedOutsidePos.set(-85, islandHeightAt(skagen.def, -85, 18), 18);
     this.savedOutsideYaw = Math.PI * 0.5;
     this.playerRig.group.visible = this.cameraMode !== 'first';
     this.playerRig.group.position.copy(this.playerPos);
@@ -1311,15 +1311,15 @@ export class FjordfallEngine {
 
         // Wide enlarged Viking coastal trading town dirt road network (Harbor Markets -> Craft Zone -> Earl's Compound -> Forest!)
         if (def.isHome && h >= 1.15) {
-          const onMainHarborRoad = Math.abs(lx) < 6.4 && lz > -56 && lz < def.radius * 0.94;
-          const onForestTrail = Math.abs(lx) < 5.2 && lz > -182 && lz < -56;
-          const onWestHomesteadRoad = Math.abs(lz - 20) < 4.2 && lx > -88 && lx < 4;
-          const onHarborMarketPlaza = Math.abs(lz - 152) < 10 && lx > -54 && lx < 72;
-          const onHarborSquare = Math.abs(lz - 136) < 6 && lx > -24 && lx < 24;
-          const onEastCraftRoad = Math.abs(lz - 78) < 4.0 && lx > -4 && lx < 88;
-          const onHarborCross = Math.abs(lz - 118) < 3.8 && lx > -48 && lx < 52;
-          const onBarracksCourt = lx > -62 && lx < -30 && lz > -38 && lz < -8;
-          const onEarlCourt = Math.abs(lx) < 26 && lz > -76 && lz < -22;
+          const onMainHarborRoad = Math.abs(lx) < 12.6 && lz > -56 && lz < def.radius * 0.94;
+          const onForestTrail = Math.abs(lx) < 7.2 && lz > -182 && lz < -56;
+          const onWestHomesteadRoad = Math.abs(lz - 20) < 4.2 && lx > -95 && lx < 12;
+          const onHarborMarketPlaza = Math.abs(lz - 152) < 10 && lx > -61 && lx < 79;
+          const onHarborSquare = Math.abs(lz - 136) < 6 && lx > -31 && lx < 31;
+          const onEastCraftRoad = Math.abs(lz - 78) < 4.0 && lx > 6 && lx < 95;
+          const onHarborCross = Math.abs(lz - 118) < 3.8 && lx > -55 && lx < 59;
+          const onBarracksCourt = lx > -69 && lx < -32 && lz > -38 && lz < -8;
+          const onEarlCourt = Math.abs(lx) < 33 && lz > -76 && lz < -22;
           if (onMainHarborRoad || onForestTrail || onWestHomesteadRoad || onHarborMarketPlaza || onHarborSquare || onEastCraftRoad || onHarborCross || onBarracksCourt || onEarlCourt) {
             tmp.copy(dirtColor);
           }
@@ -1411,7 +1411,7 @@ export class FjordfallEngine {
       // Outer islands stream their buildings/barracks/watchtower dynamically via streamIslandTown()!
       if (def.isHome) {
         const safeHouseBuilding = buildLonghouse(this.textures, 'player');
-        safeHouseBuilding.position.set(-88, islandHeightAt(def, -88, 18) - 0.15, 18);
+        safeHouseBuilding.position.set(-95, islandHeightAt(def, -95, 18) - 0.15, 18);
         safeHouseBuilding.rotation.y = Math.PI * 0.5;
         this.skagenTownGroup.add(safeHouseBuilding);
 
@@ -1634,9 +1634,9 @@ export class FjordfallEngine {
       this.solidRects.push({ minX: cx - w * 0.5, maxX: cx + w * 0.5, minZ: cz - d * 0.5, maxZ: cz + d * 0.5 });
     };
 
-    // 1. PLAYER'S ENCLOSED HOMESTEAD — Shifted closer to main fenced road (x: -100..-28, z: -18..52)
+    // 1. PLAYER'S ENCLOSED HOMESTEAD — West of widened Kingsroad (x: -107..-35, z: -18..52)
     const plotCoords: [number, number][] = [
-      [-72, 0], [-68, 0], [-72, 4], [-68, 4], [-72, 8], [-68, 8],
+      [-79, 0], [-75, 0], [-79, 4], [-75, 4], [-79, 8], [-75, 8],
     ];
     this.farmPlots = [];
     plotCoords.forEach(([px, pz], idx) => {
@@ -1649,8 +1649,8 @@ export class FjordfallEngine {
       this.farmPlots.push({ index: idx, rig, pos: new THREE.Vector3(px, py, pz) });
     });
 
-    // Homestead Water Well (-78, 4) — drink directly to restore Thirst & fill bucket!
-    const wx = -78;
+    // Homestead Water Well (-85, 4) — drink directly to restore Thirst & fill bucket!
+    const wx = -85;
     const wz = 4;
     const wy = islandHeightAt(skagen, wx, wz);
     const well = buildWell(this.textures);
@@ -1658,14 +1658,14 @@ export class FjordfallEngine {
     this.skagenTownGroup.add(well);
     this.wellPos.set(wx, wy, wz);
 
-    // Harbor Square Water Well (-14, 136) — second drinking/refill well near markets
+    // Harbor Square Water Well (-21, 136) — second drinking/refill well near markets
     const hwy = islandHeightAt(skagen, this.harborWellPos.x, this.harborWellPos.z);
     const harborWell = buildWell(this.textures);
     harborWell.position.set(this.harborWellPos.x, hwy - 0.08, this.harborWellPos.z);
     this.skagenTownGroup.add(harborWell);
     this.harborWellPos.y = hwy;
 
-    // Homestead Cooking Campfire (-70, 18) & Harbor Cooking Campfire (14, 136)
+    // Homestead Cooking Campfire (-77, 18) & Harbor Cooking Campfire (21, 136)
     const cf1Y = islandHeightAt(skagen, this.homesteadCampfirePos.x, this.homesteadCampfirePos.z);
     const cf1 = buildCampfire(this.textures);
     cf1.group.position.set(this.homesteadCampfirePos.x, cf1Y - 0.05, this.homesteadCampfirePos.z);
@@ -1680,14 +1680,14 @@ export class FjordfallEngine {
     this.villageCampfirePos.y = cf2Y;
     this.campfires.push(cf2);
 
-    // Safe House door interact point (-81, 18) — NO outdoor chest! (Chests live inside the cabin!)
-    const sx = -81;
+    // Safe House door interact point (-88, 18) — NO outdoor chest! (Chests live inside the cabin!)
+    const sx = -88;
     const sz = 18;
     const sy = islandHeightAt(skagen, sx, sz);
     this.safeHousePos.set(sx, sy, sz);
 
-    // Animal Pen (-50, 10) + Troughs (-50, 15.2)
-    const penX = -50;
+    // Animal Pen (-57, 10) + Troughs (-57, 15.2)
+    const penX = -57;
     const penZ = 10;
     const penY = islandHeightAt(skagen, penX, penZ);
     this.penRig = buildAnimalPen(this.textures);
@@ -1737,7 +1737,7 @@ export class FjordfallEngine {
     stall.rotation.y = -Math.PI * 0.5;
     this.skagenTownGroup.add(stall);
     const stall2 = buildMarketStall(this.textures);
-    stall2.position.set(36, islandHeightAt(skagen, 36, 154) - 0.08, 154);
+    stall2.position.set(43, islandHeightAt(skagen, 43, 154) - 0.08, 154);
     stall2.rotation.y = -0.35;
     this.skagenTownGroup.add(stall2);
     this.marketPos.y = my;
@@ -1801,14 +1801,14 @@ export class FjordfallEngine {
     this.nightWindowMats.push(...earlHallBuild.windowMats);
     this.nightLights.push(...earlHallBuild.lanternLights);
 
-    // 6 UNIFIED TOWN GUARD SOLDIERS stationed outside Earl's Compound Gate & Town House Doors
+    // 6 UNIFIED TOWN GUARD SOLDIERS stationed outside widened Earl's Compound Gate & Town House Doors
     const outerGuardPositions: [number, number, number][] = [
-      [-9.0, -22.2, 0],
-      [9.0, -22.2, 0],
-      [-5.5, -31.5, 0],
-      [5.5, -31.5, 0],
-      [-6.5, -45.5, 0],
-      [6.5, -45.5, 0],
+      [-15.6, -22.2, 0],
+      [15.6, -22.2, 0],
+      [-7.5, -31.5, 0],
+      [7.5, -31.5, 0],
+      [-7.5, -45.5, 0],
+      [7.5, -45.5, 0],
     ];
     for (const [gx, gz, gyaw] of outerGuardPositions) {
       const gy = islandHeightAt(skagen, gx, gz);
@@ -1818,7 +1818,7 @@ export class FjordfallEngine {
       this.skagenTownGroup.add(guard.group);
     }
 
-    // 3B. ENLARGED SKAGEN BARRACKS & DRILLING GARRISON INSIDE JOINED EARL COMPOUND (-38, -52)
+    // 3B. ENLARGED SKAGEN BARRACKS & DRILLING GARRISON INSIDE JOINED EARL COMPOUND (-45, -52)
     const brY = islandHeightAt(skagen, this.barracksPos.x, this.barracksPos.z);
     this.skagenBarracks = buildBarracks(this.textures, 'kingdom', { enlarged: true, unifiedGuardUniform: true });
     this.skagenBarracks.group.position.set(this.barracksPos.x, brY - 0.1, this.barracksPos.z);
@@ -1827,13 +1827,13 @@ export class FjordfallEngine {
 
     // Courtyard stone walkway linking Earl's Town House steps directly to the enlarged Barracks parade ground
     const walkMat = new THREE.MeshStandardMaterial({ color: 0x706c64, roughness: 0.94, metalness: 0.02, map: this.textures.stone });
-    const courtyardWalk = new THREE.Mesh(new THREE.BoxGeometry(26, 0.16, 4.2), walkMat);
-    courtyardWalk.position.set(-16, ehY - 0.02, -45.5);
+    const courtyardWalk = new THREE.Mesh(new THREE.BoxGeometry(32, 0.16, 4.2), walkMat);
+    courtyardWalk.position.set(-19, ehY - 0.02, -45.5);
     courtyardWalk.receiveShadow = true;
     this.skagenTownGroup.add(courtyardWalk);
 
-    // 3C. EARL'S 6-HORSE ROYAL STABLE inside east side of joined compound (21.5, -52)
-    const esX = 21.5;
+    // 3C. EARL'S 6-HORSE ROYAL STABLE inside east side of joined compound (28.5, -52)
+    const esX = 28.5;
     const esZ = -52;
     const esY = islandHeightAt(skagen, esX, esZ);
     const earlStable = buildEarlStable(this.textures);
@@ -1842,7 +1842,7 @@ export class FjordfallEngine {
     this.earlStableHorses = earlStable.horses;
     addSolidRect(esX + 2.6, esZ, 1.4, 21.8); // back wall solid collider
 
-    // 3D. HARBOR TASK BOARD right by the market square (-11.5, 148)
+    // 3D. HARBOR TASK BOARD right by the market square (-18.5, 148)
     const tbY = islandHeightAt(skagen, this.taskBoardPos.x, this.taskBoardPos.z);
     const taskBoard = buildTaskBoard(this.textures);
     taskBoard.position.set(this.taskBoardPos.x, tbY - 0.04, this.taskBoardPos.z);
@@ -1854,12 +1854,12 @@ export class FjordfallEngine {
     // 3E. NPC & MERCHANT TIED HORSES near homes and stalls
     this.npcTiedHorses = [];
     const tiedHorseSpots: { x: number; z: number; yaw: number; coat: number }[] = [
-      { x: 18.5, z: 147, yaw: -1.4, coat: 0x7c5533 }, // Astrid / Market
-      { x: 56.5, z: 75, yaw: -1.2, coat: 0x3b2c22 },  // Torvald / Blacksmith
-      { x: 40.5, z: 122, yaw: -1.8, coat: 0x8d6c45 }, // Gunnar / Stable
-      { x: 75, z: 126, yaw: -1.5, coat: 0x5c4632 },   // Halvor / Village
-      { x: -53, z: 134, yaw: 1.5, coat: 0x6e7378 },   // Soren / Carpenter
-      { x: -24, z: 103, yaw: 1.4, coat: 0x4d3320 },   // Maren / Tavern
+      { x: 25.5, z: 147, yaw: -1.4, coat: 0x7c5533 }, // Astrid / Market
+      { x: 63.5, z: 75, yaw: -1.2, coat: 0x3b2c22 },  // Torvald / Blacksmith
+      { x: 47.5, z: 122, yaw: -1.8, coat: 0x8d6c45 }, // Gunnar / Stable
+      { x: 82, z: 126, yaw: -1.5, coat: 0x5c4632 },   // Halvor / Village
+      { x: -60, z: 134, yaw: 1.5, coat: 0x6e7378 },   // Soren / Carpenter
+      { x: -31, z: 103, yaw: 1.4, coat: 0x4d3320 },   // Maren / Tavern
     ];
     tiedHorseSpots.forEach((spot, i) => {
       const hy = islandHeightAt(skagen, spot.x, spot.z);
@@ -1876,26 +1876,26 @@ export class FjordfallEngine {
       this.skagenTownGroup.add(post);
     });
 
-    // 3F. MOUNTED EARL GUARD PATROLS (matching unified Skagen Guard uniform on horseback!)
+    // 3F. MOUNTED EARL GUARD PATROLS riding along the wide Kingsroad!
     this.mountedPatrols = [];
     const patrolDefs: { waypoints: [number, number][]; coat: number; speed: number }[] = [
       {
         waypoints: [
-          [-3.4, -18], [-3.4, 60], [-3.4, 146], [3.4, 146], [3.4, 60], [3.4, -18],
+          [-6.8, -18], [-6.8, 60], [-6.8, 146], [6.8, 146], [6.8, 60], [6.8, -18],
         ],
         coat: 0x3b2c22,
         speed: 4.9,
       },
       {
         waypoints: [
-          [3.6, 132], [3.6, 40], [3.6, -20], [-3.6, -20], [-3.6, 40], [-3.6, 132],
+          [7.0, 132], [7.0, 40], [7.0, -20], [-7.0, -20], [-7.0, 40], [-7.0, 132],
         ],
         coat: 0x6b4426,
         speed: 4.5,
       },
       {
         waypoints: [
-          [-16, -34], [14, -34], [14, -64], [-16, -64],
+          [-21, -34], [20, -34], [20, -64], [-21, -64],
         ],
         coat: 0x7c8085,
         speed: 3.6,
@@ -1931,14 +1931,14 @@ export class FjordfallEngine {
     this.nightWindowMats.push(...towerBuild.windowMats);
     this.nightLights.push(...towerBuild.lanternLights);
 
-    // 5. SPACED-OUT VILLAGER HOUSES (pushed well into separate yards!)
+    // 5. SPACED-OUT VILLAGER HOUSES (shifted outward from the widened Kingsroad!)
     const housePlacements: [number, number, number, number][] = [
-      [82, 128, -1.6, 0x5c4a38],   // Halvor & Freya
-      [98, 72, -1.5, 0x4c5d45],    // Astrid & Eira
-      [98, 16, -1.2, 0x47423e],    // Torvald
-      [96, 158, -1.8, 0x6e372c],   // Bjorn
-      [-58, 136, 1.5, 0x415666],   // Soren
-      [48, 176, -2.0, 0x3b586e],   // Sigrid
+      [89, 128, -1.6, 0x5c4a38],   // Halvor & Freya
+      [105, 72, -1.5, 0x4c5d45],   // Astrid & Eira
+      [105, 16, -1.2, 0x47423e],   // Torvald
+      [103, 158, -1.8, 0x6e372c],  // Bjorn
+      [-65, 136, 1.5, 0x415666],   // Soren
+      [55, 176, -2.0, 0x3b586e],   // Sigrid
     ];
     for (const [hx, hz, ry, roofCol] of housePlacements) {
       const hy = islandHeightAt(skagen, hx, hz);
@@ -1971,27 +1971,26 @@ export class FjordfallEngine {
       this.solidRects.push({ minX, maxX, minZ, maxZ });
     };
 
-    // Dedicated ENCLOSED Player Homestead Fence (x: [-100, -28], z: [-18, 52], East Gate z = 14..26)
-    addFence(-100, -18, -28, -18);
-    addFence(-100, 52, -28, 52);
-    addFence(-100, -18, -100, 52);
-    addFence(-28, -18, -28, 14);
-    addFence(-28, 26, -28, 52);
+    // Dedicated ENCLOSED Player Homestead Fence (x: [-107, -35], z: [-18, 52], East Gate z = 14..26)
+    addFence(-107, -18, -35, -18);
+    addFence(-107, 52, -35, 52);
+    addFence(-107, -18, -107, 52);
+    addFence(-35, -18, -35, 14);
+    addFence(-35, 26, -35, 52);
 
-    // Main Harbor Market Road double fences leading north to Earl's Compound Gate (z = -24)
-    addFence(-7.6, 192, -7.6, 162);
-    addFence(-7.6, 142, -7.6, 124);
-    addFence(-7.6, 112, -7.6, 104);
-    addFence(-7.6, 92, -7.6, 26);
-    addFence(-7.6, 14, -7.6, -24);
-    addFence(7.6, 192, 7.6, 162);
-    addFence(7.6, 142, 7.6, 124);
-    addFence(7.6, 112, 7.6, 84);
-    addFence(7.6, 72, 7.6, -24);
+    // Wide KINGSROAD double fences leading north to Earl's Compound Gate (x = ±14.0, width = 28!)
+    addFence(-14.0, 192, -14.0, 162);
+    addFence(-14.0, 142, -14.0, 124);
+    addFence(-14.0, 112, -14.0, 104);
+    addFence(-14.0, 92, -14.0, 26);
+    addFence(-14.0, 14, -14.0, -24);
+    addFence(14.0, 192, 14.0, 162);
+    addFence(14.0, 142, 14.0, 124);
+    addFence(14.0, 112, 14.0, 84);
+    addFence(14.0, 72, 14.0, -24);
 
     // JOINED FORTIFIED ENCLOSURE: Earl's Town House + Enlarged Barracks in ONE sealed compound
-    // Outer bounds: x = [-56, 28], z = [-74, -24]. ONLY ONE GATE: South Gate at x = -7.6..7.6, z = -24!
-    // Use taller timber palisade walls so the merged compound seals tightly on all sides with zero gaps.
+    // Outer bounds: x = [-63, 35], z = [-74, -24]. ONLY ONE GATE: Grand Kingsroad Gate at x = -14.0..14.0, z = -24!
     const addCompoundWall = (x1: number, z1: number, x2: number, z2: number) => {
       const dx = x2 - x1;
       const dz = z2 - z1;
@@ -2009,47 +2008,47 @@ export class FjordfallEngine {
       const maxZ = Math.max(z1, z2) + 0.72;
       this.solidRects.push({ minX, maxX, minZ, maxZ });
     };
-    addCompoundWall(-56, -74, 28, -74);    // Continuous North wall behind Barracks & Earl's House
-    addCompoundWall(-56, -74, -56, -24);   // Continuous West wall sealing Barracks flank
-    addCompoundWall(28, -74, 28, -24);     // Continuous East wall sealing Earl's courtyard
-    addCompoundWall(-56, -24, -7.6, -24);  // Sealed South-West wall (NO public entrance to Barracks!)
-    addCompoundWall(7.6, -24, 28, -24);    // Sealed South-East wall
+    addCompoundWall(-63, -74, 35, -74);    // Continuous North wall behind Barracks & Earl's House
+    addCompoundWall(-63, -74, -63, -24);   // Continuous West wall sealing Barracks flank
+    addCompoundWall(35, -74, 35, -24);     // Continuous East wall sealing Earl's courtyard & Royal Stable
+    addCompoundWall(-63, -24, -14.0, -24); // Sealed South-West wall (NO public entrance to Barracks!)
+    addCompoundWall(14.0, -24, 35, -24);   // Sealed South-East wall
 
-    // Gatehouse flanking posts & crossbeam marking the sole entrance into Earl's Compound
+    // Gatehouse flanking posts & wide crossbeam spanning the Kingsroad entrance
     const gatePostMat = new THREE.MeshStandardMaterial({ color: 0x3a2617, roughness: 0.9, metalness: 0.02 });
     const gateBannerMat = new THREE.MeshStandardMaterial({ color: 0x21547c, roughness: 0.82, metalness: 0.04, side: THREE.DoubleSide });
     const gyGate = islandHeightAt(skagen, 0, -24);
-    for (const gx of [-7.6, 7.6]) {
-      const gp = new THREE.Mesh(new THREE.BoxGeometry(0.9, 5.2, 0.9), gatePostMat);
-      gp.position.set(gx, gyGate + 2.5, -24);
+    for (const gx of [-14.0, 14.0]) {
+      const gp = new THREE.Mesh(new THREE.BoxGeometry(0.95, 5.6, 0.95), gatePostMat);
+      gp.position.set(gx, gyGate + 2.7, -24);
       gp.castShadow = true;
-      const gb = new THREE.Mesh(new THREE.BoxGeometry(1.1, 2.2, 0.08), gateBannerMat);
-      gb.position.set(gx, gyGate + 3.4, -23.4);
+      const gb = new THREE.Mesh(new THREE.BoxGeometry(1.2, 2.4, 0.08), gateBannerMat);
+      gb.position.set(gx, gyGate + 3.6, -23.4);
       this.skagenTownGroup.add(gp, gb);
     }
-    const gateBeam = new THREE.Mesh(new THREE.BoxGeometry(16.4, 0.55, 0.7), gatePostMat);
-    gateBeam.position.set(0, gyGate + 4.9, -24);
+    const gateBeam = new THREE.Mesh(new THREE.BoxGeometry(29.2, 0.6, 0.75), gatePostMat);
+    gateBeam.position.set(0, gyGate + 5.3, -24);
     gateBeam.castShadow = true;
     this.skagenTownGroup.add(gateBeam);
 
     // Tavern yard fence (West Mid-Town)
-    addFence(-50, 86, -20, 86);
-    addFence(-50, 86, -50, 110);
-    addFence(-50, 110, -20, 110);
+    addFence(-57, 86, -27, 86);
+    addFence(-57, 86, -57, 110);
+    addFence(-57, 110, -27, 110);
 
     // Blacksmith yard fence (East Mid-Town)
-    addFence(54, 66, 80, 66);
-    addFence(80, 66, 80, 90);
-    addFence(54, 90, 80, 90);
+    addFence(61, 66, 87, 66);
+    addFence(87, 66, 87, 90);
+    addFence(61, 90, 87, 90);
 
     // Gunnar's Stable yard fence
-    addFence(24, 108, 48, 108);
-    addFence(48, 108, 48, 128);
-    addFence(24, 128, 48, 128);
+    addFence(31, 108, 55, 108);
+    addFence(55, 108, 55, 128);
+    addFence(31, 128, 55, 128);
 
-    // Outer harbor shoreline fence linking road edge cleanly
-    addFence(-7.6, 192, -52, 186);
-    addFence(7.6, 192, 52, 186);
+    // Outer harbor shoreline fence linking wide Kingsroad edge cleanly
+    addFence(-14.0, 192, -59, 186);
+    addFence(14.0, 192, 59, 186);
 
     // 7. OUTER TIMBER PALISADE WALLS pushed north to z = -112 (well back from Earl/Barracks compound!)
     const palSegments: [number, number, number][] = [
@@ -2063,7 +2062,7 @@ export class FjordfallEngine {
     }
 
     // 8. SOLID BUILDING WALL COLLIDERS (Safe House & Earl's Hall leave doorway porch cleanly open!)
-    addSolidRect(-89.4, 18, 9.2, 11.4);   // Safe House main body (east door proxy at -81, 18 stays open!)
+    addSolidRect(-96.4, 18, 9.2, 11.4);   // Safe House main body (east door proxy at -88, 18 stays open!)
     addSolidRect(this.playerHorseStablePos.x, this.playerHorseStablePos.z, 10.6, 6.4);
     addSolidRect(this.coopPos.x, this.coopPos.z, 6.4, 4.8);
     addSolidRect(this.tavernPos.x, this.tavernPos.z, 11.6, 8.6);
@@ -2075,7 +2074,7 @@ export class FjordfallEngine {
     addSolidRect(this.barracksPos.x - 11.2, this.barracksPos.z + 4.0, 1.3, 8.0); // Barracks west training dummies
     addSolidRect(this.watchtowerPos.x, this.watchtowerPos.z, 4.8, 4.8);
     addSolidRect(this.marketPos.x, this.marketPos.z, 3.6, 2.6);
-    addSolidRect(36, 154, 3.6, 2.6);
+    addSolidRect(43, 154, 3.6, 2.6);
     addSolidRect(this.livestockMarketPos.x, this.livestockMarketPos.z, 3.4, 2.6);
     addSolidRect(this.livestockDisplayPenPos.x, this.livestockDisplayPenPos.z, 10.4, 9.2);
     addSolidRect(this.butcherPos.x, this.butcherPos.z, 4.8, 3.6);
@@ -2096,7 +2095,7 @@ export class FjordfallEngine {
 
     this.woodNodes = [];
     const woodCoords: [number, number][] = [
-      [-40, -4], [18, -122],
+      [-47, -4], [18, -122],
     ];
     woodCoords.forEach(([wx2, wz2], idx) => {
       const wy2 = islandHeightAt(skagen, wx2, wz2);
@@ -2114,7 +2113,7 @@ export class FjordfallEngine {
       { x: this.homesteadCampfirePos.x, z: this.homesteadCampfirePos.z, r: 1.15, kind: 'rock' },
       { x: this.villageCampfirePos.x, z: this.villageCampfirePos.z, r: 1.15, kind: 'rock' },
       { x: this.pondPos.x, z: this.pondPos.z, r: 6.6, kind: 'pond' },
-      { x: -88, z: 18, r: 5.5, kind: 'building' }, // Safe House backup circle for dogs/wagons
+      { x: -95, z: 18, r: 5.5, kind: 'building' }, // Safe House backup circle for dogs/wagons
       { x: this.playerHorseStablePos.x, z: this.playerHorseStablePos.z, r: 5.8, kind: 'building' },
       { x: this.coopPos.x, z: this.coopPos.z, r: 4.5, kind: 'building' },
       { x: this.tavernPos.x, z: this.tavernPos.z, r: 7.2, kind: 'building' },
@@ -2124,7 +2123,7 @@ export class FjordfallEngine {
       { x: this.barracksPos.x, z: this.barracksPos.z - 6.5, r: 6.2, kind: 'building' },
       { x: this.watchtowerPos.x, z: this.watchtowerPos.z, r: 3.4, kind: 'building' },
       { x: this.marketPos.x, z: this.marketPos.z, r: 2.6, kind: 'building' },
-      { x: 36, z: 154, r: 2.6, kind: 'building' },
+      { x: 43, z: 154, r: 2.6, kind: 'building' },
       { x: this.livestockMarketPos.x, z: this.livestockMarketPos.z, r: 2.5, kind: 'building' },
       { x: this.livestockDisplayPenPos.x, z: this.livestockDisplayPenPos.z, r: 6.2, kind: 'building' },
       { x: this.butcherPos.x, z: this.butcherPos.z, r: 3.2, kind: 'building' },
@@ -2137,11 +2136,11 @@ export class FjordfallEngine {
       this.homesteadObstacles.push({ x: rc.x, z: rc.z, r: rc.r, kind: 'rock' });
     }
 
-    // VILLAGE ROAD TORCHES & HARBOR DOCK LANTERNS
+    // KINGSROAD TORCHES & HARBOR DOCK LANTERNS (lining x = ±12.8!)
     const torchCoords: [number, number][] = [
-      [-6.5, 188], [6.5, 188], [-6.5, 158], [6.5, 158], [-6.5, 128], [6.5, 128],
-      [-6.5, 92], [6.5, 92], [-6.5, 52], [6.5, 52], [-6.5, 10], [6.5, 10],
-      [-6.5, -20], [6.5, -20], [-78, 20], [20, 146], [56, 78], [-46, -12],
+      [-12.8, 188], [12.8, 188], [-12.8, 158], [12.8, 158], [-12.8, 128], [12.8, 128],
+      [-12.8, 92], [12.8, 92], [-12.8, 52], [12.8, 52], [-12.8, 10], [12.8, 10],
+      [-12.8, -20], [12.8, -20], [-85, 20], [27, 146], [63, 78], [-53, -12],
     ];
     this.streetTorches = [];
     for (const [tx, tz] of torchCoords) {
@@ -10176,7 +10175,7 @@ export class FjordfallEngine {
           harborWell: { x: this.harborWellPos.x, z: this.harborWellPos.z },
           earlCompound: { x: -14, z: -49 },
           forest: { x: this.forestCenter.x, z: this.forestCenter.z },
-          merchant: this.merchantHere ? { x: -16, z: 168 } : null,
+          merchant: this.merchantHere ? { x: -23, z: 168 } : null,
           taskBoard: { x: this.taskBoardPos.x, z: this.taskBoardPos.z },
         },
         enemyShips: this.enemyShips.filter((e) => !e.dead).map((e) => ({ x: e.pos.x, z: e.pos.z })),
