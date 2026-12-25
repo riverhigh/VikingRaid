@@ -7639,21 +7639,23 @@ export class FjordfallEngine {
 
     // Gentle idle animation on Barkeep inside Tavern
     if (this.barkeepRig && this.insideTavern) {
-      this.barkeepRig.group.position.y =
-        this.tavernInterior.barkeepAnchor.y + Math.sin(this.elapsed * 2.4) * 0.03;
+      this.barkeepRig.setWalkAnim(false, this.elapsed);
     }
 
     // Move visible farmhands and livestock tenders around the homestead
-    for (const ent of this.employeeNpcs) {
+    for (let i = 0; i < this.employeeNpcs.length; i++) {
+      const ent = this.employeeNpcs[i];
       ent.timer -= dt;
       const dx = ent.target.x - ent.pos.x;
       const dz = ent.target.z - ent.pos.z;
       const d = Math.hypot(dx, dz);
+      let moving = false;
       if (d > 0.65) {
         const step = Math.min(d, 2.3 * dt);
         ent.pos.x += (dx / d) * step;
         ent.pos.z += (dz / d) * step;
-        ent.rig.group.rotation.y = Math.atan2(dx, dz);
+        ent.rig.group.rotation.y += angleDiff(ent.rig.group.rotation.y, Math.atan2(dx, dz)) * Math.min(1, dt * 8);
+        moving = true;
       } else if (ent.timer <= 0) {
         ent.timer = 4.5 + Math.random() * 4.5;
         if (ent.role === 'farmhand' && this.farmPlots.length > 0) {
@@ -7671,6 +7673,7 @@ export class FjordfallEngine {
       }
       ent.pos.y = islandHeightAt(skagen, ent.pos.x, ent.pos.z);
       ent.rig.group.position.copy(ent.pos);
+      ent.rig.setWalkAnim(moving, this.elapsed + i * 1.37, 0.95);
     }
 
     // Periodic automatic chores by active employees
@@ -10419,6 +10422,7 @@ export class FjordfallEngine {
       const dx = v.target.x - v.pos.x;
       const dz = v.target.z - v.pos.z;
       const dist = Math.hypot(dx, dz);
+      let moving = false;
       if (dist > 1.4) {
         const px0 = v.pos.x;
         const pz0 = v.pos.z;
@@ -10431,7 +10435,8 @@ export class FjordfallEngine {
           v.pos.z += (dx / dist) * 2.2 * dt;
           this.resolveSolidCollision(v.pos, 0.54);
         }
-        v.rig.group.rotation.y = Math.atan2(dx, dz);
+        v.rig.group.rotation.y += angleDiff(v.rig.group.rotation.y, Math.atan2(dx, dz)) * Math.min(1, dt * 8);
+        moving = Math.hypot(v.pos.x - px0, v.pos.z - pz0) > 0.1 * dt;
       } else {
         v.timer -= dt;
         if (v.timer <= 0) {
@@ -10457,6 +10462,7 @@ export class FjordfallEngine {
       }
       v.pos.y = islandHeightAt(skagen, v.pos.x, v.pos.z);
       v.rig.group.position.copy(v.pos);
+      v.rig.setWalkAnim(moving, this.elapsed + i * 1.9, 1.32);
     }
 
     // Regular evening villager dining when player owns the Tavern! (Barkeep speeds up service)
@@ -11001,10 +11007,12 @@ export class FjordfallEngine {
       }
     }
 
-    for (const npc of this.npcRigs) {
+    for (let i = 0; i < this.npcRigs.length; i++) {
+      const npc = this.npcRigs[i];
       const visible = !npc.isTraveling || this.merchantHere;
       npc.rig.group.visible = visible;
       if (!visible) continue;
+      let moving = false;
       // Subtle evening movement toward tavern or cottage porch (shop keepers & captain stay accessible)
       if (skagen && !npc.isTraveling && npc.id !== 'astrid' && npc.id !== 'torvald' && npc.id !== 'bjorn' && npc.id !== 'gunnar' && npc.id !== 'earl_hakon' && npc.id !== 'captain_olaf') {
         const dest = isEvening
@@ -11016,12 +11024,15 @@ export class FjordfallEngine {
         const dz = dest.z - npc.pos.z;
         const dist = Math.hypot(dx, dz);
         if (dist > 0.35) {
+          const px0 = npc.pos.x;
+          const pz0 = npc.pos.z;
           npc.pos.x += (dx / dist) * 2.2 * dt;
           npc.pos.z += (dz / dist) * 2.2 * dt;
           this.resolveSolidCollision(npc.pos, 0.54);
           npc.pos.y = islandHeightAt(skagen, npc.pos.x, npc.pos.z);
           npc.rig.group.position.copy(npc.pos);
-          npc.rig.group.rotation.y = Math.atan2(dx, dz);
+          npc.rig.group.rotation.y += angleDiff(npc.rig.group.rotation.y, Math.atan2(dx, dz)) * Math.min(1, dt * 8);
+          moving = Math.hypot(npc.pos.x - px0, npc.pos.z - pz0) > 0.08 * dt;
           let proxy = this.npcProxyById.get(npc.id);
           if (!proxy) {
             proxy = this.interactables.find((o) => o.userData.npcId === npc.id);
@@ -11030,6 +11041,7 @@ export class FjordfallEngine {
           if (proxy) proxy.position.set(npc.pos.x, npc.pos.y + 1.2, npc.pos.z);
         }
       }
+      npc.rig.setWalkAnim(moving, this.elapsed + i * 0.85, 0.92);
       npc.rig.setHasRequest(npc.id === activeReqNpc);
       if (npc.id === activeReqNpc) {
         npc.rig.questMarker.position.y = 2.55 + Math.sin(this.elapsed * 4.2) * 0.14;

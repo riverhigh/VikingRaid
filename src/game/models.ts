@@ -2691,6 +2691,12 @@ export interface NpcRig {
   group: THREE.Group;
   questMarker: THREE.Group;
   body: THREE.Group;
+  legL: THREE.Group;
+  legR: THREE.Group;
+  armL: THREE.Group;
+  armR: THREE.Group;
+  cloak: THREE.Mesh;
+  setWalkAnim(moving: boolean, phase: number, speedMult?: number): void;
   setHasRequest(has: boolean): void;
 }
 
@@ -2705,14 +2711,23 @@ export function buildNpcCharacter(def: NpcDef): NpcRig {
   const bootMat = makeSharedMat(0x3a2a1d, 0.9, 0.04);
   const hairMat = makeSharedMat(def.id === 'halvor' ? 0xd8d2c6 : def.id === 'freya' ? 0xc28a38 : 0x4b3424, 0.85, 0.02);
 
-  // Feet / Legs
+  // Feet / Legs pivoted at the hips for natural walking stride
   const legGeo = sharedGeo('npc_leg', () => new THREE.CylinderGeometry(0.085, 0.075, 0.78, 7));
-  for (const lx of [-0.14, 0.14]) {
-    const leg = new THREE.Mesh(legGeo, bootMat);
-    leg.position.set(lx, 0.39, 0);
-    leg.castShadow = true;
-    body.add(leg);
-  }
+  const legL = new THREE.Group();
+  legL.position.set(-0.14, 0.78, 0);
+  const legLMesh = new THREE.Mesh(legGeo, bootMat);
+  legLMesh.position.y = -0.39;
+  legLMesh.castShadow = true;
+  legL.add(legLMesh);
+
+  const legR = new THREE.Group();
+  legR.position.set(0.14, 0.78, 0);
+  const legRMesh = new THREE.Mesh(legGeo, bootMat);
+  legRMesh.position.y = -0.39;
+  legRMesh.castShadow = true;
+  legR.add(legRMesh);
+  body.add(legL, legR);
+
   // Tunic Torso
   const torso = new THREE.Mesh(sharedGeo('npc_torso', () => new THREE.CylinderGeometry(0.28, 0.33, 0.76, 8)), tunicMat);
   torso.position.y = 1.12;
@@ -2721,18 +2736,29 @@ export function buildNpcCharacter(def: NpcDef): NpcRig {
   const cloak = new THREE.Mesh(sharedGeo('npc_cloak', () => new THREE.BoxGeometry(0.54, 0.86, 0.09)), cloakMat);
   cloak.position.set(0, 1.05, -0.24);
   cloak.rotation.x = 0.08;
-  // Arms
+
+  // Arms + hands pivoted at shoulders for natural counter-swing
   const armGeo = sharedGeo('npc_arm', () => new THREE.CylinderGeometry(0.07, 0.06, 0.62, 6));
   const handGeo = sharedGeo('npc_hand', () => new THREE.SphereGeometry(0.065, 6, 5));
-  for (const ax of [-0.34, 0.34]) {
-    const arm = new THREE.Mesh(armGeo, tunicMat);
-    arm.position.set(ax, 1.12, 0.04);
-    arm.rotation.z = ax < 0 ? 0.15 : -0.15;
-    body.add(arm);
-    const hand = new THREE.Mesh(handGeo, skinMat);
-    hand.position.set(ax * 1.12, 0.82, 0.08);
-    body.add(hand);
-  }
+
+  const armL = new THREE.Group();
+  armL.position.set(-0.34, 1.42, 0.02);
+  armL.rotation.z = 0.14;
+  const armLMesh = new THREE.Mesh(armGeo, tunicMat);
+  armLMesh.position.y = -0.31;
+  const handL = new THREE.Mesh(handGeo, skinMat);
+  handL.position.set(0, -0.62, 0.03);
+  armL.add(armLMesh, handL);
+
+  const armR = new THREE.Group();
+  armR.position.set(0.34, 1.42, 0.02);
+  armR.rotation.z = -0.14;
+  const armRMesh = new THREE.Mesh(armGeo, tunicMat);
+  armRMesh.position.y = -0.31;
+  const handR = new THREE.Mesh(handGeo, skinMat);
+  handR.position.set(0, -0.62, 0.03);
+  armR.add(armRMesh, handR);
+  body.add(armL, armR);
   // Head & expressive eyes/beard/hood
   const head = new THREE.Mesh(sharedGeo('npc_head', () => new THREE.SphereGeometry(0.22, 10, 8)), skinMat);
   head.position.set(0, 1.72, 0);
@@ -2829,6 +2855,33 @@ export function buildNpcCharacter(def: NpcDef): NpcRig {
     group,
     questMarker,
     body,
+    legL,
+    legR,
+    armL,
+    armR,
+    cloak,
+    setWalkAnim(moving: boolean, phase: number, speedMult = 1.0) {
+      if (moving) {
+        const t = phase * 6.4 * speedMult;
+        const stride = Math.sin(t);
+        legL.rotation.x = stride * 0.52;
+        legR.rotation.x = -stride * 0.52;
+        armL.rotation.x = -stride * 0.42;
+        armR.rotation.x = stride * 0.42;
+        body.position.y = Math.abs(Math.sin(t)) * 0.055;
+        body.rotation.z = stride * 0.035;
+        cloak.rotation.x = 0.14 + Math.abs(Math.cos(t)) * 0.07;
+      } else {
+        // Relax limbs smoothly back to idle stance with subtle breathing bob
+        legL.rotation.x *= 0.8;
+        legR.rotation.x *= 0.8;
+        armL.rotation.x *= 0.8;
+        armR.rotation.x *= 0.8;
+        body.rotation.z *= 0.8;
+        cloak.rotation.x = 0.08 + (cloak.rotation.x - 0.08) * 0.8;
+        body.position.y = Math.sin(phase * 1.9) * 0.015;
+      }
+    },
     setHasRequest(has: boolean) {
       questMarker.visible = has;
     },
