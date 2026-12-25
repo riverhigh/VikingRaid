@@ -149,7 +149,7 @@ export const PierFishingModal: React.FC<PierFishingModalProps> = ({ onCatch, onC
 
   return (
     <div className="fixed inset-x-0 bottom-20 z-40 flex justify-center px-3 pointer-events-none">
-      <div className="pointer-events-auto w-full max-w-sm rounded-xl border border-sky-400/50 bg-stone-950/92 p-4 text-stone-100 shadow-2xl backdrop-blur-xs">
+      <div className="pointer-events-auto w-full max-w-sm rounded-xl border border-sky-400/50 bg-stone-950/95 p-4 text-stone-100 shadow-2xl">
         <div className="mb-3 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Fish className="h-4 w-4 text-sky-400" />

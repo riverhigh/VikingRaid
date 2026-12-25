@@ -4561,7 +4561,8 @@ export function buildHarborWatchtower(textures: GameTextures): LitBuildingResult
   const lantern = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.65, 0.55), winMat);
   lantern.position.set(0, 9.4, 2.1);
   group.add(lantern);
-  const beacon = new THREE.PointLight(0xffb85c, 22, 26, 1.4);
+  const beacon = new THREE.PointLight(0xffb85c, 0, 20, 1.4);
+  beacon.visible = false;
   beacon.position.set(0, 9.5, 2.4);
   group.add(beacon);
   lanternLights.push(beacon);

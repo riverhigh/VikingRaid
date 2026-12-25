@@ -480,6 +480,10 @@ export class FjordfallEngine {
   private clock = new THREE.Clock();
   private elapsed = 0;
   private hudEmitTimer = 0;
+  private seaAnimTimer = 0;
+  private lightCullTimer = 0;
+  private readonly lightWorldTmp = new THREE.Vector3();
+  private particleMats = new Map<number, THREE.MeshBasicMaterial>();
 
   // World
   private seaMesh!: THREE.Mesh;
@@ -657,7 +661,7 @@ export class FjordfallEngine {
   private bloodFlash = 0;
   private sleepFade = 0;
   private sleepFadeHold = 0;
-  private readonly dayLengthSeconds = 1800; // 30 real-life minutes = 24 in-game hours
+  private readonly dayLengthSeconds = 900; // 15 real-life minutes = 24 in-game hours
   private lastRankId: VikingRankId | null = null;
   private commandRing!: THREE.Mesh;
   private commandRingTimer = 0;
@@ -829,12 +833,29 @@ export class FjordfallEngine {
     if (this.isSoftwareGl || q === 'low') {
       this.renderer.setPixelRatio(1);
       this.renderer.shadowMap.enabled = false;
+      if (this.keyLight) this.keyLight.castShadow = false;
     } else if (q === 'medium') {
-      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.35));
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.15));
       this.renderer.shadowMap.enabled = true;
+      if (this.keyLight) {
+        this.keyLight.castShadow = true;
+        if (this.keyLight.shadow.mapSize.width !== 512) {
+          this.keyLight.shadow.mapSize.set(512, 512);
+          this.keyLight.shadow.map?.dispose();
+          this.keyLight.shadow.map = null;
+        }
+      }
     } else {
-      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
       this.renderer.shadowMap.enabled = true;
+      if (this.keyLight) {
+        this.keyLight.castShadow = true;
+        if (this.keyLight.shadow.mapSize.width !== 1024) {
+          this.keyLight.shadow.mapSize.set(1024, 1024);
+          this.keyLight.shadow.map?.dispose();
+          this.keyLight.shadow.map = null;
+        }
+      }
     }
     this.renderer.shadowMap.needsUpdate = true;
     if (this.scene?.fog instanceof THREE.FogExp2) {
@@ -1109,7 +1130,7 @@ export class FjordfallEngine {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.94;
-    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.setSize(this.container.clientWidth || window.innerWidth, this.container.clientHeight || window.innerHeight);
@@ -1144,8 +1165,8 @@ export class FjordfallEngine {
     this.keyLight = new THREE.DirectionalLight(0xffe7bd, 1.65);
     this.keyLight.position.set(55, 78, 42);
     this.keyLight.castShadow = !this.isSoftwareGl;
-    this.keyLight.shadow.mapSize.width = 2048;
-    this.keyLight.shadow.mapSize.height = 2048;
+    this.keyLight.shadow.mapSize.width = 1024;
+    this.keyLight.shadow.mapSize.height = 1024;
     const d = 65;
     this.keyLight.shadow.camera.left = -d;
     this.keyLight.shadow.camera.right = d;
@@ -1385,7 +1406,7 @@ export class FjordfallEngine {
   }
 
   private buildSea(): void {
-    const geo = new THREE.PlaneGeometry(3400, 3400, 64, 64);
+    const geo = new THREE.PlaneGeometry(3400, 3400, 40, 40);
     geo.rotateX(-Math.PI / 2);
     const pos = geo.attributes.position;
     this.seaBaseY = new Float32Array(pos.count);
@@ -3046,8 +3067,15 @@ export class FjordfallEngine {
   }
 
   private spawnParticles(pos: THREE.Vector3, color: number, count: number, speed = 7, scale = 1): void {
-    const mat = new THREE.MeshBasicMaterial({ color });
-    for (let i = 0; i < count; i++) {
+    const maxParticles = 90;
+    const allowed = Math.max(0, Math.min(count, maxParticles - this.particles.length));
+    if (allowed <= 0) return;
+    let mat = this.particleMats.get(color);
+    if (!mat) {
+      mat = new THREE.MeshBasicMaterial({ color });
+      this.particleMats.set(color, mat);
+    }
+    for (let i = 0; i < allowed; i++) {
       const mesh = new THREE.Mesh(this.particleGeo, mat);
       mesh.position.copy(pos);
       mesh.scale.setScalar(scale * (0.7 + Math.random() * 0.6));
@@ -4372,6 +4400,7 @@ export class FjordfallEngine {
 
   private syncDroppedBundleMeshes(): void {
     const items = this.save.droppedItems ?? [];
+    if (items.length === 0 && this.droppedMeshes.size === 0) return;
     const aliveIds = new Set(items.map((d) => d.id));
     for (const [id, mesh] of this.droppedMeshes) {
       if (!aliveIds.has(id)) {
@@ -8324,7 +8353,7 @@ export class FjordfallEngine {
 
       this.renderer.render(this.scene, this.camera);
       this.hudEmitTimer += rawDt;
-      if (this.hudEmitTimer >= 0.12) {
+      if (this.hudEmitTimer >= 0.24) {
         this.hudEmitTimer = 0;
         this.emitHud();
       }
@@ -8353,7 +8382,10 @@ export class FjordfallEngine {
   }
 
   private update(dt: number): void {
-    this.updateSeaAndEnvironment(dt);
+    const indoors = this.insideHouse || this.insideEarlHall || this.insideTavern;
+    if (!indoors) {
+      this.updateSeaAndEnvironment(dt);
+    }
 
     if (this.bannerTimer > 0) {
       this.bannerTimer -= dt;
@@ -8367,7 +8399,6 @@ export class FjordfallEngine {
       this.camera.lookAt(0, 5, 22);
       this.animateShipBob(this.playerShip, this.playerShipPos.x, this.playerShipPos.z, 0.04);
       this.updateDayNightCycle(0);
-      this.updateAnimals(dt);
       return;
     }
 
@@ -8376,7 +8407,7 @@ export class FjordfallEngine {
     this.updateLivestock(dt);
     this.updateChickenCoop(dt);
     this.updateWagonAndLead(dt);
-    this.updateForestTrees(dt);
+    if (!indoors) this.updateForestTrees(dt);
     this.updateBlacksmith(dt);
     this.updateWorldExtras(dt);
     this.updateVisitorBoatAndTavern(dt);
@@ -8386,9 +8417,11 @@ export class FjordfallEngine {
     if (this.phase === 'playing') {
       if (this.mode === 'sail') this.updateSailing(dt);
       else this.updateLandPlayer(dt);
-      this.updateEnemyShips(dt);
-      this.updateUnits(dt);
-      this.updateAnimals(dt);
+      if (!indoors) {
+        this.updateEnemyShips(dt);
+        this.updateUnits(dt);
+        this.updateAnimals(dt);
+      }
       this.updateProjectiles(dt);
     }
 
@@ -8429,14 +8462,18 @@ export class FjordfallEngine {
   }
 
   private updateSeaAndEnvironment(dt: number): void {
-    const pos = this.seaMesh.geometry.attributes.position;
-    const t = this.elapsed * 1.15;
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i);
-      const z = pos.getZ(i);
-      pos.setY(i, this.seaBaseY[i] + Math.sin(x * 0.08 + t) * 0.34 + Math.cos(z * 0.07 + t * 0.85) * 0.26);
+    this.seaAnimTimer += dt;
+    if (this.seaAnimTimer >= 0.065) {
+      this.seaAnimTimer = 0;
+      const pos = this.seaMesh.geometry.attributes.position;
+      const t = this.elapsed * 1.15;
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i);
+        const z = pos.getZ(i);
+        pos.setY(i, this.seaBaseY[i] + Math.sin(x * 0.08 + t) * 0.34 + Math.cos(z * 0.07 + t * 0.85) * 0.26);
+      }
+      pos.needsUpdate = true;
     }
-    pos.needsUpdate = true;
 
     this.windTimer += dt;
     if (this.windTimer > 28) {
@@ -8484,7 +8521,7 @@ export class FjordfallEngine {
   }
 
   private updateDayNightCycle(dt: number): void {
-    // 1 full day-night cycle = 1800 real seconds (30 real minutes = 24 in-game hours)
+    // 1 full day-night cycle = 900 real seconds (15 real minutes = 24 in-game hours)
     if (this.phase === 'playing') {
       const prev = this.save.timeOfDay ?? 0.34;
       const next = (prev + dt / this.dayLengthSeconds) % 1;
@@ -8492,6 +8529,9 @@ export class FjordfallEngine {
       if (next < prev) {
         this.advanceInGameDay();
       }
+    }
+    if (this.insideHouse || this.insideEarlHall || this.insideTavern) {
+      return;
     }
 
     const t = this.save.timeOfDay ?? 0.34; // 0 = midnight, 0.25 = dawn, 0.5 = noon, 0.75 = sunset
@@ -8591,23 +8631,52 @@ export class FjordfallEngine {
       this.starField.visible = starMat.opacity > 0.02;
     }
 
-    // Practical warm lights (street torches, house windows, tavern, stable, ship bow lantern)
+    // Practical warm lights — disable .visible when off or far away so Three.js skips shader evaluation!
     const lampLevel = THREE.MathUtils.clamp((nightFactor - 0.22) / 0.5, 0, 1);
     const flicker = 0.92 + Math.sin(this.elapsed * 9.5) * 0.08 + Math.cos(this.elapsed * 14.2) * 0.05;
+    const lampsOn = lampLevel > 0.02;
+    this.lightCullTimer += dt;
+    const recull = this.lightCullTimer >= 0.25 || this.lightCullTimer === 0;
+    if (recull) this.lightCullTimer = 0;
+    const cx = this.camera.position.x;
+    const cz = this.camera.position.z;
+    const cullRangeSq = 68 * 68;
+    const isNear = (l: THREE.PointLight): boolean => {
+      l.getWorldPosition(this.lightWorldTmp);
+      const dx = this.lightWorldTmp.x - cx;
+      const dz = this.lightWorldTmp.z - cz;
+      return dx * dx + dz * dz <= cullRangeSq;
+    };
     for (const wm of this.nightWindowMats) {
-      wm.emissiveIntensity = lampLevel * 1.15;
+      wm.emissiveIntensity = lampsOn ? lampLevel * 1.15 : 0;
     }
     for (const nl of this.nightLights) {
-      nl.intensity = lampLevel * 14 * flicker;
+      if (!lampsOn) {
+        nl.visible = false;
+        nl.intensity = 0;
+      } else {
+        if (recull) nl.visible = isNear(nl);
+        if (nl.visible) nl.intensity = lampLevel * 14 * flicker;
+      }
     }
     for (const tr of this.streetTorches) {
-      if (tr.light) tr.light.intensity = lampLevel * 12 * flicker;
+      if (!tr.light) continue;
+      if (!lampsOn) {
+        tr.light.visible = false;
+        tr.light.intensity = 0;
+      } else {
+        if (recull) tr.light.visible = isNear(tr.light);
+        if (tr.light.visible) tr.light.intensity = lampLevel * 12 * flicker;
+      }
     }
     if (this.shipBowLight) {
-      this.shipBowLight.intensity = lampLevel * 14 * flicker;
+      this.shipBowLight.visible = lampsOn && (!recull ? this.shipBowLight.visible : isNear(this.shipBowLight));
+      this.shipBowLight.intensity = this.shipBowLight.visible ? lampLevel * 14 * flicker : 0;
     }
     if (this.smithRig?.hearthLight) {
-      this.smithRig.hearthLight.intensity = (6 + lampLevel * 16) * flicker;
+      const hl = this.smithRig.hearthLight;
+      if (recull) hl.visible = isNear(hl);
+      hl.intensity = hl.visible ? (6 + lampLevel * 16) * flicker : 0;
     }
   }
 
@@ -9339,12 +9408,21 @@ export class FjordfallEngine {
       }
     }
 
-    // 1C. Campfire flame & warm hearth light flicker
+    // 1C. Campfire flame & warm hearth light flicker (culled at distance)
+    const cfCamX = this.camera.position.x;
+    const cfCamZ = this.camera.position.z;
+    const indoorsNow = this.insideHouse || this.insideEarlHall || this.insideTavern;
     this.campfires.forEach((cf, idx) => {
-      const pulse = Math.sin(this.elapsed * 9.5 + idx * 1.9);
-      const flick = Math.cos(this.elapsed * 14.3 + idx * 3.1);
-      cf.flame.scale.set(0.92 + pulse * 0.1, 0.88 + flick * 0.18, 0.92 + pulse * 0.08);
-      cf.light.intensity = 1.65 + pulse * 0.25 + flick * 0.15;
+      const dx = cf.group.position.x - cfCamX;
+      const dz = cf.group.position.z - cfCamZ;
+      const near = !indoorsNow && dx * dx + dz * dz <= 42 * 42;
+      cf.light.visible = near;
+      if (near) {
+        const pulse = Math.sin(this.elapsed * 9.5 + idx * 1.9);
+        const flick = Math.cos(this.elapsed * 14.3 + idx * 3.1);
+        cf.flame.scale.set(0.92 + pulse * 0.1, 0.88 + flick * 0.18, 0.92 + pulse * 0.08);
+        cf.light.intensity = 1.65 + pulse * 0.25 + flick * 0.15;
+      }
     });
 
     // 1D. Survival needs drain (Hunger & Thirst) + Vigor buff timer
@@ -11344,7 +11422,7 @@ export class FjordfallEngine {
       underAttackIsland: underAttackIsl,
       hasSave: this.hasExistingSave,
       muted: this.audio.muted,
-      islands: JSON.parse(JSON.stringify(this.save.islands)),
+      islands: Object.fromEntries(Object.entries(this.save.islands).map(([k, v]) => [k, { ...v }])),
       deathCause: this.deathCause,
       diedOfOldAge: this.diedOfOldAge,
       ransomCost: this.getRansomCost(),
@@ -11537,6 +11615,8 @@ export class FjordfallEngine {
     this.bloodBrightMat.dispose();
     this.bloodDarkMat.dispose();
     this.sparkMat.dispose();
+    for (const mat of this.particleMats.values()) mat.dispose();
+    this.particleMats.clear();
     this.renderer.dispose();
     if (this.renderer.domElement.parentNode === this.container) {
       this.container.removeChild(this.renderer.domElement);
