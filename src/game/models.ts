@@ -2902,6 +2902,7 @@ export function buildFishPond(textures: GameTextures): FishPondRig {
 export interface HouseInteriorRig {
   group: THREE.Group;
   exitDoorHit: THREE.Mesh;
+  sleepMatHit: THREE.Mesh;
   hearthFlame: THREE.Mesh;
   furnitureGroup: THREE.Group;
 }
@@ -2982,10 +2983,43 @@ export function buildHouseInterior(textures: GameTextures): HouseInteriorRig {
   ceilLight.position.set(0, 3.8, 0.5);
   group.add(hearthLight, ceilLight);
 
+  // Starter woven straw sleeping mat + rolled wool blanket (east corner, opposite chest)
+  const matGroup = new THREE.Group();
+  matGroup.position.set(3.2, 0, -2.2);
+  const strawMat = new THREE.Mesh(
+    new THREE.BoxGeometry(1.75, 0.14, 2.55),
+    makeMat(0xc9ad68, 0.96, 0.0),
+  );
+  strawMat.position.y = 0.07;
+  strawMat.receiveShadow = true;
+  const matTrim = new THREE.Mesh(
+    new THREE.BoxGeometry(1.88, 0.07, 2.68),
+    makeMat(0x7a572c, 0.94, 0.02),
+  );
+  matTrim.position.y = 0.035;
+  const pillowRoll = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.19, 0.19, 1.25, 7),
+    makeMat(0xd9ccb0, 0.9, 0.02),
+  );
+  pillowRoll.rotation.z = Math.PI * 0.5;
+  pillowRoll.position.set(0, 0.24, -0.92);
+  const blanket = new THREE.Mesh(
+    new THREE.BoxGeometry(1.62, 0.12, 1.55),
+    makeMat(0x6b2f28, 0.92, 0.02),
+  );
+  blanket.position.set(0, 0.18, 0.36);
+  const sleepMatHit = new THREE.Mesh(
+    new THREE.BoxGeometry(2.1, 1.2, 2.8),
+    new THREE.MeshBasicMaterial({ visible: false }),
+  );
+  sleepMatHit.position.set(0, 0.55, 0);
+  matGroup.add(matTrim, strawMat, pillowRoll, blanket, sleepMatHit);
+  group.add(matGroup);
+
   const furnitureGroup = new THREE.Group();
   group.add(furnitureGroup);
 
-  return { group, exitDoorHit, hearthFlame, furnitureGroup };
+  return { group, exitDoorHit, sleepMatHit, hearthFlame, furnitureGroup };
 }
 
 export function buildHouseFurnitureMesh(textures: GameTextures, type: HouseFurnitureType): THREE.Group {
@@ -4895,4 +4929,137 @@ export function buildCampfire(textures: GameTextures): CampfireRig {
 
   return { group, flame, light };
 }
+
+// ---- HARBOR TASK BOARD (Rotating local & cross-town contracts) ----
+export function buildTaskBoard(textures: GameTextures): THREE.Group {
+  const group = new THREE.Group();
+  const darkWood = makeMat(0x3e2a19, 0.9, 0.02, { map: textures.wood });
+  const plankWood = makeMat(0x6e4c2e, 0.85, 0.03, { map: textures.wood });
+  const paperMat = makeMat(0xe8d9b5, 0.92, 0.0);
+  const accentPaper = makeMat(0xf0c97a, 0.88, 0.02);
+  const sealMat = makeMat(0xa62a21, 0.72, 0.06);
+
+  // Two stout timber posts
+  for (const px of [-1.45, 1.45]) {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.24, 3.1, 0.24), darkWood);
+    post.position.set(px, 1.55, 0);
+    post.castShadow = true;
+    group.add(post);
+  }
+
+  // Slanted shingled awning roof
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.22, 1.3), makeMat(0x523722, 0.88, 0.02));
+  roof.position.set(0, 3.08, 0.05);
+  roof.rotation.x = 0.22;
+  roof.castShadow = true;
+  group.add(roof);
+
+  // Main notice board backing
+  const board = new THREE.Mesh(new THREE.BoxGeometry(2.75, 1.85, 0.16), plankWood);
+  board.position.set(0, 1.92, 0);
+  board.castShadow = true;
+  group.add(board);
+
+  // Hanging lantern on right beam
+  const lantern = new THREE.Mesh(
+    new THREE.BoxGeometry(0.24, 0.34, 0.24),
+    new THREE.MeshBasicMaterial({ color: 0xffd175 }),
+  );
+  lantern.position.set(1.62, 2.7, 0.28);
+  group.add(lantern);
+
+  // Posted parchment sheets with wax seals (front side +Z)
+  const papers = [
+    { x: -0.78, y: 2.25, w: 0.62, h: 0.76, rot: -0.05, m: paperMat },
+    { x: 0.02, y: 2.28, w: 0.68, h: 0.72, rot: 0.04, m: accentPaper },
+    { x: 0.82, y: 2.22, w: 0.6, h: 0.78, rot: -0.03, m: paperMat },
+    { x: -0.45, y: 1.48, w: 0.66, h: 0.56, rot: 0.06, m: paperMat },
+    { x: 0.48, y: 1.5, w: 0.72, h: 0.58, rot: -0.05, m: accentPaper },
+  ];
+  for (const p of papers) {
+    const sheet = new THREE.Mesh(new THREE.BoxGeometry(p.w, p.h, 0.03), p.m);
+    sheet.position.set(p.x, p.y, 0.095);
+    sheet.rotation.z = p.rot;
+    group.add(sheet);
+    const seal = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.025, 6), sealMat);
+    seal.rotation.x = Math.PI * 0.5;
+    seal.position.set(p.x, p.y + p.h * 0.34, 0.115);
+    group.add(seal);
+  }
+
+  return group;
+}
+
+// ---- EARL'S 6-HORSE ROYAL STABLE (Inside joined Earl/Barracks compound) ----
+export function buildEarlStable(textures: GameTextures): { group: THREE.Group; horses: HorseRig[] } {
+  const group = new THREE.Group();
+  const darkWood = makeMat(0x3f2a1a, 0.9, 0.02, { map: textures.wood });
+  const plankWood = makeMat(0x69482a, 0.86, 0.03, { map: textures.wood });
+  const roofMat = makeMat(0x52211d, 0.88, 0.04); // crimson-trimmed Earl garrison roof
+  const goldMat = makeMat(0xd4a442, 0.45, 0.55);
+  const hayMat = makeMat(0xd2b35a, 0.94, 0.0);
+
+  // Dimensions: 6 stalls lined along local Z (length 21.6, depth 6.2), open front facing -X
+  const dirtPad = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.14, 21.8), makeMat(0x6e593e, 0.96, 0.0));
+  dirtPad.position.set(0, 0.05, 0);
+  dirtPad.receiveShadow = true;
+  group.add(dirtPad);
+
+  // Back wall (+X) & gable end walls
+  const backWall = new THREE.Mesh(new THREE.BoxGeometry(0.28, 3.6, 21.6), plankWood);
+  backWall.position.set(3.0, 1.8, 0);
+  backWall.castShadow = true;
+  group.add(backWall);
+
+  for (const ez of [-10.75, 10.75]) {
+    const endWall = new THREE.Mesh(new THREE.BoxGeometry(6.2, 3.6, 0.28), plankWood);
+    endWall.position.set(0, 1.8, ez);
+    endWall.castShadow = true;
+    group.add(endWall);
+  }
+
+  // Front posts & 5 stall dividers along Z
+  const stallStep = 3.55;
+  for (let i = 0; i <= 6; i++) {
+    const pz = -10.65 + i * stallStep;
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.26, 3.6, 0.26), darkWood);
+    post.position.set(-2.95, 1.8, pz);
+    post.castShadow = true;
+    group.add(post);
+
+    if (i > 0 && i < 6) {
+      const divider = new THREE.Mesh(new THREE.BoxGeometry(5.6, 1.45, 0.16), darkWood);
+      divider.position.set(0.15, 0.78, pz);
+      group.add(divider);
+    }
+  }
+
+  // Slanted garrison roof with gold trim fascia
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(7.6, 0.34, 22.8), roofMat);
+  roof.position.set(0.15, 4.05, 0);
+  roof.rotation.z = -0.18;
+  roof.castShadow = true;
+  const trim = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.28, 22.8), goldMat);
+  trim.position.set(-3.55, 3.55, 0);
+  group.add(roof, trim);
+
+  // 6 visible warhorses inside the stalls
+  const coatColors = [0x3b2c22, 0x6b4426, 0x7c8085, 0x4d3320, 0x8d6c45, 0x2a2320];
+  const horses: HorseRig[] = [];
+  for (let i = 0; i < 6; i++) {
+    const sz = -8.875 + i * stallStep;
+    const hay = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.78, 0.24, 6), hayMat);
+    hay.position.set(1.9, 0.14, sz);
+    group.add(hay);
+
+    const h = buildHorse(textures, coatColors[i]);
+    h.group.position.set(0.15, 0.08, sz);
+    h.group.rotation.y = -Math.PI * 0.5;
+    group.add(h.group);
+    horses.push(h);
+  }
+
+  return { group, horses };
+}
+
 

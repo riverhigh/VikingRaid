@@ -130,7 +130,7 @@ export function Minimap({ data }: MinimapProps) {
         ctx.beginPath();
         ctx.moveTo(toX(0), toY(192));
         ctx.lineTo(toX(0), toY(-140));
-        ctx.moveTo(toX(-132), toY(20));
+        ctx.moveTo(toX(-88), toY(20));
         ctx.lineTo(toX(0), toY(20));
         ctx.moveTo(toX(-54), toY(152));
         ctx.lineTo(toX(72), toY(152));
@@ -138,18 +138,18 @@ export function Minimap({ data }: MinimapProps) {
         ctx.lineTo(toX(88), toY(78));
         ctx.stroke();
 
-        // Dedicated enlarged homestead property fence (x: -148..-76, z: -18..52, East Gate z: 14..26)
+        // Dedicated homestead property fence shifted east toward main road (x: -100..-28, z: -18..52, East Gate z: 14..26)
         ctx.save();
         ctx.strokeStyle = 'rgba(232, 196, 132, 0.85)';
         ctx.lineWidth = 1.15;
         ctx.setLineDash([3, 2]);
         ctx.beginPath();
-        ctx.moveTo(toX(-76), toY(14));
-        ctx.lineTo(toX(-76), toY(-18));
-        ctx.lineTo(toX(-148), toY(-18));
-        ctx.lineTo(toX(-148), toY(52));
-        ctx.lineTo(toX(-76), toY(52));
-        ctx.lineTo(toX(-76), toY(26));
+        ctx.moveTo(toX(-28), toY(14));
+        ctx.lineTo(toX(-28), toY(-18));
+        ctx.lineTo(toX(-100), toY(-18));
+        ctx.lineTo(toX(-100), toY(52));
+        ctx.lineTo(toX(-28), toY(52));
+        ctx.lineTo(toX(-28), toY(26));
         ctx.stroke();
         ctx.restore();
 
@@ -204,6 +204,17 @@ export function Minimap({ data }: MinimapProps) {
           ctx.beginPath();
           ctx.arc(toX(data.landmarks.campfire.x), toY(data.landmarks.campfire.z), 2.8, 0, Math.PI * 2);
           ctx.fill();
+        }
+
+        // Harbor Task Board marker (gold pin)
+        if (data.landmarks.taskBoard) {
+          const tbx = toX(data.landmarks.taskBoard.x);
+          const tby = toY(data.landmarks.taskBoard.z);
+          ctx.fillStyle = '#eab308';
+          ctx.fillRect(tbx - 3.5, tby - 3.5, 7, 7);
+          ctx.strokeStyle = '#1c1508';
+          ctx.lineWidth = 0.8;
+          ctx.strokeRect(tbx - 3.5, tby - 3.5, 7, 7);
         }
 
         // Safe House marker (emerald/gold square + H)

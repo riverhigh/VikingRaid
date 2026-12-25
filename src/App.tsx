@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Anchor,
+  Axe,
+  Backpack,
   ChevronDown,
   ChevronUp,
   Coins,
@@ -31,10 +33,13 @@ import {
 import { CharacterModal } from './components/CharacterModal';
 import { CookingModal } from './components/CookingModal';
 import { DeathModal } from './components/DeathModal';
+import { InventoryModal } from './components/InventoryModal';
 import { Minimap } from './components/Minimap';
 import { NpcDialogModal } from './components/NpcDialogModal';
 import { PierFishingModal } from './components/PierFishingModal';
 import { SettingsModal } from './components/SettingsModal';
+import { TaskBoardModal } from './components/TaskBoardModal';
+import { TransferModal } from './components/TransferModal';
 import { VillageModal } from './components/VillageModal';
 import { VirtualJoystick } from './components/VirtualJoystick';
 import { FjordfallEngine } from './game/engine';
@@ -60,6 +65,9 @@ export default function App() {
   const [runEnabled, setRunEnabled] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [characterOpen, setCharacterOpen] = useState(false);
+  const [inventoryOpen, setInventoryOpen] = useState(false);
+  const [transferTarget, setTransferTarget] = useState<'chest' | 'wagon' | null>(null);
+  const [taskBoardOpen, setTaskBoardOpen] = useState(false);
   const [confirmNewGame, setConfirmNewGame] = useState(false);
   const [settings, setSettings] = useState<GameSettings>(DEFAULT_GAME_SETTINGS);
 
@@ -69,7 +77,16 @@ export default function App() {
     const engine = new FjordfallEngine(el, (snap) => setHud(snap));
     engineRef.current = engine;
     setSettings(engine.getSettings());
+    const onOpenTransfer = (e: Event) => {
+      const detail = (e as CustomEvent<'chest' | 'wagon'>).detail;
+      if (detail === 'chest' || detail === 'wagon') setTransferTarget(detail);
+    };
+    const onOpenTaskBoard = () => setTaskBoardOpen(true);
+    window.addEventListener('fjordfall:open-transfer', onOpenTransfer);
+    window.addEventListener('fjordfall:open-task-board', onOpenTaskBoard);
     return () => {
+      window.removeEventListener('fjordfall:open-transfer', onOpenTransfer);
+      window.removeEventListener('fjordfall:open-task-board', onOpenTaskBoard);
       engine.dispose();
       engineRef.current = null;
     };
@@ -520,6 +537,19 @@ export default function App() {
                     {hud.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
                   </button>
                   <button
+                    onClick={() => setInventoryOpen(true)}
+                    className={`p-1.5 rounded border transition-colors cursor-pointer ${
+                      hud.overEncumbered
+                        ? 'border-red-400/70 text-red-200 animate-pulse'
+                        : 'border-emerald-400/35 text-emerald-200 hover:bg-emerald-500/20'
+                    }`}
+                    style={{ backgroundColor: 'rgba(12, 16, 22, 0.9)' }}
+                    aria-label="Open inventory bag"
+                    title="Pack & Equipment"
+                  >
+                    <Backpack className="w-4 h-4" />
+                  </button>
+                  <button
                     onClick={() => setCharacterOpen(true)}
                     className="p-1.5 rounded border border-amber-400/35 text-amber-200 hover:bg-amber-500/20 transition-colors cursor-pointer"
                     style={{ backgroundColor: 'rgba(12, 16, 22, 0.9)' }}
@@ -541,6 +571,20 @@ export default function App() {
               </div>
             </div>
 
+            {/* Over-encumbered alert banner */}
+            {hud.overEncumbered && (
+              <div className="flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => setInventoryOpen(true)}
+                  className="pointer-events-auto px-3 py-1 rounded border border-red-400/60 text-red-200 text-[11px] font-semibold cursor-pointer shadow-lg"
+                  style={{ backgroundColor: 'rgba(42, 12, 14, 0.9)' }}
+                >
+                  Over-encumbered ({hud.cargoUsed}/{hud.cargoMax} kg) — Store goods in Chest or Wagon
+                </button>
+              </div>
+            )}
+
             {/* MISSION / EVENT TOAST — Positioned cleanly BELOW top header row so zero overlap! */}
             {hud.banner && (
               <div className="flex justify-center">
@@ -560,6 +604,43 @@ export default function App() {
               </div>
             )}
           </div>
+
+          {/* QUICK-USE 4-SLOT HOTBAR (Bottom-center on wide screens, neatly above controls on narrow mobile) */}
+          {hud.mode === 'land' && !hud.placingFurniture && (
+            <div className="absolute left-1/2 -translate-x-1/2 bottom-[max(10.5rem,calc(env(safe-area-inset-bottom)+9.5rem))] md:bottom-4 z-20 flex items-center gap-1.5 pointer-events-auto">
+              {hud.hotbarSlots.map((slot, idx) => {
+                const icon =
+                  slot.kind === 'tool' && slot.id === 'axe' ? <Axe className="w-4 h-4 text-orange-300" /> :
+                  slot.kind === 'tool' && slot.id === 'fishing_rod' ? <Fish className="w-4 h-4 text-teal-300" /> :
+                  slot.kind === 'weapon' ? <Swords className="w-4 h-4 text-amber-300" /> :
+                  slot.kind === 'water' ? <Droplets className="w-4 h-4 text-sky-400" /> :
+                  <Utensils className="w-4 h-4 text-amber-200" />;
+                const isActive =
+                  (slot.kind === 'tool' && slot.id === 'axe' && hud.weapon === 'axe') ||
+                  (slot.kind === 'tool' && slot.id === 'fishing_rod' && hud.offHand === 'fishing_rod') ||
+                  (slot.kind === 'weapon' && (slot.id === hud.weapon || (slot.id === 'best' && hud.weapon !== 'unarmed' && hud.weapon !== 'axe')));
+                return (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => engineRef.current?.useHotbarSlot(idx)}
+                    className={`flex flex-col items-center justify-center w-12 h-11 rounded-lg border text-[9px] font-semibold transition-transform active:scale-95 cursor-pointer shadow-lg ${
+                      isActive
+                        ? 'border-amber-300 text-amber-200'
+                        : 'border-white/20 text-stone-200 hover:border-amber-300/60'
+                    }`}
+                    style={{
+                      backgroundColor: isActive ? 'rgba(60, 42, 16, 0.92)' : 'rgba(12, 16, 22, 0.86)',
+                    }}
+                    title={`Hotbar ${idx + 1}: ${slot.label}`}
+                  >
+                    {icon}
+                    <span className="mt-0.5 truncate max-w-[44px] leading-none">{slot.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           {/* BOTTOM-LEFT: Touch-Friendly Virtual Joystick */}
           <div className="absolute bottom-[max(1rem,calc(env(safe-area-inset-bottom)+0.5rem))] left-[max(0.75rem,calc(env(safe-area-inset-left)+0.25rem))] sm:bottom-5 sm:left-5 z-20 flex flex-col items-start gap-2">
@@ -858,9 +939,11 @@ export default function App() {
           onHireMerc={(t) => engineRef.current?.hireMerc(t)}
           onFortify={(id) => engineRef.current?.fortifyIsland(id)}
           onCollectTax={(id) => engineRef.current?.collectTax(id)}
-          onDeposit={(item) => engineRef.current?.depositToSafeHouse(item)}
-          onWithdraw={(item) => engineRef.current?.withdrawFromSafeHouse(item)}
+          onDeposit={(item, qty) => engineRef.current?.depositToSafeHouse(item, qty ?? 1)}
+          onWithdraw={(item, qty) => engineRef.current?.withdrawFromSafeHouse(item, qty ?? 1)}
           onDepositAll={() => engineRef.current?.depositAllToSafeHouse()}
+          onBuyLeatherBag={() => engineRef.current?.buyLeatherBag()}
+          onBuyHorseSaddlebag={() => engineRef.current?.buyHorseSaddlebag()}
           onBuildPen={() => engineRef.current?.buildAnimalPen()}
           onBuyLivestock={(sp, sex) => engineRef.current?.buyLivestock(sp, sex)}
           onSellLivestock={(id, consign) => engineRef.current?.sellLivestockMode(id, consign)}
@@ -941,6 +1024,15 @@ export default function App() {
           onJoinEarlParty={() => engineRef.current?.joinEarlRaidingParty()}
           onDepartEarlRaid={() => engineRef.current?.departEarlRaid()}
           onOpenCharacter={() => setCharacterOpen(true)}
+        />
+      )}
+
+      {/* HARBOR TASK BOARD MODAL */}
+      {hud && hud.phase === 'playing' && taskBoardOpen && (
+        <TaskBoardModal
+          hud={hud}
+          onCompleteTask={(taskId) => engineRef.current?.completeBoardTask(taskId)}
+          onClose={() => setTaskBoardOpen(false)}
         />
       )}
 
@@ -1033,6 +1125,44 @@ export default function App() {
           hud={hud}
           onBuyOrEquipGear={(slot, id) => engineRef.current?.buyOrEquipGear(slot, id)}
           onClose={() => setCharacterOpen(false)}
+        />
+      )}
+
+      {/* CATEGORIZED INVENTORY & PAPER-DOLL MODAL */}
+      {hud && inventoryOpen && (
+        <InventoryModal
+          hud={hud}
+          onClose={() => setInventoryOpen(false)}
+          onSelectWeapon={(w) => engineRef.current?.selectWeapon(w)}
+          onEquipCrafted={(id) => engineRef.current?.equipCraftedWeapon(id)}
+          onBuyOrEquipArmor={(a) => engineRef.current?.buyArmor(a)}
+          onBuyOrEquipGear={(slot, id) => engineRef.current?.buyOrEquipGear(slot, id)}
+          onEquipOffHand={(id) => engineRef.current?.equipOffHand(id)}
+          onUnequip={(slot) => engineRef.current?.unequipGear(slot)}
+          onEatCooked={(id) => engineRef.current?.consumeCookedFood(id)}
+          onDrinkWaterskin={() => engineRef.current?.drinkFromWaterskin()}
+          onDropItem={(k, q) => engineRef.current?.dropItem(k, q)}
+          onSetHotbarSlot={(idx, slot) => engineRef.current?.setHotbarSlot(idx, slot)}
+          onOpenTransfer={(t) => {
+            setInventoryOpen(false);
+            setTransferTarget(t);
+          }}
+        />
+      )}
+
+      {/* TWO-PANEL CHEST & WAGON TRANSFER MODAL */}
+      {hud && transferTarget && (
+        <TransferModal
+          hud={hud}
+          target={transferTarget}
+          onChangeTarget={(t) => setTransferTarget(t)}
+          onDepositChest={(item, qty) => engineRef.current?.depositToSafeHouse(item, qty)}
+          onWithdrawChest={(item, qty) => engineRef.current?.withdrawFromSafeHouse(item, qty)}
+          onDepositAllChest={() => engineRef.current?.depositAllToSafeHouse()}
+          onDepositWagon={(item, qty) => engineRef.current?.depositToWagon(item, qty)}
+          onWithdrawWagon={(item, qty) => engineRef.current?.withdrawFromWagon(item, qty)}
+          onDepositAllWagon={() => engineRef.current?.depositAllToWagon()}
+          onClose={() => setTransferTarget(null)}
         />
       )}
 

@@ -88,9 +88,11 @@ interface VillageModalProps {
   onHireMerc: (t: MercType) => void;
   onFortify: (islandId: string) => void;
   onCollectTax: (islandId?: string) => void;
-  onDeposit: (item: keyof StashState) => void;
-  onWithdraw: (item: keyof StashState) => void;
+  onDeposit: (item: keyof StashState, qty?: number) => void;
+  onWithdraw: (item: keyof StashState, qty?: number) => void;
   onDepositAll: () => void;
+  onBuyLeatherBag: () => void;
+  onBuyHorseSaddlebag: () => void;
   onBuildPen: () => void;
   onBuyLivestock: (species: LivestockSpecies, sex: AnimalSex) => void;
   onSellLivestock: (id: string, consign?: boolean) => void;
@@ -530,6 +532,8 @@ export function VillageModal(props: VillageModalProps) {
               onPlayBellows={props.onPlayBellows}
               onPlayAnvil={props.onPlayAnvil}
               onPlayQuench={props.onPlayQuench}
+              onBuyLeatherBag={props.onBuyLeatherBag}
+              onBuyHorseSaddlebag={props.onBuyHorseSaddlebag}
             />
           )}
 
@@ -1308,26 +1312,44 @@ export function VillageModal(props: VillageModalProps) {
                           Bag {inBag} · Chest {inStash} · {weight} wt
                         </span>
                       </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
+                      <div className="flex flex-wrap items-center justify-end gap-1 shrink-0">
                         <button
-                          onClick={() => props.onDeposit(id)}
+                          onClick={() => props.onDeposit(id, 1)}
                           disabled={!canStore}
-                          className={`flex items-center gap-1 px-2.5 py-1.5 rounded text-xs font-semibold cursor-pointer ${
-                            canStore ? 'bg-emerald-400 text-stone-950 hover:bg-emerald-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                          className={`flex items-center gap-0.5 px-2 py-1.5 rounded text-[11px] font-semibold cursor-pointer ${
+                            canStore ? 'bg-emerald-500/85 text-stone-950 hover:bg-emerald-400' : 'bg-white/5 text-stone-500 cursor-not-allowed'
                           }`}
                         >
                           <ArrowDownToLine className="w-3 h-3" />
-                          <span>Store</span>
+                          <span>1</span>
                         </button>
                         <button
-                          onClick={() => props.onWithdraw(id)}
+                          onClick={() => props.onDeposit(id, inBag)}
+                          disabled={!canStore}
+                          className={`px-2 py-1.5 rounded text-[11px] font-bold cursor-pointer ${
+                            canStore ? 'bg-emerald-400 text-stone-950 hover:bg-emerald-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                          }`}
+                        >
+                          All
+                        </button>
+                        <button
+                          onClick={() => props.onWithdraw(id, 1)}
                           disabled={!canTake}
-                          className={`flex items-center gap-1 px-2.5 py-1.5 rounded text-xs font-semibold cursor-pointer ${
-                            canTake ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                          className={`flex items-center gap-0.5 px-2 py-1.5 rounded text-[11px] font-semibold cursor-pointer ${
+                            canTake ? 'bg-amber-500/85 text-stone-950 hover:bg-amber-400' : 'bg-white/5 text-stone-500 cursor-not-allowed'
                           }`}
                         >
                           <ArrowUpFromLine className="w-3 h-3" />
-                          <span>Take</span>
+                          <span>1</span>
+                        </button>
+                        <button
+                          onClick={() => props.onWithdraw(id, inStash)}
+                          disabled={!canTake}
+                          className={`px-2 py-1.5 rounded text-[11px] font-bold cursor-pointer ${
+                            canTake ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                          }`}
+                        >
+                          All
                         </button>
                       </div>
                     </div>

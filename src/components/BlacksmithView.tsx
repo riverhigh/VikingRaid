@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Crown, Flame, Hammer, Shield, Swords } from 'lucide-react';
+import { Backpack, Crown, Flame, Hammer, Shield, Swords } from 'lucide-react';
 import {
   ARMOR_DEFS,
   ArmorId,
@@ -13,8 +13,16 @@ import {
   FORGE_RENTAL_COST,
   ForgeBlueprintDef,
   HudSnapshot,
+  LEATHER_BAG_BONUS_SLOTS,
+  LEATHER_BAG_BONUS_WEIGHT,
+  LEATHER_BAG_COST,
   MARKET_PRICES,
   MAX_CREW_FORGED_GEAR,
+  MAX_EXTRA_LEATHER_BAGS,
+  MAX_HORSE_SADDLEBAGS,
+  SADDLEBAG_BONUS_SLOTS,
+  SADDLEBAG_BONUS_WEIGHT,
+  SADDLEBAG_COST,
   SMITH_APPRENTICESHIP_COST,
   SMITH_CREW_BONUS_PER_WEAPON,
   SMITH_INCOME_PER_MIN,
@@ -48,6 +56,8 @@ interface BlacksmithViewProps {
   onPlayBellows: () => void;
   onPlayAnvil: (perfect: boolean) => void;
   onPlayQuench: () => void;
+  onBuyLeatherBag: () => void;
+  onBuyHorseSaddlebag: () => void;
 }
 
 type SmithSubTab = 'shop' | 'train' | 'forge' | 'crafted';
@@ -72,6 +82,8 @@ export function BlacksmithView({
   onPlayBellows,
   onPlayAnvil,
   onPlayQuench,
+  onBuyLeatherBag,
+  onBuyHorseSaddlebag,
 }: BlacksmithViewProps) {
   const [subTab, setSubTab] = useState<SmithSubTab>('shop');
   const [activeBlueprint, setActiveBlueprint] = useState<ForgeBlueprintDef | null>(null);
@@ -183,6 +195,71 @@ export function BlacksmithView({
               </button>
             ) : (
               <span className="text-xs font-semibold text-amber-300">Maxed</span>
+            )}
+          </div>
+
+          {/* Player Bag (strict 1 bag on foot) */}
+          <div
+            className="flex items-center justify-between gap-3 py-2.5 px-3 rounded border border-emerald-400/30"
+            style={{ backgroundColor: 'rgba(16,185,129,0.08)' }}
+          >
+            <div className="min-w-0">
+              <div className="font-semibold text-sm flex items-center gap-1.5">
+                <Backpack className="w-4 h-4 text-emerald-300 shrink-0" />
+                <span>Player Leather Bag ({hud.extraLeatherBags}/{MAX_EXTRA_LEATHER_BAGS} max on foot)</span>
+              </div>
+              <p className="text-xs text-stone-300/90 mt-0.5 tabular-nums">
+                +{LEATHER_BAG_BONUS_SLOTS} slots &amp; +{LEATHER_BAG_BONUS_WEIGHT} kg · Limit 1 personal bag
+              </p>
+            </div>
+            {hud.extraLeatherBags < MAX_EXTRA_LEATHER_BAGS ? (
+              <button
+                type="button"
+                onClick={onBuyLeatherBag}
+                disabled={hud.gold < LEATHER_BAG_COST}
+                className={`px-3 py-1.5 rounded text-xs font-semibold tabular-nums whitespace-nowrap shrink-0 cursor-pointer ${
+                  hud.gold >= LEATHER_BAG_COST
+                    ? 'bg-emerald-400 text-stone-950 hover:bg-emerald-300'
+                    : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                }`}
+              >
+                Buy · {LEATHER_BAG_COST}g
+              </button>
+            ) : (
+              <span className="text-xs font-semibold text-emerald-300 shrink-0">Equipped</span>
+            )}
+          </div>
+
+          {/* Horse Saddlebags (max 2 attached to an owned Horse) */}
+          <div
+            className="flex items-center justify-between gap-3 py-2.5 px-3 rounded border border-amber-400/30"
+            style={{ backgroundColor: 'rgba(245,158,11,0.08)' }}
+          >
+            <div className="min-w-0">
+              <div className="font-semibold text-sm flex items-center gap-1.5">
+                <Backpack className="w-4 h-4 text-amber-300 shrink-0" />
+                <span>Horse Saddlebags ({hud.horseSaddlebags}/{MAX_HORSE_SADDLEBAGS} max)</span>
+              </div>
+              <p className="text-xs text-stone-300/90 mt-0.5 tabular-nums">
+                +{SADDLEBAG_BONUS_SLOTS} slots &amp; +{SADDLEBAG_BONUS_WEIGHT} kg each ·{' '}
+                {hud.horses.length > 0 || hud.hasHorse ? 'Attached to your horse' : 'Requires owning a horse'}
+              </p>
+            </div>
+            {hud.horseSaddlebags < MAX_HORSE_SADDLEBAGS ? (
+              <button
+                type="button"
+                onClick={onBuyHorseSaddlebag}
+                disabled={hud.gold < SADDLEBAG_COST || (hud.horses.length === 0 && !hud.hasHorse)}
+                className={`px-3 py-1.5 rounded text-xs font-semibold tabular-nums whitespace-nowrap shrink-0 cursor-pointer ${
+                  hud.gold >= SADDLEBAG_COST && (hud.horses.length > 0 || hud.hasHorse)
+                    ? 'bg-amber-400 text-stone-950 hover:bg-amber-300'
+                    : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                }`}
+              >
+                Buy · {SADDLEBAG_COST}g
+              </button>
+            ) : (
+              <span className="text-xs font-semibold text-amber-300 shrink-0">Maxed (2/2)</span>
             )}
           </div>
 

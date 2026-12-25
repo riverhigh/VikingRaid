@@ -1693,6 +1693,202 @@ export const CARGO_WEIGHTS = {
 
 export const SAFE_HOUSE_MAX_CARGO = 200;
 
+export const BASE_INVENTORY_SLOTS = 24;
+export const LEATHER_BAG_COST = 180;
+export const LEATHER_BAG_BONUS_SLOTS = 30;
+export const LEATHER_BAG_BONUS_WEIGHT = 15;
+export const MAX_EXTRA_LEATHER_BAGS = 1; // Strictly 1 personal player bag on foot
+
+export const MAX_HORSE_SADDLEBAGS = 2; // Up to 2 extra saddlebags attached to an owned horse
+export const SADDLEBAG_COST = 220;
+export const SADDLEBAG_BONUS_SLOTS = 30;
+export const SADDLEBAG_BONUS_WEIGHT = 25;
+
+export type TaskBoardKind =
+  | 'wood'
+  | 'ore'
+  | 'fish'
+  | 'crops'
+  | 'hides'
+  | 'meat'
+  | 'exotic_spice'
+  | 'sky_ingot'
+  | 'rare_fish'
+  | 'hunts';
+
+export interface TaskBoardEntry {
+  id: string;
+  title: string;
+  poster: string;
+  origin: string;
+  kind: TaskBoardKind;
+  target: number;
+  rewardGold: number;
+  rewardRep: number;
+  crossTown?: boolean;
+  description: string;
+}
+
+export const TASK_BOARD_POOL: TaskBoardEntry[] = [
+  {
+    id: 'tb_timber_pier',
+    title: 'Pier Timber Repair',
+    poster: 'Sigrid · Harbor Master',
+    origin: 'Skagen Harbor',
+    kind: 'wood',
+    target: 6,
+    rewardGold: 95,
+    rewardRep: 18,
+    description: 'Deliver 6 timber logs to reinforce the south docking pilings.',
+  },
+  {
+    id: 'tb_ore_smith',
+    title: 'Iron Ore Shipment',
+    poster: 'Torvald · Blacksmith',
+    origin: 'Skagen Forge',
+    kind: 'ore',
+    target: 4,
+    rewardGold: 135,
+    rewardRep: 24,
+    description: 'Supply 4 iron ore chunks for garrison spear tips.',
+  },
+  {
+    id: 'tb_pier_fish',
+    title: 'Smokehouse Catch',
+    poster: 'Bjorn · Butcher',
+    origin: 'Skagen Market',
+    kind: 'fish',
+    target: 4,
+    rewardGold: 145,
+    rewardRep: 22,
+    description: 'Deliver 4 fresh fish caught from the harbor pier or pond.',
+  },
+  {
+    id: 'tb_crop_crate',
+    title: 'Provision Crates',
+    poster: 'Astrid · Grocer',
+    origin: 'Skagen Market',
+    kind: 'crops',
+    target: 5,
+    rewardGold: 165,
+    rewardRep: 26,
+    description: 'Bring 5 harvested crops to stock the harbor supply barge.',
+  },
+  {
+    id: 'tb_wolf_bounty',
+    title: 'Roadside Wolf Bounty',
+    poster: 'Captain Olaf',
+    origin: 'Skagen Barracks',
+    kind: 'hunts',
+    target: 2,
+    rewardGold: 220,
+    rewardRep: 40,
+    description: 'Hunt 2 wild beasts past the north palisade to protect trade wagons.',
+  },
+  {
+    id: 'tb_hide_tanner',
+    title: 'Northern Fur Order',
+    poster: 'Birka Traders Guild',
+    origin: 'Birka Cove (Cross-Town)',
+    kind: 'hides',
+    target: 3,
+    rewardGold: 240,
+    rewardRep: 45,
+    crossTown: true,
+    description: 'Trade captains from Birka Cove pay richly for 3 cured animal hides.',
+  },
+  {
+    id: 'tb_exotic_spice',
+    title: 'Saffron & Silk Commission',
+    poster: 'Noble Hall of Linden',
+    origin: 'Linden Holm (Cross-Town)',
+    kind: 'exotic_spice',
+    target: 1,
+    rewardGold: 360,
+    rewardRep: 70,
+    crossTown: true,
+    description: 'Source 1 Saffron & Silk Dye from Orik the Exotic Trader or distant voyages.',
+  },
+  {
+    id: 'tb_sky_iron',
+    title: 'Star-Metal Forge Order',
+    poster: 'Master Smith of Ironfjord',
+    origin: 'Ironfjord (Cross-Town)',
+    kind: 'sky_ingot',
+    target: 1,
+    rewardGold: 460,
+    rewardRep: 95,
+    crossTown: true,
+    description: 'Deliver 1 Sky-Iron Ingot bought from Orik or won on northern raids.',
+  },
+  {
+    id: 'tb_rare_fish',
+    title: 'Deep-Sea Banquet Catch',
+    poster: 'Jarl Court Steward',
+    origin: 'Ravenrock (Cross-Town)',
+    kind: 'rare_fish',
+    target: 1,
+    rewardGold: 420,
+    rewardRep: 85,
+    crossTown: true,
+    description: 'Sail into open ocean and land 1 rare fish (Char, Pike, Sturgeon, or Moonfin).',
+  },
+  {
+    id: 'tb_salt_meat',
+    title: 'Longship Rations',
+    poster: 'Valgard Outpost Agent',
+    origin: 'Valgard Sea Route (Cross-Town)',
+    kind: 'meat',
+    target: 4,
+    rewardGold: 210,
+    rewardRep: 38,
+    crossTown: true,
+    description: 'Deliver 4 cuts of meat for departing coastal merchant crews.',
+  },
+];
+
+export type OffHandItemId = 'none' | 'shield' | 'waterskin' | 'fishing_rod';
+
+export type HotbarSlotKind = 'weapon' | 'tool' | 'food' | 'water' | 'empty';
+
+export interface HotbarSlotConfig {
+  kind: HotbarSlotKind;
+  id: string;
+  label: string;
+}
+
+export const DEFAULT_HOTBAR_SLOTS: HotbarSlotConfig[] = [
+  { kind: 'tool', id: 'axe', label: 'Axe' },
+  { kind: 'tool', id: 'fishing_rod', label: 'Rod' },
+  { kind: 'weapon', id: 'best', label: 'Weapon' },
+  { kind: 'food', id: 'best', label: 'Food' },
+];
+
+export type DroppableItemKey =
+  | keyof StashState
+  | `cooked:${CookedFoodId}`;
+
+export interface DroppedItemSave {
+  id: string;
+  itemKey: DroppableItemKey;
+  label: string;
+  qty: number;
+  x: number;
+  y: number;
+  z: number;
+  islandId: string | null;
+  insideHouse: boolean;
+  insideEarlHall: boolean;
+}
+
+export type InventoryCategory =
+  | 'all'
+  | 'gear'
+  | 'food'
+  | 'seeds'
+  | 'materials'
+  | 'misc';
+
 export interface StashState {
   crops: number;
   meat: number;
@@ -2022,6 +2218,15 @@ export interface SaveState {
   joinedEarlParty: boolean;
   earlRaidCooldownDays: number;
   earlRaidsCompleted: number;
+  extraLeatherBags: number;
+  horseSaddlebags: number;
+  activeBoardTaskIds: string[];
+  completedBoardTasks: string[];
+  taskBoardDay: number;
+  offHand: OffHandItemId;
+  wagonStorage: StashState;
+  hotbarSlots: HotbarSlotConfig[];
+  droppedItems: DroppedItemSave[];
 }
 
 export const SAVE_STORAGE_KEY = 'fjordfall_save_v4';
@@ -2197,6 +2402,25 @@ export function createInitialSave(): SaveState {
     joinedEarlParty: false,
     earlRaidCooldownDays: 0,
     earlRaidsCompleted: 0,
+    extraLeatherBags: 0,
+    horseSaddlebags: 0,
+    activeBoardTaskIds: ['tb_timber_pier', 'tb_ore_smith', 'tb_exotic_spice', 'tb_hide_tanner'],
+    completedBoardTasks: [],
+    taskBoardDay: 1,
+    offHand: 'waterskin',
+    wagonStorage: {
+      crops: 0,
+      meat: 0,
+      hides: 0,
+      eggs: 0,
+      feed: 0,
+      fish: 0,
+      ore: 0,
+      wood: 0,
+      plunder: 0,
+    },
+    hotbarSlots: DEFAULT_HOTBAR_SLOTS.map((s) => ({ ...s })),
+    droppedItems: [],
   };
 }
 
@@ -2219,10 +2443,45 @@ export function getHouseMaxStorage(save: SaveState): number {
   return BASE_CHEST_STORAGE + (chestCount - 1) * EXTRA_CHEST_BONUS;
 }
 
+export function getInventorySlotsMax(save: SaveState): number {
+  const playerBagCount = Math.min(MAX_EXTRA_LEATHER_BAGS, save.extraLeatherBags ?? 0);
+  const saddleCount =
+    (save.horses?.length ?? 0) > 0 || save.hasHorse
+      ? Math.min(MAX_HORSE_SADDLEBAGS, save.horseSaddlebags ?? 0)
+      : 0;
+  return (
+    BASE_INVENTORY_SLOTS +
+    playerBagCount * LEATHER_BAG_BONUS_SLOTS +
+    saddleCount * SADDLEBAG_BONUS_SLOTS
+  );
+}
+
+export function getInventorySlotsUsed(save: SaveState): number {
+  let count = 0;
+  const inv = save.inventory;
+  count += inv.crops + inv.meat + inv.hides + (inv.eggs ?? 0) + (inv.feed ?? 0) + (inv.fish ?? 0) + (inv.ore ?? 0) + (inv.wood ?? 0) + inv.plunder;
+  count += Object.values(inv.seedsByCrop ?? {}).reduce((a, b) => a + (b || 0), 0);
+  count += Object.values(inv.fingerlingsBySpecies ?? {}).reduce((a, b) => a + (b || 0), 0);
+  count += Object.values(save.cookedFoods ?? {}).reduce((a, b) => a + (b || 0), 0);
+  count += (save.exoticIngots ?? 0) + (save.exoticSpices ?? 0);
+  return count;
+}
+
+export function getWagonStorageMax(save: SaveState): number {
+  return WAGON_TIERS[save.wagonTier ?? 0]?.cargoBonus ?? 0;
+}
+
 export function getMaxCargo(save: SaveState): number {
   const wagonBonus = WAGON_TIERS[save.wagonTier ?? 0]?.cargoBonus ?? 0;
-  if (!save.hasShip) return 24 + wagonBonus;
-  return SHIP_TIERS[Math.min(3, Math.max(0, save.shipLevel - 1))].maxCargo + wagonBonus;
+  const playerBagCount = Math.min(MAX_EXTRA_LEATHER_BAGS, save.extraLeatherBags ?? 0);
+  const saddleCount =
+    (save.horses?.length ?? 0) > 0 || save.hasHorse
+      ? Math.min(MAX_HORSE_SADDLEBAGS, save.horseSaddlebags ?? 0)
+      : 0;
+  const bagWeightBonus =
+    playerBagCount * LEATHER_BAG_BONUS_WEIGHT + saddleCount * SADDLEBAG_BONUS_WEIGHT;
+  if (!save.hasShip) return 24 + wagonBonus + bagWeightBonus;
+  return SHIP_TIERS[Math.min(3, Math.max(0, save.shipLevel - 1))].maxCargo + wagonBonus + bagWeightBonus;
 }
 
 export function getMaxCrew(save: SaveState): number {
@@ -2283,6 +2542,7 @@ export interface MinimapSnapshot {
     earlCompound?: { x: number; z: number };
     forest: { x: number; z: number };
     merchant?: { x: number; z: number } | null;
+    taskBoard?: { x: number; z: number };
   };
   enemyShips: { x: number; z: number }[];
   rocks: { x: number; z: number; r: number }[];
@@ -2353,7 +2613,10 @@ export interface ContextPrompt {
     | 'train_str'
     | 'train_def'
     | 'train_spd'
-    | 'train_dex';
+    | 'train_dex'
+    | 'wagon_storage'
+    | 'pickup_bundle'
+    | 'task_board';
   targetId?: string;
   plotIndex?: number;
   inspectDetail?: string;
@@ -2544,4 +2807,16 @@ export interface HudSnapshot {
   earlRaidCooldownDays: number;
   earlRaidsCompleted: number;
   lastEarlRaidReport: EarlRaidReport | null;
+  extraLeatherBags: number;
+  horseSaddlebags: number;
+  activeBoardTaskIds: string[];
+  completedBoardTasks: string[];
+  inventorySlotsUsed: number;
+  inventorySlotsMax: number;
+  overEncumbered: boolean;
+  offHand: OffHandItemId;
+  wagonStorage: StashState;
+  wagonStorageUsed: number;
+  wagonStorageMax: number;
+  hotbarSlots: HotbarSlotConfig[];
 }

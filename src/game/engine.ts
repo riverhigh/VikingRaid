@@ -20,6 +20,7 @@ import {
   buildChickenCoop,
   buildDock,
   buildEarlHallInterior,
+  buildEarlStable,
   buildEarlTownHouse,
   buildFallenLog,
   buildFarmPlot,
@@ -50,6 +51,7 @@ import {
   buildStickmanWarrior,
   buildStoneWallSegment,
   buildStreetTorch,
+  buildTaskBoard,
   buildTavernBuilding,
   buildTravelingMerchantCart,
   buildTreasureChest,
@@ -111,6 +113,9 @@ import {
   CropType,
   DAYS_PER_MONTH,
   DEFAULT_GAME_SETTINGS,
+  DEFAULT_HOTBAR_SLOTS,
+  DroppedItemSave,
+  DroppableItemKey,
   EARL_CHALLENGE_REPUTATION,
   EARL_RAID_COOLDOWN_DAYS,
   EARL_RAID_DURATION_MAX_DAYS,
@@ -141,8 +146,11 @@ import {
   GauntletsId,
   getCargoUsed,
   getHouseMaxStorage,
+  getInventorySlotsMax,
+  getInventorySlotsUsed,
   getMaxCargo,
   getMaxCrew,
+  getWagonStorageMax,
   GraphicsQuality,
   HeirOption,
   HELMET_DEFS,
@@ -154,15 +162,27 @@ import {
   HORSE_STABLE_BUILD_COST,
   HorseGait,
   HorseSave,
+  HotbarSlotConfig,
   HOUSE_FURNITURE_DEFS,
   HouseFurnitureType,
   HudSnapshot,
   INITIAL_COMBAT_STATS,
   ISLAND_DEFS,
   IslandDef,
+  LEATHER_BAG_BONUS_SLOTS,
+  LEATHER_BAG_BONUS_WEIGHT,
+  LEATHER_BAG_COST,
   LIVESTOCK_DEFS,
   LivestockSave,
   LivestockSpecies,
+  MAX_EXTRA_LEATHER_BAGS,
+  MAX_HORSE_SADDLEBAGS,
+  OffHandItemId,
+  SADDLEBAG_BONUS_SLOTS,
+  SADDLEBAG_BONUS_WEIGHT,
+  SADDLEBAG_COST,
+  TASK_BOARD_POOL,
+  TaskBoardEntry,
   MARKET_PRICES,
   MAX_COOP_BIRDS,
   MAX_COOP_EGGS,
@@ -433,9 +453,9 @@ export class FjordfallEngine {
   private seaRocks: SeaRock[] = [];
   private enemyShips: EnemyShip[] = [];
   private farmPlots: FarmPlotRuntime[] = [];
-  private wellPos = new THREE.Vector3(-126, 0, 4);
+  private wellPos = new THREE.Vector3(-78, 0, 4);
   private harborWellPos = new THREE.Vector3(-14, 0, 136);
-  private homesteadCampfirePos = new THREE.Vector3(-118, 0, 18);
+  private homesteadCampfirePos = new THREE.Vector3(-70, 0, 18);
   private villageCampfirePos = new THREE.Vector3(14, 0, 136);
   private campfires: CampfireRig[] = [];
   private marketPos = new THREE.Vector3(26, 0, 152);
@@ -444,13 +464,25 @@ export class FjordfallEngine {
   private butcherPos = new THREE.Vector3(58, 0, 154);
   private stablePos = new THREE.Vector3(36, 0, 118);
   private tavernPos = new THREE.Vector3(-36, 0, 98);
-  private coopPos = new THREE.Vector3(-114, 0, 38);
-  private penPos = new THREE.Vector3(-98, 0, 10);
+  private coopPos = new THREE.Vector3(-66, 0, 38);
+  private penPos = new THREE.Vector3(-50, 0, 10);
   private smithPos = new THREE.Vector3(66, 0, 78);
   private earlHallPos = new THREE.Vector3(0, 0, -54);
   private barracksPos = new THREE.Vector3(-38, 0, -52);
   private watchtowerPos = new THREE.Vector3(34, 0, 182);
-  private playerHorseStablePos = new THREE.Vector3(-98, 0, -8);
+  private playerHorseStablePos = new THREE.Vector3(-50, 0, -8);
+  private taskBoardPos = new THREE.Vector3(-11.5, 0, 148);
+  private earlStableHorses: HorseRig[] = [];
+  private npcTiedHorses: { rig: HorseRig; phase: number }[] = [];
+  private mountedPatrols: {
+    horse: HorseRig;
+    rider: StickmanRig;
+    waypoints: [number, number][];
+    wpIndex: number;
+    speed: number;
+    pos: THREE.Vector3;
+    yaw: number;
+  }[] = [];
   private skagenTownGroup = new THREE.Group();
   private skagenBarracks: BarracksRig | null = null;
   private livestockDisplayPen: LivestockDisplayPenRig | null = null;
@@ -463,7 +495,7 @@ export class FjordfallEngine {
   private coopRig!: ChickenCoopRig;
   private birdEntities: { id: string; species: BirdSpecies; mesh: THREE.Group; pos: THREE.Vector3; yaw: number; wanderTimer: number; wanderAngle: number; hitProxy?: THREE.Mesh }[] = [];
   private wagonRig!: WagonRig;
-  private wagonPos = new THREE.Vector3(-108, 0, 22);
+  private wagonPos = new THREE.Vector3(-60, 0, 22);
   private wagonYaw = 0;
   private wagonHitProxy: THREE.Mesh | null = null;
   private horseEntities: HorseEntity[] = [];
@@ -491,7 +523,7 @@ export class FjordfallEngine {
   private penRig!: AnimalPenRig;
   private troughsRig!: AnimalTroughsRig;
   private pondRig!: FishPondRig;
-  private pondPos = new THREE.Vector3(-86, 0, 36);
+  private pondPos = new THREE.Vector3(-38, 0, 36);
   private houseInterior!: HouseInteriorRig;
   private houseOriginY = 80;
   private houseInteractables: THREE.Object3D[] = [];
@@ -574,7 +606,7 @@ export class FjordfallEngine {
   private cameraMode: CameraMode = 'first';
   private insideHouse = false;
   private insideEarlHall = false;
-  private savedOutsidePos = new THREE.Vector3(-110, 4, 14);
+  private savedOutsidePos = new THREE.Vector3(-78, 4, 18);
   private savedOutsideYaw = 0;
   private placingFurniture: HouseFurnitureType | null = null;
   private fishingState: FishingState = 'idle';
@@ -594,6 +626,7 @@ export class FjordfallEngine {
   private activeIslandId: string | null = 'skagen';
   private initialTab: HudSnapshot['initialTab'] = 'market';
   private save: SaveState;
+  private droppedMeshes = new Map<string, THREE.Group>();
   private hasExistingSave = false;
   private deathCause = '';
   private diedOfOldAge = false;
@@ -928,6 +961,27 @@ export class FjordfallEngine {
       if (typeof parsed.gauntlets !== 'string') parsed.gauntlets = 'none';
       if (!Array.isArray(parsed.ownedGauntlets)) parsed.ownedGauntlets = ['none'];
       if (typeof parsed.joinedEarlParty !== 'boolean') parsed.joinedEarlParty = false;
+      if (typeof parsed.extraLeatherBags !== 'number') parsed.extraLeatherBags = 0;
+      else parsed.extraLeatherBags = Math.min(MAX_EXTRA_LEATHER_BAGS, Math.max(0, parsed.extraLeatherBags));
+      if (typeof parsed.horseSaddlebags !== 'number') parsed.horseSaddlebags = 0;
+      else parsed.horseSaddlebags = Math.min(MAX_HORSE_SADDLEBAGS, Math.max(0, parsed.horseSaddlebags));
+      if (!Array.isArray(parsed.activeBoardTaskIds) || parsed.activeBoardTaskIds.length === 0) {
+        parsed.activeBoardTaskIds = ['tb_timber_pier', 'tb_ore_smith', 'tb_exotic_spice', 'tb_hide_tanner'];
+      }
+      if (!Array.isArray(parsed.completedBoardTasks)) parsed.completedBoardTasks = [];
+      if (typeof parsed.taskBoardDay !== 'number') parsed.taskBoardDay = parsed.totalDaysPassed ?? 1;
+      if (typeof parsed.offHand !== 'string') parsed.offHand = 'waterskin';
+      if (!parsed.wagonStorage) {
+        parsed.wagonStorage = { crops: 0, meat: 0, hides: 0, eggs: 0, feed: 0, fish: 0, ore: 0, wood: 0, plunder: 0 };
+      } else {
+        for (const k of ['crops', 'meat', 'hides', 'eggs', 'feed', 'fish', 'ore', 'wood', 'plunder'] as (keyof StashState)[]) {
+          if (typeof parsed.wagonStorage[k] !== 'number') parsed.wagonStorage[k] = 0;
+        }
+      }
+      if (!Array.isArray(parsed.hotbarSlots) || parsed.hotbarSlots.length !== 4) {
+        parsed.hotbarSlots = DEFAULT_HOTBAR_SLOTS.map((s) => ({ ...s }));
+      }
+      if (!Array.isArray(parsed.droppedItems)) parsed.droppedItems = [];
       if (typeof parsed.earlRaidCooldownDays !== 'number') parsed.earlRaidCooldownDays = 0;
       if (typeof parsed.earlRaidsCompleted !== 'number') parsed.earlRaidsCompleted = 0;
       return parsed;
@@ -1101,6 +1155,7 @@ export class FjordfallEngine {
     this.wagonRig.group.position.copy(this.wagonPos);
     this.wagonRig.setState(this.save.wagonTier ?? 0, 0, (this.save.wagonAnimalIds ?? []).length);
     this.scene.add(this.wagonRig.group);
+    this.syncDroppedBundleMeshes();
 
     this.spawnEnemyShip(new THREE.Vector3(380, 0, -190), null);
     this.spawnEnemyShip(new THREE.Vector3(-410, 0, -220), null);
@@ -1157,8 +1212,10 @@ export class FjordfallEngine {
     if (this.houseInterior) this.houseInterior.group.visible = false;
     if (this.earlHallInterior) this.earlHallInterior.group.visible = false;
     this.streamIslandTown('skagen');
-    this.playerPos.set(-110, islandHeightAt(skagen.def, -110, 14), 14);
-    this.playerYaw = Math.PI * 0.55;
+    this.playerPos.set(-62, islandHeightAt(skagen.def, -62, 14), 14);
+    this.playerYaw = Math.PI * 0.5;
+    this.savedOutsidePos.set(-78, islandHeightAt(skagen.def, -78, 18), 18);
+    this.savedOutsideYaw = Math.PI * 0.5;
     this.playerRig.group.visible = this.cameraMode !== 'first';
     this.playerRig.group.position.copy(this.playerPos);
     this.playerRig.group.rotation.y = this.playerYaw;
@@ -1256,7 +1313,7 @@ export class FjordfallEngine {
         if (def.isHome && h >= 1.15) {
           const onMainHarborRoad = Math.abs(lx) < 6.4 && lz > -56 && lz < def.radius * 0.94;
           const onForestTrail = Math.abs(lx) < 5.2 && lz > -182 && lz < -56;
-          const onWestHomesteadRoad = Math.abs(lz - 20) < 4.2 && lx > -132 && lx < 4;
+          const onWestHomesteadRoad = Math.abs(lz - 20) < 4.2 && lx > -88 && lx < 4;
           const onHarborMarketPlaza = Math.abs(lz - 152) < 10 && lx > -54 && lx < 72;
           const onHarborSquare = Math.abs(lz - 136) < 6 && lx > -24 && lx < 24;
           const onEastCraftRoad = Math.abs(lz - 78) < 4.0 && lx > -4 && lx < 88;
@@ -1350,11 +1407,11 @@ export class FjordfallEngine {
       banner.group.position.copy(bannerPos);
       group.add(banner.group);
 
-      // Longhouses — Player's Safe House sits FAR West inside enlarged fenced homestead (-136, 18)
+      // Longhouses — Player's Safe House sits closer to the main road inside fenced homestead (-88, 18)
       // Outer islands stream their buildings/barracks/watchtower dynamically via streamIslandTown()!
       if (def.isHome) {
         const safeHouseBuilding = buildLonghouse(this.textures, 'player');
-        safeHouseBuilding.position.set(-136, islandHeightAt(def, -136, 18) - 0.15, 18);
+        safeHouseBuilding.position.set(-88, islandHeightAt(def, -88, 18) - 0.15, 18);
         safeHouseBuilding.rotation.y = Math.PI * 0.5;
         this.skagenTownGroup.add(safeHouseBuilding);
 
@@ -1577,9 +1634,9 @@ export class FjordfallEngine {
       this.solidRects.push({ minX: cx - w * 0.5, maxX: cx + w * 0.5, minZ: cz - d * 0.5, maxZ: cz + d * 0.5 });
     };
 
-    // 1. PLAYER'S LARGE ENCLOSED HOMESTEAD — Far West Outskirts (x: -148..-76, z: -18..52)
+    // 1. PLAYER'S ENCLOSED HOMESTEAD — Shifted closer to main fenced road (x: -100..-28, z: -18..52)
     const plotCoords: [number, number][] = [
-      [-120, 0], [-116, 0], [-120, 4], [-116, 4], [-120, 8], [-116, 8],
+      [-72, 0], [-68, 0], [-72, 4], [-68, 4], [-72, 8], [-68, 8],
     ];
     this.farmPlots = [];
     plotCoords.forEach(([px, pz], idx) => {
@@ -1592,8 +1649,8 @@ export class FjordfallEngine {
       this.farmPlots.push({ index: idx, rig, pos: new THREE.Vector3(px, py, pz) });
     });
 
-    // Homestead Water Well (-126, 4) — drink directly to restore Thirst & fill bucket!
-    const wx = -126;
+    // Homestead Water Well (-78, 4) — drink directly to restore Thirst & fill bucket!
+    const wx = -78;
     const wz = 4;
     const wy = islandHeightAt(skagen, wx, wz);
     const well = buildWell(this.textures);
@@ -1608,7 +1665,7 @@ export class FjordfallEngine {
     this.skagenTownGroup.add(harborWell);
     this.harborWellPos.y = hwy;
 
-    // Homestead Cooking Campfire (-118, 18) & Harbor Cooking Campfire (14, 136)
+    // Homestead Cooking Campfire (-70, 18) & Harbor Cooking Campfire (14, 136)
     const cf1Y = islandHeightAt(skagen, this.homesteadCampfirePos.x, this.homesteadCampfirePos.z);
     const cf1 = buildCampfire(this.textures);
     cf1.group.position.set(this.homesteadCampfirePos.x, cf1Y - 0.05, this.homesteadCampfirePos.z);
@@ -1623,14 +1680,14 @@ export class FjordfallEngine {
     this.villageCampfirePos.y = cf2Y;
     this.campfires.push(cf2);
 
-    // Safe House door interact point (-129, 18) — NO outdoor chest! (Chests live inside the cabin!)
-    const sx = -129;
+    // Safe House door interact point (-81, 18) — NO outdoor chest! (Chests live inside the cabin!)
+    const sx = -81;
     const sz = 18;
     const sy = islandHeightAt(skagen, sx, sz);
     this.safeHousePos.set(sx, sy, sz);
 
-    // Animal Pen (-98, 10) + Troughs (-98, 15.2)
-    const penX = -98;
+    // Animal Pen (-50, 10) + Troughs (-50, 15.2)
+    const penX = -50;
     const penZ = 10;
     const penY = islandHeightAt(skagen, penX, penZ);
     this.penRig = buildAnimalPen(this.textures);
@@ -1775,6 +1832,96 @@ export class FjordfallEngine {
     courtyardWalk.receiveShadow = true;
     this.skagenTownGroup.add(courtyardWalk);
 
+    // 3C. EARL'S 6-HORSE ROYAL STABLE inside east side of joined compound (21.5, -52)
+    const esX = 21.5;
+    const esZ = -52;
+    const esY = islandHeightAt(skagen, esX, esZ);
+    const earlStable = buildEarlStable(this.textures);
+    earlStable.group.position.set(esX, esY - 0.06, esZ);
+    this.skagenTownGroup.add(earlStable.group);
+    this.earlStableHorses = earlStable.horses;
+    addSolidRect(esX + 2.6, esZ, 1.4, 21.8); // back wall solid collider
+
+    // 3D. HARBOR TASK BOARD right by the market square (-11.5, 148)
+    const tbY = islandHeightAt(skagen, this.taskBoardPos.x, this.taskBoardPos.z);
+    const taskBoard = buildTaskBoard(this.textures);
+    taskBoard.position.set(this.taskBoardPos.x, tbY - 0.04, this.taskBoardPos.z);
+    taskBoard.rotation.y = Math.PI * 0.25;
+    this.skagenTownGroup.add(taskBoard);
+    this.taskBoardPos.y = tbY;
+    addSolidRect(this.taskBoardPos.x, this.taskBoardPos.z, 2.8, 1.2);
+
+    // 3E. NPC & MERCHANT TIED HORSES near homes and stalls
+    this.npcTiedHorses = [];
+    const tiedHorseSpots: { x: number; z: number; yaw: number; coat: number }[] = [
+      { x: 18.5, z: 147, yaw: -1.4, coat: 0x7c5533 }, // Astrid / Market
+      { x: 56.5, z: 75, yaw: -1.2, coat: 0x3b2c22 },  // Torvald / Blacksmith
+      { x: 40.5, z: 122, yaw: -1.8, coat: 0x8d6c45 }, // Gunnar / Stable
+      { x: 75, z: 126, yaw: -1.5, coat: 0x5c4632 },   // Halvor / Village
+      { x: -53, z: 134, yaw: 1.5, coat: 0x6e7378 },   // Soren / Carpenter
+      { x: -24, z: 103, yaw: 1.4, coat: 0x4d3320 },   // Maren / Tavern
+    ];
+    tiedHorseSpots.forEach((spot, i) => {
+      const hy = islandHeightAt(skagen, spot.x, spot.z);
+      const hr = buildHorse(this.textures, spot.coat);
+      hr.group.position.set(spot.x, hy, spot.z);
+      hr.group.rotation.y = spot.yaw;
+      this.skagenTownGroup.add(hr.group);
+      this.npcTiedHorses.push({ rig: hr, phase: i * 1.4 });
+      const post = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.08, 0.1, 1.4, 5),
+        new THREE.MeshStandardMaterial({ color: 0x47311d, roughness: 0.92 }),
+      );
+      post.position.set(spot.x + Math.sin(spot.yaw) * 1.4, hy + 0.65, spot.z + Math.cos(spot.yaw) * 1.4);
+      this.skagenTownGroup.add(post);
+    });
+
+    // 3F. MOUNTED EARL GUARD PATROLS (matching unified Skagen Guard uniform on horseback!)
+    this.mountedPatrols = [];
+    const patrolDefs: { waypoints: [number, number][]; coat: number; speed: number }[] = [
+      {
+        waypoints: [
+          [-3.4, -18], [-3.4, 60], [-3.4, 146], [3.4, 146], [3.4, 60], [3.4, -18],
+        ],
+        coat: 0x3b2c22,
+        speed: 4.9,
+      },
+      {
+        waypoints: [
+          [3.6, 132], [3.6, 40], [3.6, -20], [-3.6, -20], [-3.6, 40], [-3.6, 132],
+        ],
+        coat: 0x6b4426,
+        speed: 4.5,
+      },
+      {
+        waypoints: [
+          [-16, -34], [14, -34], [14, -64], [-16, -64],
+        ],
+        coat: 0x7c8085,
+        speed: 3.6,
+      },
+    ];
+    for (const def of patrolDefs) {
+      const startX = def.waypoints[0][0];
+      const startZ = def.waypoints[0][1];
+      const sy = islandHeightAt(skagen, startX, startZ);
+      const horse = buildHorse(this.textures, def.coat);
+      const rider = buildStickmanWarrior(this.textures, { ...SKAGEN_GUARD_UNIFORM, scale: 0.96 });
+      rider.group.position.set(0, -0.05, 0);
+      horse.riderAnchor.add(rider.group);
+      horse.group.position.set(startX, sy, startZ);
+      this.skagenTownGroup.add(horse.group);
+      this.mountedPatrols.push({
+        horse,
+        rider,
+        waypoints: def.waypoints,
+        wpIndex: 1,
+        speed: def.speed,
+        pos: new THREE.Vector3(startX, sy, startZ),
+        yaw: 0,
+      });
+    }
+
     // 4. HARBOR WATCHTOWER overlooking pier & sea (34, 182)
     const wtY = islandHeightAt(skagen, this.watchtowerPos.x, this.watchtowerPos.z);
     const towerBuild = buildHarborWatchtower(this.textures);
@@ -1824,12 +1971,12 @@ export class FjordfallEngine {
       this.solidRects.push({ minX, maxX, minZ, maxZ });
     };
 
-    // Dedicated LARGE ENCLOSED Player Homestead Fence (x: [-148, -76], z: [-18, 52], East Gate z = 14..26)
-    addFence(-148, -18, -76, -18);
-    addFence(-148, 52, -76, 52);
-    addFence(-148, -18, -148, 52);
-    addFence(-76, -18, -76, 14);
-    addFence(-76, 26, -76, 52);
+    // Dedicated ENCLOSED Player Homestead Fence (x: [-100, -28], z: [-18, 52], East Gate z = 14..26)
+    addFence(-100, -18, -28, -18);
+    addFence(-100, 52, -28, 52);
+    addFence(-100, -18, -100, 52);
+    addFence(-28, -18, -28, 14);
+    addFence(-28, 26, -28, 52);
 
     // Main Harbor Market Road double fences leading north to Earl's Compound Gate (z = -24)
     addFence(-7.6, 192, -7.6, 162);
@@ -1916,7 +2063,7 @@ export class FjordfallEngine {
     }
 
     // 8. SOLID BUILDING WALL COLLIDERS (Safe House & Earl's Hall leave doorway porch cleanly open!)
-    addSolidRect(-137.4, 18, 9.2, 11.4);   // Safe House main body (east door proxy at -129, 18 stays open!)
+    addSolidRect(-89.4, 18, 9.2, 11.4);   // Safe House main body (east door proxy at -81, 18 stays open!)
     addSolidRect(this.playerHorseStablePos.x, this.playerHorseStablePos.z, 10.6, 6.4);
     addSolidRect(this.coopPos.x, this.coopPos.z, 6.4, 4.8);
     addSolidRect(this.tavernPos.x, this.tavernPos.z, 11.6, 8.6);
@@ -1949,7 +2096,7 @@ export class FjordfallEngine {
 
     this.woodNodes = [];
     const woodCoords: [number, number][] = [
-      [-88, -4], [18, -122],
+      [-40, -4], [18, -122],
     ];
     woodCoords.forEach(([wx2, wz2], idx) => {
       const wy2 = islandHeightAt(skagen, wx2, wz2);
@@ -1967,7 +2114,7 @@ export class FjordfallEngine {
       { x: this.homesteadCampfirePos.x, z: this.homesteadCampfirePos.z, r: 1.15, kind: 'rock' },
       { x: this.villageCampfirePos.x, z: this.villageCampfirePos.z, r: 1.15, kind: 'rock' },
       { x: this.pondPos.x, z: this.pondPos.z, r: 6.6, kind: 'pond' },
-      { x: -136, z: 18, r: 5.5, kind: 'building' }, // Safe House backup circle for dogs/wagons
+      { x: -88, z: 18, r: 5.5, kind: 'building' }, // Safe House backup circle for dogs/wagons
       { x: this.playerHorseStablePos.x, z: this.playerHorseStablePos.z, r: 5.8, kind: 'building' },
       { x: this.coopPos.x, z: this.coopPos.z, r: 4.5, kind: 'building' },
       { x: this.tavernPos.x, z: this.tavernPos.z, r: 7.2, kind: 'building' },
@@ -2050,6 +2197,13 @@ export class FjordfallEngine {
       label: 'Exit House',
       shortLabel: 'Exit',
       action: 'exit_house',
+      maxDist: 5.5,
+    };
+    this.houseInterior.sleepMatHit.userData.interact = {
+      key: 'Tap',
+      label: 'Sleep on Straw Mat (Advance Day)',
+      shortLabel: 'Sleep',
+      action: 'sleep_bed',
       maxDist: 5.5,
     };
 
@@ -2322,6 +2476,15 @@ export class FjordfallEngine {
       key: 'Tap', label: 'Feed Horses', shortLabel: 'Feed Horses', action: 'horse_stable_feed', maxDist: 6.8,
     };
     this.interactables.push(this.playerHorseStableRig.waterHit, this.playerHorseStableRig.feedHit);
+
+    // Harbor Task Board raycast proxy
+    addHitProxy(this.taskBoardPos.x, this.taskBoardPos.y, this.taskBoardPos.z, 3.2, 3.0, 1.8, {
+      key: 'Tap',
+      label: 'Harbor Task Board',
+      shortLabel: 'Task Board',
+      action: 'task_board',
+      maxDist: 7.5,
+    });
 
     // Wagon raycast hit proxy (attach horse / drive wagon / unhitch horse!)
     const wProxy = new THREE.Mesh(
@@ -2839,9 +3002,19 @@ export class FjordfallEngine {
       : this.save.unlockedWeapons[this.save.unlockedWeapons.length - 1] ?? 'unarmed';
     this.rebuildPlayerRig();
     this.placePlayerAtSkagenFarm();
+    if (!continueSave) {
+      // Spawn New Game right inside the cozy starter cabin facing hearth, chest & straw sleeping mat
+      this.enterHouse();
+      this.playerPos.set(0, this.houseOriginY, 2.2);
+      this.playerYaw = Math.PI;
+    }
     this.audio.playWarHorn();
     if (!this.save.hasShip) {
-      this.showBanner('Plant seeds, cut forest timber, save 5,000g for your first boat', 'neutral', 4.6);
+      if (!continueSave) {
+        this.showBanner('Welcome home! Use your Sleeping Mat, Chest & check the Harbor Task Board', 'gold', 5.2);
+      } else {
+        this.showBanner('Welcome back! Visit the Harbor Task Board for extra coin', 'neutral', 4.0);
+      }
     } else {
       this.showBanner('Welcome back to Skagen! Visit the dock to sail', 'neutral', 3.4);
     }
@@ -3097,6 +3270,12 @@ export class FjordfallEngine {
       this.pickupHouseFurniture(prompt.targetId);
     } else if (prompt.action === 'stash') {
       this.openVillage('skagen', 'stash');
+    } else if (prompt.action === 'wagon_storage') {
+      window.dispatchEvent(new CustomEvent('fjordfall:open-transfer', { detail: 'wagon' }));
+    } else if (prompt.action === 'pickup_bundle' && prompt.targetId) {
+      this.pickupDroppedBundle(prompt.targetId);
+    } else if (prompt.action === 'task_board') {
+      window.dispatchEvent(new CustomEvent('fjordfall:open-task-board'));
     } else if (prompt.action === 'land' && prompt.targetId) {
       this.landOnIsland(prompt.targetId);
     } else if (prompt.action === 'dock' && prompt.targetId) {
@@ -3503,32 +3682,46 @@ export class FjordfallEngine {
     this.emitHud();
   }
 
-  public depositToSafeHouse(item: keyof StashState): boolean {
-    const amt = this.save.inventory[item] ?? 0;
-    if (amt <= 0) return false;
+  public depositToSafeHouse(item: keyof StashState, qty = 1): boolean {
+    const have = this.save.inventory[item] ?? 0;
+    if (have <= 0 || qty <= 0) return false;
     const weight = CARGO_WEIGHTS[item];
-    if (getCargoUsed(this.save.safeHouse) + weight > getHouseMaxStorage(this.save)) {
-      this.showBanner(`House storage is full (${getHouseMaxStorage(this.save)})! Buy another chest for 1,000g`, 'danger', 2.6);
+    const maxStore = getHouseMaxStorage(this.save);
+    let moved = 0;
+    const target = Math.min(have, qty);
+    for (let i = 0; i < target; i++) {
+      if (getCargoUsed(this.save.safeHouse) + weight > maxStore) break;
+      this.save.inventory[item] = (this.save.inventory[item] ?? 0) - 1;
+      this.save.safeHouse[item] = (this.save.safeHouse[item] ?? 0) + 1;
+      moved++;
+    }
+    if (moved <= 0) {
+      this.showBanner(`House storage is full (${maxStore} kg)! Buy another chest for 1,000g`, 'danger', 2.6);
       return false;
     }
-    this.save.inventory[item] = amt - 1;
-    this.save.safeHouse[item] = (this.save.safeHouse[item] ?? 0) + 1;
     this.audio.playCoin();
     this.persistSave();
     this.emitHud();
     return true;
   }
 
-  public withdrawFromSafeHouse(item: keyof StashState): boolean {
-    const amt = this.save.safeHouse[item] ?? 0;
-    if (amt <= 0) return false;
+  public withdrawFromSafeHouse(item: keyof StashState, qty = 1): boolean {
+    const have = this.save.safeHouse[item] ?? 0;
+    if (have <= 0 || qty <= 0) return false;
     const weight = CARGO_WEIGHTS[item];
-    if (getCargoUsed(this.save.inventory) + weight > getMaxCargo(this.save)) {
-      this.showBanner('Your bag is full!', 'danger', 2.4);
+    const maxBag = this.getEffectiveMaxCargo();
+    let moved = 0;
+    const target = Math.min(have, qty);
+    for (let i = 0; i < target; i++) {
+      if (getCargoUsed(this.save.inventory) + weight > maxBag) break;
+      this.save.safeHouse[item] = (this.save.safeHouse[item] ?? 0) - 1;
+      this.save.inventory[item] = (this.save.inventory[item] ?? 0) + 1;
+      moved++;
+    }
+    if (moved <= 0) {
+      this.showBanner('Your bag is full! Free weight or buy a Leather Bag', 'danger', 2.4);
       return false;
     }
-    this.save.safeHouse[item] = amt - 1;
-    this.save.inventory[item] = (this.save.inventory[item] ?? 0) + 1;
     this.audio.playCoin();
     this.persistSave();
     this.emitHud();
@@ -3538,13 +3731,13 @@ export class FjordfallEngine {
   public depositAllToSafeHouse(): number {
     let moved = 0;
     const maxStore = getHouseMaxStorage(this.save);
-    const keys: (keyof StashState)[] = ['crops', 'meat', 'hides', 'feed', 'fish', 'ore', 'wood', 'plunder'];
+    const keys: (keyof StashState)[] = ['crops', 'meat', 'hides', 'eggs', 'feed', 'fish', 'ore', 'wood', 'plunder'];
     for (const k of keys) {
       while (
         (this.save.inventory[k] ?? 0) > 0 &&
         getCargoUsed(this.save.safeHouse) + CARGO_WEIGHTS[k] <= maxStore
       ) {
-        this.save.inventory[k]--;
+        this.save.inventory[k] = (this.save.inventory[k] ?? 0) - 1;
         this.save.safeHouse[k] = (this.save.safeHouse[k] ?? 0) + 1;
         moved++;
       }
@@ -3556,6 +3749,474 @@ export class FjordfallEngine {
       this.emitHud();
     }
     return moved;
+  }
+
+  public depositToWagon(item: keyof StashState, qty = 1): boolean {
+    if ((this.save.wagonTier ?? 0) <= 0) {
+      this.showBanner('Buy a wagon at Gunnar\'s Stable first', 'danger', 2.4);
+      return false;
+    }
+    const have = this.save.inventory[item] ?? 0;
+    if (have <= 0 || qty <= 0) return false;
+    const weight = CARGO_WEIGHTS[item];
+    const maxWagon = getWagonStorageMax(this.save);
+    let moved = 0;
+    const target = Math.min(have, qty);
+    for (let i = 0; i < target; i++) {
+      if (getCargoUsed(this.save.wagonStorage) + weight > maxWagon) break;
+      this.save.inventory[item] = (this.save.inventory[item] ?? 0) - 1;
+      this.save.wagonStorage[item] = (this.save.wagonStorage[item] ?? 0) + 1;
+      moved++;
+    }
+    if (moved <= 0) {
+      this.showBanner(`Wagon cargo is full (${maxWagon} kg)!`, 'danger', 2.4);
+      return false;
+    }
+    this.audio.playCoin();
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public withdrawFromWagon(item: keyof StashState, qty = 1): boolean {
+    const have = this.save.wagonStorage[item] ?? 0;
+    if (have <= 0 || qty <= 0) return false;
+    const weight = CARGO_WEIGHTS[item];
+    const maxBag = this.getEffectiveMaxCargo();
+    let moved = 0;
+    const target = Math.min(have, qty);
+    for (let i = 0; i < target; i++) {
+      if (getCargoUsed(this.save.inventory) + weight > maxBag) break;
+      this.save.wagonStorage[item] = (this.save.wagonStorage[item] ?? 0) - 1;
+      this.save.inventory[item] = (this.save.inventory[item] ?? 0) + 1;
+      moved++;
+    }
+    if (moved <= 0) {
+      this.showBanner('Your bag is full! Free weight first', 'danger', 2.4);
+      return false;
+    }
+    this.audio.playCoin();
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public depositAllToWagon(): number {
+    if ((this.save.wagonTier ?? 0) <= 0) return 0;
+    let moved = 0;
+    const maxWagon = getWagonStorageMax(this.save);
+    const keys: (keyof StashState)[] = ['crops', 'meat', 'hides', 'eggs', 'feed', 'fish', 'ore', 'wood', 'plunder'];
+    for (const k of keys) {
+      while (
+        (this.save.inventory[k] ?? 0) > 0 &&
+        getCargoUsed(this.save.wagonStorage) + CARGO_WEIGHTS[k] <= maxWagon
+      ) {
+        this.save.inventory[k] = (this.save.inventory[k] ?? 0) - 1;
+        this.save.wagonStorage[k] = (this.save.wagonStorage[k] ?? 0) + 1;
+        moved++;
+      }
+    }
+    if (moved > 0) {
+      this.audio.playCoin();
+      this.showBanner(`Loaded ${moved} items into your wagon`, 'gold', 2.2);
+      this.persistSave();
+      this.emitHud();
+    }
+    return moved;
+  }
+
+  public buyLeatherBag(): boolean {
+    const owned = Math.min(MAX_EXTRA_LEATHER_BAGS, this.save.extraLeatherBags ?? 0);
+    if (owned >= MAX_EXTRA_LEATHER_BAGS) {
+      this.showBanner('You can only carry 1 personal bag on foot! Attach up to 2 Saddlebags to a horse.', 'neutral', 2.8);
+      return false;
+    }
+    if (this.save.gold < LEATHER_BAG_COST) {
+      this.showBanner(`Need ${LEATHER_BAG_COST}g for a Player Leather Bag`, 'danger', 2.2);
+      return false;
+    }
+    this.save.gold -= LEATHER_BAG_COST;
+    this.save.extraLeatherBags = 1;
+    this.audio.playCoin();
+    this.showBanner(
+      `Bought Leather Pack! +${LEATHER_BAG_BONUS_SLOTS} slots & +${LEATHER_BAG_BONUS_WEIGHT} kg`,
+      'gold',
+      2.8,
+    );
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public buyHorseSaddlebag(): boolean {
+    if ((this.save.horses?.length ?? 0) <= 0 && !this.save.hasHorse) {
+      this.showBanner('Own a Horse first to attach Saddlebags!', 'danger', 2.6);
+      return false;
+    }
+    const owned = Math.min(MAX_HORSE_SADDLEBAGS, this.save.horseSaddlebags ?? 0);
+    if (owned >= MAX_HORSE_SADDLEBAGS) {
+      this.showBanner('Maximum 2 Horse Saddlebags already attached!', 'neutral', 2.4);
+      return false;
+    }
+    if (this.save.gold < SADDLEBAG_COST) {
+      this.showBanner(`Need ${SADDLEBAG_COST}g for a Horse Saddlebag`, 'danger', 2.2);
+      return false;
+    }
+    this.save.gold -= SADDLEBAG_COST;
+    this.save.horseSaddlebags = owned + 1;
+    this.audio.playCoin();
+    this.showBanner(
+      `Attached Horse Saddlebag ${owned + 1}/2! +${SADDLEBAG_BONUS_SLOTS} slots & +${SADDLEBAG_BONUS_WEIGHT} kg`,
+      'gold',
+      3.0,
+    );
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public getTaskBoardProgress(task: TaskBoardEntry): number {
+    const inv = this.save.inventory;
+    switch (task.kind) {
+      case 'wood': return inv.wood;
+      case 'ore': return inv.ore;
+      case 'fish': return inv.fish;
+      case 'crops': return inv.crops;
+      case 'hides': return inv.hides;
+      case 'meat': return inv.meat;
+      case 'exotic_spice': return this.save.exoticSpices ?? 0;
+      case 'sky_ingot': return this.save.exoticIngots ?? 0;
+      case 'rare_fish': {
+        const bySp = inv.fishBySpecies ?? {};
+        return (bySp.char ?? 0) + (bySp.pike ?? 0) + (bySp.sturgeon ?? 0) + (bySp.moonfin ?? 0);
+      }
+      case 'hunts': return this.save.huntsWon;
+    }
+  }
+
+  public completeBoardTask(taskId: string): boolean {
+    const task = TASK_BOARD_POOL.find((t) => t.id === taskId);
+    if (!task) return false;
+    if ((this.save.completedBoardTasks ?? []).includes(taskId)) return false;
+    const progress = this.getTaskBoardProgress(task);
+    if (progress < task.target) {
+      this.showBanner(`Need ${task.target - progress} more for "${task.title}"`, 'danger', 2.4);
+      return false;
+    }
+    const inv = this.save.inventory;
+    if (task.kind === 'wood') inv.wood -= task.target;
+    else if (task.kind === 'ore') inv.ore -= task.target;
+    else if (task.kind === 'fish') inv.fish -= task.target;
+    else if (task.kind === 'crops') inv.crops -= task.target;
+    else if (task.kind === 'hides') inv.hides -= task.target;
+    else if (task.kind === 'meat') inv.meat -= task.target;
+    else if (task.kind === 'exotic_spice') this.save.exoticSpices = Math.max(0, (this.save.exoticSpices ?? 0) - task.target);
+    else if (task.kind === 'sky_ingot') this.save.exoticIngots = Math.max(0, (this.save.exoticIngots ?? 0) - task.target);
+    else if (task.kind === 'rare_fish') {
+      const spList: FishSpecies[] = ['char', 'pike', 'sturgeon', 'moonfin'];
+      let left = task.target;
+      for (const sp of spList) {
+        const have = inv.fishBySpecies[sp] ?? 0;
+        if (have > 0 && left > 0) {
+          const take = Math.min(have, left);
+          inv.fishBySpecies[sp] -= take;
+          inv.fish = Math.max(0, inv.fish - take);
+          left -= take;
+        }
+      }
+    }
+    this.save.gold += task.rewardGold;
+    this.save.renown += Math.round(task.rewardRep * 0.4);
+    this.save.reputation = (this.save.reputation ?? 0) + task.rewardRep;
+    this.save.completedBoardTasks = [...(this.save.completedBoardTasks ?? []), taskId];
+    // Rotate in a fresh uncompleted task so the board stays lively
+    const active = (this.save.activeBoardTaskIds ?? []).filter((id) => id !== taskId);
+    const replacement = TASK_BOARD_POOL.find(
+      (t) => !active.includes(t.id) && !this.save.completedBoardTasks.includes(t.id),
+    );
+    if (replacement) active.push(replacement.id);
+    this.save.activeBoardTaskIds = active;
+    this.audio.playCoin();
+    this.showBanner(`Completed "${task.title}"! +${task.rewardGold}g & +${task.rewardRep} Rep`, 'gold', 3.4);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public equipOffHand(id: OffHandItemId): void {
+    this.save.offHand = id;
+    this.audio.playHit(false);
+    this.persistSave();
+    this.emitHud();
+  }
+
+  public unequipGear(slot: 'weapon' | 'armor' | 'helmet' | 'boots' | 'gauntlets' | 'offHand'): void {
+    if (slot === 'weapon') {
+      this.weapon = 'unarmed';
+      this.save.equippedCraftedId = null;
+    } else if (slot === 'armor') {
+      this.save.armor = 'none';
+    } else if (slot === 'helmet') {
+      this.save.helmet = 'none';
+    } else if (slot === 'boots') {
+      this.save.boots = 'none';
+    } else if (slot === 'gauntlets') {
+      this.save.gauntlets = 'none';
+    } else if (slot === 'offHand') {
+      this.save.offHand = 'none';
+    }
+    this.recomputePlayerStats();
+    this.audio.playHit(false);
+    this.persistSave();
+    this.emitHud();
+  }
+
+  public setHotbarSlot(index: number, slot: HotbarSlotConfig): void {
+    if (index < 0 || index >= 4) return;
+    if (!Array.isArray(this.save.hotbarSlots) || this.save.hotbarSlots.length !== 4) {
+      this.save.hotbarSlots = DEFAULT_HOTBAR_SLOTS.map((s) => ({ ...s }));
+    }
+    this.save.hotbarSlots[index] = { ...slot };
+    this.persistSave();
+    this.emitHud();
+  }
+
+  public drinkFromWaterskin(): boolean {
+    if ((this.save.inventory.waterCharges ?? 0) > 0) {
+      this.save.inventory.waterCharges--;
+      this.save.thirst = Math.min(100, (this.save.thirst ?? 100) + 38);
+      this.audio.playSplash();
+      this.showBanner('Drank from waterskin (+38% Thirst)', 'gold', 1.6);
+      this.persistSave();
+      this.emitHud();
+      return true;
+    }
+    this.showBanner('Waterskin empty — refill at the stone Well', 'danger', 2.0);
+    return false;
+  }
+
+  public useHotbarSlot(index: number): void {
+    if (this.phase !== 'playing' || this.mode !== 'land') return;
+    const slots = this.save.hotbarSlots ?? DEFAULT_HOTBAR_SLOTS;
+    const slot = slots[index];
+    if (!slot || slot.kind === 'empty') return;
+
+    if (slot.kind === 'tool' && slot.id === 'axe') {
+      if (this.save.unlockedWeapons.includes('axe')) {
+        this.selectWeapon('axe');
+        this.showBanner('Equipped Axe', 'neutral', 1.2);
+      } else {
+        this.showBanner('Buy an Axe at Torvald\'s Blacksmith', 'danger', 2.0);
+      }
+    } else if (slot.kind === 'tool' && slot.id === 'fishing_rod') {
+      this.save.offHand = 'fishing_rod';
+      const onPier =
+        !this.insideHouse &&
+        !this.insideEarlHall &&
+        this.activeIslandId === 'skagen' &&
+        Math.abs(this.playerPos.x) <= 8.5 &&
+        this.playerPos.z >= 194 &&
+        this.playerPos.z <= 222;
+      if (onPier) {
+        this.openPierFishing();
+      } else {
+        this.showBanner('Fishing Rod ready — head to the Harbor Pier to fish!', 'neutral', 2.0);
+      }
+      this.emitHud();
+    } else if (slot.kind === 'weapon') {
+      if (slot.id === 'best') {
+        const order: WeaponId[] = ['sword', 'spear', 'bow', 'axe'];
+        const pick = order.find((w) => this.save.unlockedWeapons.includes(w));
+        if (pick) {
+          this.selectWeapon(pick);
+          this.showBanner(`Equipped ${WEAPONS[pick].shortName}`, 'neutral', 1.2);
+        } else {
+          this.showBanner('No weapons owned yet — visit the Blacksmith', 'neutral', 2.0);
+        }
+      } else if (this.save.unlockedWeapons.includes(slot.id as WeaponId)) {
+        this.selectWeapon(slot.id as WeaponId);
+      }
+    } else if (slot.kind === 'water') {
+      if ((this.save.inventory.waterCharges ?? 0) > 0) {
+        this.save.inventory.waterCharges--;
+        this.save.thirst = Math.min(100, (this.save.thirst ?? 100) + 38);
+        this.audio.playSplash();
+        this.showBanner('Drank from waterskin (+38% Thirst)', 'gold', 1.6);
+        this.persistSave();
+        this.emitHud();
+      } else {
+        this.showBanner('Waterskin empty — refill at the stone Well', 'danger', 2.0);
+      }
+    } else if (slot.kind === 'food') {
+      if (slot.id !== 'best' && (this.save.cookedFoods?.[slot.id as CookedFoodId] ?? 0) > 0) {
+        this.consumeCookedFood(slot.id as CookedFoodId);
+        return;
+      }
+      // Otherwise consume the best available cooked meal
+      const priority: CookedFoodId[] = ['viking_stew', 'seafood_chowder', 'pumpkin_broth', 'carrot_soup', 'roasted_meat', 'grilled_fish'];
+      const avail = priority.find((f) => (this.save.cookedFoods?.[f] ?? 0) > 0);
+      if (avail) {
+        this.consumeCookedFood(avail);
+      } else if ((this.save.inventory.waterCharges ?? 0) > 0 && (this.save.thirst ?? 100) < 85) {
+        this.save.inventory.waterCharges--;
+        this.save.thirst = Math.min(100, (this.save.thirst ?? 100) + 38);
+        this.audio.playSplash();
+        this.showBanner('Drank from waterskin (+38% Thirst)', 'gold', 1.6);
+        this.persistSave();
+        this.emitHud();
+      } else {
+        this.showBanner('No cooked meals left — cook over a campfire!', 'danger', 2.0);
+      }
+    }
+  }
+
+  private createDroppedBundleMesh(label: string, colorHex: number): THREE.Group {
+    const g = new THREE.Group();
+    // Burlap sack / crate low-poly bundle
+    const sackMat = new THREE.MeshStandardMaterial({ color: 0xa08256, roughness: 0.92, metalness: 0.04 });
+    const tieMat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.65 });
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.55, side: THREE.DoubleSide });
+
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.44, 0.52), sackMat);
+    body.position.y = 0.22;
+    body.castShadow = true;
+    body.receiveShadow = true;
+    g.add(body);
+
+    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.08, 0.14), tieMat);
+    strap.position.y = 0.26;
+    g.add(strap);
+
+    const topKnot = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.22, 6), sackMat);
+    topKnot.position.y = 0.52;
+    g.add(topKnot);
+
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.36, 0.46, 16), ringMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.03;
+    g.add(ring);
+
+    g.userData.bundleLabel = label;
+    return g;
+  }
+
+  private syncDroppedBundleMeshes(): void {
+    const items = this.save.droppedItems ?? [];
+    const aliveIds = new Set(items.map((d) => d.id));
+    for (const [id, mesh] of this.droppedMeshes) {
+      if (!aliveIds.has(id)) {
+        this.scene.remove(mesh);
+        this.disposeObject3D(mesh);
+        this.droppedMeshes.delete(id);
+      }
+    }
+    for (const d of items) {
+      let mesh = this.droppedMeshes.get(d.id);
+      if (!mesh) {
+        const color =
+          d.itemKey === 'ore' ? 0x64748b :
+          d.itemKey === 'wood' ? 0x854d0e :
+          d.itemKey === 'meat' ? 0xb91c1c :
+          d.itemKey === 'fish' ? 0x0ea5e9 :
+          d.itemKey === 'hides' ? 0x78350f :
+          d.itemKey.startsWith('cooked:') ? 0xea580c :
+          0xd97706;
+        mesh = this.createDroppedBundleMesh(d.label, color);
+        this.scene.add(mesh);
+        this.droppedMeshes.set(d.id, mesh);
+      }
+      mesh.position.set(d.x, d.y, d.z);
+      const sameZone =
+        d.insideHouse === this.insideHouse &&
+        d.insideEarlHall === this.insideEarlHall &&
+        (this.insideHouse || this.insideEarlHall || d.islandId === this.activeIslandId);
+      mesh.visible = sameZone;
+    }
+  }
+
+  public dropItem(itemKey: DroppableItemKey, qty = 1): boolean {
+    if (qty <= 0) return false;
+    let label = String(itemKey);
+    let droppedQty = 0;
+
+    if (itemKey.startsWith('cooked:')) {
+      const foodId = itemKey.slice(7) as CookedFoodId;
+      const have = this.save.cookedFoods?.[foodId] ?? 0;
+      if (have <= 0) return false;
+      droppedQty = Math.min(have, qty);
+      this.save.cookedFoods[foodId] = have - droppedQty;
+      const rec = COOKING_RECIPES.find((r) => r.id === foodId);
+      label = rec ? rec.name : foodId;
+    } else {
+      const k = itemKey as keyof StashState;
+      const have = this.save.inventory[k] ?? 0;
+      if (have <= 0) return false;
+      droppedQty = Math.min(have, qty);
+      this.save.inventory[k] = have - droppedQty;
+      const names: Record<keyof StashState, string> = {
+        crops: 'Crops',
+        meat: 'Raw Meat',
+        hides: 'Animal Hides',
+        eggs: 'Eggs',
+        feed: 'Animal Feed',
+        fish: 'Fish',
+        ore: 'Iron Ore',
+        wood: 'Timber Wood',
+        plunder: 'Plunder Goods',
+      };
+      label = names[k] ?? k;
+    }
+
+    const fwdX = Math.sin(this.playerYaw);
+    const fwdZ = Math.cos(this.playerYaw);
+    const dropX = this.playerPos.x + fwdX * 1.9;
+    const dropZ = this.playerPos.z + fwdZ * 1.9;
+    const dropY = this.insideHouse
+      ? this.houseOriginY
+      : this.insideEarlHall
+        ? this.earlHallOriginY
+        : this.playerPos.y;
+
+    const entry: DroppedItemSave = {
+      id: `drop_${Date.now()}_${Math.floor(Math.random() * 999)}`,
+      itemKey,
+      label,
+      qty: droppedQty,
+      x: dropX,
+      y: dropY,
+      z: dropZ,
+      islandId: this.activeIslandId,
+      insideHouse: this.insideHouse,
+      insideEarlHall: this.insideEarlHall,
+    };
+    if (!Array.isArray(this.save.droppedItems)) this.save.droppedItems = [];
+    this.save.droppedItems.push(entry);
+    this.syncDroppedBundleMeshes();
+    this.audio.playHit(false);
+    this.showBanner(`Dropped ${droppedQty}× ${label} on the ground`, 'neutral', 2.0);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public pickupDroppedBundle(bundleId: string): boolean {
+    const idx = (this.save.droppedItems ?? []).findIndex((d) => d.id === bundleId);
+    if (idx < 0) return false;
+    const b = this.save.droppedItems[idx];
+    if (b.itemKey.startsWith('cooked:')) {
+      const foodId = b.itemKey.slice(7) as CookedFoodId;
+      this.save.cookedFoods[foodId] = (this.save.cookedFoods[foodId] ?? 0) + b.qty;
+    } else {
+      const k = b.itemKey as keyof StashState;
+      this.save.inventory[k] = (this.save.inventory[k] ?? 0) + b.qty;
+    }
+    this.save.droppedItems.splice(idx, 1);
+    this.syncDroppedBundleMeshes();
+    this.audio.playCoin();
+    this.showBanner(`Picked up ${b.qty}× ${b.label}`, 'gold', 2.0);
+    this.persistSave();
+    this.emitHud();
+    return true;
   }
 
   // ---- MANUAL ANIMAL CARE, FISH POND, SEA FISHING, NPCS, HOUSE & FURNITURE ----
@@ -4752,7 +5413,7 @@ export class FjordfallEngine {
     while (this.houseInterior.furnitureGroup.children.length > 0) {
       this.houseInterior.furnitureGroup.remove(this.houseInterior.furnitureGroup.children[0]);
     }
-    this.houseInteractables = [this.houseInterior.exitDoorHit];
+    this.houseInteractables = [this.houseInterior.exitDoorHit, this.houseInterior.sleepMatHit];
     for (const item of this.save.houseItems ?? []) {
       const def = HOUSE_FURNITURE_DEFS[item.type];
       const mesh = buildHouseFurnitureMesh(this.textures, item.type);
@@ -7660,11 +8321,19 @@ export class FjordfallEngine {
     });
 
     // 1D. Survival needs drain (Hunger & Thirst) + Vigor buff timer
+    // Running drains Hunger/Thirst faster, but higher SPD training noticeably improves endurance!
     if (this.phase === 'playing' && !this.cookingOpen && !this.pierFishingOpen) {
       const moveSpd = Math.hypot(this.playerVel.x, this.playerVel.z);
-      const activeMult = this.mode === 'land' && moveSpd > 6 ? 1.35 : this.mode === 'land' && moveSpd > 0.5 ? 1.0 : 0.65;
+      const { total: effNeedStats } = this.getEffectiveStats();
+      const enduranceFactor = Math.max(0.42, 1 - Math.max(0, effNeedStats.spd - 10) * 0.014);
+      const running = this.mode === 'land' && !this.mounted && moveSpd > 9.0;
+      const activeMult = running
+        ? 1.55 * enduranceFactor
+        : this.mode === 'land' && moveSpd > 0.5
+          ? 1.0 * (0.7 + 0.3 * enduranceFactor)
+          : 0.62;
       this.save.hunger = Math.max(0, (this.save.hunger ?? 100) - dt * 0.11 * activeMult);
-      this.save.thirst = Math.max(0, (this.save.thirst ?? 100) - dt * 0.15 * activeMult);
+      this.save.thirst = Math.max(0, (this.save.thirst ?? 100) - dt * 0.145 * activeMult);
       if ((this.save.vigorTimer ?? 0) > 0) {
         this.save.vigorTimer = Math.max(0, (this.save.vigorTimer ?? 0) - dt);
       }
@@ -7725,6 +8394,42 @@ export class FjordfallEngine {
     const tod = this.save.timeOfDay ?? 0.34;
     const isEvening = tod >= 0.78 || tod < 0.22;
     const skagen = this.islands[0]?.def;
+    // 4B. Animate Earl's 6 stable horses, NPC tied horses, and Mounted Earl Guard Patrols
+    if (skagen) {
+      for (let i = 0; i < this.earlStableHorses.length; i++) {
+        const h = this.earlStableHorses[i];
+        h.neck.rotation.x = Math.sin(this.elapsed * 0.9 + i * 1.3) * 0.08;
+        h.tail.rotation.z = Math.sin(this.elapsed * 2.2 + i) * 0.14;
+      }
+      for (const th of this.npcTiedHorses) {
+        th.rig.neck.rotation.x = Math.sin(this.elapsed * 1.05 + th.phase) * 0.1;
+        th.rig.tail.rotation.z = Math.sin(this.elapsed * 2.4 + th.phase) * 0.16;
+      }
+      for (const p of this.mountedPatrols) {
+        const [tx, tz] = p.waypoints[p.wpIndex];
+        const dx = tx - p.pos.x;
+        const dz = tz - p.pos.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist < 1.2) {
+          p.wpIndex = (p.wpIndex + 1) % p.waypoints.length;
+        } else {
+          const step = p.speed * dt;
+          p.pos.x += (dx / dist) * step;
+          p.pos.z += (dz / dist) * step;
+          p.pos.y = islandHeightAt(skagen, p.pos.x, p.pos.z);
+          p.yaw = Math.atan2(dx, dz);
+          p.horse.group.position.copy(p.pos);
+          p.horse.group.rotation.y = p.yaw;
+          const sw = Math.sin(this.elapsed * 7.8 + p.speed) * 0.42;
+          p.horse.legFL.rotation.x = sw;
+          p.horse.legBR.rotation.x = sw;
+          p.horse.legFR.rotation.x = -sw;
+          p.horse.legBL.rotation.x = -sw;
+          p.horse.body.position.y = 1.05 + Math.abs(Math.cos(this.elapsed * 7.8 + p.speed)) * 0.05;
+        }
+      }
+    }
+
     for (const npc of this.npcRigs) {
       const visible = !npc.isTraveling || this.merchantHere;
       npc.rig.group.visible = visible;
@@ -8069,15 +8774,16 @@ export class FjordfallEngine {
         let baseSpeed: number;
         if (this.mounted) {
           const galloping = this.horseGait === 'gallop' && moving && this.playerStamina > 2;
-          baseSpeed = (galloping ? 16.2 : 7.4) * horseFactor;
+          baseSpeed = (galloping ? 17.5 : 8.2) * horseFactor;
           if (galloping) {
-            this.playerStamina = Math.max(0, this.playerStamina - dt * 5.2);
+            this.playerStamina = Math.max(0, this.playerStamina - dt * 4.8);
           }
         } else {
-          baseSpeed = sprinting ? 10.6 : 8.4;
+          const overEnc = getCargoUsed(this.save.inventory) > this.getEffectiveMaxCargo();
+          baseSpeed = overEnc ? 5.2 : sprinting ? 14.5 : 10.2;
         }
         const { total: effStats } = this.getEffectiveStats();
-        const spdStatBonus = Math.min(0.25, Math.max(0, effStats.spd - 10) * 0.009);
+        const spdStatBonus = Math.min(0.65, Math.max(0, effStats.spd - 10) * 0.018);
         const speed = baseSpeed * (1 + this.save.speedBonus + spdStatBonus) * (moving ? Math.max(0.35, mag) : 0);
         this.playerVel.x = THREE.MathUtils.damp(this.playerVel.x, _vecC.x * speed, 10, dt);
         this.playerVel.z = THREE.MathUtils.damp(this.playerVel.z, _vecC.z * speed, 10, dt);
@@ -9103,11 +9809,12 @@ export class FjordfallEngine {
                 secondary = { key: 'U', label: 'Unhitch Horse', shortLabel: 'Unhitch', action: 'unhitch_horse' };
               } else if (this.save.hitchedHorseId) {
                 primary = { key: 'Tap', label: 'Drive Wagon', shortLabel: 'Drive Wagon', action: 'drive_wagon' };
-                secondary = { key: 'U', label: 'Unhitch Horse', shortLabel: 'Unhitch', action: 'unhitch_horse' };
+                secondary = { key: 'T', label: 'Transfer Cargo', shortLabel: 'Wagon Cargo', action: 'wagon_storage' };
               } else if (this.save.leadingHorseId) {
                 primary = { key: 'Tap', label: 'Hitch Horse to Wagon', shortLabel: 'Hitch Horse', action: 'hitch_horse' };
+                secondary = { key: 'T', label: 'Transfer Cargo', shortLabel: 'Wagon Cargo', action: 'wagon_storage' };
               } else {
-                primary = { key: 'Tap', label: 'Lead a Horse Here to Hitch', shortLabel: 'Need Horse', action: 'drive_wagon' };
+                primary = { key: 'Tap', label: 'Open Wagon Cargo', shortLabel: 'Wagon Cargo', action: 'wagon_storage' };
               }
             } else if (data.action === 'tavern') {
               primary = {
@@ -9158,6 +9865,39 @@ export class FjordfallEngine {
             this.playerPos.z <= 222
           ) {
             primary = { key: 'Tap', label: 'Fish off Pier (Common Fish)', shortLabel: 'Pier Fish', action: 'pier_fish' };
+          }
+        }
+      }
+    }
+
+    // Check dropped low-poly pickup bundles in front of crosshair
+    if (!primary && this.mode === 'land') {
+      this.syncDroppedBundleMeshes();
+      const visibleBundles: THREE.Object3D[] = [];
+      for (const [id, mesh] of this.droppedMeshes) {
+        if (mesh.visible) {
+          mesh.userData.bundleId = id;
+          visibleBundles.push(mesh);
+        }
+      }
+      if (visibleBundles.length > 0) {
+        this.raycaster.setFromCamera(this.centerNdc, this.camera);
+        const bhits = this.raycaster.intersectObjects(visibleBundles, true);
+        for (const hit of bhits) {
+          if (hit.distance > 5.0) continue;
+          let obj: THREE.Object3D | null = hit.object;
+          while (obj && !obj.userData.bundleId) obj = obj.parent;
+          const bId = obj?.userData.bundleId as string | undefined;
+          const bData = bId ? (this.save.droppedItems ?? []).find((d) => d.id === bId) : undefined;
+          if (bData) {
+            primary = {
+              key: 'Tap',
+              label: `${bData.label} ×${bData.qty}`,
+              shortLabel: `Pick Up`,
+              action: 'pickup_bundle',
+              targetId: bData.id,
+            };
+            break;
           }
         }
       }
@@ -9385,6 +10125,18 @@ export class FjordfallEngine {
       earlRaidCooldownDays: this.save.earlRaidCooldownDays ?? 0,
       earlRaidsCompleted: this.save.earlRaidsCompleted ?? 0,
       lastEarlRaidReport: this.lastEarlRaidReport ? { ...this.lastEarlRaidReport } : null,
+      extraLeatherBags: Math.min(MAX_EXTRA_LEATHER_BAGS, this.save.extraLeatherBags ?? 0),
+      horseSaddlebags: Math.min(MAX_HORSE_SADDLEBAGS, this.save.horseSaddlebags ?? 0),
+      activeBoardTaskIds: [...(this.save.activeBoardTaskIds ?? [])],
+      completedBoardTasks: [...(this.save.completedBoardTasks ?? [])],
+      inventorySlotsUsed: getInventorySlotsUsed(this.save),
+      inventorySlotsMax: getInventorySlotsMax(this.save),
+      overEncumbered: getCargoUsed(this.save.inventory) > this.getEffectiveMaxCargo(),
+      offHand: this.save.offHand ?? 'waterskin',
+      wagonStorage: { ...(this.save.wagonStorage ?? { crops: 0, meat: 0, hides: 0, eggs: 0, feed: 0, fish: 0, ore: 0, wood: 0, plunder: 0 }) },
+      wagonStorageUsed: getCargoUsed(this.save.wagonStorage ?? { crops: 0, meat: 0, hides: 0, eggs: 0, feed: 0, fish: 0, ore: 0, wood: 0, plunder: 0 }),
+      wagonStorageMax: getWagonStorageMax(this.save),
+      hotbarSlots: (this.save.hotbarSlots ?? DEFAULT_HOTBAR_SLOTS).map((s) => ({ ...s })),
       minimap: {
         playerX: this.playerPos.x,
         playerZ: this.playerPos.z,
@@ -9425,6 +10177,7 @@ export class FjordfallEngine {
           earlCompound: { x: -14, z: -49 },
           forest: { x: this.forestCenter.x, z: this.forestCenter.z },
           merchant: this.merchantHere ? { x: -16, z: 168 } : null,
+          taskBoard: { x: this.taskBoardPos.x, z: this.taskBoardPos.z },
         },
         enemyShips: this.enemyShips.filter((e) => !e.dead).map((e) => ({ x: e.pos.x, z: e.pos.z })),
         rocks: this.seaRocks.map((r) => ({ x: r.x, z: r.z, r: r.r })),
