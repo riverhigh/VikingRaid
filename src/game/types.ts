@@ -2356,10 +2356,11 @@ export const SMITH_APPRENTICESHIP_COST = 800;
 export const SMITH_RANK_XP_THRESHOLDS = [0, 0, 120, 300, 560, 920]; // cumulative total XP for levels 1..5
 
 // Odds by smithLevel (1..5): [Normal, Unique, Rare, Epic, Legendary, Mystical] (sum = 100)
+// Ranks 1–3 can NEVER forge Legendary or Mystical items.
 export const SMITH_RARITY_ODDS: Record<number, [number, number, number, number, number, number]> = {
-  1: [62, 18, 16, 3.6, 0.35, 0.05],
-  2: [44, 20, 24, 10, 1.8, 0.2],
-  3: [28, 18, 28, 21, 4.2, 0.8],
+  1: [62, 18.4, 16, 3.6, 0, 0],
+  2: [44, 20, 26, 10, 0, 0],
+  3: [28, 18, 31, 23, 0, 0],
   4: [14, 14, 29.5, 35, 5.5, 2.0],
   5: [6, 10, 22, 42, 14, 6],
 };
@@ -2369,22 +2370,24 @@ export function rollWeaponRarity(
   hammerScore: number,
   usedSkyIron = false,
 ): WeaponRarity {
-  const base = SMITH_RARITY_ODDS[Math.max(1, Math.min(5, smithLevel))] ?? SMITH_RARITY_ODDS[1];
+  const lv = Math.max(1, Math.min(5, smithLevel));
+  const base = SMITH_RARITY_ODDS[lv] ?? SMITH_RARITY_ODDS[1];
   const luckBonus = Math.max(-0.15, hammerScore - 0.5) * 0.45 + (usedSkyIron ? 0.35 : 0);
   const wNormal = Math.max(3, base[0] * (1 - luckBonus * 0.6));
   const wUnique = Math.max(4, base[1] * (1 + luckBonus * 0.1));
   const wRare = Math.max(5, base[2] * (1 + luckBonus * 0.25));
   const wEpic = Math.max(1, base[3] * (1 + luckBonus * 0.55));
-  const wLeg = Math.max(0.1, base[4] * (1 + luckBonus * 0.75));
-  const wMys = Math.max(0.02, base[5] * (1 + luckBonus * 0.9));
+  const wLeg = lv >= 4 && base[4] > 0 ? base[4] * (1 + luckBonus * 0.75) : 0;
+  const wMys = lv >= 4 && base[5] > 0 ? base[5] * (1 + luckBonus * 0.9) : 0;
   const total = wNormal + wUnique + wRare + wEpic + wLeg + wMys;
   let r = Math.random() * total;
   if ((r -= wNormal) <= 0) return 'Normal';
   if ((r -= wUnique) <= 0) return 'Unique';
   if ((r -= wRare) <= 0) return 'Rare';
   if ((r -= wEpic) <= 0) return 'Epic';
-  if ((r -= wLeg) <= 0) return 'Legendary';
-  return 'Mystical';
+  if (wLeg > 0 && (r -= wLeg) <= 0) return 'Legendary';
+  if (wMys > 0) return 'Mystical';
+  return 'Epic';
 }
 
 export interface ExoticGoodDef {

@@ -2409,11 +2409,11 @@ export class FjordfallEngine {
         dummies: [[-35.5, -40.5], [-35.5, -37.2]],
       },
       {
-        // Location 2: Player Homestead Yard (south-east corner inside enclosed fence)
+        // Location 2: Player Homestead SW Yard (open lane along South fence, well clear of the Fish Pond at -45, 36!)
         name: 'Homestead',
-        yaw: -Math.PI * 0.5,
-        bullseyes: [[-44.0, 34.0], [-44.0, 37.5]],
-        dummies: [[-48.5, 34.0], [-48.5, 37.5]],
+        yaw: Math.PI,
+        bullseyes: [[-94.5, 47.0], [-90.5, 47.0]],
+        dummies: [[-100.5, 47.0], [-97.5, 47.0]],
       },
       {
         // Location 3: Harbor Watchfield Range (west of Kingsroad between Tavern & Harbor)
@@ -2432,7 +2432,7 @@ export class FjordfallEngine {
         this.skagenTownGroup.add(bull);
         this.archeryTargets.push({
           pos: new THREE.Vector3(tx, ty + 1.44, tz),
-          radius: 0.92,
+          radius: 1.05,
           label: `${range.name} Bullseye`,
         });
         addSolidRect(tx, tz, 1.4, 1.4);
@@ -2445,7 +2445,7 @@ export class FjordfallEngine {
         this.skagenTownGroup.add(dm);
         this.archeryTargets.push({
           pos: new THREE.Vector3(dx, dy + 1.45, dz),
-          radius: 0.72,
+          radius: 0.92,
           label: `${range.name} Dummy`,
         });
         addSolidRect(dx, dz, 0.95, 0.95);
@@ -11660,23 +11660,27 @@ export class FjordfallEngine {
       }
     }
 
-    // Auto-retrieve stuck intact arrows when walking right over them
+    // Auto-retrieve stuck intact arrows (ground, walls, dummies & bullseyes) when walking close
     for (let i = this.stuckArrows.length - 1; i >= 0; i--) {
       const sa = this.stuckArrows[i];
       sa.age += dt;
-      if (sa.age > 90) {
+      if (sa.age > (sa.isTarget ? 300 : 90)) {
         this.scene.remove(sa.mesh);
         this.stuckArrows.splice(i, 1);
         continue;
       }
-      if (sa.retrievable && !sa.isTarget && this.playerPos.distanceTo(sa.pos) < 2.2) {
+      if (
+        sa.retrievable &&
+        Math.hypot(this.playerPos.x - sa.pos.x, this.playerPos.z - sa.pos.z) < 2.8 &&
+        Math.abs(this.playerPos.y + 1.2 - sa.pos.y) < 3.0
+      ) {
         const have = this.save.inventory.arrows ?? 0;
         if (have < MAX_ARROWS) {
           this.scene.remove(sa.mesh);
           this.stuckArrows.splice(i, 1);
           this.save.inventory.arrows = have + 1;
           this.audio.playCoin();
-          this.showBanner(`Picked up arrow (${have + 1}/${MAX_ARROWS})`, 'neutral', 1.4);
+          this.showBanner(`Retrieved arrow (${have + 1}/${MAX_ARROWS})`, 'neutral', 1.4);
         }
       }
     }
@@ -12169,6 +12173,7 @@ export class FjordfallEngine {
     const skagen = this.islands[0]?.def ?? null;
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const p = this.projectiles[i];
+      _vecC.copy(p.pos); // previous position for swept target collision
       p.life -= dt;
       p.vel.y -= (p.gravity ?? 14) * dt;
       p.pos.addScaledVector(p.vel, dt);
@@ -12178,16 +12183,40 @@ export class FjordfallEngine {
       let remove = p.life <= 0 || p.pos.y < -0.5;
       if (!remove) {
         if (p.faction === 'player') {
-          // Check Barracks straw archery targets (sticks arrow + grants Archery Mastery XP!)
+          // Check archery practice bullseyes & dummies with swept segment detection (prevents fast-arrow tunneling)
           if (p.isPlayerShot && this.activeIslandId === 'skagen') {
+            const segX = p.pos.x - _vecC.x;
+            const segY = p.pos.y - _vecC.y;
+            const segZ = p.pos.z - _vecC.z;
+            const segLenSq = Math.max(0.0001, segX * segX + segY * segY + segZ * segZ);
             for (const tgt of this.archeryTargets) {
-              if (p.pos.distanceTo(tgt.pos) <= tgt.radius) {
+              const isDummy = tgt.label.includes('Dummy');
+              const tProj = THREE.MathUtils.clamp(
+                ((tgt.pos.x - _vecC.x) * segX + (tgt.pos.y - _vecC.y) * segY + (tgt.pos.z - _vecC.z) * segZ) / segLenSq,
+                0,
+                1,
+              );
+              const hitX = _vecC.x + segX * tProj;
+              const hitY = _vecC.y + segY * tProj;
+              const hitZ = _vecC.z + segZ * tProj;
+              const horizDist = Math.hypot(hitX - tgt.pos.x, hitZ - tgt.pos.z);
+              const vertOffset = hitY - tgt.pos.y;
+              const hit = isDummy
+                ? horizDist <= 0.78 && vertOffset >= -1.05 && vertOffset <= 0.9
+                : Math.hypot(horizDist, vertOffset) <= tgt.radius;
+              if (hit) {
+                const vLen = Math.max(0.001, p.vel.length());
+                _vecTmp.set(hitX - (p.vel.x / vLen) * 0.18, hitY - (p.vel.y / vLen) * 0.18, hitZ - (p.vel.z / vLen) * 0.18);
                 this.audio.playArrowStick();
-                this.spawnParticles(p.pos, 0xd8b45c, 6, 4.5, 0.55);
-                this.stickArrowAt(p.pos, p.vel, true, true);
+                this.spawnParticles(_vecTmp, 0xd8b45c, 6, 4.5, 0.55);
+                this.stickArrowAt(_vecTmp, p.vel, true, true);
                 const archXp = Math.max(2, Math.round(5 + (p.drawPower ?? 0.5) * 6));
                 this.grantMasteryXp('archery', archXp);
-                this.showBanner(`Bullseye! +${archXp} Archery XP`, 'gold', 1.5);
+                this.showBanner(
+                  isDummy ? `Dummy Hit! +${archXp} Archery XP` : `Bullseye! +${archXp} Archery XP`,
+                  'gold',
+                  1.5,
+                );
                 remove = true;
                 break;
               }
@@ -12890,8 +12919,18 @@ export class FjordfallEngine {
       }
     }
 
-    // Check retrievable stuck arrows in front of crosshair (targets, walls, ground)
+    // Check retrievable stuck arrows in front of crosshair or right beside the player (targets, dummies, walls, ground)
     if (!primary && this.mode === 'land' && this.stuckArrows.length > 0) {
+      let nearestNearby: StuckArrow | null = null;
+      let nearestDist = 3.6;
+      for (const sa of this.stuckArrows) {
+        if (!sa.retrievable) continue;
+        const d = Math.hypot(this.playerPos.x - sa.pos.x, this.playerPos.z - sa.pos.z);
+        if (d < nearestDist && Math.abs(this.playerPos.y + 1.2 - sa.pos.y) < 3.0) {
+          nearestDist = d;
+          nearestNearby = sa;
+        }
+      }
       const arrowMeshes = this.stuckArrows.filter((sa) => sa.retrievable).map((sa) => sa.mesh);
       if (arrowMeshes.length > 0) {
         this.raycaster.setFromCamera(this.centerNdc, this.camera);
@@ -12910,6 +12949,15 @@ export class FjordfallEngine {
             break;
           }
         }
+      }
+      if (!primary && nearestNearby) {
+        primary = {
+          key: 'Tap',
+          label: 'Retrieve Arrow',
+          shortLabel: 'Take Arrow',
+          action: 'pickup_arrow',
+          targetId: nearestNearby.id,
+        };
       }
     }
 
