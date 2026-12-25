@@ -13,6 +13,9 @@ import {
   HELMET_DEFS,
   HelmetId,
   HudSnapshot,
+  MASTERY_KEYS,
+  MASTERY_META,
+  masteryXpForNext,
   MAX_DAILY_TRAINING_TOTAL,
   STAT_KEYS,
   STAT_META,
@@ -240,6 +243,50 @@ export function CharacterModal({ hud, onBuyOrEquipGear, onClose }: CharacterModa
                 Fatigue notice: repeating {STAT_META[hud.lastTrainedStat].short} daily gives reduced XP — rotate stats or rest a full day to reset.
               </p>
             )}
+          </div>
+
+          {/* Weapon Mastery Tracks (Lv. 1–100) */}
+          <div className="space-y-2.5 pt-2 border-t border-white/10">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold text-stone-200 uppercase tracking-wide">Weapon Mastery</span>
+              <span className="text-stone-400 tabular-nums">Quiver: <strong className="text-amber-300">{hud.arrows}</strong> arrows</span>
+            </div>
+            <div className="grid grid-cols-1 gap-2">
+              {MASTERY_KEYS.map((key) => {
+                const meta = MASTERY_META[key];
+                const lv = hud.mastery?.[key] ?? 1;
+                const xp = hud.masteryXp?.[key] ?? 0;
+                const need = masteryXpForNext(lv);
+                const pct = Math.max(0, Math.min(100, (xp / Math.max(1, need)) * 100));
+                const drilled = (hud.trainedMasteriesToday ?? []).includes(key);
+                return (
+                  <div
+                    key={key}
+                    className="p-2.5 rounded border border-white/10 bg-white/[0.03] space-y-1.5"
+                  >
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="text-xs font-bold tracking-wide text-stone-100">
+                        {meta.label}
+                        {drilled && (
+                          <span className="ml-1.5 text-[9.5px] font-semibold text-emerald-300">· Drilled</span>
+                        )}
+                      </span>
+                      <span className="text-xs font-bold tabular-nums text-amber-300">Lv. {lv}</span>
+                    </div>
+                    <div className="h-1.5 rounded-sm bg-black/60 overflow-hidden">
+                      <div
+                        className="h-full transition-all duration-200"
+                        style={{ width: `${pct}%`, backgroundColor: meta.barColor }}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between text-[10px] text-stone-400 tabular-nums">
+                      <span className="truncate pr-2">{meta.desc}</span>
+                      <span className="shrink-0">{xp}/{need} XP</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
 
           {/* Current Weapon & Armor Bonus Summary */}

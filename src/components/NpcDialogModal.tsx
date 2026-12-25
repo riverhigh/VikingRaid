@@ -95,7 +95,7 @@ export function NpcDialogModal({
   const reqReady = req ? reqCount >= req.target : false;
 
   const exoticPrice = (baseCost: number) =>
-    Math.max(40, Math.round(baseCost * (1.5 - hud.merchantPriceMult * 0.5)));
+    Math.max(32, Math.round(baseCost * (1.5 - hud.merchantPriceMult * 0.5)));
   const spiceSellUnit = Math.round(185 * Math.max(1.0, hud.merchantPriceMult));
   const plunderSellUnit = Math.max(
     MARKET_PRICES.plunderSell,
@@ -151,6 +151,12 @@ export function NpcDialogModal({
               {isEarl && <Landmark className="w-4 h-4 text-amber-300" />}
             </h2>
             <p className="text-xs text-stone-400 mt-0.5">{npc.role}</p>
+            {npc.wealthLabel && (
+              <p className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-300 mt-1">
+                <Coins className="w-3 h-3" />
+                {npc.wealthLabel}
+              </p>
+            )}
           </div>
           <button
             onClick={onClose}

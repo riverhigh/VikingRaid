@@ -99,7 +99,7 @@ export function BlacksmithView({
   const nextThreshold = hud.smithLevel >= 5 ? SMITH_RANK_XP_THRESHOLDS[5] : (SMITH_RANK_XP_THRESHOLDS[hud.smithLevel + 1] ?? 920);
   const xpPct = hud.smithLevel >= 5 ? 100 : Math.max(0, Math.min(100, ((hud.smithXp - curThreshold) / Math.max(1, nextThreshold - curThreshold)) * 100));
   const odds = SMITH_RARITY_ODDS[Math.max(1, Math.min(5, hud.smithLevel))] ?? SMITH_RARITY_ODDS[1];
-  const weaponUpgradeCost = hud.weaponLevel * 140;
+  const weaponUpgradeCost = hud.weaponLevel * 112;
 
   if (activeBlueprint) {
     return (
@@ -475,7 +475,7 @@ export function BlacksmithView({
               <p className="text-xs text-stone-400 mt-0.5">
                 {hud.smithApprenticed
                   ? 'Ranks climb purely by forging weapons: Apprentice → Journeyman → Master → Legendary → Mystical.'
-                  : 'One-time 1,000g apprenticeship unlocks the forge and basics. Afterwards, every weapon you forge earns rank XP.'}
+                  : `One-time ${SMITH_APPRENTICESHIP_COST.toLocaleString()}g apprenticeship unlocks the forge and basics. Afterwards, every weapon you forge earns rank XP.`}
               </p>
             </div>
             {!hud.smithApprenticed ? (

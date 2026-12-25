@@ -83,7 +83,9 @@ import {
   SKAGEN_GUARD_UNIFORM,
   StickmanRig,
   TavernInteriorRig,
+  TowerLadderSide,
   WagonRig,
+  WatchtowerBuildResult,
 } from './models';
 import { createGameTextures, GameTextures } from './textures';
 import {
@@ -91,6 +93,8 @@ import {
   AnimalSex,
   ARMOR_DEFS,
   ArmorId,
+  ARROW_BUNDLE_SILVER,
+  ARROW_BUNDLE_SIZE,
   BattleFormation,
   BattleOrder,
   BIRD_DEFS,
@@ -179,6 +183,7 @@ import {
   HouseFurnitureType,
   HudSnapshot,
   INITIAL_COMBAT_STATS,
+  INITIAL_MASTERY_LEVELS,
   ISLAND_DEFS,
   IslandDef,
   LEATHER_BAG_BONUS_SLOTS,
@@ -187,8 +192,13 @@ import {
   LIVESTOCK_DEFS,
   LivestockSave,
   LivestockSpecies,
+  MASTERY_KEYS,
+  MASTERY_META,
+  masteryXpForNext,
+  MAX_ARROWS,
   MAX_EXTRA_LEATHER_BAGS,
   MAX_HORSE_SADDLEBAGS,
+  MAX_MASTERY_LEVEL,
   OffHandItemId,
   SADDLEBAG_BONUS_SLOTS,
   SADDLEBAG_BONUS_WEIGHT,
@@ -265,6 +275,7 @@ import {
   WAGON_TIERS,
   WEAPON_RARITY_DEFS,
   WeaponId,
+  WeaponMasteryKey,
   WeaponRarity,
   WEAPONS,
 } from './types';
@@ -382,6 +393,36 @@ interface UnitEntity {
   looted?: boolean;
   hpBar?: THREE.Mesh;
   hpBarFill?: THREE.Mesh;
+  staggerTimer?: number;
+}
+
+interface TowerStructure {
+  id: string;
+  name: string;
+  pos: THREE.Vector3;
+  baseY: number;
+  platformY: number;
+  halfW: number;
+  halfD: number;
+  ladderSide: TowerLadderSide;
+  baseEntry: THREE.Vector3;
+  topOutside: THREE.Vector3;
+  topDeck: THREE.Vector3;
+}
+
+interface StuckArrow {
+  id: string;
+  mesh: THREE.Mesh;
+  pos: THREE.Vector3;
+  retrievable: boolean;
+  age: number;
+  isTarget: boolean;
+}
+
+interface ArcheryTargetCollider {
+  pos: THREE.Vector3;
+  radius: number;
+  label: string;
 }
 
 interface Projectile {
@@ -391,6 +432,9 @@ interface Projectile {
   faction: Faction;
   damage: number;
   life: number;
+  gravity?: number;
+  isPlayerShot?: boolean;
+  drawPower?: number;
 }
 
 interface Particle {
@@ -509,7 +553,19 @@ export class FjordfallEngine {
   private smithPos = new THREE.Vector3(73, 0, 78);
   private earlHallPos = new THREE.Vector3(0, 0, -54);
   private barracksPos = new THREE.Vector3(-45, 0, -52);
-  private watchtowerPos = new THREE.Vector3(41, 0, 182);
+  private watchtowerPos = new THREE.Vector3(40, 0, 178);
+  private harborWatchtowerWestPos = new THREE.Vector3(-38, 0, 178);
+  private earlWatchtowerPos = new THREE.Vector3(-57.5, 0, -32.5);
+  private watchtowers: TowerStructure[] = [];
+  private towerArchers: StickmanRig[] = [];
+  private activeLadderClimb: {
+    tower: TowerStructure;
+    dir: 'up' | 'down';
+    progress: number;
+  } | null = null;
+  private stuckArrows: StuckArrow[] = [];
+  private nextStuckArrowId = 1;
+  private archeryTargets: ArcheryTargetCollider[] = [];
   private playerHorseStablePos = new THREE.Vector3(-57, 0, -8);
   private taskBoardPos = new THREE.Vector3(-18.5, 0, 148);
   private earlStableHorses: HorseRig[] = [];
@@ -645,6 +701,17 @@ export class FjordfallEngine {
   private sprintHeld = false;
   private fpvBlockLerp = 0;
   private fpvBlockRecoil = 0;
+  private attackHoldActive = false;
+  private attackHoldTime = 0;
+  private bowDrawPct = 0;
+  private bowDrawSfxPlayed = false;
+  private swordChargePct = 0;
+  private swordComboStep = 0;
+  private swordComboResetTimer = 0;
+  private shieldDurability = 100;
+  private blockPressTimestamp = -10;
+  private parryFlash = 0;
+  private headshotFlash = 0;
   private fpvPitch = 0;
   private fpvTilt = 0;
   private mounted = false;
@@ -1073,6 +1140,20 @@ export class FjordfallEngine {
       }
       if (typeof parsed.trainingSessionsToday !== 'number') parsed.trainingSessionsToday = 0;
       if (!Array.isArray(parsed.trainedStatsToday)) parsed.trainedStatsToday = [];
+      if (!Array.isArray(parsed.trainedMasteriesToday)) parsed.trainedMasteriesToday = [];
+      if (!parsed.mastery) parsed.mastery = { ...INITIAL_MASTERY_LEVELS };
+      else {
+        for (const k of MASTERY_KEYS) {
+          if (typeof parsed.mastery[k] !== 'number') parsed.mastery[k] = INITIAL_MASTERY_LEVELS[k];
+        }
+      }
+      if (!parsed.masteryXp) parsed.masteryXp = { sword: 0, archery: 0, shield: 0 };
+      else {
+        for (const k of MASTERY_KEYS) {
+          if (typeof parsed.masteryXp[k] !== 'number') parsed.masteryXp[k] = 0;
+        }
+      }
+      if (typeof parsed.inventory.arrows !== 'number') parsed.inventory.arrows = 24;
       if (typeof parsed.lastTrainedStat !== 'string') parsed.lastTrainedStat = null;
       if (typeof parsed.consecutiveSameStatDays !== 'number') parsed.consecutiveSameStatDays = 0;
       if (typeof parsed.trainedYesterdayStat !== 'string') parsed.trainedYesterdayStat = null;
@@ -2083,14 +2164,105 @@ export class FjordfallEngine {
       });
     }
 
-    // 4. HARBOR WATCHTOWER overlooking pier & sea (34, 182)
-    const wtY = islandHeightAt(skagen, this.watchtowerPos.x, this.watchtowerPos.z);
-    const towerBuild = buildHarborWatchtower(this.textures);
-    towerBuild.group.position.set(this.watchtowerPos.x, wtY - 0.15, this.watchtowerPos.z);
-    this.skagenTownGroup.add(towerBuild.group);
-    this.watchtowerPos.y = wtY;
-    this.nightWindowMats.push(...towerBuild.windowMats);
-    this.nightLights.push(...towerBuild.lanternLights);
+    // 4. ELEVATED ARCHER WATCHTOWERS (Earl's Barracks-side High Post + Twin Larger Harbor High Posts)
+    this.watchtowers = [];
+    this.towerArchers = [];
+    this.archeryTargets = [];
+    const placeWatchtower = (
+      id: string,
+      name: string,
+      posRef: THREE.Vector3,
+      size: 'harbor' | 'barracks',
+      ladderSide: TowerLadderSide,
+    ): WatchtowerBuildResult => {
+      const baseY = islandHeightAt(skagen, posRef.x, posRef.z) - 0.15;
+      const tb = buildHarborWatchtower(this.textures, { size, ladderSide });
+      tb.group.position.set(posRef.x, baseY, posRef.z);
+      this.skagenTownGroup.add(tb.group);
+      posRef.y = baseY + 0.15;
+      this.nightWindowMats.push(...tb.windowMats);
+      this.nightLights.push(...tb.lanternLights);
+
+      const hw = tb.halfW;
+      const hd = tb.halfD;
+      const baseEntry = new THREE.Vector3(posRef.x, baseY + 0.15, posRef.z);
+      const topOutside = new THREE.Vector3(posRef.x, baseY + tb.platformY, posRef.z);
+      const topDeck = new THREE.Vector3(posRef.x, baseY + tb.platformY, posRef.z);
+      if (ladderSide === 'east') {
+        baseEntry.x += hw + 1.1;
+        topOutside.x += hw + 1.1;
+        topDeck.x += hw - 1.25;
+      } else if (ladderSide === 'west') {
+        baseEntry.x -= hw + 1.1;
+        topOutside.x -= hw + 1.1;
+        topDeck.x -= hw - 1.25;
+      } else if (ladderSide === 'north') {
+        baseEntry.z -= hd + 1.1;
+        topOutside.z -= hd + 1.1;
+        topDeck.z -= hd - 1.25;
+      } else {
+        baseEntry.z += hd + 1.1;
+        topOutside.z += hd + 1.1;
+        topDeck.z += hd - 1.25;
+      }
+      baseEntry.y = islandHeightAt(skagen, baseEntry.x, baseEntry.z);
+
+      this.watchtowers.push({
+        id,
+        name,
+        pos: posRef.clone(),
+        baseY,
+        platformY: tb.platformY,
+        halfW: hw,
+        halfD: hd,
+        ladderSide,
+        baseEntry,
+        topOutside,
+        topDeck,
+      });
+
+      // Solid corner leg colliders only — keeps base & ladder face open to walk up and climb!
+      const legOff = size === 'barracks' ? 2.35 : 2.9;
+      for (const [lx, lz] of [
+        [-legOff, -legOff],
+        [legOff, -legOff],
+        [-legOff, legOff],
+        [legOff, legOff],
+      ]) {
+        addSolidRect(posRef.x + lx, posRef.z + lz, 0.92, 0.92);
+      }
+
+      // Station 3 uniformed town guard archers wearing the exact matching SKAGEN_GUARD_UNIFORM
+      for (const slot of tb.archerSlots) {
+        const archer = buildStickmanWarrior(this.textures, {
+          ...SKAGEN_GUARD_UNIFORM,
+          weapon: 'bow',
+          hasShield: false,
+          scale: 0.96,
+        });
+        archer.group.position.set(posRef.x + slot.x, baseY + tb.platformY, posRef.z + slot.z);
+        archer.group.rotation.y = slot.yaw;
+        this.skagenTownGroup.add(archer.group);
+        this.towerArchers.push(archer);
+      }
+
+      return tb;
+    };
+
+    placeWatchtower('earl_barracks_tower', "Barracks High Post", this.earlWatchtowerPos, 'barracks', 'east');
+    placeWatchtower('harbor_tower_east', 'East Harbor Tower', this.watchtowerPos, 'harbor', 'west');
+    placeWatchtower('harbor_tower_west', 'West Harbor Tower', this.harborWatchtowerWestPos, 'harbor', 'north');
+
+    // Register Barracks archery straw targets & DEX bullseye for arrow sticking & Archery Mastery practice
+    const bx0 = this.barracksPos.x;
+    const by0 = this.barracksPos.y;
+    const bz0 = this.barracksPos.z;
+    this.archeryTargets.push(
+      { pos: new THREE.Vector3(bx0 - 11.2, by0 + 1.5, bz0 + 10.6), radius: 0.95, label: 'Straw Archery Target' },
+      { pos: new THREE.Vector3(bx0 - 8.6, by0 + 1.5, bz0 + 10.6), radius: 0.95, label: 'Straw Archery Target' },
+      { pos: new THREE.Vector3(bx0 + 11.4, by0 + 1.5, bz0 - 0.8), radius: 0.95, label: 'Yard Archery Target' },
+      { pos: new THREE.Vector3(bx0 + 10.68, by0 + 1.69, bz0 + 8.4), radius: 0.9, label: 'Dexterity Bullseye' },
+    );
 
     // 5. SPACED-OUT VILLAGER HOUSES (shifted outward from the widened Kingsroad!)
     const housePlacements: [number, number, number, number][] = [
@@ -2233,7 +2405,6 @@ export class FjordfallEngine {
     addSolidRect(this.barracksPos.x, this.barracksPos.z - 6.5, 24.4, 10.4); // Enlarged Barracks hall (parade yard stays open!)
     addSolidRect(this.barracksPos.x + 11.4, this.barracksPos.z + 4.9, 1.1, 9.2); // Barracks east weapon racks
     addSolidRect(this.barracksPos.x - 11.2, this.barracksPos.z + 4.0, 1.3, 8.0); // Barracks west training dummies
-    addSolidRect(this.watchtowerPos.x, this.watchtowerPos.z, 4.8, 4.8);
     addSolidRect(this.marketPos.x, this.marketPos.z, 3.6, 2.6);
     addSolidRect(43, 154, 3.6, 2.6);
     addSolidRect(this.livestockMarketPos.x, this.livestockMarketPos.z, 3.4, 2.6);
@@ -2282,7 +2453,6 @@ export class FjordfallEngine {
       { x: this.smithPos.x, z: this.smithPos.z, r: 5.6, kind: 'building' },
       { x: this.earlHallPos.x, z: this.earlHallPos.z - 0.6, r: 7.4, kind: 'building' },
       { x: this.barracksPos.x, z: this.barracksPos.z - 6.5, r: 6.2, kind: 'building' },
-      { x: this.watchtowerPos.x, z: this.watchtowerPos.z, r: 3.4, kind: 'building' },
       { x: this.marketPos.x, z: this.marketPos.z, r: 2.6, kind: 'building' },
       { x: 43, z: 154, r: 2.6, kind: 'building' },
       { x: this.livestockMarketPos.x, z: this.livestockMarketPos.z, r: 2.5, kind: 'building' },
@@ -2583,7 +2753,7 @@ export class FjordfallEngine {
     });
     addHitProxy(this.tavernPos.x, this.tavernPos.y, this.tavernPos.z, 12.6, 5.0, 9.0, {
       key: 'Tap',
-      label: this.save.ownsTavern ? 'Manage Your Tavern' : 'Mead Hall Tavern (30,000g)',
+      label: this.save.ownsTavern ? 'Manage Your Tavern' : `Mead Hall Tavern (${TAVERN_BUY_COST.toLocaleString()}g)`,
       shortLabel: 'Tavern',
       action: 'tavern',
       maxDist: 11.5,
@@ -2734,6 +2904,36 @@ export class FjordfallEngine {
     addHitProxy(this.barracksPos.x + 10.2, trainY, this.barracksPos.z + 8.4, 3.2, 2.8, 2.6, {
       key: 'Tap', label: 'Train Dexterity (Target Rings)', shortLabel: 'Train DEX', action: 'train_dex', maxDist: 7.5,
     });
+    // Weapon Mastery dedicated Barracks stations
+    addHitProxy(this.barracksPos.x + 11.4, trainY, this.barracksPos.z + 4.9, 2.6, 2.8, 6.2, {
+      key: 'Tap', label: 'Sword Mastery (Weapon Rack)', shortLabel: 'Sword Drill', action: 'train_sword', maxDist: 7.5,
+    });
+    addHitProxy(this.barracksPos.x - 9.9, trainY, this.barracksPos.z + 10.6, 5.2, 3.0, 2.8, {
+      key: 'Tap', label: 'Archery Mastery (Straw Targets)', shortLabel: 'Bow Drill', action: 'train_archery', maxDist: 8.5,
+    });
+    addHitProxy(this.barracksPos.x - 7.8, trainY, this.barracksPos.z + 4.0, 2.8, 2.8, 3.4, {
+      key: 'Tap', label: 'Shield Mastery (Sparring Post)', shortLabel: 'Shield Drill', action: 'train_shield', maxDist: 7.5,
+    });
+
+    // Watchtower climbable ladder crosshair hit proxies (ground base + top deck opening)
+    for (const tw of this.watchtowers) {
+      addHitProxy(tw.baseEntry.x, tw.baseEntry.y, tw.baseEntry.z, 2.4, Math.min(4.8, tw.platformY * 0.72), 2.4, {
+        key: 'Tap',
+        label: `Climb ${tw.name}`,
+        shortLabel: 'Climb Up',
+        action: 'climb_ladder',
+        targetId: tw.id,
+        maxDist: 6.2,
+      });
+      addHitProxy(tw.topOutside.x, tw.topDeck.y - 1.2, tw.topOutside.z, 2.4, 3.6, 2.4, {
+        key: 'Tap',
+        label: `Climb Down ${tw.name}`,
+        shortLabel: 'Climb Down',
+        action: 'descend_ladder',
+        targetId: tw.id,
+        maxDist: 6.0,
+      });
+    }
 
     // DEEP NORTHERN HUNTING FOREST — Pushed well north behind the z = -112 palisade (never enters town or Earl's compound!)
     this.forestCenter.set(0, 0, -148);
@@ -3186,6 +3386,9 @@ export class FjordfallEngine {
   }
 
   public setBlockHeld(held: boolean): void {
+    if (held && !this.blockHeld) {
+      this.blockPressTimestamp = this.elapsed;
+    }
     this.blockHeld = held;
   }
 
@@ -3482,6 +3685,18 @@ export class FjordfallEngine {
       this.trainStat('spd');
     } else if (prompt.action === 'train_dex') {
       this.trainStat('dex');
+    } else if (prompt.action === 'train_sword') {
+      this.trainMastery('sword');
+    } else if (prompt.action === 'train_archery') {
+      this.trainMastery('archery');
+    } else if (prompt.action === 'train_shield') {
+      this.trainMastery('shield');
+    } else if (prompt.action === 'climb_ladder' && prompt.targetId) {
+      this.startLadderClimb(prompt.targetId, 'up');
+    } else if (prompt.action === 'descend_ladder' && prompt.targetId) {
+      this.startLadderClimb(prompt.targetId, 'down');
+    } else if (prompt.action === 'pickup_arrow' && prompt.targetId) {
+      this.pickupStuckArrow(prompt.targetId);
     } else if (prompt.action === 'market') {
       this.openVillage('skagen', 'market');
     } else if (prompt.action === 'livestock') {
@@ -3683,7 +3898,7 @@ export class FjordfallEngine {
     const stageMult = item.stage === 'adult' ? 1 : 0.4;
     const meatGain = Math.max(1, Math.round(def.butcherMeat * stageMult));
     const hideGain = Math.max(1, Math.round(def.butcherHides * stageMult));
-    const fee = 6; // 6 Silver
+    const fee = 5; // 5 Silver (-20% from 6s)
     if (this.getTotalSilver() < fee) {
       this.showBanner(`Need ${formatMoney(fee)} butchering fee`, 'danger', 2.2);
       return false;
@@ -4000,7 +4215,7 @@ export class FjordfallEngine {
       moved++;
     }
     if (moved <= 0) {
-      this.showBanner(`House storage is full (${maxStore} kg)! Buy another chest for 1,000g`, 'danger', 2.6);
+      this.showBanner(`House storage is full (${maxStore} kg)! Buy another chest for ${EXTRA_CHEST_COST.toLocaleString()}g`, 'danger', 2.6);
       return false;
     }
     this.audio.playCoin();
@@ -4656,7 +4871,7 @@ export class FjordfallEngine {
     if (!this.merchantHere) return false;
     const def = EXOTIC_GOODS.find((g) => g.id === kind);
     if (!def) return false;
-    const cost = Math.max(40, Math.round(def.baseCost * (1.5 - this.merchantPriceMult * 0.5)));
+    const cost = Math.max(32, Math.round(def.baseCost * (1.5 - this.merchantPriceMult * 0.5)));
     if (this.save.gold < cost) {
       this.showBanner(`Need ${cost}g for ${def.name}`, 'danger', 2.4);
       return false;
@@ -5413,6 +5628,156 @@ export class FjordfallEngine {
     this.emitHud();
   }
 
+  private getMasteryTrainingBlockReason(mastery: WeaponMasteryKey): string | null {
+    if (!this.save.enlisted) return 'Enlist with Captain Olaf to train';
+    if ((this.save.trainingSessionsToday ?? 0) >= MAX_DAILY_TRAINING_TOTAL) {
+      return 'Muscles exhausted — rest until tomorrow to train again.';
+    }
+    if ((this.save.trainedMasteriesToday ?? []).includes(mastery)) {
+      return `Already drilled ${MASTERY_META[mastery].short} today — try another station or rest.`;
+    }
+    if ((this.save.hunger ?? 100) < TRAINING_MIN_NEED_PCT || (this.save.thirst ?? 100) < TRAINING_MIN_NEED_PCT) {
+      return 'Too hungry/thirsty to train — eat cooked food and drink water first.';
+    }
+    if (this.playerStamina < 25) {
+      return 'Too winded to train — catch your breath first.';
+    }
+    return null;
+  }
+
+  private grantMasteryXp(mastery: WeaponMasteryKey, rawAmount: number): { xpGained: number; levelsGained: number } {
+    if (!this.save.mastery) this.save.mastery = { ...INITIAL_MASTERY_LEVELS };
+    if (!this.save.masteryXp) this.save.masteryXp = { sword: 0, archery: 0, shield: 0 };
+    const xpGained = Math.max(0, Math.round(rawAmount));
+    if (xpGained <= 0) return { xpGained: 0, levelsGained: 0 };
+    if (this.save.mastery[mastery] >= MAX_MASTERY_LEVEL) return { xpGained: 0, levelsGained: 0 };
+
+    this.save.masteryXp[mastery] += xpGained;
+    let levelsGained = 0;
+    while (this.save.mastery[mastery] < MAX_MASTERY_LEVEL) {
+      const need = masteryXpForNext(this.save.mastery[mastery]);
+      if (this.save.masteryXp[mastery] < need) break;
+      this.save.masteryXp[mastery] -= need;
+      this.save.mastery[mastery]++;
+      levelsGained++;
+    }
+    return { xpGained, levelsGained };
+  }
+
+  public trainMastery(mastery: WeaponMasteryKey): void {
+    const blocked = this.getMasteryTrainingBlockReason(mastery);
+    if (blocked) {
+      this.showBanner(blocked, 'danger', 2.8);
+      return;
+    }
+
+    const baseXp = 34 + Math.floor(Math.random() * 10);
+    const res = this.grantMasteryXp(mastery, baseXp);
+    // Also trickle a little paired core stat XP
+    const pairedStat: CombatStatKey = mastery === 'sword' ? 'str' : mastery === 'archery' ? 'dex' : 'def';
+    this.grantStatXp(pairedStat, 10);
+
+    this.save.trainingSessionsToday = (this.save.trainingSessionsToday ?? 0) + 1;
+    this.save.trainedMasteriesToday = [...(this.save.trainedMasteriesToday ?? []), mastery];
+
+    this.playerStamina = Math.max(0, this.playerStamina - TRAINING_STAMINA_COST);
+    this.save.hunger = Math.max(0, (this.save.hunger ?? 100) - TRAINING_HUNGER_COST);
+    this.save.thirst = Math.max(0, (this.save.thirst ?? 100) - TRAINING_THIRST_COST);
+
+    const prevTod = this.save.timeOfDay ?? 0.34;
+    const nextTod = (prevTod + TRAINING_HOURS_COST / 24) % 1;
+    this.save.timeOfDay = nextTod;
+    if (nextTod < prevTod) this.advanceInGameDay();
+
+    if (mastery === 'archery') this.audio.playBowShot();
+    else if (mastery === 'shield') this.audio.playShieldBlock();
+    else this.audio.playSwordSwing(false);
+
+    this.spawnParticles(this.playerPos.clone().add(new THREE.Vector3(0, 1.35, 0)), 0xf2c14e, 10, 5.5, 0.8);
+    const meta = MASTERY_META[mastery];
+    const lvlNote = res.levelsGained > 0 ? ` · ${meta.label} rose to Lv. ${this.save.mastery[mastery]}!` : '';
+    this.showBanner(
+      `${meta.label} Drill: +${res.xpGained} XP${lvlNote} (${this.save.trainingSessionsToday}/${MAX_DAILY_TRAINING_TOTAL} today)`,
+      res.levelsGained > 0 ? 'gold' : 'neutral',
+      3.8,
+    );
+    this.persistSave();
+    this.emitHud();
+  }
+
+  public buyArrows(): boolean {
+    const have = this.save.inventory.arrows ?? 0;
+    if (have >= MAX_ARROWS) {
+      this.showBanner(`Quiver is already full (${have}/${MAX_ARROWS})`, 'neutral', 2.2);
+      return false;
+    }
+    if (this.getTotalSilver() < ARROW_BUNDLE_SILVER) {
+      this.showBanner(`Need ${formatMoney(ARROW_BUNDLE_SILVER)} for ${ARROW_BUNDLE_SIZE} arrows`, 'danger', 2.4);
+      return false;
+    }
+    this.spendSilver(ARROW_BUNDLE_SILVER);
+    const next = Math.min(MAX_ARROWS, have + ARROW_BUNDLE_SIZE);
+    this.save.inventory.arrows = next;
+    this.audio.playCoin();
+    this.showBanner(`Bought ${next - have} arrows (Quiver: ${next}/${MAX_ARROWS})`, 'gold', 2.4);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  private startLadderClimb(towerId: string, dir: 'up' | 'down'): void {
+    if (this.activeLadderClimb || this.mounted || this.drivingWagon) {
+      if (this.mounted || this.drivingWagon) {
+        this.showBanner('Dismount before climbing the ladder', 'neutral', 2.0);
+      }
+      return;
+    }
+    const tower = this.watchtowers.find((t) => t.id === towerId);
+    if (!tower) return;
+    this.activeLadderClimb = { tower, dir, progress: 0 };
+    this.playerVel.set(0, 0, 0);
+    this.playerGrounded = false;
+    this.audio.playHit(false);
+    this.emitHud();
+  }
+
+  private stickArrowAt(pos: THREE.Vector3, vel: THREE.Vector3, retrievable: boolean, isTarget: boolean): void {
+    if (this.stuckArrows.length >= 45) {
+      const oldest = this.stuckArrows.shift();
+      if (oldest) this.scene.remove(oldest.mesh);
+    }
+    const mesh = new THREE.Mesh(this.arrowGeo, this.arrowMat);
+    mesh.position.copy(pos);
+    mesh.lookAt(_vecA.copy(pos).add(vel));
+    this.scene.add(mesh);
+    this.stuckArrows.push({
+      id: `arrow_${this.nextStuckArrowId++}`,
+      mesh,
+      pos: pos.clone(),
+      retrievable,
+      age: 0,
+      isTarget,
+    });
+  }
+
+  private pickupStuckArrow(arrowId: string): void {
+    const idx = this.stuckArrows.findIndex((a) => a.id === arrowId);
+    if (idx < 0) return;
+    const sa = this.stuckArrows[idx];
+    const have = this.save.inventory.arrows ?? 0;
+    if (have >= MAX_ARROWS) {
+      this.showBanner(`Quiver full (${have}/${MAX_ARROWS})`, 'neutral', 1.8);
+      return;
+    }
+    this.scene.remove(sa.mesh);
+    this.stuckArrows.splice(idx, 1);
+    this.save.inventory.arrows = have + 1;
+    this.audio.playCoin();
+    this.showBanner(`Retrieved arrow (${this.save.inventory.arrows}/${MAX_ARROWS})`, 'neutral', 1.6);
+    this.persistSave();
+    this.emitHud();
+  }
+
   private awardBattleXp(enemyRating: number, label: string): void {
     const base = this.save.stats ?? INITIAL_COMBAT_STATS;
     const avgStat = (base.str + base.def + base.spd + base.dex) / 4;
@@ -5964,11 +6329,50 @@ export class FjordfallEngine {
     this.emitHud();
   }
 
+  public startAttackHold(): void {
+    this.audio.unlock();
+    if (this.phase !== 'playing') return;
+    if (this.mode === 'sail') {
+      this.fireShipArrow();
+      return;
+    }
+    if (this.weapon === 'bow' && (this.save.inventory.arrows ?? 0) <= 0) {
+      this.showBanner('Out of arrows! Retrieve stuck arrows or buy a bundle in town.', 'danger', 2.4);
+      return;
+    }
+    this.attackHoldActive = true;
+    this.attackHoldTime = 0;
+    this.bowDrawSfxPlayed = false;
+  }
+
+  public endAttackHold(): void {
+    if (!this.attackHoldActive) return;
+    const heldSec = this.attackHoldTime;
+    this.attackHoldActive = false;
+    this.attackHoldTime = 0;
+    const drawPct = this.bowDrawPct;
+    const chargePct = this.swordChargePct;
+    this.bowDrawPct = 0;
+    this.swordChargePct = 0;
+    this.bowDrawSfxPlayed = false;
+
+    if (this.phase !== 'playing' || this.mode !== 'land') return;
+    if (this.weapon === 'bow') {
+      const power = THREE.MathUtils.clamp(0.32 + drawPct * 0.68, 0.32, 1.0);
+      this.playerAttack({ drawPower: power });
+    } else if (this.weapon === 'sword' || this.weapon === 'axe' || this.weapon === 'spear') {
+      const isHeavy = heldSec >= 0.34 || chargePct >= 0.55;
+      this.playerAttack({ isHeavy });
+    } else {
+      this.playerAttack();
+    }
+  }
+
   public performAttack(): void {
     this.audio.unlock();
     if (this.phase !== 'playing') return;
     if (this.mode === 'sail') this.fireShipArrow();
-    else this.playerAttack();
+    else this.playerAttack(this.weapon === 'bow' ? { drawPower: 0.48 } : undefined);
   }
 
   private syncSeedTotals(): void {
@@ -6785,6 +7189,7 @@ export class FjordfallEngine {
     }
     this.save.trainingSessionsToday = 0;
     this.save.trainedStatsToday = [];
+    this.save.trainedMasteriesToday = [];
     if ((this.save.earlRaidCooldownDays ?? 0) > 0) {
       this.save.earlRaidCooldownDays = Math.max(0, this.save.earlRaidCooldownDays - 1);
     }
@@ -6979,7 +7384,7 @@ export class FjordfallEngine {
 
   public upgradeWeapons(): boolean {
     if (this.save.weaponLevel >= 4) return false;
-    const cost = this.save.weaponLevel * 140;
+    const cost = this.save.weaponLevel * 112;
     if (this.save.gold < cost) return false;
     this.save.gold -= cost;
     this.save.weaponLevel++;
@@ -7489,7 +7894,7 @@ export class FjordfallEngine {
   public fortifyIsland(islandId: string): boolean {
     const s = this.save.islands[islandId];
     if (!s || s.owner !== 'player' || s.fortLevel >= 2) return false;
-    const cost = s.fortLevel === 0 ? 150 : 280;
+    const cost = s.fortLevel === 0 ? 120 : 224;
     if (this.save.gold < cost) return false;
     this.save.gold -= cost;
     s.fortLevel++;
@@ -7557,7 +7962,7 @@ export class FjordfallEngine {
   }
 
   private getRansomCost(): number {
-    return Math.min(this.save.gold, Math.max(20, Math.round(this.save.gold * 0.2)));
+    return Math.min(this.save.gold, Math.max(16, Math.round(this.save.gold * 0.2)));
   }
 
   private respawnAtSkagen(hpFraction: number): void {
@@ -7864,72 +8269,97 @@ export class FjordfallEngine {
   }
 
   // ---- COMBAT (UNITS + WILD ANIMALS) ----
-  private playerAttack(): void {
+  private playerAttack(options?: { drawPower?: number; isHeavy?: boolean }): void {
     if (this.playerAttackTimer > 0) return;
     const def = WEAPONS[this.weapon];
     const { total } = this.getEffectiveStats();
-    const spdRecovery = Math.max(0.72, 1 - Math.max(0, total.spd - 10) * 0.008);
-    this.playerAttackTimer = def.cooldown * spdRecovery;
+    const masterySword = this.save.mastery?.sword ?? 1;
+    const masteryArchery = this.save.mastery?.archery ?? 1;
+    const isHeavy = Boolean(options?.isHeavy && this.weapon !== 'bow' && this.weapon !== 'unarmed');
+    const drawPower = THREE.MathUtils.clamp(options?.drawPower ?? 0.55, 0.32, 1.0);
+
+    if (this.weapon === 'bow') {
+      const arrows = this.save.inventory.arrows ?? 0;
+      if (arrows <= 0) {
+        this.showBanner('Out of arrows! Retrieve stuck arrows or buy more at Market/Smith.', 'danger', 2.4);
+        return;
+      }
+      this.save.inventory.arrows = arrows - 1;
+      const spdRecovery = Math.max(0.68, 1 - Math.max(0, total.spd - 10) * 0.008 - (masteryArchery - 1) * 0.0022);
+      this.playerAttackTimer = def.cooldown * spdRecovery;
+      this.playerSwingAnim = 1.0;
+      this.audio.playBowShot();
+
+      const equippedCrafted = this.save.equippedCraftedId
+        ? this.save.craftedWeapons.find((c) => c.id === this.save.equippedCraftedId && c.weaponType === 'bow')
+        : undefined;
+      const baseDmg = equippedCrafted ? equippedCrafted.damage : def.damage;
+      const dexDmgMult = 1 + Math.max(0, total.dex - 10) * 0.015;
+      const archMult = 1 + (masteryArchery - 1) * 0.014;
+      const powerMult = 0.48 + drawPower * 0.92;
+      const critChance = Math.min(0.45, 0.06 + Math.max(0, total.dex - 10) * 0.008 + (masteryArchery - 1) * 0.003);
+      const isCrit = Math.random() < critChance;
+      const critMult = isCrit ? 1.45 + (masteryArchery - 1) * 0.008 : 1.0;
+
+      // True FPV camera aim direction with tiny sway reduced by Archery Mastery
+      this.camera.getWorldDirection(_vecA);
+      const swayAmt = Math.max(0.002, (0.018 - masteryArchery * 0.00016) * (1 - drawPower * 0.45));
+      _vecA.x += (Math.random() - 0.5) * swayAmt;
+      _vecA.y += (Math.random() - 0.5) * swayAmt + 0.035;
+      _vecA.z += (Math.random() - 0.5) * swayAmt;
+      _vecA.normalize();
+
+      const arrowSpeed = 18 + drawPower * 28;
+      const arrowGravity = Math.max(9.8, 16.2 - (masteryArchery - 1) * 0.048);
+      const origin = this.camera.position.clone().addScaledVector(_vecA, 0.85);
+      const finalDmg = Math.round(
+        baseDmg * (1 + (this.save.weaponLevel - 1) * 0.22 + this.save.damageBonus) * dexDmgMult * archMult * powerMult * critMult,
+      );
+      this.spawnArrow(origin, _vecA.clone().multiplyScalar(arrowSpeed), 'player', finalDmg, {
+        gravity: arrowGravity,
+        isPlayerShot: true,
+        drawPower,
+      });
+      this.emitHud();
+      return;
+    }
+
+    // Melee stamina check (heavy cleave costs more stamina, light slashes cheaper with DEX/Sword Mastery)
+    const swordSpeedBonus = Math.min(0.28, (masterySword - 1) * 0.003);
+    const spdRecovery = Math.max(0.6, 1 - Math.max(0, total.spd - 10) * 0.008 - swordSpeedBonus);
+    const baseStam = isHeavy ? 26 : this.weapon === 'axe' ? 16 : 9;
+    const stamCost = Math.max(5, Math.round(baseStam * (1 - Math.min(0.32, (masterySword - 1) * 0.0032))));
+    if (this.playerStamina < stamCost && this.weapon !== 'unarmed') {
+      this.showBanner('Low stamina — catch your breath!', 'neutral', 1.2);
+      return;
+    }
+    this.playerStamina = Math.max(0, this.playerStamina - stamCost);
+
+    this.swordComboStep = isHeavy ? 0 : (this.swordComboStep + 1) % 3;
+    this.swordComboResetTimer = 1.25;
+    this.playerAttackTimer = def.cooldown * spdRecovery * (isHeavy ? 1.28 : 0.9);
     this.playerSwingAnim = 1.0;
 
     const strDmgMult = 1 + Math.max(0, total.str - 10) * 0.022;
-    const dexDmgMult = 1 + Math.max(0, total.dex - 10) * 0.015;
-    const critChance = Math.min(0.32, 0.05 + Math.max(0, total.dex - 10) * 0.008);
+    const swordMasteryMult = 1 + (masterySword - 1) * 0.015;
+    const critChance = Math.min(0.38, 0.06 + Math.max(0, total.dex - 10) * 0.008 + (masterySword - 1) * 0.002);
     const isCrit = Math.random() < critChance;
     const critMult = isCrit ? 1.45 : 1.0;
+    const heavyMult = isHeavy ? 1.72 : this.swordComboStep === 2 ? 1.18 : 1.0;
+    const armorPen = Math.min(0.55, (masterySword - 1) * 0.0055);
 
     const equippedCrafted = this.save.equippedCraftedId
       ? this.save.craftedWeapons.find((c) => c.id === this.save.equippedCraftedId && c.weaponType === this.weapon)
       : undefined;
     const baseDmg = equippedCrafted ? equippedCrafted.damage : def.damage;
 
-    if (this.weapon === 'bow') {
-      this.audio.playBowShot();
-      const dir = new THREE.Vector3(Math.sin(this.playerYaw), 0.14, Math.cos(this.playerYaw));
-      let bestDist = 36;
-      // Soft auto-aim at nearest enemy or huntable animal
-      for (const u of this.units) {
-        if (u.faction === 'player' || u.dead) continue;
-        const d = u.pos.distanceTo(this.playerPos);
-        if (d < bestDist) {
-          _vecA.subVectors(u.pos, this.playerPos).normalize();
-          if (_vecA.dot(dir) > 0.38) {
-            bestDist = d;
-            dir.subVectors(u.pos, this.playerPos);
-            dir.y += 1.2 + d * 0.08;
-            dir.normalize();
-            this.playerYaw = Math.atan2(dir.x, dir.z);
-          }
-        }
-      }
-      for (const a of this.animals) {
-        if (a.dead) continue;
-        const d = a.pos.distanceTo(this.playerPos);
-        if (d < bestDist) {
-          _vecA.subVectors(a.pos, this.playerPos).normalize();
-          if (_vecA.dot(dir) > 0.35) {
-            bestDist = d;
-            dir.subVectors(a.pos, this.playerPos);
-            dir.y += 0.9 + d * 0.08;
-            dir.normalize();
-            this.playerYaw = Math.atan2(dir.x, dir.z);
-          }
-        }
-      }
-      this.spawnArrow(
-        this.playerPos.clone().add(new THREE.Vector3(0, this.mounted ? 2.5 : 1.7, 0)),
-        dir.multiplyScalar(32),
-        'player',
-        Math.round(baseDmg * (1 + (this.save.weaponLevel - 1) * 0.22 + this.save.damageBonus) * dexDmgMult * critMult),
-      );
-      return;
-    }
-
-    this.audio.playSwordSwing(this.weapon === 'axe');
+    this.audio.playSwordSwing(this.weapon === 'axe' || isHeavy);
     const dmgScale =
       (1 + (this.save.weaponLevel - 1) * 0.24 + this.save.damageBonus) *
       strDmgMult *
+      swordMasteryMult *
       critMult *
+      heavyMult *
       (this.mounted ? def.horseBonus : 1);
     const dmg = Math.round(baseDmg * dmgScale);
     const fwdX = Math.sin(this.playerYaw);
@@ -7941,12 +8371,19 @@ export class FjordfallEngine {
       const dx = u.pos.x - this.playerPos.x;
       const dz = u.pos.z - this.playerPos.z;
       const dist = Math.sqrt(dx * dx + dz * dz);
-      if (dist > def.range + 0.65) continue;
+      if (dist > def.range + (isHeavy ? 1.05 : 0.7)) continue;
       const dot = (dx * fwdX + dz * fwdZ) / Math.max(0.001, dist);
-      if (dot < Math.cos(def.arc)) continue;
+      if (dot < Math.cos(def.arc + (isHeavy ? 0.18 : 0))) continue;
       hitAny = true;
       this.combatMeleeHits++;
-      this.damageUnit(u, dmg, new THREE.Vector3(dx, 0.3, dz).normalize(), def.knockback, def.breaksShield);
+      this.damageUnit(
+        u,
+        dmg,
+        new THREE.Vector3(dx, 0.3, dz).normalize(),
+        def.knockback * (isHeavy ? 1.55 : 1),
+        def.breaksShield || isHeavy,
+        { armorPen, isHeavy, isHeadshot: isCrit && isHeavy, sourceWeapon: this.weapon },
+      );
     }
 
     for (const a of this.animals) {
@@ -7954,17 +8391,20 @@ export class FjordfallEngine {
       const dx = a.pos.x - this.playerPos.x;
       const dz = a.pos.z - this.playerPos.z;
       const dist = Math.sqrt(dx * dx + dz * dz);
-      if (dist > def.range + 0.9) continue;
+      if (dist > def.range + 0.95) continue;
       const dot = (dx * fwdX + dz * fwdZ) / Math.max(0.001, dist);
-      if (dot < Math.cos(def.arc + 0.2)) continue;
+      if (dot < Math.cos(def.arc + 0.22)) continue;
       hitAny = true;
       this.combatMeleeHits++;
       this.damageAnimal(a, dmg, new THREE.Vector3(dx, 0.15, dz).normalize());
     }
 
     if (hitAny) {
-      this.addShake(this.weapon === 'axe' ? 0.55 : 0.22, 0.15);
-      if (this.weapon === 'axe') this.hitstopTimer = 0.04;
+      this.addShake(isHeavy || this.weapon === 'axe' ? 0.52 : 0.22, 0.15);
+      if (isHeavy || this.weapon === 'axe') this.hitstopTimer = Math.max(this.hitstopTimer, 0.048);
+      if (this.weapon === 'sword' || this.weapon === 'axe') {
+        this.grantMasteryXp('sword', isHeavy ? 8 : 4);
+      }
     }
   }
 
@@ -8046,12 +8486,28 @@ export class FjordfallEngine {
     this.spawnArrow(origin, dir.multiplyScalar(36), 'player', dmg);
   }
 
-  private spawnArrow(origin: THREE.Vector3, vel: THREE.Vector3, faction: Faction, damage: number): void {
+  private spawnArrow(
+    origin: THREE.Vector3,
+    vel: THREE.Vector3,
+    faction: Faction,
+    damage: number,
+    opts?: { gravity?: number; isPlayerShot?: boolean; drawPower?: number },
+  ): void {
     const mesh = new THREE.Mesh(this.arrowGeo, this.arrowMat);
     mesh.position.copy(origin);
     mesh.lookAt(_vecA.copy(origin).add(vel));
     this.scene.add(mesh);
-    this.projectiles.push({ mesh, pos: origin, vel, faction, damage, life: 2.6 });
+    this.projectiles.push({
+      mesh,
+      pos: origin,
+      vel,
+      faction,
+      damage,
+      life: 3.4,
+      gravity: opts?.gravity ?? 14,
+      isPlayerShot: opts?.isPlayerShot,
+      drawPower: opts?.drawPower,
+    });
   }
 
   private damageUnit(
@@ -8060,14 +8516,19 @@ export class FjordfallEngine {
     knockDir: THREE.Vector3,
     knockForce: number,
     breaksShield: boolean,
+    opts?: { armorPen?: number; isHeavy?: boolean; isHeadshot?: boolean; sourceWeapon?: WeaponId },
   ): void {
     if (target.dead) return;
-    const hitPos = target.pos.clone().add(new THREE.Vector3(0, 1.4, 0));
+    const hitPos = target.pos.clone().add(new THREE.Vector3(0, opts?.isHeadshot ? 1.92 : 1.4, 0));
     const playerInWedge = this.formation === 'wedge' && target.faction !== 'player';
     if (playerInWedge && this.mode === 'land') {
-      // Wedge (Svínfylking) boosts breakthrough damage & knockback
       amount = Math.round(amount * 1.28);
       knockForce *= 1.35;
+    }
+
+    // Bonus damage against staggered enemy (post-parry or post-heavy)
+    if ((target.staggerTimer ?? 0) > 0 && target.faction !== 'player') {
+      amount = Math.round(amount * 1.35);
     }
 
     const inShieldWall =
@@ -8077,28 +8538,42 @@ export class FjordfallEngine {
         (target.faction !== 'player' && !this.enemyRouting && target.pos.distanceTo(this.playerPos) > 10));
 
     let wasBlocked = false;
-    if (target.hasShield && target.type === 'shield') {
+    if (target.hasShield && target.type === 'shield' && (target.staggerTimer ?? 0) <= 0) {
       if (breaksShield) {
         target.hasShield = false;
         target.rig.setShieldVisible(false);
+        target.staggerTimer = Math.max(target.staggerTimer ?? 0, 1.15);
         this.audio.playShieldBreak();
-        this.spawnSparks(hitPos, 8);
+        this.spawnSparks(hitPos, 10);
         this.spawnParticles(hitPos, 0x8a5d3b, 8, 8, 1.0);
-        this.addShake(0.24, 0.14);
+        this.addShake(0.28, 0.14);
       } else if (Math.random() < (inShieldWall ? 0.62 : 0.35)) {
         wasBlocked = true;
-        amount = Math.max(1, Math.round(amount * (inShieldWall ? 0.38 : 0.45)));
+        const pen = opts?.armorPen ?? 0;
+        const baseFactor = (inShieldWall ? 0.38 : 0.45) * (1 - pen * 0.5) + pen * 0.4;
+        amount = Math.max(1, Math.round(amount * Math.min(0.85, baseFactor)));
         this.audio.playShieldBlock();
-        this.spawnSparks(hitPos, 6);
+        this.spawnSparks(hitPos, 7);
         this.addShake(0.16, 0.10);
       } else {
         this.audio.playHit(false);
       }
     } else {
-      if (inShieldWall) {
-        amount = Math.max(1, Math.round(amount * 0.6));
+      if (inShieldWall && !opts?.isHeadshot) {
+        const pen = opts?.armorPen ?? 0;
+        amount = Math.max(1, Math.round(amount * (0.6 + pen * 0.32)));
       }
-      this.audio.playHit(knockForce > 12);
+      if (opts?.isHeadshot) {
+        this.audio.playHeadshot();
+        this.headshotFlash = 1.0;
+        this.hitstopTimer = Math.max(this.hitstopTimer, 0.045);
+      } else {
+        this.audio.playHit(knockForce > 12 || Boolean(opts?.isHeavy));
+      }
+    }
+
+    if (opts?.isHeavy && !wasBlocked && target.faction !== 'player') {
+      target.staggerTimer = Math.max(target.staggerTimer ?? 0, 1.05);
     }
 
     target.hp -= amount;
@@ -8112,9 +8587,9 @@ export class FjordfallEngine {
       target.hpBarFill.position.x = -(1 - ratio) * 0.53;
     }
 
-    const heavyHit = !wasBlocked && (knockForce >= 10 || amount >= 28);
+    const heavyHit = !wasBlocked && (knockForce >= 10 || amount >= 28 || Boolean(opts?.isHeadshot));
     if (!wasBlocked) {
-      this.spawnBloodSpray(hitPos, knockDir, heavyHit ? 9 : 5, heavyHit);
+      this.spawnBloodSpray(hitPos, knockDir, opts?.isHeadshot ? 15 : heavyHit ? 10 : 5, heavyHit);
       if (heavyHit && target.faction !== 'player') {
         this.hitstopTimer = Math.max(this.hitstopTimer, 0.042);
       }
@@ -8153,7 +8628,11 @@ export class FjordfallEngine {
             : target.type === 'horseman' || target.type === 'berserker'
               ? 24
               : 18;
-        this.awardBattleXp(enemyRating, target.type === 'boss' ? 'Defeated Jarl' : 'Victory');
+        if (opts?.sourceWeapon === 'bow') this.grantMasteryXp('archery', target.type === 'boss' ? 28 : 14);
+        else if (opts?.sourceWeapon === 'sword' || opts?.sourceWeapon === 'axe') {
+          this.grantMasteryXp('sword', target.type === 'boss' ? 26 : 12);
+        }
+        this.awardBattleXp(enemyRating, target.type === 'boss' ? 'Defeated Jarl' : opts?.isHeadshot ? 'Headshot Kill' : 'Victory');
         this.spawnParticles(target.pos.clone().add(new THREE.Vector3(0, 1.2, 0)), 0xf2c14e, 6, 6, 0.7);
 
         if (target.islandId) {
@@ -8188,9 +8667,10 @@ export class FjordfallEngine {
     }
   }
 
-  private damagePlayer(amount: number, source: string): void {
+  private damagePlayer(amount: number, source: string, attackerUnit?: UnitEntity, isArrow = false): void {
     if (this.phase !== 'playing' || this.playerHp <= 0 || this.dodgeTimer > 0) return;
     const { total } = this.getEffectiveStats();
+    const shieldMastery = this.save.mastery?.shield ?? 1;
     const evadeChance = Math.min(0.18, Math.max(0, total.dex - 10) * 0.005);
     if (this.mode === 'land' && Math.random() < evadeChance) {
       this.combatDodges++;
@@ -8206,10 +8686,36 @@ export class FjordfallEngine {
       this.formation === 'shield_wall' &&
       this.units.some((u) => u.faction === 'player' && !u.dead && u.pos.distanceTo(this.playerPos) <= 5.5);
     this.inShieldWallStance = blocking && nearAlly;
+
     if (blocking) {
+      const parryWindow = 0.24 + (shieldMastery - 1) * 0.0022;
+      const isPerfectParry = !isArrow && this.elapsed - this.blockPressTimestamp <= parryWindow;
+      if (isPerfectParry) {
+        this.combatBlocks += 2;
+        this.parryFlash = 1.0;
+        this.fpvBlockRecoil = 1.25;
+        this.hitstopTimer = Math.max(this.hitstopTimer, 0.055);
+        this.addShake(0.36, 0.16);
+        this.audio.playParry();
+        this.spawnSparks(this.playerPos.clone().add(new THREE.Vector3(0, 1.55, 0)), 14);
+        if (attackerUnit && !attackerUnit.dead) {
+          attackerUnit.staggerTimer = 1.85;
+          attackerUnit.attackTimer = 1.2;
+        }
+        this.grantMasteryXp('shield', 10);
+        this.showBanner('PERFECT PARRY! Counter-strike!', 'gold', 1.4);
+        return;
+      }
+
+      const stamDrain = Math.max(5, Math.round((isArrow ? 8 : 14) * (1 - Math.min(0.55, (shieldMastery - 1) * 0.0055))));
+      this.playerStamina = Math.max(0, this.playerStamina - stamDrain);
+      const durLoss = Math.max(1, Math.round((isArrow ? 2 : 4) * (1 - Math.min(0.6, (shieldMastery - 1) * 0.006))));
+      this.shieldDurability = Math.max(15, this.shieldDurability - durLoss);
+
       this.combatBlocks++;
-      const blockFactor = Math.max(0.14, 0.25 - Math.max(0, total.dex - 10) * 0.004) * (nearAlly ? 0.6 : 1);
-      amount = Math.max(1, Math.round(amount * blockFactor));
+      this.grantMasteryXp('shield', 4);
+      const blockFactor = Math.max(0.1, (isArrow ? 0.15 : 0.25) - Math.max(0, total.dex - 10) * 0.004 - (shieldMastery - 1) * 0.001) * (nearAlly ? 0.55 : 1);
+      amount = Math.max(0, Math.round(amount * blockFactor));
       this.fpvBlockRecoil = nearAlly ? 0.72 : 1.0;
       this.audio.playShieldBlock();
       this.spawnSparks(this.playerPos.clone().add(new THREE.Vector3(0, 1.55, 0)), nearAlly ? 8 : 5);
@@ -8222,11 +8728,11 @@ export class FjordfallEngine {
     }
     const armorDef = ARMOR_DEFS[this.save.armor ?? 'none'] ?? ARMOR_DEFS.none;
     if (armorDef.defensePct > 0) {
-      amount = Math.max(1, Math.round(amount * (1 - armorDef.defensePct)));
+      amount = Math.max(0, Math.round(amount * (1 - armorDef.defensePct)));
     }
     const defMitigation = Math.min(0.35, Math.max(0, total.def - 10) * 0.012);
     if (defMitigation > 0) {
-      amount = Math.max(1, Math.round(amount * (1 - defMitigation)));
+      amount = Math.max(0, Math.round(amount * (1 - defMitigation)));
     }
     this.playerHp = Math.max(0, this.playerHp - amount);
     this.playerHitFlash = 0.18;
@@ -8289,7 +8795,12 @@ export class FjordfallEngine {
     else if (e.code === 'KeyZ') this.setOrder('follow');
     else if (e.code === 'KeyX') this.setOrder('charge');
     else if (e.code === 'KeyC') this.setOrder('hold');
-    else if (e.code === 'KeyJ') this.performAttack();
+    else if (e.code === 'KeyJ') {
+      if (!e.repeat) this.startAttackHold();
+    }
+    else if (e.code === 'KeyQ' && !e.repeat) {
+      this.blockPressTimestamp = this.elapsed;
+    }
     else if (e.code === 'Space' && this.mode === 'land' && this.playerGrounded) {
       this.playerVel.y = 8.4;
       this.playerGrounded = false;
@@ -8298,6 +8809,7 @@ export class FjordfallEngine {
 
   private handleKeyUp(e: KeyboardEvent): void {
     this.keys.delete(e.code);
+    if (e.code === 'KeyJ') this.endAttackHold();
   }
 
   private handlePointerDown(e: PointerEvent): void {
@@ -8314,6 +8826,7 @@ export class FjordfallEngine {
         this.performAttack();
       }
     } else if (e.button === 2) {
+      if (!this.mouseDownRight) this.blockPressTimestamp = this.elapsed;
       this.mouseDownRight = true;
       this.draggingCam = true;
       this.lastPointerX = e.clientX;
@@ -8439,6 +8952,22 @@ export class FjordfallEngine {
 
     if (this.bloodFlash > 0) {
       this.bloodFlash = Math.max(0, this.bloodFlash - dt * 2.2);
+    }
+    if (this.parryFlash > 0) {
+      this.parryFlash = Math.max(0, this.parryFlash - dt * 3.4);
+    }
+    if (this.headshotFlash > 0) {
+      this.headshotFlash = Math.max(0, this.headshotFlash - dt * 3.6);
+    }
+    if (this.swordComboResetTimer > 0) {
+      this.swordComboResetTimer -= dt;
+      if (this.swordComboResetTimer <= 0) this.swordComboStep = 0;
+    }
+    // Gentle watchtower archer head/bow scanning idle animation
+    for (let i = 0; i < this.towerArchers.length; i++) {
+      const ar = this.towerArchers[i];
+      ar.body.rotation.y = Math.sin(this.elapsed * 0.55 + i * 1.9) * 0.22;
+      ar.armR.rotation.x = -0.35 + Math.sin(this.elapsed * 1.2 + i) * 0.05;
     }
     if (this.sleepFadeHold > 0) {
       this.sleepFadeHold = Math.max(0, this.sleepFadeHold - dt);
@@ -9802,9 +10331,33 @@ export class FjordfallEngine {
     if (this.dodgeTimer > 0) this.dodgeTimer = Math.max(0, this.dodgeTimer - dt);
     if (this.dodgeCooldown > 0) this.dodgeCooldown = Math.max(0, this.dodgeCooldown - dt);
     // Smooth stamina regeneration (faster with cooked food Vigor buff)
-    if (this.dodgeTimer <= 0) {
+    if (this.dodgeTimer <= 0 && !this.attackHoldActive) {
       const regen = (this.save.vigorTimer ?? 0) > 0 ? 40 : 26;
       this.playerStamina = Math.min(this.playerMaxStamina, this.playerStamina + dt * regen);
+    }
+    // Regenerate shield durability slowly when lowered
+    const shieldBlockingNow =
+      this.weapon === 'sword' && (this.blockHeld || this.mouseDownRight || this.keys.has('KeyQ'));
+    if (!shieldBlockingNow && this.shieldDurability < 100) {
+      this.shieldDurability = Math.min(100, this.shieldDurability + dt * 3.5);
+    }
+    // Hold-to-draw bow / charge heavy sword strike
+    if (this.attackHoldActive) {
+      this.attackHoldTime += dt;
+      if (this.weapon === 'bow') {
+        const archLv = this.save.mastery?.archery ?? 1;
+        const drawDur = Math.max(0.45, 0.92 - (archLv - 1) * 0.0046);
+        this.bowDrawPct = Math.min(1, this.attackHoldTime / drawDur);
+        if (!this.bowDrawSfxPlayed && this.attackHoldTime > 0.06) {
+          this.bowDrawSfxPlayed = true;
+          this.audio.playBowDraw();
+        }
+      } else if (this.weapon === 'sword' || this.weapon === 'axe' || this.weapon === 'spear') {
+        this.swordChargePct = Math.min(1, Math.max(0, (this.attackHoldTime - 0.14) / 0.42));
+      }
+    } else {
+      this.bowDrawPct = Math.max(0, this.bowDrawPct - dt * 6);
+      this.swordChargePct = Math.max(0, this.swordChargePct - dt * 6);
     }
     if (this.playerHitFlash > 0) {
       this.playerHitFlash -= dt;
@@ -9981,32 +10534,118 @@ export class FjordfallEngine {
         this.playerPos.y = this.tavernOriginY + floorOff;
         this.playerVel.y = 0;
         this.playerGrounded = true;
-      } else {
-        // Solid collision against all fences, walls, houses, stalls, wells, campfires, pond & trees
-        if (isl.def.isHome) {
-          this.resolveSolidCollision(this.playerPos, this.mounted ? 0.92 : 0.56);
+      } else if (this.activeLadderClimb) {
+        const c = this.activeLadderClimb;
+        const climbDur = c.tower.platformY > 7 ? 1.55 : 1.25;
+        c.progress = Math.min(1, c.progress + dt / climbDur);
+        if (c.dir === 'up') {
+          if (c.progress < 0.72) {
+            const t = c.progress / 0.72;
+            this.playerPos.lerpVectors(c.tower.baseEntry, c.tower.topOutside, t);
+          } else {
+            const t = (c.progress - 0.72) / 0.28;
+            this.playerPos.lerpVectors(c.tower.topOutside, c.tower.topDeck, t);
+          }
+        } else {
+          if (c.progress < 0.28) {
+            const t = c.progress / 0.28;
+            this.playerPos.lerpVectors(c.tower.topDeck, c.tower.topOutside, t);
+          } else {
+            const t = (c.progress - 0.28) / 0.72;
+            this.playerPos.lerpVectors(c.tower.topOutside, c.tower.baseEntry, t);
+          }
         }
-
-        const onSkagenPier =
-          isl.def.isHome &&
-          Math.abs(this.playerPos.x) < 7.2 &&
-          this.playerPos.z > 186 &&
-          this.playerPos.z < 220;
-
-        const dx = this.playerPos.x - isl.def.x;
-        const dz = this.playerPos.z - isl.def.z;
-        const dist = Math.sqrt(dx * dx + dz * dz);
-        const maxR = isl.def.radius * 0.9;
-        if (!onSkagenPier && dist > maxR && dist > 0.001) {
-          this.playerPos.x = isl.def.x + (dx / dist) * maxR;
-          this.playerPos.z = isl.def.z + (dz / dist) * maxR;
-        }
-
-        const groundY = onSkagenPier ? 1.12 : islandHeightAt(isl.def, this.playerPos.x, this.playerPos.z);
-        if (this.playerPos.y <= groundY) {
-          this.playerPos.y = groundY;
-          this.playerVel.y = 0;
+        this.playerVel.set(0, 0, 0);
+        this.playerGrounded = false;
+        if (c.progress >= 1) {
+          this.playerPos.copy(c.dir === 'up' ? c.tower.topDeck : c.tower.baseEntry);
           this.playerGrounded = true;
+          this.activeLadderClimb = null;
+        }
+      } else {
+        // Check if standing on top of any watchtower elevated deck platform
+        let activeTower: TowerStructure | null = null;
+        if (isl.def.isHome && !this.mounted) {
+          for (const tw of this.watchtowers) {
+            const onHeight = this.playerPos.y >= tw.baseY + tw.platformY - 0.9;
+            const inX = Math.abs(this.playerPos.x - tw.pos.x) <= tw.halfW + 0.35;
+            const inZ = Math.abs(this.playerPos.z - tw.pos.z) <= tw.halfD + 0.35;
+            if (onHeight && inX && inZ) {
+              activeTower = tw;
+              break;
+            }
+          }
+        }
+
+        if (activeTower) {
+          const deckY = activeTower.baseY + activeTower.platformY;
+          if (this.playerPos.y <= deckY) {
+            this.playerPos.y = deckY;
+            this.playerVel.y = 0;
+            this.playerGrounded = true;
+          }
+          // Waist-high wooden railing clamp around deck perimeter (keep ladder notch passable!)
+          const margin = 0.68;
+          const limX = activeTower.halfW - margin;
+          const limZ = activeTower.halfD - margin;
+          const nearNotch =
+            activeTower.ladderSide === 'east'
+              ? this.playerPos.x > activeTower.pos.x + limX - 0.35 && Math.abs(this.playerPos.z - activeTower.pos.z) < 0.85
+              : activeTower.ladderSide === 'west'
+                ? this.playerPos.x < activeTower.pos.x - limX + 0.35 && Math.abs(this.playerPos.z - activeTower.pos.z) < 0.85
+                : activeTower.ladderSide === 'north'
+                  ? this.playerPos.z < activeTower.pos.z - limZ + 0.35 && Math.abs(this.playerPos.x - activeTower.pos.x) < 0.85
+                  : this.playerPos.z > activeTower.pos.z + limZ - 0.35 && Math.abs(this.playerPos.x - activeTower.pos.x) < 0.85;
+
+          if (nearNotch && moveF > 0.35) {
+            this.startLadderClimb(activeTower.id, 'down');
+          } else {
+            this.playerPos.x = THREE.MathUtils.clamp(this.playerPos.x, activeTower.pos.x - limX, activeTower.pos.x + limX);
+            this.playerPos.z = THREE.MathUtils.clamp(this.playerPos.z, activeTower.pos.z - limZ, activeTower.pos.z + limZ);
+          }
+        } else {
+          // Solid collision against all fences, walls, houses, stalls, wells, campfires, pond & trees
+          if (isl.def.isHome) {
+            this.resolveSolidCollision(this.playerPos, this.mounted ? 0.92 : 0.56);
+            // Auto-climb ladder seamlessly when holding forward into a watchtower ladder base
+            if (!this.mounted && !this.drivingWagon && moveF > 0.45) {
+              for (const tw of this.watchtowers) {
+                const dxL = this.playerPos.x - tw.baseEntry.x;
+                const dzL = this.playerPos.z - tw.baseEntry.z;
+                if (dxL * dxL + dzL * dzL < 1.35 * 1.35) {
+                  const toTwX = tw.pos.x - this.playerPos.x;
+                  const toTwZ = tw.pos.z - this.playerPos.z;
+                  const fwdDot = Math.sin(this.playerYaw) * toTwX + Math.cos(this.playerYaw) * toTwZ;
+                  if (fwdDot > 0.3) {
+                    this.startLadderClimb(tw.id, 'up');
+                    break;
+                  }
+                }
+              }
+            }
+          }
+
+          const onSkagenPier =
+            isl.def.isHome &&
+            Math.abs(this.playerPos.x) < 7.2 &&
+            this.playerPos.z > 186 &&
+            this.playerPos.z < 220;
+
+          const dx = this.playerPos.x - isl.def.x;
+          const dz = this.playerPos.z - isl.def.z;
+          const dist = Math.sqrt(dx * dx + dz * dz);
+          const maxR = isl.def.radius * 0.9;
+          if (!onSkagenPier && dist > maxR && dist > 0.001) {
+            this.playerPos.x = isl.def.x + (dx / dist) * maxR;
+            this.playerPos.z = isl.def.z + (dz / dist) * maxR;
+          }
+
+          const groundY = onSkagenPier ? 1.12 : islandHeightAt(isl.def, this.playerPos.x, this.playerPos.z);
+          if (this.playerPos.y <= groundY) {
+            this.playerPos.y = groundY;
+            this.playerVel.y = 0;
+            this.playerGrounded = true;
+          }
         }
       }
 
@@ -10090,7 +10729,28 @@ export class FjordfallEngine {
       }
     }
 
-    if (this.mouseDownLeft && this.playerAttackTimer <= 0) this.playerAttack();
+    // Auto-retrieve stuck intact arrows when walking right over them
+    for (let i = this.stuckArrows.length - 1; i >= 0; i--) {
+      const sa = this.stuckArrows[i];
+      sa.age += dt;
+      if (sa.age > 90) {
+        this.scene.remove(sa.mesh);
+        this.stuckArrows.splice(i, 1);
+        continue;
+      }
+      if (sa.retrievable && !sa.isTarget && this.playerPos.distanceTo(sa.pos) < 2.2) {
+        const have = this.save.inventory.arrows ?? 0;
+        if (have < MAX_ARROWS) {
+          this.scene.remove(sa.mesh);
+          this.stuckArrows.splice(i, 1);
+          this.save.inventory.arrows = have + 1;
+          this.audio.playCoin();
+          this.showBanner(`Picked up arrow (${have + 1}/${MAX_ARROWS})`, 'neutral', 1.4);
+        }
+      }
+    }
+
+    if (this.mouseDownLeft && this.playerAttackTimer <= 0 && !this.attackHoldActive) this.playerAttack();
   }
 
   private updateAnimals(dt: number): void {
@@ -10251,6 +10911,17 @@ export class FjordfallEngine {
       if (u.attackTimer > 0) u.attackTimer -= dt;
       if (u.swingAnim > 0) u.swingAnim = Math.max(0, u.swingAnim - dt * 4.5);
       if (u.hpBar) u.hpBar.lookAt(this.camera.position);
+      if ((u.staggerTimer ?? 0) > 0) {
+        u.staggerTimer = Math.max(0, (u.staggerTimer ?? 0) - dt);
+        u.vel.x = THREE.MathUtils.damp(u.vel.x, 0, 8, dt);
+        u.vel.z = THREE.MathUtils.damp(u.vel.z, 0, 8, dt);
+        u.rig.body.rotation.x = -0.32 * Math.min(1, u.staggerTimer * 1.4);
+        u.rig.armR.rotation.x = -0.8;
+        u.rig.armL.rotation.x = -0.6;
+        root.position.copy(u.pos);
+        continue;
+      }
+      u.rig.body.rotation.x = 0;
 
       let targetPos: THREE.Vector3 | null = null;
       let targetUnit: UnitEntity | null = null;
@@ -10367,7 +11038,7 @@ export class FjordfallEngine {
             const dir = new THREE.Vector3(dx, 1.4 + d * 0.08, dz).normalize();
             this.spawnArrow(u.pos.clone().add(new THREE.Vector3(0, 1.7, 0)), dir.multiplyScalar(27), u.faction, u.damage);
           } else if (targetingPlayer) {
-            this.damagePlayer(u.damage, u.type === 'boss' ? 'a rival Jarl' : 'enemy raiders');
+            this.damagePlayer(u.damage, u.type === 'boss' ? 'a rival Jarl' : 'enemy raiders', u, false);
           } else if (targetUnit) {
             this.damageUnit(
               targetUnit,
@@ -10564,10 +11235,11 @@ export class FjordfallEngine {
   }
 
   private updateProjectiles(dt: number): void {
+    const skagen = this.islands[0]?.def ?? null;
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const p = this.projectiles[i];
       p.life -= dt;
-      p.vel.y -= 14 * dt;
+      p.vel.y -= (p.gravity ?? 14) * dt;
       p.pos.addScaledVector(p.vel, dt);
       p.mesh.position.copy(p.pos);
       p.mesh.lookAt(_vecA.copy(p.pos).add(p.vel));
@@ -10575,14 +11247,40 @@ export class FjordfallEngine {
       let remove = p.life <= 0 || p.pos.y < -0.5;
       if (!remove) {
         if (p.faction === 'player') {
-          for (const u of this.units) {
-            if (u.dead || u.faction === 'player') continue;
-            _vecTmp.copy(u.pos);
-            _vecTmp.y += 1.3;
-            if (p.pos.distanceToSquared(_vecTmp) < 2.2) {
-              this.damageUnit(u, p.damage, _vecB.copy(p.vel).normalize(), 5, false);
-              remove = true;
-              break;
+          // Check Barracks straw archery targets (sticks arrow + grants Archery Mastery XP!)
+          if (p.isPlayerShot && this.activeIslandId === 'skagen') {
+            for (const tgt of this.archeryTargets) {
+              if (p.pos.distanceTo(tgt.pos) <= tgt.radius) {
+                this.audio.playArrowStick();
+                this.spawnParticles(p.pos, 0xd8b45c, 6, 4.5, 0.55);
+                this.stickArrowAt(p.pos, p.vel, true, true);
+                const archXp = Math.max(2, Math.round(5 + (p.drawPower ?? 0.5) * 6));
+                this.grantMasteryXp('archery', archXp);
+                this.showBanner(`Bullseye! +${archXp} Archery XP`, 'gold', 1.5);
+                remove = true;
+                break;
+              }
+            }
+          }
+          if (!remove) {
+            for (const u of this.units) {
+              if (u.dead || u.faction === 'player') continue;
+              _vecTmp.copy(u.pos);
+              _vecTmp.y += 1.3;
+              if (p.pos.distanceToSquared(_vecTmp) < 2.35) {
+                const isHeadshot = p.pos.y >= u.pos.y + 1.82;
+                const dmg = isHeadshot ? Math.round(p.damage * 1.85) : p.damage;
+                this.damageUnit(u, dmg, _vecB.copy(p.vel).normalize(), isHeadshot ? 8 : 5, false, {
+                  isHeadshot,
+                  sourceWeapon: 'bow',
+                });
+                if (p.isPlayerShot) {
+                  this.grantMasteryXp('archery', isHeadshot ? 12 : 5);
+                  if (u.dead) this.stickArrowAt(p.pos, p.vel, true, false);
+                }
+                remove = true;
+                break;
+              }
             }
           }
           if (!remove) {
@@ -10590,8 +11288,15 @@ export class FjordfallEngine {
               if (a.dead) continue;
               _vecTmp.copy(a.pos);
               _vecTmp.y += 1.0;
-              if (p.pos.distanceToSquared(_vecTmp) < 2.3) {
-                this.damageAnimal(a, p.damage, _vecB.copy(p.vel).normalize());
+              if (p.pos.distanceToSquared(_vecTmp) < 2.4) {
+                const isHeadshot = p.pos.y >= a.pos.y + 1.38;
+                const dmg = isHeadshot ? Math.round(p.damage * 1.7) : p.damage;
+                if (isHeadshot) {
+                  this.audio.playHeadshot();
+                  this.headshotFlash = 1.0;
+                }
+                this.damageAnimal(a, dmg, _vecB.copy(p.vel).normalize());
+                if (p.isPlayerShot) this.grantMasteryXp('archery', isHeadshot ? 8 : 4);
                 remove = true;
                 break;
               }
@@ -10612,11 +11317,21 @@ export class FjordfallEngine {
               }
             }
           }
+          // Stick missed player arrows into ground so they can be retrieved
+          if (!remove && p.isPlayerShot && skagen && this.mode === 'land') {
+            const gy = islandHeightAt(skagen, p.pos.x, p.pos.z);
+            if (p.pos.y <= gy + 0.08 && gy > 0.1) {
+              this.audio.playArrowStick();
+              p.pos.y = gy + 0.06;
+              this.stickArrowAt(p.pos, p.vel, true, false);
+              remove = true;
+            }
+          }
         } else {
           _vecTmp.copy(this.playerPos);
           _vecTmp.y += 1.4;
           if (this.mode === 'land' && p.pos.distanceTo(_vecTmp) < 1.55) {
-            this.damagePlayer(p.damage, 'enemy archers');
+            this.damagePlayer(p.damage, 'enemy archers', undefined, true);
             remove = true;
           } else if (this.mode === 'sail') {
             _vecTmp.copy(this.playerShipPos);
@@ -10626,7 +11341,7 @@ export class FjordfallEngine {
               this.audio.playHit(false);
               this.addShake(0.22, 0.12);
               this.spawnParticles(p.pos, 0xa87e4e, 5, 6, 0.7);
-              if (this.playerShipHp <= 0) this.damagePlayer(999, 'sea raiders');
+              if (this.playerShipHp <= 0) this.damagePlayer(999, 'sea raiders', undefined, true);
               remove = true;
             }
           }
@@ -10776,6 +11491,28 @@ export class FjordfallEngine {
         let rotY = 0;
         let rotZ = 0;
 
+        if (this.weapon === 'bow') {
+          const draw = this.bowDrawPct;
+          const archLv = this.save.mastery?.archery ?? 1;
+          const breathe = (0.012 - Math.min(0.009, archLv * 0.0001)) * (0.4 + draw * 0.6);
+          rx = 0.36 + swayX + Math.sin(this.elapsed * 2.4) * breathe;
+          ry = -0.3 + swayY + idleBreath + draw * 0.05 + Math.cos(this.elapsed * 1.9) * breathe;
+          rz = -0.58 + draw * 0.19;
+          this.fpvHands.bowString.position.z = -0.14 + draw * 0.14;
+          this.fpvHands.bowArrow.visible = (this.save.inventory.arrows ?? 0) > 0;
+          this.fpvHands.bowArrow.position.z = -0.05 + draw * 0.18;
+          this.fpvHands.leftHand.position.z = THREE.MathUtils.lerp(-0.58, -0.52, draw);
+        }
+
+        if (this.swordChargePct > 0.02 && this.weapon !== 'bow') {
+          const ch = this.swordChargePct;
+          rx += ch * 0.08;
+          ry += ch * 0.24;
+          rz += ch * 0.08;
+          rotX += ch * 0.65;
+          rotZ -= ch * 0.35;
+        }
+
         if (this.playerSwingAnim > 0) {
           const p = 1 - this.playerSwingAnim;
           if (this.weapon === 'spear') {
@@ -10791,17 +11528,33 @@ export class FjordfallEngine {
             rotX = -1.25 * p + 0.35 * (1 - p);
             rotZ = 0.65 * p - 0.3;
           } else if (this.weapon === 'bow') {
-            const draw = Math.sin(p * Math.PI);
-            rz += draw * 0.14;
-            this.fpvHands.leftHand.position.z += draw * 0.04;
+            const release = Math.sin(p * Math.PI);
+            rz += release * 0.08;
+            this.fpvHands.bowString.position.z = -0.14;
           } else {
             const slash = Math.sin(p * Math.PI);
-            rx -= slash * 0.28;
-            ry += Math.sin(p * Math.PI * 1.2) * 0.12 - p * 0.08;
-            rz -= slash * 0.22;
-            rotX = -0.95 * slash;
-            rotY = 0.55 * (p - 0.4);
-            rotZ = 0.52 * slash;
+            if (this.swordComboStep === 1) {
+              // Reverse diagonal slash
+              rx += slash * 0.24;
+              ry += Math.sin(p * Math.PI * 1.2) * 0.1 - p * 0.06;
+              rz -= slash * 0.22;
+              rotX = -0.82 * slash;
+              rotY = -0.62 * (p - 0.4);
+              rotZ = -0.58 * slash;
+            } else if (this.swordComboStep === 2) {
+              // Crisp lunge thrust finisher
+              rz -= slash * 0.32;
+              ry += slash * 0.04;
+              rotX = -0.2 * slash;
+            } else {
+              // Overhead / forehand slash
+              rx -= slash * 0.28;
+              ry += Math.sin(p * Math.PI * 1.2) * 0.12 - p * 0.08;
+              rz -= slash * 0.22;
+              rotX = -0.95 * slash;
+              rotY = 0.55 * (p - 0.4);
+              rotZ = 0.52 * slash;
+            }
           }
         }
         this.fpvHands.rightHand.position.set(rx, ry, rz);
@@ -11200,6 +11953,29 @@ export class FjordfallEngine {
       }
     }
 
+    // Check retrievable stuck arrows in front of crosshair (targets, walls, ground)
+    if (!primary && this.mode === 'land' && this.stuckArrows.length > 0) {
+      const arrowMeshes = this.stuckArrows.filter((sa) => sa.retrievable).map((sa) => sa.mesh);
+      if (arrowMeshes.length > 0) {
+        this.raycaster.setFromCamera(this.centerNdc, this.camera);
+        const ahits = this.raycaster.intersectObjects(arrowMeshes, false);
+        for (const hit of ahits) {
+          if (hit.distance > 4.6) continue;
+          const found = this.stuckArrows.find((sa) => sa.mesh === hit.object);
+          if (found) {
+            primary = {
+              key: 'Tap',
+              label: 'Retrieve Arrow',
+              shortLabel: 'Take Arrow',
+              action: 'pickup_arrow',
+              targetId: found.id,
+            };
+            break;
+          }
+        }
+      }
+    }
+
     return { primary, secondary };
   }
 
@@ -11443,6 +12219,17 @@ export class FjordfallEngine {
       statBonuses: computeEquipmentStatBonuses(this.save, this.weapon),
       trainingSessionsToday: this.save.trainingSessionsToday ?? 0,
       trainedStatsToday: [...(this.save.trainedStatsToday ?? [])],
+      trainedMasteriesToday: [...(this.save.trainedMasteriesToday ?? [])],
+      mastery: { ...(this.save.mastery ?? INITIAL_MASTERY_LEVELS) },
+      masteryXp: { ...(this.save.masteryXp ?? { sword: 0, archery: 0, shield: 0 }) },
+      arrows: this.save.inventory.arrows ?? 0,
+      bowDrawPct: this.bowDrawPct,
+      swordChargePct: this.swordChargePct,
+      swordComboStep: this.swordComboStep,
+      shieldDurability: Math.round(this.shieldDurability),
+      parryFlash: this.parryFlash,
+      headshotFlash: this.headshotFlash,
+      climbingLadder: Boolean(this.activeLadderClimb),
       lastTrainedStat: this.save.lastTrainedStat ?? null,
       consecutiveSameStatDays: this.save.consecutiveSameStatDays ?? 0,
       helmet: this.save.helmet ?? 'none',

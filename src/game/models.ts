@@ -249,6 +249,27 @@ export function buildStickmanWarrior(
   cape.castShadow = true;
   body.add(cape);
 
+  // Leather arrow quiver with fletched arrows on archers' backs
+  if (weapon === 'bow') {
+    const quiver = new THREE.Group();
+    const qBody = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.085, 0.56, 7), leatherMat);
+    qBody.position.set(0, 0, 0);
+    quiver.add(qBody);
+    const fletchMat = makeMat(0xefe5cc, 0.85, 0);
+    const shaftMat = makeMat(0x4b311b, 0.85, 0);
+    for (const [ax, az] of [[-0.04, -0.02], [0.04, -0.02], [0, 0.04]]) {
+      const sh = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.34, 4), shaftMat);
+      sh.position.set(ax, 0.34, az);
+      const fl = new THREE.Mesh(new THREE.ConeGeometry(0.036, 0.1, 4), fletchMat);
+      fl.position.set(ax, 0.5, az);
+      quiver.add(sh, fl);
+    }
+    quiver.position.set(-0.14, 0.42, -0.32);
+    quiver.rotation.z = -0.38;
+    quiver.rotation.x = 0.14;
+    body.add(quiver);
+  }
+
   const head = new THREE.Group();
   head.position.set(0, 1.08, 0);
   body.add(head);
@@ -2149,6 +2170,9 @@ export interface FpvHandsRig {
   rightHand: THREE.Group;
   leftHand: THREE.Group;
   shield: THREE.Mesh;
+  bowGroup: THREE.Group;
+  bowString: THREE.Mesh;
+  bowArrow: THREE.Group;
   reinsGroup: THREE.Group;
   reinL: THREE.Mesh;
   reinR: THREE.Mesh;
@@ -2260,9 +2284,21 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
     new THREE.Vector3(0, 0.52, -0.12),
   ]);
   const bLimb = new THREE.Mesh(new THREE.TubeGeometry(bCurve, 12, 0.028, 6, false), wood);
-  const bStr = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 1.02, 4), makeMat(0xebe2ce, 0.9, 0));
+  const bStr = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 1.04, 4), makeMat(0xebe2ce, 0.9, 0));
   bStr.position.set(0, 0, -0.12);
-  bow.add(bLimb, bStr);
+  // Nocked arrow that draws back smoothly with the bowstring
+  const bowArrow = new THREE.Group();
+  const aShaftBow = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.88, 5), wood);
+  aShaftBow.rotation.x = Math.PI / 2;
+  aShaftBow.position.set(0, 0, -0.12);
+  const aTipBow = new THREE.Mesh(new THREE.ConeGeometry(0.028, 0.09, 4), iron);
+  aTipBow.rotation.x = -Math.PI / 2;
+  aTipBow.position.set(0, 0, -0.58);
+  const aFletchBow = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.018, 0.14), makeMat(0xe7dfd0, 0.85, 0));
+  aFletchBow.position.set(0, 0, 0.28);
+  bowArrow.add(aShaftBow, aTipBow, aFletchBow);
+  bowArrow.position.set(0, 0.02, 0.34);
+  bow.add(bLimb, bStr, bowArrow);
   bow.rotation.set(0.1, 0, 0.08);
   bow.position.set(0.04, 0.14, -0.08);
   fpvWeapons.bow = bow;
@@ -2305,6 +2341,9 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
     rightHand,
     leftHand,
     shield,
+    bowGroup: bow,
+    bowString: bStr,
+    bowArrow,
     reinsGroup,
     reinL,
     reinR,
@@ -2652,11 +2691,30 @@ export function buildNpcCharacter(def: NpcDef): NpcRig {
   eyeR.position.x = 0.075;
   body.add(torso, cloak, head, hairCap, eyeL, eyeR);
 
-  if (def.id === 'halvor' || def.id === 'torvald' || def.id === 'orik' || def.id === 'captain_olaf') {
+  if (
+    def.id === 'halvor' ||
+    def.id === 'torvald' ||
+    def.id === 'orik' ||
+    def.id === 'captain_olaf' ||
+    def.id === 'leif' ||
+    def.id === 'bram' ||
+    def.id === 'ragnar' ||
+    def.id === 'keld' ||
+    def.id === 'thormod'
+  ) {
     const beard = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.28, 7), hairMat);
     beard.rotation.x = Math.PI;
     beard.position.set(0, 1.54, 0.12);
     body.add(beard);
+  }
+  if (def.isWealthy) {
+    // Rich gold belt & shoulder brooch distinguishing Earl, Town Merchant, and rich farmers
+    const goldMat = makeMat(0xe5b842, 0.28, 0.82);
+    const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.305, 0.315, 0.09, 10), goldMat);
+    belt.position.y = 0.88;
+    const brooch = new THREE.Mesh(new THREE.SphereGeometry(0.055, 7, 6), goldMat);
+    brooch.position.set(0.12, 1.4, 0.25);
+    body.add(belt, brooch);
   }
   if (def.id === 'captain_olaf') {
     // Distinct commander helm with gold-trimmed crimson crest so Olaf never blends into guards
@@ -2686,10 +2744,10 @@ export function buildNpcCharacter(def: NpcDef): NpcRig {
   const ring = new THREE.Mesh(
     new THREE.RingGeometry(def.id === 'captain_olaf' ? 0.72 : 0.65, def.id === 'captain_olaf' ? 0.96 : 0.78, 20),
     new THREE.MeshBasicMaterial({
-      color: def.isTraveling ? 0x2ec4b6 : def.id === 'captain_olaf' ? 0xffd24c : 0xf2d16b,
+      color: def.isTraveling ? 0x2ec4b6 : def.id === 'captain_olaf' ? 0xffd24c : def.isWealthy ? 0xf5c542 : 0xf2d16b,
       side: THREE.DoubleSide,
       transparent: true,
-      opacity: def.id === 'captain_olaf' ? 0.72 : 0.42,
+      opacity: def.id === 'captain_olaf' ? 0.72 : def.isWealthy ? 0.62 : 0.42,
     }),
   );
   ring.rotation.x = -Math.PI / 2;
@@ -4521,68 +4579,290 @@ export function buildEarlWarship(textures: GameTextures): EarlWarshipRig {
   return { group, hullGroup, sails, banners, lanternLights };
 }
 
-export function buildHarborWatchtower(textures: GameTextures): LitBuildingResult {
+export type TowerLadderSide = 'north' | 'south' | 'east' | 'west';
+
+export interface WatchtowerBuildResult extends LitBuildingResult {
+  platformY: number;
+  halfW: number;
+  halfD: number;
+  ladderSide: TowerLadderSide;
+  archerSlots: { x: number; z: number; yaw: number }[];
+}
+
+export function buildHarborWatchtower(
+  textures: GameTextures,
+  options?: {
+    size?: 'harbor' | 'barracks';
+    ladderSide?: TowerLadderSide;
+  },
+): WatchtowerBuildResult {
+  const isBarracks = options?.size === 'barracks';
+  const ladderSide: TowerLadderSide = options?.ladderSide ?? (isBarracks ? 'east' : 'west');
+  const deckW = isBarracks ? 5.8 : 7.0;
+  const deckD = isBarracks ? 5.8 : 7.0;
+  const halfW = deckW * 0.5;
+  const halfD = deckD * 0.5;
+  const legOff = isBarracks ? 2.35 : 2.9;
+  const platformY = isBarracks ? 6.2 : 8.2;
+  const roofPostH = 4.0;
+  const railH = 1.18;
+  const openHalf = 0.92; // generous ladder entry notch in the waist-high battlement railing
+
   const group = new THREE.Group();
-  const timber = makeMat(0x5a3d24, 0.92, 0.02, { map: textures.wood });
-  const dark = makeMat(0x3d2919, 0.92, 0.02);
-  const roofMat = makeMat(0x4b4036, 0.9, 0.04, { map: textures.wood });
-  const winMat = new THREE.MeshStandardMaterial({ color: 0x3b352c, emissive: 0xffb347, emissiveIntensity: 0, roughness: 0.4, metalness: 0.1 });
+  const timber = makeMat(0x634328, 0.9, 0.02, { map: textures.wood });
+  const dark = makeMat(0x3a2617, 0.92, 0.03);
+  const ladderMat = makeMat(0x7c5733, 0.86, 0.03, { map: textures.wood });
+  const stoneBaseMat = makeMat(0x686c70, 0.93, 0.03, { map: textures.stone });
+  const roofMat = makeMat(isBarracks ? 0x45352b : 0x463d34, 0.88, 0.04, { map: textures.wood });
+  const bannerMat = makeMat(0x235278, 0.82, 0.04, { side: THREE.DoubleSide });
+  const goldMat = makeMat(0xd4a442, 0.36, 0.78);
+  const winMat = new THREE.MeshStandardMaterial({
+    color: 0x3b352c,
+    emissive: 0xffb347,
+    emissiveIntensity: 0,
+    roughness: 0.4,
+    metalness: 0.1,
+  });
   const windowMats: THREE.MeshStandardMaterial[] = [winMat];
   const lanternLights: THREE.PointLight[] = [];
 
-  // 4 corner timber legs
-  for (const [lx, lz] of [[-1.9, -1.9], [1.9, -1.9], [-1.9, 1.9], [1.9, 1.9]]) {
-    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.46, 9.6, 0.46), dark);
-    leg.position.set(lx, 4.7, lz);
+  // Stone corner foundation footings so legs anchor flush into sloped terrain
+  for (const [lx, lz] of [[-legOff, -legOff], [legOff, -legOff], [-legOff, legOff], [legOff, legOff]]) {
+    const footing = new THREE.Mesh(new THREE.BoxGeometry(0.92, 1.1, 0.92), stoneBaseMat);
+    footing.position.set(lx, 0.35, lz);
+    footing.castShadow = true;
+    footing.receiveShadow = true;
+    group.add(footing);
+
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.56, platformY + 0.6, 0.56), dark);
+    leg.position.set(lx, platformY * 0.5 + 0.1, lz);
     leg.castShadow = true;
     group.add(leg);
   }
-  // Cross braces
-  for (const by of [2.4, 5.2]) {
-    for (const [bx, bz, ry] of [[0, -1.9, 0], [0, 1.9, 0], [-1.9, 0, Math.PI / 2], [1.9, 0, Math.PI / 2]]) {
-      const b = new THREE.Mesh(new THREE.BoxGeometry(4.1, 0.26, 0.26), timber);
-      b.position.set(bx, by, bz);
-      b.rotation.y = ry;
-      group.add(b);
+
+  // Heavy horizontal cross-beams + diagonal X-bracing (skip blocking the ladder face directly at bottom)
+  const braceLevels = isBarracks ? [2.9] : [2.8, 5.4];
+  const sideConfigs: { side: TowerLadderSide; x: number; z: number; ry: number }[] = [
+    { side: 'north', x: 0, z: -legOff, ry: 0 },
+    { side: 'south', x: 0, z: legOff, ry: 0 },
+    { side: 'west', x: -legOff, z: 0, ry: Math.PI / 2 },
+    { side: 'east', x: legOff, z: 0, ry: Math.PI / 2 },
+  ];
+  const spanLen = legOff * 2;
+  for (const sc of sideConfigs) {
+    for (const by of braceLevels) {
+      if (sc.side === ladderSide) continue; // keep ladder face completely clear to walk into & climb!
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(spanLen + 0.3, 0.28, 0.28), timber);
+      beam.position.set(sc.x, by, sc.z);
+      beam.rotation.y = sc.ry;
+      beam.castShadow = true;
+      group.add(beam);
+    }
+    if (sc.side !== ladderSide) {
+      // Diagonal bracing struts for sturdy Viking silhouette
+      const diagLen = Math.hypot(spanLen, platformY * 0.85);
+      const diagAng = Math.atan2(platformY * 0.85, spanLen);
+      for (const sign of [-1, 1]) {
+        const diag = new THREE.Mesh(new THREE.BoxGeometry(diagLen * 0.9, 0.2, 0.2), dark);
+        diag.position.set(sc.x, platformY * 0.48, sc.z);
+        diag.rotation.y = sc.ry;
+        diag.rotation.z = sign * diagAng;
+        group.add(diag);
+      }
     }
   }
-  // Lookout deck & parapet railings
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.42, 5.2), timber);
-  deck.position.y = 7.4;
+
+  // Main raised timber platform deck (solid top surface at platformY)
+  const deckThick = 0.46;
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(deckW, deckThick, deckD), timber);
+  deck.position.y = platformY - deckThick * 0.5;
   deck.castShadow = true;
   deck.receiveShadow = true;
   group.add(deck);
-  for (const [px, pz, sx, sz] of [
-    [0, 2.45, 5.2, 0.26], [0, -2.45, 5.2, 0.26], [2.45, 0, 0.26, 5.2], [-2.45, 0, 0.26, 5.2],
+
+  // Outer skirt trim beam wrapping the deck edge
+  for (const [sx, sz, w, d] of [
+    [0, halfD - 0.12, deckW + 0.28, 0.32],
+    [0, -halfD + 0.12, deckW + 0.28, 0.32],
+    [halfW - 0.12, 0, 0.32, deckD + 0.28],
+    [-halfW + 0.12, 0, 0.32, deckD + 0.28],
   ]) {
-    const wall = new THREE.Mesh(new THREE.BoxGeometry(sx, 1.15, sz), timber);
-    wall.position.set(px, 8.15, pz);
-    wall.castShadow = true;
-    group.add(wall);
+    const skirt = new THREE.Mesh(new THREE.BoxGeometry(w, 0.52, d), dark);
+    skirt.position.set(sx, platformY - 0.18, sz);
+    group.add(skirt);
   }
-  // Roof posts & outward-sloping pyramid roof
-  for (const [lx, lz] of [[-2.0, -2.0], [2.0, -2.0], [-2.0, 2.0], [2.0, 2.0]]) {
-    const p = new THREE.Mesh(new THREE.BoxGeometry(0.32, 3.0, 0.32), dark);
-    p.position.set(lx, 9.6, lz);
+
+  // Waist-high wooden battlements/railings with a clear notch opening on ladderSide
+  const railThick = 0.26;
+  const addRailSegmentX = (cx: number, z: number, len: number) => {
+    if (len < 0.2) return;
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(len, railH, railThick), timber);
+    wall.position.set(cx, platformY + railH * 0.5, z);
+    wall.castShadow = true;
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(len + 0.08, 0.14, railThick + 0.12), dark);
+    cap.position.set(cx, platformY + railH + 0.05, z);
+    group.add(wall, cap);
+  };
+  const addRailSegmentZ = (x: number, cz: number, len: number) => {
+    if (len < 0.2) return;
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(railThick, railH, len), timber);
+    wall.position.set(x, platformY + railH * 0.5, cz);
+    wall.castShadow = true;
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(railThick + 0.12, 0.14, len + 0.08), dark);
+    cap.position.set(x, platformY + railH + 0.05, cz);
+    group.add(wall, cap);
+  };
+  const addSideRail = (side: TowerLadderSide) => {
+    const hasOpening = side === ladderSide;
+    if (side === 'north' || side === 'south') {
+      const z = side === 'south' ? halfD - railThick * 0.5 : -halfD + railThick * 0.5;
+      if (hasOpening) {
+        const segLen = halfW - openHalf;
+        addRailSegmentX(-(openHalf + segLen * 0.5), z, segLen);
+        addRailSegmentX(openHalf + segLen * 0.5, z, segLen);
+      } else {
+        addRailSegmentX(0, z, deckW);
+      }
+    } else {
+      const x = side === 'east' ? halfW - railThick * 0.5 : -halfW + railThick * 0.5;
+      if (hasOpening) {
+        const segLen = halfD - openHalf;
+        addRailSegmentZ(x, -(openHalf + segLen * 0.5), segLen);
+        addRailSegmentZ(x, openHalf + segLen * 0.5, segLen);
+      } else {
+        addRailSegmentZ(x, 0, deckD);
+      }
+    }
+  };
+  addSideRail('north');
+  addSideRail('south');
+  addSideRail('east');
+  addSideRail('west');
+
+  // Matching faction banners hung on opposite faces for clear Viking silhouette
+  const bannerSides: TowerLadderSide[] = (['south', 'north', 'east', 'west'] as TowerLadderSide[]).filter(
+    (s) => s !== ladderSide,
+  );
+  for (const bs of bannerSides.slice(0, 2)) {
+    const cloth = new THREE.Mesh(new THREE.BoxGeometry(1.1, 2.0, 0.07), bannerMat);
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.24, 2.0, 0.09), goldMat);
+    if (bs === 'south') {
+      cloth.position.set(0, platformY - 1.1, halfD + 0.12);
+      stripe.position.set(0, platformY - 1.1, halfD + 0.13);
+    } else if (bs === 'north') {
+      cloth.position.set(0, platformY - 1.1, -halfD - 0.12);
+      stripe.position.set(0, platformY - 1.1, -halfD - 0.13);
+    } else if (bs === 'east') {
+      cloth.rotation.y = Math.PI / 2;
+      stripe.rotation.y = Math.PI / 2;
+      cloth.position.set(halfW + 0.12, platformY - 1.1, 0);
+      stripe.position.set(halfW + 0.13, platformY - 1.1, 0);
+    } else {
+      cloth.rotation.y = Math.PI / 2;
+      stripe.rotation.y = Math.PI / 2;
+      cloth.position.set(-halfW - 0.12, platformY - 1.1, 0);
+      stripe.position.set(-halfW - 0.13, platformY - 1.1, 0);
+    }
+    group.add(cloth, stripe);
+  }
+
+  // Tall corner roof posts & outward-sloping pyramid roof (plenty of FPV headroom!)
+  const roofPostOff = legOff;
+  for (const [lx, lz] of [
+    [-roofPostOff, -roofPostOff],
+    [roofPostOff, -roofPostOff],
+    [-roofPostOff, roofPostOff],
+    [roofPostOff, roofPostOff],
+  ]) {
+    const p = new THREE.Mesh(new THREE.BoxGeometry(0.36, roofPostH, 0.36), dark);
+    p.position.set(lx, platformY + roofPostH * 0.5, lz);
+    p.castShadow = true;
     group.add(p);
   }
-  const roof = new THREE.Mesh(new THREE.ConeGeometry(4.3, 2.9, 4), roofMat);
-  roof.position.y = 12.25;
+  const roofConeR = isBarracks ? 4.8 : 5.7;
+  const roofH = isBarracks ? 3.1 : 3.5;
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(roofConeR, roofH, 4), roofMat);
+  roof.position.y = platformY + roofPostH + roofH * 0.45;
   roof.rotation.y = Math.PI / 4;
   roof.castShadow = true;
   group.add(roof);
 
-  // Hanging beacon lantern
+  // Solid, visible wooden ladder running straight from ground to top platform opening!
+  const ladderH = platformY + 0.35;
+  const ladderW = 1.05;
+  const ladderGroup = new THREE.Group();
+  const railGeo = new THREE.BoxGeometry(0.14, ladderH, 0.18);
+  const railL = new THREE.Mesh(railGeo, dark);
+  railL.position.set(-ladderW * 0.5, ladderH * 0.5, 0);
+  railL.castShadow = true;
+  const railR = new THREE.Mesh(railGeo, dark);
+  railR.position.set(ladderW * 0.5, ladderH * 0.5, 0);
+  railR.castShadow = true;
+  ladderGroup.add(railL, railR);
+
+  const rungCount = Math.max(8, Math.round(platformY / 0.52));
+  for (let i = 0; i < rungCount; i++) {
+    const ry = 0.42 + i * ((platformY - 0.18) / (rungCount - 1));
+    const rung = new THREE.Mesh(new THREE.BoxGeometry(ladderW + 0.06, 0.1, 0.12), ladderMat);
+    rung.position.set(0, ry, 0.04);
+    rung.castShadow = true;
+    ladderGroup.add(rung);
+  }
+  if (ladderSide === 'south') {
+    ladderGroup.position.set(0, 0, halfD + 0.18);
+  } else if (ladderSide === 'north') {
+    ladderGroup.position.set(0, 0, -halfD - 0.18);
+    ladderGroup.rotation.y = Math.PI;
+  } else if (ladderSide === 'east') {
+    ladderGroup.position.set(halfW + 0.18, 0, 0);
+    ladderGroup.rotation.y = Math.PI / 2;
+  } else {
+    ladderGroup.position.set(-halfW - 0.18, 0, 0);
+    ladderGroup.rotation.y = -Math.PI / 2;
+  }
+  group.add(ladderGroup);
+
+  // Hanging beacon lantern on front corner
   const lantern = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.65, 0.55), winMat);
-  lantern.position.set(0, 9.4, 2.1);
+  lantern.position.set(0, platformY + roofPostH - 0.55, halfD - 0.35);
   group.add(lantern);
-  const beacon = new THREE.PointLight(0xffb85c, 0, 20, 1.4);
+  const beacon = new THREE.PointLight(0xffb85c, 0, 22, 1.4);
   beacon.visible = false;
-  beacon.position.set(0, 9.5, 2.4);
+  beacon.position.set(0, platformY + roofPostH - 0.45, halfD);
   group.add(beacon);
   lanternLights.push(beacon);
 
-  return { group, windowMats, lanternLights };
+  // Archer standing slots (3 archers clearly positioned on corners/edges away from ladder opening!)
+  const aOff = isBarracks ? 1.55 : 2.1;
+  const archerSlots: { x: number; z: number; yaw: number }[] =
+    ladderSide === 'east'
+      ? [
+          { x: -aOff, z: aOff * 0.85, yaw: -Math.PI * 0.2 },
+          { x: -aOff, z: -aOff * 0.85, yaw: -Math.PI * 0.78 },
+          { x: aOff * 0.45, z: aOff, yaw: 0.15 },
+        ]
+      : ladderSide === 'west'
+        ? [
+            { x: aOff * 0.8, z: aOff * 0.85, yaw: 0.1 },
+            { x: -aOff * 0.55, z: aOff, yaw: -0.15 },
+            { x: aOff, z: -aOff * 0.7, yaw: Math.PI * 0.6 },
+          ]
+        : [
+            { x: -aOff * 0.85, z: aOff, yaw: -0.12 },
+            { x: aOff * 0.85, z: aOff, yaw: 0.12 },
+            { x: 0, z: -aOff * 0.65, yaw: Math.PI },
+          ];
+
+  return {
+    group,
+    windowMats,
+    lanternLights,
+    platformY,
+    halfW,
+    halfD,
+    ladderSide,
+    archerSlots,
+  };
 }
 
 export function buildHarborJetty(textures: GameTextures): THREE.Group {

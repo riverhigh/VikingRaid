@@ -69,7 +69,17 @@ export type NpcId =
   | 'soren'
   | 'eira'
   | 'earl_hakon'
-  | 'captain_olaf';
+  | 'captain_olaf'
+  | 'tove'
+  | 'ingrid'
+  | 'leif'
+  | 'bram'
+  | 'ragnar'
+  | 'yrsa'
+  | 'keld'
+  | 'nora'
+  | 'thormod'
+  | 'sigrun';
 export type FishingState = 'idle' | 'casting' | 'bite';
 export type HouseFurnitureType =
   | 'chest'
@@ -96,6 +106,8 @@ export interface NpcDef {
   cloakColor: number;
   greeting: string;
   isTraveling?: boolean;
+  isWealthy?: boolean;
+  wealthLabel?: string;
 }
 
 export const VILLAGE_NPCS: NpcDef[] = [
@@ -111,6 +123,8 @@ export const VILLAGE_NPCS: NpcDef[] = [
     tunicColor: 0x6b1d1d,
     cloakColor: 0xd4a442,
     greeting: 'Every hearth under my banner owes monthly tribute. Pay promptly, earn true Reputation across the fjord, and challenge me only when worthy.',
+    isWealthy: true,
+    wealthLabel: 'Richest in Skagen (#1)',
   },
   {
     id: 'halvor',
@@ -136,7 +150,7 @@ export const VILLAGE_NPCS: NpcDef[] = [
     rotY: -1.45,
     tunicColor: 0x6f4a6b,
     cloakColor: 0x3b6e57,
-    greeting: 'Produce, seeds, feed, and fingerlings right by the harbor pier! Wheat grows in two weeks; pumpkins take three months.',
+    greeting: 'Produce, seeds, feed, and fingerlings right by the harbor pier! Wheat grows in 3 days; pumpkins take 30 days.',
   },
   {
     id: 'torvald',
@@ -149,7 +163,7 @@ export const VILLAGE_NPCS: NpcDef[] = [
     rotY: -1.3,
     tunicColor: 0x473a32,
     cloakColor: 0x2f2a28,
-    greeting: 'Apprenticeship costs 1,000 coins to master the forge basics. From there, only hammer and anvil raise your rank.',
+    greeting: 'Apprenticeship costs 800 coins to master the forge basics. From there, only hammer and anvil raise your rank.',
   },
   {
     id: 'freya',
@@ -201,7 +215,7 @@ export const VILLAGE_NPCS: NpcDef[] = [
     rotY: 1.5,
     tunicColor: 0x7e4232,
     cloakColor: 0xc2933f,
-    greeting: 'Every traveler craves warm stew and foaming mead. Save 30,000g and this great hall is yours to run!',
+    greeting: 'Every traveler craves warm stew and foaming mead. Save 24,000g and this great hall is yours to run!',
   },
   {
     id: 'soren',
@@ -245,14 +259,16 @@ export const VILLAGE_NPCS: NpcDef[] = [
   {
     id: 'orik',
     name: 'Orik',
-    role: 'Exotic Trader',
+    role: 'Town & Exotic Merchant',
     x: -23,
     z: 168,
     rotY: 1.25,
     tunicColor: 0x1d7074,
     cloakColor: 0xd99b26,
-    greeting: 'No turnips or fish on my cart—only sky-iron, Eastern spices, rare relics, and Varangian steel from beyond the fjord!',
+    greeting: 'No turnips on my cart—only sky-iron, Eastern spices, rare relics, and Varangian steel! After Earl Hakon himself, my coffers are the fullest in all of Skagen.',
     isTraveling: true,
+    isWealthy: true,
+    wealthLabel: '2nd Richest · Richest After the Earl',
   },
   {
     id: 'captain_olaf',
@@ -267,6 +283,143 @@ export const VILLAGE_NPCS: NpcDef[] = [
     cloakColor: 0xd4a442,
     greeting: 'Enlist in the Skagen Garrison and use the yard stations daily. Rest in your bed each night, and once you hit 18 with proven grit, Earl Hakon will march you north on a month-long raid.',
   },
+  // 5 additional town NPCs
+  {
+    id: 'tove',
+    name: 'Tove',
+    role: 'Town Watchman',
+    x: -17,
+    z: 18,
+    homeX: -17,
+    homeZ: 18,
+    rotY: 1.55,
+    tunicColor: 0x2f4e6b,
+    cloakColor: 0x4b5563,
+    greeting: 'Roads stay quiet near your farm gate today. Stay sharp past dusk when wolves wander close to the north palisade.',
+  },
+  {
+    id: 'ingrid',
+    name: 'Ingrid',
+    role: 'Village Baker',
+    x: 20,
+    z: 96,
+    homeX: 20,
+    homeZ: 96,
+    rotY: -1.55,
+    tunicColor: 0x8f6b47,
+    cloakColor: 0xc9a97c,
+    greeting: 'Fresh wheat loaves sell out before midday! With wheat ripening in just 3 days now, every farmstead can keep the ovens warm.',
+  },
+  {
+    id: 'leif',
+    name: 'Leif',
+    role: 'Harbor Dockhand',
+    x: -19,
+    z: 132,
+    homeX: -19,
+    homeZ: 132,
+    rotY: 1.45,
+    tunicColor: 0x3b5968,
+    cloakColor: 0x5c4a38,
+    greeting: 'Hauling timber and spice crates from dawn till sunset. Orik pays better than half the jarls on this coast—only Earl Hakon holds more silver.',
+  },
+  {
+    id: 'bram',
+    name: 'Bram',
+    role: 'Lantern-Maker',
+    x: 49,
+    z: 68,
+    homeX: 49,
+    homeZ: 68,
+    rotY: -1.4,
+    tunicColor: 0x614f3d,
+    cloakColor: 0x99703d,
+    greeting: 'Good tallow keeps the Kingsroad lit through fjord fog. Stop by Torvald’s forge east of here if you need fresh iron hinges.',
+  },
+  {
+    id: 'ragnar',
+    name: 'Ragnar',
+    role: 'Town Crier',
+    x: -19,
+    z: 64,
+    homeX: -19,
+    homeZ: 64,
+    rotY: 1.5,
+    tunicColor: 0x6b3a4a,
+    cloakColor: 0xb88f46,
+    greeting: 'Hear ye! Prices across Skagen fell by a fifth—tavern, ships, gear, and seeds alike—though fair livestock still holds its proud price!',
+  },
+  // 3 additional Harbor Market NPCs
+  {
+    id: 'yrsa',
+    name: 'Yrsa',
+    role: 'Cloth & Linen Trader',
+    x: 42,
+    z: 148,
+    homeX: 42,
+    homeZ: 148,
+    rotY: -2.2,
+    tunicColor: 0x6b3f5e,
+    cloakColor: 0x9e7d8f,
+    greeting: 'Fine wool bolts and sailcloth for the harbor fleet. Half the market owes its luck to the steady ships anchoring at Skagen.',
+  },
+  {
+    id: 'keld',
+    name: 'Keld',
+    role: 'Salt & Spice Vendor',
+    x: -28,
+    z: 146,
+    homeX: -28,
+    homeZ: 146,
+    rotY: 2.1,
+    tunicColor: 0x7d5836,
+    cloakColor: 0x3b6359,
+    greeting: 'Sea salt for curing salmon and beef! My stalls do brisk trade, though nobody out-earns Orik the town merchant save Earl Hakon himself.',
+  },
+  {
+    id: 'nora',
+    name: 'Nora',
+    role: 'Apothecary Stallkeeper',
+    x: 24,
+    z: 162,
+    homeX: 24,
+    homeZ: 162,
+    rotY: -2.4,
+    tunicColor: 0x336350,
+    cloakColor: 0x6f8f72,
+    greeting: 'Dried yarrow, spruce tea, and harbor salves. Keep cooked stews on hand—they heal twice as fast as raw herbs.',
+  },
+  // 2 rich neighboring estate farmers (ranked beneath Earl Hakon & Orik)
+  {
+    id: 'thormod',
+    name: 'Thormod',
+    role: 'Rich Estate Farmer',
+    x: 22,
+    z: 32,
+    homeX: 22,
+    homeZ: 32,
+    rotY: -1.55,
+    tunicColor: 0x4f3b6e,
+    cloakColor: 0xd9a83c,
+    greeting: 'My south-ridge fields turn out pumpkins every 30 days and wagons of wheat every 3! Only Earl Hakon and Orik the merchant count more gold than me.',
+    isWealthy: true,
+    wealthLabel: 'Rich Estate Farmer (#3)',
+  },
+  {
+    id: 'sigrun',
+    name: 'Sigrun',
+    role: 'Wealthy Grain Baron',
+    x: 24,
+    z: 6,
+    homeX: 24,
+    homeZ: 6,
+    rotY: -1.4,
+    tunicColor: 0x245447,
+    cloakColor: 0xe0b248,
+    greeting: 'Six barns of barley and herds on the eastern hills make my estate the envy of Skagen—well, after the Earl’s treasury and Orik’s sea vaults.',
+    isWealthy: true,
+    wealthLabel: 'Rich Estate Farmer (#4)',
+  },
 ];
 
 export interface CropDef {
@@ -277,7 +430,7 @@ export interface CropDef {
   sellPrice: number;
   weight: number;
   growSeconds: number;
-  growDays: number; // 14 (2 weeks) up to 84 (3 months)
+  growDays: number; // 3 days (wheat) up to 30 days (pumpkin)
   color: number;
   accentColor: number;
   description: string;
@@ -290,66 +443,66 @@ export const CROP_DEFS: Record<CropType, CropDef> = {
     type: 'wheat',
     name: 'Wheat',
     seedName: 'Wheat Seeds',
-    seedCost: 8,
+    seedCost: 6,
     sellPrice: 26,
     weight: 2,
-    growSeconds: 5040,
-    growDays: 14, // 2 weeks
+    growSeconds: 1080,
+    growDays: 3, // 3 days
     color: 0xe5b73a,
     accentColor: 0x528f34,
-    description: 'Golden staple grain · matures in 2 weeks (14d)',
+    description: 'Golden staple grain · matures in 3 days',
   },
   carrot: {
     type: 'carrot',
     name: 'Carrots',
     seedName: 'Carrot Seeds',
-    seedCost: 12,
+    seedCost: 10,
     sellPrice: 38,
     weight: 2,
-    growSeconds: 7560,
-    growDays: 21, // 3 weeks
+    growSeconds: 2520,
+    growDays: 7, // 1 week
     color: 0xe87b2b,
     accentColor: 0x489c3b,
-    description: 'Crisp orange roots · matures in 3 weeks (21d)',
+    description: 'Crisp orange roots · matures in 7 days',
   },
   barley: {
     type: 'barley',
     name: 'Barley',
     seedName: 'Barley Seeds',
-    seedCost: 14,
+    seedCost: 11,
     sellPrice: 42,
     weight: 2,
-    growSeconds: 10080,
-    growDays: 28, // 1 month
+    growSeconds: 4320,
+    growDays: 12, // 12 days
     color: 0xd9c77e,
     accentColor: 0x6b9444,
-    description: 'Hearty northern grain · matures in 1 month (28d)',
+    description: 'Hearty northern grain · matures in 12 days',
   },
   tomato: {
     type: 'tomato',
     name: 'Tomatoes',
     seedName: 'Tomato Seeds',
-    seedCost: 18,
+    seedCost: 14,
     sellPrice: 56,
     weight: 3,
-    growSeconds: 20160,
-    growDays: 56, // 2 months
+    growSeconds: 7200,
+    growDays: 20, // 20 days
     color: 0xd63b2f,
     accentColor: 0x3b7d31,
-    description: 'Bright staked vine fruit · matures in 2 months (56d)',
+    description: 'Bright staked vine fruit · matures in 20 days',
   },
   pumpkin: {
     type: 'pumpkin',
     name: 'Pumpkins',
     seedName: 'Pumpkin Seeds',
-    seedCost: 26,
+    seedCost: 21,
     sellPrice: 82,
     weight: 4,
-    growSeconds: 30240,
-    growDays: 84, // 3 months
+    growSeconds: 10800,
+    growDays: 30, // 30 days
     color: 0xe06b1b,
     accentColor: 0x3b6e29,
-    description: 'Heavy ribbed gourds · matures in 3 months (84d)',
+    description: 'Heavy ribbed gourds · matures in 30 days',
   },
 };
 
@@ -405,7 +558,7 @@ export const BIRD_DEFS: Record<BirdSpecies, BirdDef> = {
   },
 };
 
-export const COOP_BUILD_COST = 95;
+export const COOP_BUILD_COST = 76;
 export const MAX_COOP_BIRDS = 12;
 export const MAX_COOP_EGGS = 10;
 
@@ -440,7 +593,7 @@ export const WAGON_TIERS: WagonTierDef[] = [
   {
     tier: 1,
     name: 'Farm Cart',
-    cost: 320,
+    cost: 256,
     cargoBonus: 80,
     animalSlots: 2,
     description: '+80 hauling capacity & carries 2 live animals behind your horse',
@@ -448,7 +601,7 @@ export const WAGON_TIERS: WagonTierDef[] = [
   {
     tier: 2,
     name: 'Heavy Livestock Wagon',
-    cost: 950,
+    cost: 760,
     cargoBonus: 180,
     animalSlots: 4,
     description: '+180 hauling capacity & carries up to 4 live animals to market',
@@ -504,11 +657,11 @@ export function getConsignmentSilver(c: ConsignmentEntry): number {
   return Math.max(0, Math.round(c.fullValue * SILVER_PER_GOLD));
 }
 
-export const TAVERN_BUY_COST = 30000;
-export const TAVERN_INN_UPGRADE_COST = 30000;
+export const TAVERN_BUY_COST = 24000;
+export const TAVERN_INN_UPGRADE_COST = 24000;
 export const TAVERN_PRICES = {
-  aleBuy: 20,
-  foodBuy: 18,
+  aleBuy: 16,
+  foodBuy: 14,
   aleSell: 48,
   foodSell: 52,
   maxStock: 100, // default base storage (upgrades to 250 / 500 / 1,000)
@@ -524,9 +677,9 @@ export interface TavernStorageTierDef {
 
 export const TAVERN_STORAGE_TIERS: TavernStorageTierDef[] = [
   { tier: 0, label: 'Base Cellar', maxStock: 100, costGold: 0, costWood: 0 },
-  { tier: 1, label: 'Expanded Pantry', maxStock: 250, costGold: 450, costWood: 20 },
-  { tier: 2, label: 'Vaulted Storeroom', maxStock: 500, costGold: 1200, costWood: 45 },
-  { tier: 3, label: 'Grand Merchant Cellar', maxStock: 1000, costGold: 2800, costWood: 90 },
+  { tier: 1, label: 'Expanded Pantry', maxStock: 250, costGold: 360, costWood: 20 },
+  { tier: 2, label: 'Vaulted Storeroom', maxStock: 500, costGold: 960, costWood: 45 },
+  { tier: 3, label: 'Grand Merchant Cellar', maxStock: 1000, costGold: 2240, costWood: 90 },
 ];
 
 export function getTavernMaxStock(save: Pick<SaveState, 'tavernStorageTier'>): number {
@@ -552,8 +705,8 @@ export const EMPLOYEE_DEFS: Record<EmployeeRole, EmployeeRoleDef> = {
   farmhand: {
     role: 'farmhand',
     name: 'Farmhand',
-    signFee: 250,
-    monthlySalary: 140,
+    signFee: 200,
+    monthlySalary: 112,
     tunicColor: 0x4d7c43,
     cloakColor: 0x705436,
     description: 'Automatically waters & harvests crops on your homestead.',
@@ -561,8 +714,8 @@ export const EMPLOYEE_DEFS: Record<EmployeeRole, EmployeeRoleDef> = {
   tender: {
     role: 'tender',
     name: 'Livestock Tender',
-    signFee: 280,
-    monthlySalary: 160,
+    signFee: 224,
+    monthlySalary: 128,
     tunicColor: 0x8a5e32,
     cloakColor: 0x4a3b2a,
     description: 'Automatically feeds & waters pen animals, coop birds, and horses.',
@@ -570,8 +723,8 @@ export const EMPLOYEE_DEFS: Record<EmployeeRole, EmployeeRoleDef> = {
   barkeep: {
     role: 'barkeep',
     name: 'Barkeep',
-    signFee: 450,
-    monthlySalary: 260,
+    signFee: 360,
+    monthlySalary: 208,
     tunicColor: 0x7c2d2d,
     cloakColor: 0xd4a442,
     description: 'Serves ale & meals behind the Tavern bar and manages Inn check-ins.',
@@ -596,17 +749,17 @@ export type InnBedTier = 'straw' | 'timber' | 'crafted' | 'exotic';
 
 export const INN_BED_DEFS: Record<InnBedTier, { label: string; cost: number; bonus: number }> = {
   straw: { label: 'Straw Bed', cost: 0, bonus: 10 },
-  timber: { label: 'Timber Bed', cost: 160, bonus: 30 },
-  crafted: { label: 'Crafted Oak Bed', cost: 480, bonus: 70 },
-  exotic: { label: 'Exotic Silk Bed', cost: 1200, bonus: 130 },
+  timber: { label: 'Timber Bed', cost: 128, bonus: 30 },
+  crafted: { label: 'Crafted Oak Bed', cost: 384, bonus: 70 },
+  exotic: { label: 'Exotic Silk Bed', cost: 960, bonus: 130 },
 };
 
 export const INN_DECOR_DEFS = {
-  chest: { label: 'Guest Chest', cost: 120, bonus: 18 },
-  chair: { label: 'Carved Chair', cost: 85, bonus: 12 },
-  table: { label: 'Oak Table', cost: 150, bonus: 22 },
-  rug: { label: 'Woven Rug', cost: 240, bonus: 32 },
-  lamp: { label: 'Brass Lantern', cost: 210, bonus: 28 },
+  chest: { label: 'Guest Chest', cost: 96, bonus: 18 },
+  chair: { label: 'Carved Chair', cost: 68, bonus: 12 },
+  table: { label: 'Oak Table', cost: 120, bonus: 22 },
+  rug: { label: 'Woven Rug', cost: 192, bonus: 32 },
+  lamp: { label: 'Brass Lantern', cost: 168, bonus: 28 },
 } as const;
 
 export type InnDecorKey = keyof typeof INN_DECOR_DEFS;
@@ -688,7 +841,7 @@ export const FISH_DEFS: Record<FishSpecies, FishSpeciesDef> = {
     bodyColor: 0x8ea064,
     finColor: 0xd96e3b,
     scaleMult: 0.72,
-    fingerlingCost: 10,
+    fingerlingCost: 8,
     sellPrice: 22,
     healHp: 22,
     growSeconds: 200,
@@ -703,7 +856,7 @@ export const FISH_DEFS: Record<FishSpecies, FishSpeciesDef> = {
     bodyColor: 0x6ea8a1,
     finColor: 0xd69f6a,
     scaleMult: 0.85,
-    fingerlingCost: 12,
+    fingerlingCost: 10,
     sellPrice: 28,
     healHp: 28,
     growSeconds: 240,
@@ -718,7 +871,7 @@ export const FISH_DEFS: Record<FishSpecies, FishSpeciesDef> = {
     bodyColor: 0xc2d1db,
     finColor: 0xe38a72,
     scaleMult: 1.0,
-    fingerlingCost: 18,
+    fingerlingCost: 14,
     sellPrice: 44,
     healHp: 36,
     growSeconds: 300,
@@ -733,7 +886,7 @@ export const FISH_DEFS: Record<FishSpecies, FishSpeciesDef> = {
     bodyColor: 0xd96b43,
     finColor: 0xf4c991,
     scaleMult: 0.96,
-    fingerlingCost: 26,
+    fingerlingCost: 21,
     sellPrice: 68,
     healHp: 45,
     growSeconds: 330,
@@ -748,7 +901,7 @@ export const FISH_DEFS: Record<FishSpecies, FishSpeciesDef> = {
     bodyColor: 0x4b7447,
     finColor: 0x9ab06b,
     scaleMult: 1.24,
-    fingerlingCost: 34,
+    fingerlingCost: 27,
     sellPrice: 92,
     healHp: 56,
     growSeconds: 380,
@@ -763,7 +916,7 @@ export const FISH_DEFS: Record<FishSpecies, FishSpeciesDef> = {
     bodyColor: 0x5c7288,
     finColor: 0xe0c87d,
     scaleMult: 1.48,
-    fingerlingCost: 65,
+    fingerlingCost: 52,
     sellPrice: 185,
     healHp: 68,
     growSeconds: 450,
@@ -778,7 +931,7 @@ export const FISH_DEFS: Record<FishSpecies, FishSpeciesDef> = {
     bodyColor: 0x9ce2f2,
     finColor: 0xffffff,
     scaleMult: 1.38,
-    fingerlingCost: 90,
+    fingerlingCost: 72,
     sellPrice: 260,
     healHp: 82,
     growSeconds: 500,
@@ -890,10 +1043,10 @@ export interface PondFishSave {
   stage: 'fingerling' | 'grown';
 }
 
-export const POND_BUILD_COST = 120;
+export const POND_BUILD_COST = 96;
 export const MAX_POND_FISH = 10;
 
-export const EXTRA_CHEST_COST = 1000;
+export const EXTRA_CHEST_COST = 800;
 export const BASE_CHEST_STORAGE = 200;
 export const EXTRA_CHEST_BONUS = 120;
 
@@ -915,57 +1068,57 @@ export const HOUSE_FURNITURE_DEFS: Record<HouseFurnitureType, HouseFurnitureDef>
   bed: {
     type: 'bed',
     name: 'Viking Timber Bed',
-    cost: 140,
+    cost: 112,
     description: 'Sleep to restore full HP/stamina and advance to morning',
   },
   table: {
     type: 'table',
     name: 'Feast Table',
-    cost: 90,
+    cost: 72,
     description: 'Sturdy oak hall table for your homestead interior',
   },
   chair: {
     type: 'chair',
     name: 'Carved Chair',
-    cost: 45,
+    cost: 36,
     description: 'Simple Norse timber seat beside the hearth or table',
   },
   weapon_rack: {
     type: 'weapon_rack',
     name: 'Weapon Rack',
-    cost: 160,
+    cost: 128,
     description: 'Display & quickly swap your unlocked weapons indoors',
   },
   rug: {
     type: 'rug',
     name: 'Woven Wool Rug',
-    cost: 65,
+    cost: 52,
     description: 'Warm red-gold patterned rug for the cabin floor',
   },
   shield_wall: {
     type: 'shield_wall',
     name: 'Wall Shield',
-    cost: 75,
+    cost: 60,
     wallMounted: true,
     description: 'Painted Viking round shield mounted on a cabin wall',
   },
   lantern: {
     type: 'lantern',
     name: 'Iron Lantern',
-    cost: 80,
+    cost: 64,
     description: 'Warm flickering candlelight brightening your home',
   },
   hearth_pot: {
     type: 'hearth_pot',
     name: 'Cooking Hearth Pot',
-    cost: 110,
+    cost: 88,
     description: 'Simmer fresh fish or meat indoors to restore full health',
   },
   amber_brazier: {
     type: 'amber_brazier',
     name: 'Baltic Amber Brazier',
-    cost: 290,
-    description: 'Exotic carved bronze-and-amber brazier sold by Orik the Traveling Merchant',
+    cost: 232,
+    description: 'Exotic carved bronze-and-amber brazier sold by Orik the Town Merchant',
   },
 };
 
@@ -1000,7 +1153,7 @@ export const ARMOR_DEFS: Record<ArmorId, ArmorDef> = {
   leather: {
     id: 'leather',
     name: 'Boiled Leather',
-    cost: 120,
+    cost: 96,
     sellValue: 65,
     defensePct: 0.18,
     weight: 3,
@@ -1009,7 +1162,7 @@ export const ARMOR_DEFS: Record<ArmorId, ArmorDef> = {
   mail: {
     id: 'mail',
     name: 'Iron Chain Mail',
-    cost: 340,
+    cost: 272,
     sellValue: 185,
     defensePct: 0.34,
     weight: 7,
@@ -1018,7 +1171,7 @@ export const ARMOR_DEFS: Record<ArmorId, ArmorDef> = {
   plate: {
     id: 'plate',
     name: 'Jarl Scale Plate',
-    cost: 760,
+    cost: 608,
     sellValue: 410,
     defensePct: 0.48,
     weight: 10,
@@ -1069,6 +1222,45 @@ export const MAX_STAT_LEVEL = 99;
 
 export function statXpForNext(level: number): number {
   return Math.round(55 + level * 4.5 + Math.pow(Math.max(0, level - 8), 1.35) * 2.2);
+}
+
+// ---- WEAPON MASTERY PROGRESSION (Sword, Archery, Shield/Block: Lv. 1..100) ----
+export type WeaponMasteryKey = 'sword' | 'archery' | 'shield';
+export interface WeaponMasteryLevels {
+  sword: number;
+  archery: number;
+  shield: number;
+}
+export const MASTERY_KEYS: WeaponMasteryKey[] = ['sword', 'archery', 'shield'];
+export const INITIAL_MASTERY_LEVELS: WeaponMasteryLevels = { sword: 1, archery: 1, shield: 1 };
+export const MAX_MASTERY_LEVEL = 100;
+export const ARROW_BUNDLE_SIZE = 12;
+export const ARROW_BUNDLE_SILVER = 20;
+export const MAX_ARROWS = 60;
+
+export const MASTERY_META: Record<WeaponMasteryKey, { label: string; short: string; desc: string; barColor: string }> = {
+  sword: {
+    label: 'Sword Mastery',
+    short: 'Sword',
+    desc: 'Boosts slash damage, combo speed & armor penetration',
+    barColor: '#f97316',
+  },
+  archery: {
+    label: 'Archery Mastery',
+    short: 'Archery',
+    desc: 'Faster draw, steadier aim, flatter arc & crit damage',
+    barColor: '#a3e635',
+  },
+  shield: {
+    label: 'Shield/Block Mastery',
+    short: 'Shield',
+    desc: 'Less block stamina drain, wider Perfect Parry & durability',
+    barColor: '#60a5fa',
+  },
+};
+
+export function masteryXpForNext(level: number): number {
+  return Math.round(40 + level * 6.5 + Math.pow(Math.max(0, level - 1), 1.28) * 2.0);
 }
 
 // Anti-spam Barracks training limits & survival costs
@@ -1137,23 +1329,23 @@ export const RARITY_STAT_BONUS: Record<WeaponRarity, number> = {
 
 export const HELMET_DEFS: Record<HelmetId, GearBonusDef> = {
   none: { id: 'none', name: 'Bare Head', cost: 0, bonuses: {}, description: 'No headgear equipped' },
-  leather_cap: { id: 'leather_cap', name: 'Leather Cap', cost: 75, bonuses: { def: 2, dex: 1 }, description: 'Light stitched cap for scouts' },
-  iron_helm: { id: 'iron_helm', name: 'Iron Nasal Helm', cost: 220, bonuses: { def: 4, str: 1 }, description: 'Riveted iron helm worn by town guards' },
-  gjermundbu: { id: 'gjermundbu', name: 'Gjermundbu Spectacle Helm', cost: 540, bonuses: { def: 7, str: 2, dex: 1 }, description: 'Lordly Viking steel helm' },
+  leather_cap: { id: 'leather_cap', name: 'Leather Cap', cost: 60, bonuses: { def: 2, dex: 1 }, description: 'Light stitched cap for scouts' },
+  iron_helm: { id: 'iron_helm', name: 'Iron Nasal Helm', cost: 176, bonuses: { def: 4, str: 1 }, description: 'Riveted iron helm worn by town guards' },
+  gjermundbu: { id: 'gjermundbu', name: 'Gjermundbu Spectacle Helm', cost: 432, bonuses: { def: 7, str: 2, dex: 1 }, description: 'Lordly Viking steel helm' },
 };
 
 export const BOOTS_DEFS: Record<BootsId, GearBonusDef> = {
   none: { id: 'none', name: 'Simple Sandals', cost: 0, bonuses: {}, description: 'Basic worn footwear' },
-  wool_wraps: { id: 'wool_wraps', name: 'Wool Leg-Wraps', cost: 65, bonuses: { spd: 2 }, description: 'Warm tight bindings for nimble footing' },
-  leather_boots: { id: 'leather_boots', name: 'Ranger Leather Boots', cost: 185, bonuses: { spd: 4, dex: 1 }, description: 'Tough soles built for long marches' },
-  iron_greaves: { id: 'iron_greaves', name: 'Iron-Shod Greaves', cost: 430, bonuses: { def: 4, spd: 3 }, description: 'Balanced war-boots protecting shins' },
+  wool_wraps: { id: 'wool_wraps', name: 'Wool Leg-Wraps', cost: 52, bonuses: { spd: 2 }, description: 'Warm tight bindings for nimble footing' },
+  leather_boots: { id: 'leather_boots', name: 'Ranger Leather Boots', cost: 148, bonuses: { spd: 4, dex: 1 }, description: 'Tough soles built for long marches' },
+  iron_greaves: { id: 'iron_greaves', name: 'Iron-Shod Greaves', cost: 344, bonuses: { def: 4, spd: 3 }, description: 'Balanced war-boots protecting shins' },
 };
 
 export const GAUNTLETS_DEFS: Record<GauntletsId, GearBonusDef> = {
   none: { id: 'none', name: 'Bare Hands', cost: 0, bonuses: {}, description: 'No hand protection equipped' },
-  cloth_wraps: { id: 'cloth_wraps', name: 'Linen Grip Wraps', cost: 70, bonuses: { dex: 2 }, description: 'Steady grip for bows and blades' },
-  hide_bracers: { id: 'hide_bracers', name: 'Studded Hide Bracers', cost: 195, bonuses: { str: 2, def: 2, dex: 1 }, description: 'Reinforced cuffs for melee brawls' },
-  steel_gauntlets: { id: 'steel_gauntlets', name: 'Steel War Gauntlets', cost: 480, bonuses: { str: 4, def: 3, dex: 2 }, description: 'Heavy plate gloves forged for war' },
+  cloth_wraps: { id: 'cloth_wraps', name: 'Linen Grip Wraps', cost: 56, bonuses: { dex: 2 }, description: 'Steady grip for bows and blades' },
+  hide_bracers: { id: 'hide_bracers', name: 'Studded Hide Bracers', cost: 156, bonuses: { str: 2, def: 2, dex: 1 }, description: 'Reinforced cuffs for melee brawls' },
+  steel_gauntlets: { id: 'steel_gauntlets', name: 'Steel War Gauntlets', cost: 384, bonuses: { str: 4, def: 3, dex: 2 }, description: 'Heavy plate gloves forged for war' },
 };
 
 export function formatStatBonusSummary(bonuses: Partial<CombatStats>): string {
@@ -1370,7 +1562,7 @@ export const WEAPON_RARITY_DEFS: Record<WeaponRarity, WeaponRarityDef> = {
 };
 
 export const SMITH_RANK_NAMES = ['Uninitiated', 'Apprentice', 'Journeyman', 'Master', 'Legendary', 'Mystical'] as const;
-export const SMITH_APPRENTICESHIP_COST = 1000;
+export const SMITH_APPRENTICESHIP_COST = 800;
 export const SMITH_RANK_XP_THRESHOLDS = [0, 0, 120, 300, 560, 920]; // cumulative total XP for levels 1..5
 
 // Odds by smithLevel (1..5): [Normal, Rare, Epic, Legendary, Mystical] (sum = 100)
@@ -1415,42 +1607,42 @@ export const EXOTIC_GOODS: ExoticGoodDef[] = [
   {
     id: 'sky_ingot',
     name: 'Sky-Iron Ingot',
-    baseCost: 165,
+    baseCost: 132,
     sellHint: 'Forge Boost',
     description: 'Meteorite ingot consumed automatically at the forge for boosted Rare–Mystical odds.',
   },
   {
     id: 'exotic_spice',
     name: 'Saffron & Silk Dyes',
-    baseCost: 115,
+    baseCost: 92,
     sellHint: 'Luxury Trade',
     description: 'Rare eastern cargo prized by noble halls and tavern keepers (+185g resale on voyages).',
   },
   {
     id: 'relic_saber',
     name: 'Varangian Curved Saber',
-    baseCost: 480,
+    baseCost: 384,
     sellHint: 'Rare/Epic Blade',
     description: 'Exotic foreign steel blade added directly to your crafted armory.',
   },
   {
     id: 'runic_scroll',
     name: 'Sunfire Runeblade Scroll',
-    baseCost: 560,
+    baseCost: 448,
     sellHint: 'Blueprint',
     description: 'Unlocks the exotic Sunfire Runeblade blueprint at the Blacksmith forge.',
   },
   {
     id: 'amber_brazier',
     name: 'Baltic Amber Brazier',
-    baseCost: 290,
+    baseCost: 232,
     sellHint: 'Unique Furniture',
     description: 'Glowing carved amber brazier you can place inside your cabin.',
   },
   {
     id: 'varangian_cloak',
     name: 'Gilded Varangian Mantle',
-    baseCost: 620,
+    baseCost: 496,
     sellHint: 'Exotic Armor',
     description: 'Silk-lined imperial cloak that grants +20 Max HP and +6% raid speed.',
   },
@@ -1459,7 +1651,7 @@ export const EXOTIC_GOODS: ExoticGoodDef[] = [
 export const MONTHS_PER_YEAR = 13;
 export const DAYS_PER_MONTH = 28;
 export const DAYS_PER_YEAR = MONTHS_PER_YEAR * DAYS_PER_MONTH; // 364 days/year
-export const EARLSHIP_GOLD_COST = 15000;
+export const EARLSHIP_GOLD_COST = 12000;
 export const EARLSHIP_RENOWN_REQ = 250;
 
 // Reputation System (slow-growing prestige gated for challenging/dethroning the Earl)
@@ -1505,12 +1697,12 @@ export interface CraftedWeaponItem {
   weight: number;
 }
 
-export const FORGE_RENTAL_COST = 40;
+export const FORGE_RENTAL_COST = 32;
 export const FORGE_RENTAL_DURATION_SEC = 180; // generous 3 real min rental window (~1 full work day)
 export const FORGE_CRAFTS_PER_RENTAL = 3;
-export const BLACKSMITH_OWN_COST = 10000;
+export const BLACKSMITH_OWN_COST = 8000;
 export const SMITH_INCOME_PER_MIN = 45;
-export const SMITH_TRAIN_COSTS = [0, 0, 0, 0, 0]; // 1,000g one-time fee via SMITH_APPRENTICESHIP_COST; ranks grow purely by forging!
+export const SMITH_TRAIN_COSTS = [0, 0, 0, 0, 0]; // 800g one-time fee via SMITH_APPRENTICESHIP_COST; ranks grow purely by forging!
 export const SMITH_XP_PER_LEVEL = 100;
 export const SMITH_CREW_BONUS_PER_WEAPON = 0.08;
 export const MAX_CREW_FORGED_GEAR = 6;
@@ -1622,11 +1814,11 @@ export const LIVESTOCK_DEFS: Record<LivestockSpecies, LivestockDef> = {
   },
 };
 
-export const PEN_BUILD_COST = 60;
+export const PEN_BUILD_COST = 48;
 export const MAX_PEN_ANIMALS = 12;
 export const MAX_GUARD_DOGS = 3;
 
-export const HORSE_STABLE_BUILD_COST = 180;
+export const HORSE_STABLE_BUILD_COST = 144;
 export const HORSE_PRICE = 12; // Working Horse base price (12g)
 export const HORSE_PRICE_SILVER = 1200; // 12g
 export const WARHORSE_PRICE_SILVER = 4500; // 45g (Earl's Steed / Warhorse)
@@ -1729,7 +1921,7 @@ export const SHIP_TIERS: ShipTierDef[] = [
   {
     level: 1,
     name: 'Skiff',
-    cost: 5000,
+    cost: 4000,
     maxCrew: 5,
     maxCargo: 100,
     maxHp: 140,
@@ -1740,7 +1932,7 @@ export const SHIP_TIERS: ShipTierDef[] = [
   {
     level: 2,
     name: 'Longboat',
-    cost: 12500,
+    cost: 10000,
     maxCrew: 25,
     maxCargo: 250,
     maxHp: 240,
@@ -1751,7 +1943,7 @@ export const SHIP_TIERS: ShipTierDef[] = [
   {
     level: 3,
     name: 'Drakkar',
-    cost: 26000,
+    cost: 20800,
     maxCrew: 60,
     maxCargo: 450,
     maxHp: 380,
@@ -1762,7 +1954,7 @@ export const SHIP_TIERS: ShipTierDef[] = [
   {
     level: 4,
     name: 'Great Flagship',
-    cost: 48000,
+    cost: 38400,
     maxCrew: 100,
     maxCargo: 700,
     maxHp: 560,
@@ -1827,7 +2019,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     breaksShield: false,
     canBlock: false,
     horseBonus: 1.75,
-    unlockCost: 85,
+    unlockCost: 68,
     sellValue: 48,
     weight: 3,
     speedLabel: 'Medium',
@@ -1847,7 +2039,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     breaksShield: false,
     canBlock: false,
     horseBonus: 1.0,
-    unlockCost: 135,
+    unlockCost: 108,
     sellValue: 74,
     weight: 2,
     speedLabel: 'Steady',
@@ -1867,7 +2059,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     breaksShield: false,
     canBlock: true,
     horseBonus: 1.1,
-    unlockCost: 195,
+    unlockCost: 156,
     sellValue: 108,
     weight: 4,
     speedLabel: 'Fast',
@@ -1887,7 +2079,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     breaksShield: true,
     canBlock: false,
     horseBonus: 1.2,
-    unlockCost: 290,
+    unlockCost: 232,
     sellValue: 160,
     weight: 6,
     speedLabel: 'Heavy',
@@ -1912,7 +2104,7 @@ export const MERC_DEFS: Record<MercType, MercDef> = {
   shield: {
     type: 'shield',
     name: 'Shield-Bearer',
-    cost: 45,
+    cost: 36,
     hp: 105,
     damage: 14,
     speed: 6.1,
@@ -1923,7 +2115,7 @@ export const MERC_DEFS: Record<MercType, MercDef> = {
   berserker: {
     type: 'berserker',
     name: 'Berserker',
-    cost: 70,
+    cost: 56,
     hp: 82,
     damage: 28,
     speed: 7.4,
@@ -1934,7 +2126,7 @@ export const MERC_DEFS: Record<MercType, MercDef> = {
   archer: {
     type: 'archer',
     name: 'Archer',
-    cost: 65,
+    cost: 52,
     hp: 58,
     damage: 18,
     speed: 5.9,
@@ -1945,7 +2137,7 @@ export const MERC_DEFS: Record<MercType, MercDef> = {
   horseman: {
     type: 'horseman',
     name: 'Horseman',
-    cost: 120,
+    cost: 96,
     hp: 120,
     damage: 26,
     speed: 10.6,
@@ -1956,21 +2148,21 @@ export const MERC_DEFS: Record<MercType, MercDef> = {
 };
 
 export const MARKET_PRICES = {
-  seedBuy: 8,
+  seedBuy: 6,
   cropSell: 26,
   meatSell: 32,
-  meatBuy: 38,
+  meatBuy: 30,
   hideSell: 48,
-  hideBuy: 56,
+  hideBuy: 45,
   eggSell: 15,
-  feedBuy: 6,
+  feedBuy: 5,
   feedSell: 3,
   fishSell: 28,
   fishHeal: 35,
-  fingerlingBuy: 14,
-  oreBuy: 22,
+  fingerlingBuy: 11,
+  oreBuy: 18,
   oreSell: 15,
-  woodBuy: 8,
+  woodBuy: 6,
   woodSell: 5,
   meatHeal: 45,
   plunderSell: 1, // direct gold value per unit if traded
@@ -1991,13 +2183,13 @@ export const CARGO_WEIGHTS = {
 export const SAFE_HOUSE_MAX_CARGO = 200;
 
 export const BASE_INVENTORY_SLOTS = 24;
-export const LEATHER_BAG_COST = 180;
+export const LEATHER_BAG_COST = 144;
 export const LEATHER_BAG_BONUS_SLOTS = 30;
 export const LEATHER_BAG_BONUS_WEIGHT = 15;
 export const MAX_EXTRA_LEATHER_BAGS = 1; // Strictly 1 personal player bag on foot
 
 export const MAX_HORSE_SADDLEBAGS = 2; // Up to 2 extra saddlebags attached to an owned horse
-export const SADDLEBAG_COST = 220;
+export const SADDLEBAG_COST = 176;
 export const SADDLEBAG_BONUS_SLOTS = 30;
 export const SADDLEBAG_BONUS_WEIGHT = 25;
 
@@ -2215,6 +2407,7 @@ export interface InventoryState {
   wood: number;
   plunder: number;
   waterCharges: number; // max 6
+  arrows?: number; // quiver arrows (max MAX_ARROWS)
 }
 
 export interface FarmPlotSave {
@@ -2534,6 +2727,9 @@ export interface SaveState {
   wagonStorage: StashState;
   hotbarSlots: HotbarSlotConfig[];
   droppedItems: DroppedItemSave[];
+  mastery: WeaponMasteryLevels;
+  masteryXp: WeaponMasteryLevels;
+  trainedMasteriesToday: WeaponMasteryKey[];
 }
 
 export const SAVE_STORAGE_KEY = 'fjordfall_save_v4';
@@ -2619,6 +2815,7 @@ export function createInitialSave(): SaveState {
       wood: 2,
       plunder: 0,
       waterCharges: 4,
+      arrows: 24,
     },
     safeHouse: {
       crops: 0,
@@ -2738,6 +2935,9 @@ export function createInitialSave(): SaveState {
     },
     hotbarSlots: DEFAULT_HOTBAR_SLOTS.map((s) => ({ ...s })),
     droppedItems: [],
+    mastery: { ...INITIAL_MASTERY_LEVELS },
+    masteryXp: { sword: 0, archery: 0, shield: 0 },
+    trainedMasteriesToday: [],
   };
 }
 
@@ -3091,6 +3291,12 @@ export interface ContextPrompt {
     | 'train_def'
     | 'train_spd'
     | 'train_dex'
+    | 'train_sword'
+    | 'train_archery'
+    | 'train_shield'
+    | 'climb_ladder'
+    | 'descend_ladder'
+    | 'pickup_arrow'
     | 'wagon_storage'
     | 'pickup_bundle'
     | 'task_board'
@@ -3317,4 +3523,15 @@ export interface HudSnapshot {
   wagonStorageUsed: number;
   wagonStorageMax: number;
   hotbarSlots: HotbarSlotConfig[];
+  mastery: WeaponMasteryLevels;
+  masteryXp: WeaponMasteryLevels;
+  trainedMasteriesToday: WeaponMasteryKey[];
+  arrows: number;
+  bowDrawPct: number;
+  swordChargePct: number;
+  swordComboStep: number;
+  shieldDurability: number;
+  parryFlash: number;
+  headshotFlash: number;
+  climbingLadder: boolean;
 }

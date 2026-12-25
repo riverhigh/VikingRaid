@@ -220,6 +220,18 @@ export default function App() {
             </div>
           )}
 
+          {/* Golden Parry Rim Flash */}
+          {hud.parryFlash > 0.02 && (
+            <div
+              className="pointer-events-none fixed inset-0 z-10 transition-opacity duration-75"
+              style={{
+                opacity: Math.min(0.75, hud.parryFlash * 0.75),
+                background:
+                  'radial-gradient(ellipse at center, rgba(251,191,36,0) 52%, rgba(251,191,36,0.42) 86%, rgba(245,158,11,0.72) 100%)',
+              }}
+            />
+          )}
+
           {/* Smooth Sleep / Wait Fade Transition */}
           {hud.sleepFade > 0.01 && (
             <div
@@ -273,13 +285,42 @@ export default function App() {
           {/* Center FPV Crosshair Dot + Contextual Look-At Target Label */}
           {hud.mode === 'land' && (
             <div className="pointer-events-none fixed inset-0 z-10 flex flex-col items-center justify-center">
-              <div
-                className={`rounded-full transition-all duration-100 ${
-                  hud.contextPrompt
-                    ? 'w-2.5 h-2.5 bg-amber-300 ring-2 ring-amber-500/70'
-                    : 'w-1.5 h-1.5 bg-white/85 ring-2 ring-black/45'
-                }`}
-              />
+              <div className="relative flex items-center justify-center">
+                {hud.weapon === 'bow' && (
+                  <div
+                    className="absolute rounded-full border transition-all duration-75"
+                    style={{
+                      width: `${Math.round(44 - hud.bowDrawPct * 26)}px`,
+                      height: `${Math.round(44 - hud.bowDrawPct * 26)}px`,
+                      borderColor: hud.bowDrawPct > 0.85 ? 'rgba(251, 191, 36, 0.95)' : 'rgba(255, 255, 255, 0.55)',
+                      borderWidth: hud.bowDrawPct > 0.85 ? '2px' : '1px',
+                    }}
+                  />
+                )}
+                {hud.headshotFlash > 0.05 && (
+                  <div
+                    className="absolute w-7 h-7 rounded-full border-2 border-red-400"
+                    style={{ opacity: Math.min(1, hud.headshotFlash), transform: `scale(${1.15 - hud.headshotFlash * 0.2})` }}
+                  />
+                )}
+                <div
+                  className={`rounded-full transition-all duration-100 ${
+                    hud.headshotFlash > 0.1
+                      ? 'w-3 h-3 bg-red-400 ring-2 ring-amber-300'
+                      : hud.contextPrompt
+                        ? 'w-2.5 h-2.5 bg-amber-300 ring-2 ring-amber-500/70'
+                        : 'w-1.5 h-1.5 bg-white/85 ring-2 ring-black/45'
+                  }`}
+                />
+              </div>
+              {hud.weapon !== 'bow' && hud.swordChargePct > 0.08 && (
+                <div className="mt-2 w-12 h-1 rounded-full bg-black/60 overflow-hidden border border-white/20">
+                  <div
+                    className="h-full bg-amber-400"
+                    style={{ width: `${Math.min(100, Math.round(hud.swordChargePct * 100))}%` }}
+                  />
+                </div>
+              )}
               {hud.contextPrompt && !hud.placingFurniture && (
                 <div
                   className="mt-3 px-3 py-1.5 rounded text-center border border-amber-400/35 max-w-[82vw]"
@@ -978,15 +1019,33 @@ export default function App() {
                       style={{ backgroundColor: 'rgba(14, 18, 24, 0.86)' }}
                     >
                       <Shield className="w-4 h-4" />
-                      <span>Block</span>
+                      <span>{hud.shieldDurability < 95 ? `Block ${hud.shieldDurability}%` : 'Block'}</span>
                     </button>
                   )}
                   <button
-                    onClick={() => engineRef.current?.performAttack()}
-                    className="flex items-center gap-1.5 px-4 py-3.5 rounded-full bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold text-xs sm:text-sm active:scale-95 shadow-lg cursor-pointer whitespace-nowrap"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      engineRef.current?.startAttackHold();
+                    }}
+                    onPointerUp={() => engineRef.current?.endAttackHold()}
+                    onPointerLeave={() => engineRef.current?.endAttackHold()}
+                    onPointerCancel={() => engineRef.current?.endAttackHold()}
+                    className={`flex items-center gap-1.5 px-4 py-3.5 rounded-full font-bold text-xs sm:text-sm active:scale-95 shadow-lg cursor-pointer whitespace-nowrap ${
+                      hud.bowDrawPct > 0.85 || hud.swordChargePct > 0.8
+                        ? 'bg-amber-300 text-stone-950 ring-2 ring-white/70'
+                        : 'bg-amber-500 hover:bg-amber-400 text-stone-950'
+                    }`}
                   >
                     <Swords className="w-4 h-4" />
-                    <span>Attack</span>
+                    <span>
+                      {hud.weapon === 'bow'
+                        ? hud.bowDrawPct > 0.05
+                          ? `Release`
+                          : `Shoot (${hud.arrows})`
+                        : hud.swordChargePct > 0.2
+                          ? 'Heavy!'
+                          : 'Attack'}
+                    </span>
                   </button>
                 </div>
               </>
@@ -1079,6 +1138,7 @@ export default function App() {
           onStartPlacingFurniture={(type) => engineRef.current?.startPlacingFurniture(type)}
           onEnterHouse={() => engineRef.current?.enterHouse()}
           onExitHouse={() => engineRef.current?.exitHouse()}
+          onBuyArrows={() => engineRef.current?.buyArrows()}
         />
       )}
 

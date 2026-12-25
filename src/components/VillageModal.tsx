@@ -22,10 +22,13 @@ import { CoinDisplay, SilverValueDisplay } from './CoinDisplay';
 import {
   AnimalSex,
   ArmorId,
+  ARROW_BUNDLE_SILVER,
+  ARROW_BUNDLE_SIZE,
   BIRD_DEFS,
   BirdSpecies,
   BlueprintId,
   CARGO_WEIGHTS,
+  MAX_ARROWS,
   COOP_BUILD_COST,
   CraftedQuality,
   CraftedWeaponItem,
@@ -161,6 +164,7 @@ interface VillageModalProps {
   onStartPlacingFurniture: (type: HouseFurnitureType) => void;
   onEnterHouse: () => void;
   onExitHouse: () => void;
+  onBuyArrows: () => void;
 }
 
 type HarborTab = 'shipyard' | 'crew' | 'realm';
@@ -237,7 +241,7 @@ export function VillageModal(props: VillageModalProps) {
             : isCoop
               ? { title: 'Homestead Chicken Coop', sub: 'Raise chickens & turkeys for fresh eggs and hatching', Icon: Fence }
               : isTavern
-                ? { title: 'Mead Hall Tavern', sub: hud.ownsTavern ? 'Stock ale & meals for travelers and villagers' : 'Maren — ownable 30,000g endgame business', Icon: Beer }
+                ? { title: 'Mead Hall Tavern', sub: hud.ownsTavern ? 'Stock ale & meals for travelers and villagers' : `Maren — ownable ${TAVERN_BUY_COST.toLocaleString()}g endgame business`, Icon: Beer }
                 : isHouse
                   ? { title: 'Homestead Cabin', sub: 'Private storage chests, gold vault & furnishings', Icon: Home }
                   : { title: `${hud.activeIslandName ?? 'Skagen'} Harbor`, sub: 'Sigrid — boats, crew & held islands', Icon: Anchor };
@@ -463,6 +467,21 @@ export function VillageModal(props: VillageModalProps) {
                       Buy · {formatMoney(MARKET_PRICES.feedBuy * 3)}
                     </button>
                   </div>
+                  <div className="flex items-center justify-between py-3 gap-3">
+                    <div>
+                      <div className="font-medium text-sm">Quiver Arrows (×{ARROW_BUNDLE_SIZE})</div>
+                      <p className="text-xs text-stone-400 tabular-nums">Iron-tipped arrows for bows · Quiver: {hud.arrows}/{MAX_ARROWS}</p>
+                    </div>
+                    <button
+                      onClick={props.onBuyArrows}
+                      disabled={totalPurseSilver < ARROW_BUNDLE_SILVER || hud.arrows >= MAX_ARROWS}
+                      className={`px-3.5 py-2 rounded text-xs font-semibold tabular-nums whitespace-nowrap cursor-pointer ${
+                        totalPurseSilver >= ARROW_BUNDLE_SILVER && hud.arrows < MAX_ARROWS ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                      }`}
+                    >
+                      {hud.arrows >= MAX_ARROWS ? 'Full' : `Buy · ${formatMoney(ARROW_BUNDLE_SILVER)}`}
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -562,6 +581,7 @@ export function VillageModal(props: VillageModalProps) {
 
           {/* 2. TORVALD'S BLACKSMITH COMPOUND ONLY */}
           {isSmith && (
+            <>
             <BlacksmithView
               hud={hud}
               onBuyWeapon={props.onBuyWeapon}
@@ -585,6 +605,22 @@ export function VillageModal(props: VillageModalProps) {
               onBuyLeatherBag={props.onBuyLeatherBag}
               onBuyHorseSaddlebag={props.onBuyHorseSaddlebag}
             />
+            <div className="mt-4 pt-3 border-t border-white/10 flex items-center justify-between gap-3">
+              <div>
+                <div className="font-medium text-sm">Quiver Arrows (×{ARROW_BUNDLE_SIZE})</div>
+                <p className="text-xs text-stone-400 tabular-nums">Stock up for hunting or watchtowers · Quiver: {hud.arrows}/{MAX_ARROWS}</p>
+              </div>
+              <button
+                onClick={props.onBuyArrows}
+                disabled={totalPurseSilver < ARROW_BUNDLE_SILVER || hud.arrows >= MAX_ARROWS}
+                className={`px-3.5 py-2 rounded text-xs font-semibold tabular-nums whitespace-nowrap cursor-pointer ${
+                  totalPurseSilver >= ARROW_BUNDLE_SILVER && hud.arrows < MAX_ARROWS ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                }`}
+              >
+                {hud.arrows >= MAX_ARROWS ? 'Full' : `Buy · ${formatMoney(ARROW_BUNDLE_SILVER)}`}
+              </button>
+            </div>
+            </>
           )}
 
           {/* 3. FREYA'S LIVESTOCK DEALER ONLY (BUY & CARE — NO SELLING!) */}
@@ -876,7 +912,7 @@ export function VillageModal(props: VillageModalProps) {
                                       canButcher ? 'bg-red-500/85 text-white hover:bg-red-500' : 'bg-white/5 text-stone-500 cursor-not-allowed'
                                     }`}
                                   >
-                                    Butcher (6s)
+                                    Butcher (5s)
                                   </button>
                                 )}
                                 <button
@@ -1924,7 +1960,7 @@ export function VillageModal(props: VillageModalProps) {
           {isHarbor && harborTab === 'crew' && (
             !hud.hasShip ? (
               <p className="text-sm text-stone-300 py-8 text-center">
-                Buy a <strong className="text-amber-300">Skiff (5,000g)</strong> under Boats &amp; Mount first to hire crew.
+                Buy a <strong className="text-amber-300">Skiff ({SHIP_TIERS[0].cost.toLocaleString()}g)</strong> under Boats &amp; Mount first to hire crew.
               </p>
             ) : (
               <div className="divide-y divide-white/8 border-t border-b border-white/10">
@@ -1978,7 +2014,7 @@ export function VillageModal(props: VillageModalProps) {
                 {ISLAND_DEFS.map((def) => {
                   const s = hud.islands[def.id];
                   const owned = s.owner === 'player';
-                  const fortCost = s.fortLevel === 0 ? 150 : 280;
+                  const fortCost = s.fortLevel === 0 ? 120 : 224;
                   return (
                     <div key={def.id} className="flex items-center justify-between py-3 gap-3">
                       <div>
