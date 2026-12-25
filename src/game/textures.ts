@@ -3,6 +3,7 @@ import * as THREE from 'three';
 export interface GameTextures {
   sailPlayer: THREE.CanvasTexture;
   sailRaider: THREE.CanvasTexture;
+  sailKingdom: THREE.CanvasTexture;
   wood: THREE.CanvasTexture;
   stone: THREE.CanvasTexture;
   awning: THREE.CanvasTexture;
@@ -197,6 +198,7 @@ export function createGameTextures(maxAnisotropy: number): GameTextures {
   const aniso = Math.min(8, Math.max(1, maxAnisotropy));
   const sailPlayer = makeSailTexture('#efe6d2', '#b83227', '#2b1e16', aniso);
   const sailRaider = makeSailTexture('#2b2f35', '#7f2321', '#e0b050', aniso);
+  const sailKingdom = makeSailTexture('#1d4b73', '#efe6d2', '#e0b050', aniso);
   const wood = makeWoodTexture(aniso);
   const stone = makeStoneTexture(aniso);
   const awning = makeAwningTexture(aniso);
@@ -209,6 +211,7 @@ export function createGameTextures(maxAnisotropy: number): GameTextures {
   return {
     sailPlayer,
     sailRaider,
+    sailKingdom,
     wood,
     stone,
     awning,
@@ -220,6 +223,7 @@ export function createGameTextures(maxAnisotropy: number): GameTextures {
     dispose() {
       sailPlayer.dispose();
       sailRaider.dispose();
+      sailKingdom.dispose();
       wood.dispose();
       stone.dispose();
       awning.dispose();

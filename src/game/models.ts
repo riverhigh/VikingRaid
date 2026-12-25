@@ -4204,24 +4204,25 @@ export function buildTreeStump(scale = 1): THREE.Group {
 
 export function buildFenceSegment(length: number, textures: GameTextures): THREE.Group {
   const g = new THREE.Group();
-  const postMat = makeMat(0x5e4026, 0.92, 0.02, { map: textures.wood });
-  const railMat = makeMat(0x785535, 0.9, 0.02, { map: textures.wood });
-  const posts = Math.max(2, Math.round(length / 2.8) + 1);
-  for (let i = 0; i < posts; i++) {
-    const px = -length / 2 + (i / (posts - 1)) * length;
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 1.32, 6), postMat);
-    post.position.set(px, 0.62, 0);
-    post.castShadow = true;
-    post.receiveShadow = true;
-    g.add(post);
+  const logMat = makeMat(0x5b3f27, 0.94, 0.02, { map: textures.wood });
+  const darkMat = makeMat(0x3f2b1b, 0.94, 0.02);
+  // Matches the Earl's pointed vertical-log palisade style, clearly lower (~1.7–2.0m peak vs Earl's ~4.0–4.4m)
+  const count = Math.max(3, Math.round(length / 0.56));
+  for (let i = 0; i < count; i++) {
+    const px = -length / 2 + (i / (count - 1)) * length;
+    const h = 1.42 + ((i * 17) % 5) * 0.07;
+    const log = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.24, h, 6), logMat);
+    log.position.set(px, h / 2 - 0.08, 0);
+    log.castShadow = true;
+    log.receiveShadow = true;
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.21, 0.36, 6), darkMat);
+    tip.position.set(px, h + 0.1, 0);
+    tip.castShadow = true;
+    g.add(log, tip);
   }
-  const rail1 = new THREE.Mesh(new THREE.BoxGeometry(length, 0.13, 0.09), railMat);
-  rail1.position.set(0, 0.44, 0);
-  rail1.castShadow = true;
-  const rail2 = new THREE.Mesh(new THREE.BoxGeometry(length, 0.13, 0.09), railMat);
-  rail2.position.set(0, 0.92, 0);
-  rail2.castShadow = true;
-  g.add(rail1, rail2);
+  const brace = new THREE.Mesh(new THREE.BoxGeometry(length, 0.16, 0.14), darkMat);
+  brace.position.set(0, 0.88, -0.2);
+  g.add(brace);
   return g;
 }
 
@@ -4245,6 +4246,243 @@ export function buildPalisadeWall(length: number, textures: GameTextures): THREE
   brace.position.set(0, 1.9, -0.32);
   g.add(brace);
   return g;
+}
+
+export interface EarlWarshipRig {
+  group: THREE.Group;
+  hullGroup: THREE.Group;
+  sails: THREE.Mesh[];
+  banners: THREE.Mesh[];
+  lanternLights: THREE.PointLight[];
+}
+
+export function buildEarlWarship(textures: GameTextures): EarlWarshipRig {
+  const group = new THREE.Group();
+  const hullGroup = new THREE.Group();
+  group.add(hullGroup);
+
+  const oakMat = makeMat(0x5a3e28, 0.82, 0.04, { map: textures.wood });
+  const darkOak = makeMat(0x382518, 0.88, 0.04);
+  const deckMat = makeMat(0x6e4f34, 0.86, 0.02, { map: textures.wood });
+  const goldMat = makeMat(0xdca93c, 0.26, 0.88);
+  const blueBannerMat = makeMat(0x1f4f78, 0.78, 0.04, { side: THREE.DoubleSide });
+  const sailMat = makeMat(0xffffff, 0.82, 0.02, { map: textures.sailKingdom, side: THREE.DoubleSide });
+  const ropeMat = makeMat(0x8e7450, 0.92, 0.0);
+  const lanternGlassMat = new THREE.MeshBasicMaterial({ color: 0xffcf6e });
+  const shieldMat = makeMat(0xffffff, 0.56, 0.2, { map: textures.shieldKingdom });
+
+  // Monumental clinker-built hull (~24m long, ~8.8m beam)
+  const hullShape = new THREE.Shape();
+  hullShape.moveTo(0, 12.2);
+  hullShape.quadraticCurveTo(4.5, 6.2, 4.7, 0);
+  hullShape.quadraticCurveTo(4.4, -7.0, 0, -11.4);
+  hullShape.quadraticCurveTo(-4.4, -7.0, -4.7, 0);
+  hullShape.quadraticCurveTo(-4.5, 6.2, 0, 12.2);
+
+  const hullGeo = new THREE.ExtrudeGeometry(hullShape, {
+    depth: 3.1,
+    bevelEnabled: true,
+    bevelThickness: 0.45,
+    bevelSize: 0.32,
+    bevelSegments: 2,
+  });
+  hullGeo.rotateX(Math.PI / 2);
+  const hull = new THREE.Mesh(hullGeo, oakMat);
+  hull.position.y = 2.05;
+  hull.castShadow = true;
+  hull.receiveShadow = true;
+  hullGroup.add(hull);
+
+  // Dark inner main deck + royal gold trim rail
+  const deckGeo = hullGeo.clone();
+  const deck = new THREE.Mesh(deckGeo, deckMat);
+  deck.scale.set(0.86, 0.16, 0.88);
+  deck.position.y = 1.92;
+  hullGroup.add(deck);
+
+  // Elevated royal forecastle (+Z) and stern quarterdeck (-Z) with timber railings
+  const foreDeck = new THREE.Mesh(new THREE.BoxGeometry(5.6, 1.35, 4.8), darkOak);
+  foreDeck.position.set(0, 2.55, 6.8);
+  foreDeck.castShadow = true;
+  const sternDeck = new THREE.Mesh(new THREE.BoxGeometry(6.8, 1.9, 5.6), darkOak);
+  sternDeck.position.set(0, 2.85, -6.2);
+  sternDeck.castShadow = true;
+  const sternTrim = new THREE.Mesh(new THREE.BoxGeometry(7.0, 0.22, 5.8), goldMat);
+  sternTrim.position.set(0, 3.85, -6.2);
+  hullGroup.add(foreDeck, sternDeck, sternTrim);
+
+  // Quarterdeck captain's cabin & gilded railings
+  const cabin = new THREE.Mesh(new THREE.BoxGeometry(5.2, 2.1, 3.2), oakMat);
+  cabin.position.set(0, 4.75, -7.2);
+  cabin.castShadow = true;
+  const cabinRoof = new THREE.Mesh(new THREE.BoxGeometry(5.8, 0.35, 3.8), darkOak);
+  cabinRoof.position.set(0, 5.9, -7.2);
+  const cabinGold = new THREE.Mesh(new THREE.BoxGeometry(5.9, 0.14, 0.18), goldMat);
+  cabinGold.position.set(0, 5.8, -5.32);
+  hullGroup.add(cabin, cabinRoof, cabinGold);
+
+  // Heavy rowing benches along main deck
+  for (let z = -2.2; z <= 3.6; z += 1.9) {
+    const bench = new THREE.Mesh(new THREE.BoxGeometry(7.2 - Math.abs(z) * 0.22, 0.28, 0.68), darkOak);
+    bench.position.set(0, 2.2, z);
+    hullGroup.add(bench);
+  }
+
+  // Towering gilded dragon prow (+Z)
+  const prowCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 1.8, 10.6),
+    new THREE.Vector3(0, 4.6, 12.6),
+    new THREE.Vector3(0, 7.6, 12.2),
+    new THREE.Vector3(0, 9.2, 13.4),
+  ]);
+  const prow = new THREE.Mesh(new THREE.TubeGeometry(prowCurve, 14, 0.52, 8, false), darkOak);
+  prow.castShadow = true;
+  const dragonHead = new THREE.Mesh(new THREE.BoxGeometry(1.18, 1.25, 2.15), goldMat);
+  dragonHead.position.set(0, 9.3, 14.0);
+  dragonHead.rotation.x = 0.16;
+  dragonHead.castShadow = true;
+  const dragonSnout = new THREE.Mesh(new THREE.ConeGeometry(0.48, 1.2, 5), goldMat);
+  dragonSnout.rotation.x = Math.PI * 0.56;
+  dragonSnout.position.set(0, 9.05, 15.2);
+  const crest = new THREE.Mesh(new THREE.ConeGeometry(0.5, 1.45, 4), goldMat);
+  crest.position.set(0, 10.25, 13.3);
+  crest.rotation.x = -0.34;
+  hullGroup.add(prow, dragonHead, dragonSnout, crest);
+
+  // Sweeping coiled serpent stern (-Z)
+  const sternCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 1.8, -9.8),
+    new THREE.Vector3(0, 4.6, -11.6),
+    new THREE.Vector3(0, 7.2, -10.8),
+    new THREE.Vector3(0, 7.9, -9.6),
+  ]);
+  const sternPost = new THREE.Mesh(new THREE.TubeGeometry(sternCurve, 12, 0.44, 7, false), darkOak);
+  sternPost.castShadow = true;
+  const sternOrb = new THREE.Mesh(new THREE.SphereGeometry(0.52, 8, 6), goldMat);
+  sternOrb.position.set(0, 7.9, -9.6);
+  hullGroup.add(sternPost, sternOrb);
+
+  // Steering rudder oar mounted starboard stern
+  const rudder = new THREE.Mesh(new THREE.BoxGeometry(0.28, 4.4, 0.95), darkOak);
+  rudder.position.set(3.9, 1.0, -7.8);
+  rudder.rotation.z = -0.2;
+  hullGroup.add(rudder);
+
+  // Twin tall masts with cross-yards, crow's nest, rigging stays & royal sails
+  const sails: THREE.Mesh[] = [];
+  const banners: THREE.Mesh[] = [];
+
+  const addMast = (zPos: number, mastH: number, sailW: number, sailH: number, withNest: boolean) => {
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.42, mastH, 9), darkOak);
+    mast.position.set(0, 1.9 + mastH * 0.5, zPos);
+    mast.castShadow = true;
+    hullGroup.add(mast);
+
+    const yardY = 1.9 + mastH * 0.78;
+    const yard = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, sailW + 1.2, 7), darkOak);
+    yard.rotation.z = Math.PI / 2;
+    yard.position.set(0, yardY, zPos + 0.36);
+    hullGroup.add(yard);
+
+    const sailGeo = new THREE.PlaneGeometry(sailW, sailH, 8, 5);
+    const pos = sailGeo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const y = pos.getY(i);
+      const billow = Math.cos((y / sailH) * Math.PI) * 1.45 * (1 - Math.abs(x) / (sailW * 1.25));
+      pos.setZ(i, billow);
+    }
+    sailGeo.computeVertexNormals();
+    const sail = new THREE.Mesh(sailGeo, sailMat);
+    sail.position.set(0, yardY - sailH * 0.5, zPos + 0.52);
+    sail.castShadow = true;
+    hullGroup.add(sail);
+    sails.push(sail);
+
+    // Royal blue & gold pennant flag at masthead
+    const banner = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 1.1), blueBannerMat);
+    banner.position.set(0, 1.9 + mastH + 0.3, zPos - 1.5);
+    banner.rotation.y = Math.PI / 2;
+    hullGroup.add(banner);
+    banners.push(banner);
+
+    const finial = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.7, 5), goldMat);
+    finial.position.set(0, 1.9 + mastH + 0.4, zPos);
+    hullGroup.add(finial);
+
+    // Diagonal rope stays anchoring mast to gunwales
+    for (const sx of [-1, 1]) {
+      const stayCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, 1.9 + mastH * 0.86, zPos),
+        new THREE.Vector3(sx * 4.2, 2.2, zPos - 0.6),
+      ]);
+      hullGroup.add(new THREE.Mesh(new THREE.TubeGeometry(stayCurve, 4, 0.045, 4, false), ropeMat));
+    }
+
+    if (withNest) {
+      const nest = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 0.92, 0.85, 8), darkOak);
+      nest.position.set(0, 1.9 + mastH * 0.86, zPos);
+      const nestRim = new THREE.Mesh(new THREE.TorusGeometry(1.16, 0.09, 6, 12), goldMat);
+      nestRim.rotation.x = Math.PI / 2;
+      nestRim.position.set(0, 1.9 + mastH * 0.86 + 0.4, zPos);
+      hullGroup.add(nest, nestRim);
+    }
+  };
+
+  addMast(-0.2, 14.8, 10.2, 7.6, true);   // Grand main mast
+  addMast(5.6, 10.8, 7.2, 5.2, false);   // Tall foremast
+
+  // Full rows of royal blue-and-gold shields flanking BOTH gunwales
+  for (let i = 0; i < 16; i++) {
+    const side = i % 2 === 0 ? -1 : 1;
+    const slot = Math.floor(i / 2);
+    const z = 5.4 - slot * 1.55;
+    const hullX = 4.68 - Math.abs(z) * 0.14;
+    const shield = new THREE.Mesh(new THREE.CylinderGeometry(0.76, 0.76, 0.14, 12), shieldMat);
+    shield.rotation.z = Math.PI / 2;
+    shield.position.set(side * (hullX + 0.08), 2.32, z);
+    shield.castShadow = true;
+    hullGroup.add(shield);
+  }
+
+  // Banked heavy oak oars protruding along both flanks
+  for (let i = 0; i < 6; i++) {
+    const z = 4.2 - i * 1.65;
+    const gunwaleX = 4.55 - Math.abs(z) * 0.14;
+    for (const side of [-1, 1]) {
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.09, 5.2, 6), oakMat);
+      shaft.rotation.z = side * -1.16;
+      shaft.position.set(side * (gunwaleX + 1.85), 0.75, z);
+      hullGroup.add(shaft);
+    }
+  }
+
+  // Heavy anchor rope curving straight down from bow
+  const anchorLine = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 6.2, 5), ropeMat);
+  anchorLine.position.set(1.6, 0.4, 11.4);
+  anchorLine.rotation.x = 0.25;
+  hullGroup.add(anchorLine);
+
+  // Glowing brass ship lanterns (bow, stern & crow's nest) lit warmly at dusk/night
+  const lanternLights: THREE.PointLight[] = [];
+  const lanternCoords: [number, number, number][] = [
+    [0, 5.2, 11.2],
+    [0, 6.4, -5.1],
+    [0, 15.2, 0.8],
+  ];
+  for (const [lx, ly, lz] of lanternCoords) {
+    const housing = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.72, 0.55), lanternGlassMat);
+    housing.position.set(lx, ly, lz);
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.46, 0.34, 4), goldMat);
+    cap.position.set(lx, ly + 0.5, lz);
+    cap.rotation.y = Math.PI / 4;
+    const light = new THREE.PointLight(0xffb85c, 0, 28, 1.3);
+    light.position.set(lx, ly, lz);
+    hullGroup.add(housing, cap, light);
+    lanternLights.push(light);
+  }
+
+  return { group, hullGroup, sails, banners, lanternLights };
 }
 
 export function buildHarborWatchtower(textures: GameTextures): LitBuildingResult {

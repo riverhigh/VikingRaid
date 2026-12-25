@@ -123,14 +123,18 @@ export function Minimap({ data }: MinimapProps) {
       const { safeHouse, pen, market, forest } = data.landmarks;
 
       if (isIslandView) {
-        // Grand wide Kingsroad (0, 192) -> Earl's Compound Gate (0, -24) -> Forest gate (0, -140)
-        // plus West Homestead Lane, Harbor Market Plaza, and Craft Lane
-        ctx.strokeStyle = 'rgba(204, 174, 122, 0.72)';
-        ctx.lineWidth = 7.8;
+        // Grand wide Kingsroad (0, 192) -> Earl's Compound Gate (0, -24) expanded west to x = -35 (z: -24..86)
+        ctx.save();
+        ctx.globalAlpha = 0.72;
+        ctx.fillStyle = '#ccae7a';
         ctx.beginPath();
-        ctx.moveTo(toX(0), toY(192));
-        ctx.lineTo(toX(0), toY(-24));
-        ctx.stroke();
+        const krLeftMain = toX(-13);
+        const krRightMain = toX(13);
+        const krLeftWest = toX(-35);
+        ctx.rect(krLeftMain, toY(-24), krRightMain - krLeftMain, toY(192) - toY(-24));
+        ctx.rect(krLeftWest, toY(-24), krLeftMain - krLeftWest, toY(86) - toY(-24));
+        ctx.fill();
+        ctx.restore();
 
         ctx.strokeStyle = 'rgba(204, 174, 122, 0.62)';
         ctx.lineWidth = 2.4;
@@ -146,16 +150,19 @@ export function Minimap({ data }: MinimapProps) {
         ctx.stroke();
 
         // Dedicated homestead property fence shifted west of Kingsroad (x: -107..-35, z: -18..52, East Gate z: 14..26)
+        // plus connecting west Kingsroad boundary edges to Earl's south wall (-24) and Tavern north fence (86)
         ctx.save();
         ctx.strokeStyle = 'rgba(232, 196, 132, 0.85)';
         ctx.lineWidth = 1.15;
         ctx.setLineDash([3, 2]);
         ctx.beginPath();
         ctx.moveTo(toX(-35), toY(14));
-        ctx.lineTo(toX(-35), toY(-18));
+        ctx.lineTo(toX(-35), toY(-24));
+        ctx.moveTo(toX(-35), toY(-18));
         ctx.lineTo(toX(-107), toY(-18));
         ctx.lineTo(toX(-107), toY(52));
         ctx.lineTo(toX(-35), toY(52));
+        ctx.moveTo(toX(-35), toY(86));
         ctx.lineTo(toX(-35), toY(26));
         ctx.stroke();
         ctx.restore();

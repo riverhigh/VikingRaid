@@ -22,6 +22,7 @@ import {
   buildEarlHallInterior,
   buildEarlStable,
   buildEarlTownHouse,
+  buildEarlWarship,
   buildFallenLog,
   buildFarmPlot,
   buildFenceSegment,
@@ -68,6 +69,7 @@ import {
   createMoonPhaseTexture,
   drawMoonPhaseCanvas,
   EarlHallInteriorRig,
+  EarlWarshipRig,
   FarmPlotRig,
   FishPondRig,
   FpvHandsRig,
@@ -576,6 +578,14 @@ export class FjordfallEngine {
 
   // Entities
   private playerShip!: LongshipRig;
+  private earlWarships: {
+    rig: EarlWarshipRig;
+    pos: THREE.Vector3;
+    yaw: number;
+    phase: number;
+    name: string;
+    radius: number;
+  }[] = [];
   private playerShipPos = new THREE.Vector3(0, 0, 228);
   private playerShipYaw = Math.PI * 0.72;
   private playerShipSpeed = 0;
@@ -1181,6 +1191,30 @@ export class FjordfallEngine {
     this.playerShip.group.add(this.shipBowLight, bowLanternMesh);
     this.scene.add(this.playerShip.group);
 
+    // 2 massive Earl warships moored flanking Skagen harbor (clear of pier, player ship & visitor lane)
+    const earlFleetDefs = [
+      { name: "Njord's Pride", x: 38, z: 236, yaw: Math.PI * 0.24, scale: 1.04, phase: 0.0 },
+      { name: "Skagen's Fang", x: -44, z: 240, yaw: -Math.PI * 0.26, scale: 0.96, phase: 1.9 },
+    ];
+    this.earlWarships = [];
+    for (const fd of earlFleetDefs) {
+      const ws = buildEarlWarship(this.textures);
+      ws.group.scale.setScalar(fd.scale);
+      const pos = new THREE.Vector3(fd.x, 0, fd.z);
+      ws.group.position.copy(pos);
+      ws.group.rotation.y = fd.yaw;
+      this.scene.add(ws.group);
+      this.nightLights.push(...ws.lanternLights);
+      this.earlWarships.push({
+        rig: ws,
+        pos,
+        yaw: fd.yaw,
+        phase: fd.phase,
+        name: fd.name,
+        radius: 10.5 * fd.scale,
+      });
+    }
+
     this.playerRig = this.createPlayerRig();
     this.scene.add(this.playerRig.group);
 
@@ -1196,6 +1230,9 @@ export class FjordfallEngine {
 
     this.spawnEnemyShip(new THREE.Vector3(380, 0, -190), null);
     this.spawnEnemyShip(new THREE.Vector3(-410, 0, -220), null);
+
+    // Position sun, moon, sky, fog, and lanterns before first render (prevents sun/moon sphere sitting at origin on title screen)
+    this.updateDayNightCycle(0);
 
     if (!this.isSoftwareGl) {
       this.renderer.compile(this.scene, this.camera);
@@ -1358,6 +1395,7 @@ export class FjordfallEngine {
         // Wide enlarged Viking coastal trading town dirt road network (Harbor Markets -> Craft Zone -> Earl's Compound -> Forest!)
         if (def.isHome && h >= 1.15) {
           const onMainHarborRoad = Math.abs(lx) < 12.6 && lz > -56 && lz < def.radius * 0.94;
+          const onWestKingsroadPlaza = lx > -35.5 && lx < 12.6 && lz > -24.5 && lz < 86.5;
           const onForestTrail = Math.abs(lx) < 7.2 && lz > -182 && lz < -56;
           const onWestHomesteadRoad = Math.abs(lz - 20) < 4.2 && lx > -95 && lx < 12;
           const onHarborMarketPlaza = Math.abs(lz - 152) < 10 && lx > -61 && lx < 79;
@@ -1366,7 +1404,7 @@ export class FjordfallEngine {
           const onHarborCross = Math.abs(lz - 118) < 3.8 && lx > -55 && lx < 59;
           const onBarracksCourt = lx > -69 && lx < -32 && lz > -38 && lz < -8;
           const onEarlCourt = Math.abs(lx) < 33 && lz > -76 && lz < -22;
-          if (onMainHarborRoad || onForestTrail || onWestHomesteadRoad || onHarborMarketPlaza || onHarborSquare || onEastCraftRoad || onHarborCross || onBarracksCourt || onEarlCourt) {
+          if (onMainHarborRoad || onWestKingsroadPlaza || onForestTrail || onWestHomesteadRoad || onHarborMarketPlaza || onHarborSquare || onEastCraftRoad || onHarborCross || onBarracksCourt || onEarlCourt) {
             tmp.copy(dirtColor);
           }
           // Slightly deeper moss inside the far northern hunting woods
@@ -2024,12 +2062,12 @@ export class FjordfallEngine {
     addFence(-35, -18, -35, 14);
     addFence(-35, 26, -35, 52);
 
-    // Wide KINGSROAD double fences leading north to Earl's Compound Gate (x = ±14.0, width = 28!)
+    // Wide KINGSROAD expanded westward to the Homestead & Tavern line (x: -35..14, z: -24..86)
     addFence(-14.0, 192, -14.0, 162);
     addFence(-14.0, 142, -14.0, 124);
     addFence(-14.0, 112, -14.0, 104);
-    addFence(-14.0, 92, -14.0, 26);
-    addFence(-14.0, 14, -14.0, -24);
+    addFence(-35, -24, -35, -18);
+    addFence(-35, 52, -35, 86);
     addFence(14.0, 192, 14.0, 162);
     addFence(14.0, 142, 14.0, 124);
     addFence(14.0, 112, 14.0, 84);
@@ -2182,10 +2220,11 @@ export class FjordfallEngine {
       this.homesteadObstacles.push({ x: rc.x, z: rc.z, r: rc.r, kind: 'rock' });
     }
 
-    // KINGSROAD TORCHES & HARBOR DOCK LANTERNS (lining x = ±12.8!)
+    // KINGSROAD TORCHES & HARBOR DOCK LANTERNS (lining east side at x = 12.8 & expanded west edge at x = -33.2)
     const torchCoords: [number, number][] = [
       [-12.8, 188], [12.8, 188], [-12.8, 158], [12.8, 158], [-12.8, 128], [12.8, 128],
-      [-12.8, 92], [12.8, 92], [-12.8, 52], [12.8, 52], [-12.8, 10], [12.8, 10],
+      [-12.8, 106], [12.8, 92], [-33.2, 82], [-33.2, 52], [12.8, 52],
+      [-33.2, 28], [-33.2, 12], [12.8, 10], [-33.2, -18],
       [-12.8, -20], [12.8, -20], [-85, 20], [27, 146], [63, 78], [-53, -12],
     ];
     this.streetTorches = [];
@@ -7902,6 +7941,7 @@ export class FjordfallEngine {
       this.camera.position.set(Math.sin(a) * 115, 38, Math.cos(a) * 115 + 24);
       this.camera.lookAt(0, 5, 22);
       this.animateShipBob(this.playerShip, this.playerShipPos.x, this.playerShipPos.z, 0.04);
+      this.updateDayNightCycle(0);
       this.updateAnimals(dt);
       return;
     }
@@ -7961,6 +8001,21 @@ export class FjordfallEngine {
     this.playerShip.bannerFlag.rotation.y = Math.PI / 2 + Math.sin(this.elapsed * 4.5) * 0.22;
     if (this.mode === 'land') {
       this.animateShipBob(this.playerShip, this.playerShipPos.x, this.playerShipPos.z, 0.02);
+    }
+
+    // Gentle ocean swell & fluttering banners on the Earl's 2 massive moored harbor warships
+    for (const ws of this.earlWarships) {
+      const wt = this.elapsed * 0.95 + ws.phase;
+      const heave = Math.sin(ws.pos.x * 0.06 + wt * 0.85) * 0.26 + Math.cos(ws.pos.z * 0.06 + wt * 0.72) * 0.18;
+      ws.rig.hullGroup.position.y = heave - 0.15;
+      ws.rig.hullGroup.rotation.z = Math.sin(wt * 0.8) * 0.024;
+      ws.rig.hullGroup.rotation.x = Math.cos(wt * 0.65) * 0.018;
+      for (const s of ws.rig.sails) {
+        s.scale.z = 0.88 + Math.sin(wt * 1.6) * 0.09;
+      }
+      for (const b of ws.rig.banners) {
+        b.rotation.y = Math.PI / 2 + Math.sin(wt * 2.8) * 0.22;
+      }
     }
   }
 
@@ -9147,6 +9202,18 @@ export class FjordfallEngine {
           this.spawnParticles(this.playerShipPos.clone().add(new THREE.Vector3(0, 1.2, 0)), 0xd8c9a8, 7, 7, 1.0);
         }
         this.playerShipSpeed *= -0.25;
+      }
+    }
+
+    for (const ws of this.earlWarships) {
+      const dx = this.playerShipPos.x - ws.pos.x;
+      const dz = this.playerShipPos.z - ws.pos.z;
+      const dist = Math.sqrt(dx * dx + dz * dz);
+      const minDist = ws.radius + 3.2;
+      if (dist < minDist && dist > 0.001) {
+        this.playerShipPos.x += (dx / dist) * (minDist - dist);
+        this.playerShipPos.z += (dz / dist) * (minDist - dist);
+        this.playerShipSpeed *= 0.45;
       }
     }
 
