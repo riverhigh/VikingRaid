@@ -866,6 +866,8 @@ export function buildLongship(
   const sailMat = makeMat(0xffffff, 0.82, 0.02, {
     map: isPlayer ? textures.sailPlayer : textures.sailRaider,
     side: THREE.DoubleSide,
+    transparent: isPlayer,
+    opacity: isPlayer ? 0.92 : 1.0,
   });
 
   const shape = new THREE.Shape();
@@ -1746,6 +1748,85 @@ export function buildDock(textures: GameTextures): THREE.Group {
     }
   }
   return g;
+}
+
+export interface HarborDockZoneRig {
+  group: THREE.Group;
+  ringMat: THREE.MeshBasicMaterial;
+  fillMat: THREE.MeshBasicMaterial;
+  buoys: THREE.Group[];
+  beaconMats: THREE.MeshBasicMaterial[];
+}
+
+export function buildHarborDockZone(radius = 8.5): HarborDockZoneRig {
+  const group = new THREE.Group();
+
+  const ringMat = new THREE.MeshBasicMaterial({
+    color: 0x34d399,
+    transparent: true,
+    opacity: 0.55,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const ring = new THREE.Mesh(new THREE.RingGeometry(radius - 0.85, radius, 40), ringMat);
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.22;
+  group.add(ring);
+
+  const innerGoldRing = new THREE.Mesh(
+    new THREE.RingGeometry(radius - 1.35, radius - 1.05, 40),
+    new THREE.MeshBasicMaterial({
+      color: 0xfbbf24,
+      transparent: true,
+      opacity: 0.42,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }),
+  );
+  innerGoldRing.rotation.x = -Math.PI / 2;
+  innerGoldRing.position.y = 0.2;
+  group.add(innerGoldRing);
+
+  const fillMat = new THREE.MeshBasicMaterial({
+    color: 0x10b981,
+    transparent: true,
+    opacity: 0.14,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const fill = new THREE.Mesh(new THREE.CircleGeometry(radius - 0.85, 32), fillMat);
+  fill.rotation.x = -Math.PI / 2;
+  fill.position.y = 0.16;
+  group.add(fill);
+
+  const woodMat = makeMat(0x6e4f32, 0.85, 0.04);
+  const goldBandMat = makeMat(0xeab308, 0.35, 0.72);
+  const buoys: THREE.Group[] = [];
+  const beaconMats: THREE.MeshBasicMaterial[] = [];
+
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
+    const b = new THREE.Group();
+    b.position.set(Math.cos(a) * radius, 0.1, Math.sin(a) * radius);
+
+    const floatBody = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.56, 0.78, 8), woodMat);
+    floatBody.position.y = 0.18;
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.51, 0.54, 0.16, 8), goldBandMat);
+    band.position.y = 0.32;
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 1.35, 6), woodMat);
+    post.position.y = 1.05;
+
+    const beaconMat = new THREE.MeshBasicMaterial({ color: 0x34d399 });
+    const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 8), beaconMat);
+    beacon.position.y = 1.82;
+
+    b.add(floatBody, band, post, beacon);
+    group.add(b);
+    buoys.push(b);
+    beaconMats.push(beaconMat);
+  }
+
+  return { group, ringMat, fillMat, buoys, beaconMats };
 }
 
 export function buildStoneWallSegment(textures: GameTextures, width = 7.5): THREE.Group {

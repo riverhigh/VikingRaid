@@ -44,8 +44,11 @@ import {
   HudSnapshot,
   InventoryCategory,
   isRarityRepairable,
+  migrateWeaponRarity,
   OffHandItemId,
   StashState,
+  UNIQUE_PERK_DEFS,
+  UniquePerkId,
   WEAPON_RARITY_DEFS,
   WEAPON_STAT_BONUSES,
   WeaponId,
@@ -78,6 +81,8 @@ interface UnifiedBagItem {
   rarity: WeaponRarity;
   subtitle: string;
   statsText?: string;
+  scalingText?: string;
+  perkId?: UniquePerkId;
   durabilityText?: string;
   sellValue?: number;
   equipped?: boolean;
@@ -145,13 +150,23 @@ export function InventoryModal({
 
     // Crafted Weapons
     for (const cw of hud.craftedWeapons ?? []) {
-      const rarity = cw.rarity ?? 'Normal';
+      const rarity = migrateWeaponRarity(cw.rarity);
       const rDef = WEAPON_RARITY_DEFS[rarity];
       const maxDur = cw.maxDurability ?? rDef.durability;
       const curDur = cw.durability ?? maxDur;
       const broken = curDur <= 0;
       const repairable = isRarityRepairable(rarity);
       const isEq = hud.equippedCraftedId === cw.id;
+      const scalingParts: string[] = [];
+      if (cw.weaponType === 'bow') {
+        scalingParts.push(`Vel ×${rDef.bowSpeedMult.toFixed(2)}`);
+        scalingParts.push(`Range ×${rDef.bowRangeMult.toFixed(2)}`);
+        scalingParts.push(`Drop ${Math.round((1 - rDef.bowGravityMult) * 100)}% less`);
+      } else {
+        if (rDef.attackSpeedMult > 1) scalingParts.push(`Spd ×${rDef.attackSpeedMult.toFixed(2)}`);
+        if (rDef.armorPenBonus > 0) scalingParts.push(`+${Math.round(rDef.armorPenBonus * 100)}% Pen`);
+        if (rDef.critBonus > 0) scalingParts.push(`+${Math.round(rDef.critBonus * 100)}% Crit`);
+      }
       list.push({
         key: `crafted:${cw.id}`,
         category: 'gear',
@@ -165,22 +180,24 @@ export function InventoryModal({
             : 'Shattered'
           : `${cw.damage} DMG · ${cw.quality}${repairable ? '' : ' · Non-repairable'}`,
         statsText: formatStatBonusSummary(WEAPON_STAT_BONUSES[cw.weaponType]),
+        scalingText: scalingParts.length > 0 ? scalingParts.join(' · ') : undefined,
+        perkId: cw.uniquePerk,
         durabilityText: `${curDur}/${maxDur}`,
         sellValue: cw.sellValue,
         equipped: isEq,
         unequipSlot: isEq ? 'weapon' : undefined,
         icon: cw.weaponType === 'axe' ? 'axe' : 'sword',
-        primaryLabel: isEq ? 'Unequip' : broken ? 'Broken' : 'Equip',
+        primaryLabel: isEq ? 'UNEQUIP' : broken ? 'Broken' : 'EQUIP',
         onPrimaryAction: isEq ? () => onUnequip('weapon') : broken ? undefined : () => onEquipCrafted(cw.id),
       });
     }
 
-    // Standard Unlocked Weapons (Normal tier — low durability, non-repairable)
+    // Standard Unlocked Weapons (Common tier — low durability, non-repairable)
     for (const wId of hud.unlockedWeapons) {
       if (wId === 'unarmed') continue;
       const w = WEAPONS[wId];
       const isEq = hud.weapon === wId && !hud.equippedCraftedId;
-      const maxDur = WEAPON_RARITY_DEFS.Normal.durability;
+      const maxDur = WEAPON_RARITY_DEFS.Common.durability;
       const curDur = hud.normalWeaponDurability?.[wId] ?? maxDur;
       list.push({
         key: `weapon:${wId}`,
@@ -188,7 +205,7 @@ export function InventoryModal({
         name: w.name,
         qty: 1,
         weightEach: w.weight,
-        rarity: 'Normal',
+        rarity: 'Common',
         subtitle: `${w.damage} DMG · Non-repairable`,
         statsText: formatStatBonusSummary(WEAPON_STAT_BONUSES[wId]),
         durabilityText: `${curDur}/${maxDur}`,
@@ -196,7 +213,7 @@ export function InventoryModal({
         equipped: isEq,
         unequipSlot: isEq ? 'weapon' : undefined,
         icon: wId === 'axe' ? 'axe' : 'sword',
-        primaryLabel: isEq ? 'Unequip' : 'Equip',
+        primaryLabel: isEq ? 'UNEQUIP' : 'EQUIP',
         onPrimaryAction: isEq ? () => onUnequip('weapon') : () => onSelectWeapon(wId),
       });
     }
@@ -212,14 +229,14 @@ export function InventoryModal({
         name: a.name,
         qty: 1,
         weightEach: a.weight,
-        rarity: aId === 'plate' ? 'Legendary' : aId === 'mail' ? 'Rare' : 'Normal',
+        rarity: aId === 'plate' ? 'Legendary' : aId === 'mail' ? 'Rare' : 'Common',
         subtitle: `-${Math.round(a.defensePct * 100)}% Damage`,
         statsText: formatStatBonusSummary(ARMOR_STAT_BONUSES[aId]),
         sellValue: a.sellValue,
         equipped: isEq,
         unequipSlot: isEq ? 'armor' : undefined,
         icon: 'shield',
-        primaryLabel: isEq ? 'Unequip' : 'Equip',
+        primaryLabel: isEq ? 'UNEQUIP' : 'EQUIP',
         onPrimaryAction: isEq ? () => onUnequip('armor') : () => onBuyOrEquipArmor(aId),
       });
     }
@@ -235,14 +252,14 @@ export function InventoryModal({
         name: h.name,
         qty: 1,
         weightEach: 2,
-        rarity: hId === 'gjermundbu' ? 'Epic' : hId === 'iron_helm' ? 'Rare' : 'Normal',
+        rarity: hId === 'gjermundbu' ? 'Rare' : hId === 'iron_helm' ? 'Uncommon' : 'Common',
         subtitle: 'Headgear',
         statsText: formatStatBonusSummary(h.bonuses),
         sellValue: Math.round(h.cost * 0.55),
         equipped: isEq,
         unequipSlot: isEq ? 'helmet' : undefined,
         icon: 'helm',
-        primaryLabel: isEq ? 'Unequip' : 'Equip',
+        primaryLabel: isEq ? 'UNEQUIP' : 'EQUIP',
         onPrimaryAction: isEq ? () => onUnequip('helmet') : () => onBuyOrEquipGear('helmet', hId),
       });
     }
@@ -256,14 +273,14 @@ export function InventoryModal({
         name: b.name,
         qty: 1,
         weightEach: 1.5,
-        rarity: bId === 'iron_greaves' ? 'Rare' : 'Normal',
+        rarity: bId === 'iron_greaves' ? 'Rare' : 'Common',
         subtitle: 'Footwear',
         statsText: formatStatBonusSummary(b.bonuses),
         sellValue: Math.round(b.cost * 0.55),
         equipped: isEq,
         unequipSlot: isEq ? 'boots' : undefined,
         icon: 'boots',
-        primaryLabel: isEq ? 'Unequip' : 'Equip',
+        primaryLabel: isEq ? 'UNEQUIP' : 'EQUIP',
         onPrimaryAction: isEq ? () => onUnequip('boots') : () => onBuyOrEquipGear('boots', bId),
       });
     }
@@ -277,14 +294,14 @@ export function InventoryModal({
         name: g.name,
         qty: 1,
         weightEach: 1,
-        rarity: gId === 'steel_gauntlets' ? 'Rare' : 'Normal',
+        rarity: gId === 'steel_gauntlets' ? 'Rare' : 'Common',
         subtitle: 'Hands',
         statsText: formatStatBonusSummary(g.bonuses),
         sellValue: Math.round(g.cost * 0.55),
         equipped: isEq,
         unequipSlot: isEq ? 'gauntlets' : undefined,
         icon: 'hand',
-        primaryLabel: isEq ? 'Unequip' : 'Equip',
+        primaryLabel: isEq ? 'UNEQUIP' : 'EQUIP',
         onPrimaryAction: isEq ? () => onUnequip('gauntlets') : () => onBuyOrEquipGear('gauntlets', gId),
       });
     }
@@ -296,7 +313,7 @@ export function InventoryModal({
       name: `Waterskin (${hud.inventory.waterCharges}/6)`,
       qty: hud.inventory.waterCharges,
       weightEach: 0.5,
-      rarity: 'Normal',
+      rarity: 'Common',
       subtitle: 'Restores +38% Thirst',
       equipped: hud.offHand === 'waterskin',
       icon: 'water',
@@ -311,12 +328,12 @@ export function InventoryModal({
         name: 'Harbor Fishing Rod',
         qty: 1,
         weightEach: 1,
-        rarity: 'Normal',
+        rarity: 'Common',
         subtitle: 'Use at the Harbor Pier or Boat',
         durabilityText: `${hud.fishingRodDurability}/${FISHING_ROD_MAX_USES} uses`,
         equipped: hud.offHand === 'fishing_rod',
         icon: 'fish',
-        primaryLabel: hud.offHand === 'fishing_rod' ? 'Unequip' : 'Equip',
+        primaryLabel: hud.offHand === 'fishing_rod' ? 'UNEQUIP' : 'EQUIP',
         onPrimaryAction:
           hud.offHand === 'fishing_rod'
             ? () => onUnequip('offHand')
@@ -334,7 +351,7 @@ export function InventoryModal({
         name: rec.name,
         qty,
         weightEach: 1,
-        rarity: rec.vigorSeconds >= 120 ? 'Rare' : 'Normal',
+        rarity: rec.vigorSeconds >= 120 ? 'Rare' : 'Common',
         subtitle: `+${rec.hpRestore} HP · +${rec.hungerRestore} Food`,
         icon: 'food',
         dropKey: `cooked:${rec.id}`,
@@ -348,21 +365,21 @@ export function InventoryModal({
     if (hud.inventory.meat > 0) {
       list.push({
         key: 'inv:meat', category: 'food', name: 'Raw Meat', qty: hud.inventory.meat,
-        weightEach: CARGO_WEIGHTS.meat, rarity: 'Normal', subtitle: 'Cook over campfire',
+        weightEach: CARGO_WEIGHTS.meat, rarity: 'Common', subtitle: 'Cook over campfire',
         icon: 'food', dropKey: 'meat', sellValue: 32,
       });
     }
     if ((hud.inventory.eggs ?? 0) > 0) {
       list.push({
         key: 'inv:eggs', category: 'food', name: 'Fresh Eggs', qty: hud.inventory.eggs,
-        weightEach: CARGO_WEIGHTS.eggs, rarity: 'Normal', subtitle: 'Market or tavern goods',
+        weightEach: CARGO_WEIGHTS.eggs, rarity: 'Common', subtitle: 'Market or tavern goods',
         icon: 'egg', dropKey: 'eggs', sellValue: 15,
       });
     }
     if (hud.inventory.fish > 0) {
       list.push({
         key: 'inv:fish', category: 'food', name: 'Fresh Fish', qty: hud.inventory.fish,
-        weightEach: CARGO_WEIGHTS.fish, rarity: 'Normal', subtitle: 'Cook or sell at harbor',
+        weightEach: CARGO_WEIGHTS.fish, rarity: 'Common', subtitle: 'Cook or sell at harbor',
         icon: 'fish', dropKey: 'fish', sellValue: 28,
       });
     }
@@ -373,7 +390,7 @@ export function InventoryModal({
       if (sQty > 0) {
         list.push({
           key: `seed:${ct}`, category: 'seeds', name: CROP_DEFS[ct].seedName, qty: sQty,
-          weightEach: 0.2, rarity: 'Normal', subtitle: `Grows in ${CROP_DEFS[ct].growDays}d`,
+          weightEach: 0.2, rarity: 'Common', subtitle: `Grows in ${CROP_DEFS[ct].growDays}d`,
           icon: 'seed',
         });
       }
@@ -381,7 +398,7 @@ export function InventoryModal({
       if (cQty > 0) {
         list.push({
           key: `crop:${ct}`, category: 'seeds', name: CROP_DEFS[ct].name, qty: cQty,
-          weightEach: CROP_DEFS[ct].weight, rarity: 'Normal', subtitle: 'Harvested crop',
+          weightEach: CROP_DEFS[ct].weight, rarity: 'Common', subtitle: 'Harvested crop',
           icon: 'crop', sellValue: CROP_DEFS[ct].sellPrice,
         });
       }
@@ -389,7 +406,7 @@ export function InventoryModal({
     if (hud.inventory.crops > 0 && CROP_TYPES_LIST.every((ct) => (hud.inventory.cropsByType?.[ct] ?? 0) === 0)) {
       list.push({
         key: 'inv:crops', category: 'seeds', name: 'Mixed Crops', qty: hud.inventory.crops,
-        weightEach: CARGO_WEIGHTS.crops, rarity: 'Normal', subtitle: 'Haul to market or chest',
+        weightEach: CARGO_WEIGHTS.crops, rarity: 'Common', subtitle: 'Haul to market or chest',
         icon: 'crop', dropKey: 'crops', sellValue: 26,
       });
     }
@@ -407,7 +424,7 @@ export function InventoryModal({
       if (q > 0) {
         list.push({
           key: `inv:${m.k}`, category: 'materials', name: m.name, qty: q,
-          weightEach: CARGO_WEIGHTS[m.k], rarity: m.k === 'hides' ? 'Rare' : 'Normal',
+          weightEach: CARGO_WEIGHTS[m.k], rarity: m.k === 'hides' ? 'Uncommon' : 'Common',
           subtitle: m.sub, icon: m.icon, dropKey: m.k, sellValue: m.sell,
         });
       }
@@ -417,14 +434,14 @@ export function InventoryModal({
     if (hud.exoticIngots > 0) {
       list.push({
         key: 'exotic:sky_ingot', category: 'misc', name: 'Sky-Iron Ingot', qty: hud.exoticIngots,
-        weightEach: 2, rarity: 'Mystical', subtitle: 'Boosts forge rarity odds',
+        weightEach: 2, rarity: 'Mythical', subtitle: 'Boosts forge rarity odds',
         icon: 'gem', sellValue: 110,
       });
     }
     if (hud.exoticSpices > 0) {
       list.push({
         key: 'exotic:spice', category: 'misc', name: 'Saffron & Silk Dyes', qty: hud.exoticSpices,
-        weightEach: 1, rarity: 'Epic', subtitle: 'Luxury trade cargo',
+        weightEach: 1, rarity: 'Rare', subtitle: 'Luxury trade cargo',
         icon: 'gem', sellValue: 185,
       });
     }
@@ -449,6 +466,15 @@ export function InventoryModal({
     ? hud.craftedWeapons.find((c) => c.id === hud.equippedCraftedId) ?? null
     : null;
 
+  const ownedBows = hud.craftedWeapons.filter((c) => c.weaponType === 'bow');
+  const hasStdBow = hud.unlockedWeapons.includes('bow');
+  const equippedBow =
+    equippedCrafted && equippedCrafted.weaponType === 'bow'
+      ? equippedCrafted.name
+      : hud.weapon === 'bow'
+        ? WEAPONS.bow.name
+        : ownedBows[0]?.name ?? (hasStdBow ? WEAPONS.bow.name : 'None');
+
   const paperDollSlots: {
     label: string;
     itemName: string;
@@ -456,6 +482,8 @@ export function InventoryModal({
     slotKey: 'weapon' | 'offHand' | 'helmet' | 'armor' | 'gauntlets' | 'boots';
     filled: boolean;
     icon: UnifiedBagItem['icon'];
+    quickAction?: () => void;
+    quickLabel?: string;
   }[] = [
     {
       label: 'Main Hand',
@@ -466,7 +494,7 @@ export function InventoryModal({
       icon: hud.weapon === 'axe' ? 'axe' : 'sword',
     },
     {
-      label: 'Off-Hand',
+      label: 'Off-Hand / Shield',
       itemName:
         hud.weapon === 'sword' ? 'Oak Shield' :
         hud.offHand === 'waterskin' ? `Waterskin (${hud.inventory.waterCharges}/6)` :
@@ -478,6 +506,23 @@ export function InventoryModal({
       icon: hud.weapon === 'sword' ? 'shield' : hud.offHand === 'fishing_rod' ? 'fish' : 'water',
     },
     {
+      label: 'Bow / Ranged',
+      itemName: equippedBow,
+      bonus: `${hud.inventory.arrows ?? 0} arrows`,
+      slotKey: 'weapon',
+      filled: hud.weapon === 'bow',
+      icon: 'sword',
+      quickAction:
+        hud.weapon === 'bow'
+          ? () => onUnequip('weapon')
+          : ownedBows[0]
+            ? () => onEquipCrafted(ownedBows[0].id)
+            : hasStdBow
+              ? () => onSelectWeapon('bow')
+              : undefined,
+      quickLabel: hud.weapon === 'bow' ? 'Unequip' : 'Draw',
+    },
+    {
       label: 'Head',
       itemName: HELMET_DEFS[hud.helmet].name,
       bonus: formatStatBonusSummary(HELMET_DEFS[hud.helmet].bonuses),
@@ -486,7 +531,7 @@ export function InventoryModal({
       icon: 'helm',
     },
     {
-      label: 'Chest',
+      label: 'Body Armor',
       itemName: ARMOR_DEFS[hud.armor].name,
       bonus: formatStatBonusSummary(ARMOR_STAT_BONUSES[hud.armor]),
       slotKey: 'armor',
@@ -508,6 +553,25 @@ export function InventoryModal({
       slotKey: 'boots',
       filled: hud.boots !== 'none',
       icon: 'boots',
+    },
+    {
+      label: 'Quick Tool',
+      itemName:
+        hud.offHand === 'fishing_rod' && hud.hasFishingRod
+          ? `Fishing Rod (${hud.fishingRodDurability}/${FISHING_ROD_MAX_USES})`
+          : `Waterskin (${hud.inventory.waterCharges}/6)`,
+      slotKey: 'offHand',
+      filled: hud.offHand !== 'none',
+      icon: hud.offHand === 'fishing_rod' ? 'fish' : 'water',
+      quickAction:
+        hud.offHand === 'fishing_rod'
+          ? () => onUnequip('offHand')
+          : hud.hasFishingRod && hud.fishingRodDurability > 0
+            ? () => onEquipOffHand('fishing_rod')
+            : hud.inventory.waterCharges > 0
+              ? onDrinkWaterskin
+              : undefined,
+      quickLabel: hud.offHand === 'fishing_rod' ? 'Unequip' : hud.hasFishingRod ? 'Rod' : 'Drink',
     },
   ];
 
@@ -659,7 +723,7 @@ export function InventoryModal({
             <div className="grid grid-cols-2 gap-2">
               {paperDollSlots.map((slot) => (
                 <div
-                  key={slot.slotKey}
+                  key={slot.label}
                   className={`p-2.5 rounded-lg border text-xs ${
                     slot.filled
                       ? 'border-amber-400/35 bg-amber-500/[0.06]'
@@ -667,17 +731,25 @@ export function InventoryModal({
                   }`}
                 >
                   <div className="flex items-center justify-between gap-1 text-[10px] text-stone-400 mb-1">
-                    <span>{slot.label}</span>
-                    {slot.filled && (
+                    <span className="truncate">{slot.label}</span>
+                    {slot.quickAction ? (
+                      <button
+                        type="button"
+                        onClick={slot.quickAction}
+                        className="text-[9.5px] font-semibold text-amber-300 hover:text-amber-200 cursor-pointer shrink-0"
+                      >
+                        {slot.quickLabel}
+                      </button>
+                    ) : slot.filled ? (
                       <button
                         type="button"
                         onClick={() => onUnequip(slot.slotKey)}
-                        className="text-red-300/80 hover:text-red-200 cursor-pointer"
+                        className="text-red-300/80 hover:text-red-200 cursor-pointer shrink-0"
                         title="Unequip"
                       >
                         ×
                       </button>
-                    )}
+                    ) : null}
                   </div>
                   <div className="flex items-center gap-1.5 font-semibold text-stone-100 truncate">
                     {renderItemIcon(slot.icon)}
@@ -778,15 +850,16 @@ export function InventoryModal({
               <div className={`p-3 rounded-lg border shrink-0 space-y-2 ${WEAPON_RARITY_DEFS[selected.rarity].borderClass} bg-black/45`}>
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 text-sm font-bold" style={{ color: WEAPON_RARITY_DEFS[selected.rarity].color }}>
-                      {selected.name}
+                    <div className="flex flex-wrap items-center gap-1.5 text-sm font-bold" style={{ color: WEAPON_RARITY_DEFS[selected.rarity].color }}>
+                      <span>{selected.name}</span>
                       <span className={`px-1.5 py-0.5 rounded border text-[9px] uppercase ${WEAPON_RARITY_DEFS[selected.rarity].badgeClass}`}>
-                        {selected.rarity}
+                        {selected.rarity} · {WEAPON_RARITY_DEFS[selected.rarity].rankGate}
                       </span>
                     </div>
                     <div className="flex flex-wrap gap-x-3 gap-y-0.5 mt-0.5 text-[11px] text-stone-300 tabular-nums">
                       <span>{selected.subtitle}</span>
                       {selected.statsText && <span className="text-amber-300 font-semibold">{selected.statsText}</span>}
+                      {selected.scalingText && <span className="text-sky-300 font-semibold">{selected.scalingText}</span>}
                       {selected.durabilityText && <span>Dur {selected.durabilityText}</span>}
                       {selected.sellValue !== undefined && (
                         <span className="flex items-center gap-0.5 text-emerald-300">
@@ -794,6 +867,11 @@ export function InventoryModal({
                         </span>
                       )}
                     </div>
+                    {selected.perkId && (
+                      <div className="mt-1 px-2 py-1 rounded border border-orange-400/35 bg-orange-500/10 text-[10.5px] text-orange-200 font-medium">
+                        ★ {UNIQUE_PERK_DEFS[selected.perkId].name}: {UNIQUE_PERK_DEFS[selected.perkId].description}
+                      </div>
+                    )}
                   </div>
                   <button
                     type="button"

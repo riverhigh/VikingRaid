@@ -25,6 +25,7 @@ import {
   MAX_EXTRA_LEATHER_BAGS,
   MAX_HORSE_SADDLEBAGS,
   MAX_MERCHANT_BLUEPRINTS,
+  migrateWeaponRarity,
   MYSTICAL_SHOP_WEAPONS,
   SADDLEBAG_BONUS_SLOTS,
   SADDLEBAG_BONUS_WEIGHT,
@@ -35,6 +36,7 @@ import {
   SMITH_RANK_NAMES,
   SMITH_RANK_XP_THRESHOLDS,
   SMITH_RARITY_ODDS,
+  UNIQUE_PERK_DEFS,
   WEAPON_RARITY_DEFS,
   WEAPON_RARITY_ORDER,
   WeaponId,
@@ -99,6 +101,7 @@ export function BlacksmithView({
 }: BlacksmithViewProps) {
   const [subTab, setSubTab] = useState<SmithSubTab>('shop');
   const [activeBlueprint, setActiveBlueprint] = useState<ForgeBlueprintDef | null>(null);
+  const [confirmSellUniqueId, setConfirmSellUniqueId] = useState<string | null>(null);
 
   const ore = hud.inventory.ore ?? 0;
   const wood = hud.inventory.wood ?? 0;
@@ -111,7 +114,7 @@ export function BlacksmithView({
   const odds = SMITH_RARITY_ODDS[Math.max(1, Math.min(5, hud.smithLevel))] ?? SMITH_RARITY_ODDS[1];
   const weaponUpgradeCost = hud.weaponLevel * 240;
   const repairableDamagedCount = hud.craftedWeapons.filter((cw) => {
-    const r = cw.rarity ?? 'Normal';
+    const r = migrateWeaponRarity(cw.rarity);
     const maxD = cw.maxDurability ?? WEAPON_RARITY_DEFS[r].durability;
     return isRarityRepairable(r) && (cw.durability ?? maxD) < maxD;
   }).length;
@@ -300,7 +303,7 @@ export function BlacksmithView({
                     <span className="font-semibold text-sm">{w.name}</span>
                   </div>
                   <div className="text-[11px] text-stone-300 mt-0.5 tabular-nums">
-                    DMG {w.damage} · Dur {owned ? (hud.normalWeaponDurability?.[id] ?? WEAPON_RARITY_DEFS.Normal.durability) : WEAPON_RARITY_DEFS.Normal.durability}/{WEAPON_RARITY_DEFS.Normal.durability} · <span className="text-rose-300/90">Non-repairable</span> · Wt {w.weight}
+                    DMG {w.damage} · Dur {owned ? (hud.normalWeaponDurability?.[id] ?? WEAPON_RARITY_DEFS.Common.durability) : WEAPON_RARITY_DEFS.Common.durability}/{WEAPON_RARITY_DEFS.Common.durability} · <span className="text-rose-300/90">Non-repairable</span> · Wt {w.weight}
                   </div>
                 </div>
                 {owned ? (
@@ -337,7 +340,7 @@ export function BlacksmithView({
                 <Swords className="w-3.5 h-3.5 text-sky-300 shrink-0" />
                 <span className="font-semibold text-sm text-sky-100">Varangian Curved Saber</span>
                 <span className="px-1.5 py-0.5 rounded border border-sky-400/40 bg-sky-500/15 text-[9px] font-bold uppercase text-sky-200">
-                  Rare / Epic
+                  Uncommon / Rare
                 </span>
               </div>
               <div className="text-[11px] text-stone-300 mt-0.5">
@@ -358,25 +361,25 @@ export function BlacksmithView({
             </button>
           </div>
 
-          {/* Mystical Weapons Vault (50k – 500k gold) */}
-          <div className="text-[11px] font-semibold text-teal-300 uppercase tracking-wide pt-2">
-            Mystical Vault (50,000g – 500,000g · Repairable)
+          {/* Mythical Relics Vault (50k – 500k gold) */}
+          <div className="text-[11px] font-semibold text-fuchsia-300 uppercase tracking-wide pt-2">
+            Mythical Vault (Konungr Relics · Repairable)
           </div>
           {MYSTICAL_SHOP_WEAPONS.map((mw) => {
             const canBuy = hud.gold >= mw.buyCost;
-            const rDef = WEAPON_RARITY_DEFS.Mystical;
+            const rDef = WEAPON_RARITY_DEFS.Mythical;
             return (
               <div
                 key={mw.id}
                 className={`flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 py-2.5 px-3 rounded border ${rDef.borderClass}`}
-                style={{ backgroundColor: 'rgba(45, 212, 191, 0.06)' }}
+                style={{ backgroundColor: 'rgba(213, 0, 249, 0.08)' }}
               >
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <Swords className="w-3.5 h-3.5 text-teal-300 shrink-0" />
-                    <span className="font-semibold text-sm text-teal-100">{mw.name}</span>
+                    <Swords className="w-3.5 h-3.5 text-fuchsia-300 shrink-0" />
+                    <span className="font-semibold text-sm text-fuchsia-100">{mw.name}</span>
                     <span className={`px-1.5 py-0.5 rounded border text-[9px] font-bold uppercase ${rDef.badgeClass}`}>
-                      Mystical
+                      Mythical
                     </span>
                   </div>
                   <div className="text-[11px] text-stone-300 mt-0.5 tabular-nums">
@@ -764,7 +767,7 @@ export function BlacksmithView({
           ) : (
             hud.craftedWeapons.map((item) => {
               const isEquipped = hud.equippedCraftedId === item.id;
-              const rarity = item.rarity ?? 'Normal';
+              const rarity = migrateWeaponRarity(item.rarity);
               const rDef = WEAPON_RARITY_DEFS[rarity];
               const maxDur = item.maxDurability ?? rDef.durability;
               const curDur = item.durability ?? maxDur;
@@ -772,12 +775,19 @@ export function BlacksmithView({
               const repairable = isRarityRepairable(rarity);
               const needsRepair = repairable && curDur < maxDur;
               const repairCost = needsRepair ? getWeaponRepairCost(item) : 0;
+              const isConfirmingSell = confirmSellUniqueId === item.id;
+              const perkDef = item.uniquePerk ? UNIQUE_PERK_DEFS[item.uniquePerk] : null;
               return (
                 <div
                   key={item.id}
                   className={`flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 p-2.5 px-3 rounded border ${rDef.borderClass}`}
                   style={{
-                    backgroundColor: rarity === 'Mystical' ? 'rgba(45, 212, 191, 0.08)' : 'rgba(255,255,255,0.03)',
+                    backgroundColor:
+                      rarity === 'Mythical'
+                        ? 'rgba(213, 0, 249, 0.09)'
+                        : rarity === 'Unique'
+                          ? 'rgba(255, 140, 0, 0.07)'
+                          : 'rgba(255,255,255,0.03)',
                   }}
                 >
                   <div>
@@ -799,6 +809,11 @@ export function BlacksmithView({
                       {' · '}
                       {item.weight} wt · {item.quality}
                     </div>
+                    {perkDef && (
+                      <div className="text-[10.5px] text-orange-300 mt-0.5 font-medium">
+                        ★ {perkDef.name}: {perkDef.description}
+                      </div>
+                    )}
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                     {needsRepair && (
@@ -838,12 +853,38 @@ export function BlacksmithView({
                     >
                       Crew
                     </button>
-                    <button
-                      onClick={() => onSellCrafted(item.id)}
-                      className="px-2.5 py-1.5 rounded bg-emerald-500 hover:bg-emerald-400 text-stone-950 text-xs font-semibold tabular-nums cursor-pointer"
-                    >
-                      {item.sellValue.toLocaleString()}g
-                    </button>
+                    {rarity === 'Unique' && isConfirmingSell ? (
+                      <div className="flex items-center gap-1">
+                        <button
+                          onClick={() => {
+                            onSellCrafted(item.id);
+                            setConfirmSellUniqueId(null);
+                          }}
+                          className="px-2.5 py-1.5 rounded bg-rose-500 hover:bg-rose-400 text-white text-xs font-bold cursor-pointer"
+                        >
+                          Sell 1-of-1?
+                        </button>
+                        <button
+                          onClick={() => setConfirmSellUniqueId(null)}
+                          className="px-2 py-1.5 rounded bg-white/10 hover:bg-white/20 text-stone-200 text-xs font-semibold cursor-pointer"
+                        >
+                          Keep
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        onClick={() => {
+                          if (rarity === 'Unique') {
+                            setConfirmSellUniqueId(item.id);
+                          } else {
+                            onSellCrafted(item.id);
+                          }
+                        }}
+                        className="px-2.5 py-1.5 rounded bg-emerald-500 hover:bg-emerald-400 text-stone-950 text-xs font-semibold tabular-nums cursor-pointer"
+                      >
+                        {item.sellValue.toLocaleString()}g
+                      </button>
+                    )}
                   </div>
                 </div>
               );

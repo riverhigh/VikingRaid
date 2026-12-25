@@ -44,7 +44,52 @@ export type BirdSpecies = 'chicken' | 'turkey';
 export type WagonTier = 0 | 1 | 2;
 export type ArmorId = 'none' | 'leather' | 'mail' | 'plate';
 export type CraftedQuality = 'Crude' | 'Standard' | 'Masterwork';
-export type WeaponRarity = 'Normal' | 'Unique' | 'Rare' | 'Epic' | 'Legendary' | 'Mystical';
+export type WeaponRarity = 'Common' | 'Uncommon' | 'Unique' | 'Rare' | 'Legendary' | 'Mythical';
+export type UniquePerkId = 'bleed' | 'quick_draw' | 'shield_break' | 'parry_guard';
+
+export interface UniquePerkDef {
+  id: UniquePerkId;
+  name: string;
+  shortLabel: string;
+  description: string;
+}
+
+export const UNIQUE_PERK_DEFS: Record<UniquePerkId, UniquePerkDef> = {
+  bleed: {
+    id: 'bleed',
+    name: 'Rending Edge',
+    shortLabel: 'Bleed +20%',
+    description: 'Inflicts bleeding wounds dealing +20% bonus damage over 3s.',
+  },
+  quick_draw: {
+    id: 'quick_draw',
+    name: 'Swift String',
+    shortLabel: 'Draw +25%',
+    description: '+25% faster bow draw and quicker attack recovery.',
+  },
+  shield_break: {
+    id: 'shield_break',
+    name: 'Iron Splitter',
+    shortLabel: 'Guard Break',
+    description: 'Bonus shield-break pressure and extended stagger on heavy hits.',
+  },
+  parry_guard: {
+    id: 'parry_guard',
+    name: "Warden's Arc",
+    shortLabel: 'Wide Parry',
+    description: '+45% wider Perfect Parry window and reduced block stamina drain.',
+  },
+};
+
+export function migrateWeaponRarity(raw?: string): WeaponRarity {
+  if (raw === 'Common' || raw === 'Uncommon' || raw === 'Unique' || raw === 'Rare' || raw === 'Legendary' || raw === 'Mythical') {
+    return raw;
+  }
+  if (raw === 'Normal') return 'Common';
+  if (raw === 'Epic') return 'Rare';
+  if (raw === 'Mystical') return 'Mythical';
+  return 'Common';
+}
 export type BlueprintId =
   | 'spear'
   | 'bow'
@@ -1439,12 +1484,12 @@ export const WEAPON_STAT_BONUSES: Record<WeaponId, Partial<CombatStats>> = {
 };
 
 export const RARITY_STAT_BONUS: Record<WeaponRarity, number> = {
-  Normal: 0,
-  Unique: 1,
-  Rare: 2,
-  Epic: 3,
+  Common: 0,
+  Uncommon: 1,
+  Unique: 2,
+  Rare: 3,
   Legendary: 5,
-  Mystical: 7,
+  Mythical: 8,
 };
 
 export const HELMET_DEFS: Record<HelmetId, GearBonusDef> = {
@@ -1552,7 +1597,7 @@ export function computeEquipmentStatBonuses(
       (c) => c.id === save.equippedCraftedId && c.weaponType === activeWeapon,
     );
     if (crafted) {
-      const rBonus = RARITY_STAT_BONUS[crafted.rarity ?? 'Normal'] ?? 0;
+      const rBonus = RARITY_STAT_BONUS[migrateWeaponRarity(crafted.rarity)] ?? 0;
       if (rBonus > 0) {
         out.str += rBonus;
         if (activeWeapon === 'bow') out.dex += rBonus;
@@ -1577,7 +1622,7 @@ export interface ForgeBlueprintDef {
   requiresOwnership?: boolean;
   merchantSold?: boolean;
   merchantCost?: number;
-  blueprintTier?: Exclude<WeaponRarity, 'Mystical'>;
+  blueprintTier?: Exclude<WeaponRarity, 'Mythical'>;
   oreCost: number;
   woodCost: number;
   hideCost: number;
@@ -1669,7 +1714,7 @@ export const FORGE_BLUEPRINTS: ForgeBlueprintDef[] = [
     minSkill: 1,
     merchantSold: true,
     merchantCost: 126,
-    blueprintTier: 'Normal',
+    blueprintTier: 'Common',
     oreCost: 2,
     woodCost: 2,
     hideCost: 0,
@@ -1685,7 +1730,7 @@ export const FORGE_BLUEPRINTS: ForgeBlueprintDef[] = [
     minSkill: 1,
     merchantSold: true,
     merchantCost: 144,
-    blueprintTier: 'Normal',
+    blueprintTier: 'Common',
     oreCost: 1,
     woodCost: 2,
     hideCost: 1,
@@ -1701,7 +1746,7 @@ export const FORGE_BLUEPRINTS: ForgeBlueprintDef[] = [
     minSkill: 1,
     merchantSold: true,
     merchantCost: 162,
-    blueprintTier: 'Normal',
+    blueprintTier: 'Common',
     oreCost: 2,
     woodCost: 1,
     hideCost: 1,
@@ -1717,7 +1762,7 @@ export const FORGE_BLUEPRINTS: ForgeBlueprintDef[] = [
     minSkill: 2,
     merchantSold: true,
     merchantCost: 198,
-    blueprintTier: 'Normal',
+    blueprintTier: 'Common',
     oreCost: 3,
     woodCost: 2,
     hideCost: 0,
@@ -1733,7 +1778,7 @@ export const FORGE_BLUEPRINTS: ForgeBlueprintDef[] = [
     minSkill: 2,
     merchantSold: true,
     merchantCost: 216,
-    blueprintTier: 'Normal',
+    blueprintTier: 'Common',
     oreCost: 3,
     woodCost: 2,
     hideCost: 0,
@@ -1749,7 +1794,7 @@ export const FORGE_BLUEPRINTS: ForgeBlueprintDef[] = [
     minSkill: 2,
     merchantSold: true,
     merchantCost: 252,
-    blueprintTier: 'Normal',
+    blueprintTier: 'Common',
     oreCost: 2,
     woodCost: 3,
     hideCost: 1,
@@ -1765,7 +1810,7 @@ export const FORGE_BLUEPRINTS: ForgeBlueprintDef[] = [
     minSkill: 2,
     merchantSold: true,
     merchantCost: 288,
-    blueprintTier: 'Normal',
+    blueprintTier: 'Common',
     oreCost: 4,
     woodCost: 2,
     hideCost: 1,
@@ -1783,7 +1828,7 @@ export const FORGE_BLUEPRINTS: ForgeBlueprintDef[] = [
     minSkill: 2,
     merchantSold: true,
     merchantCost: 360,
-    blueprintTier: 'Unique',
+    blueprintTier: 'Uncommon',
     oreCost: 3,
     woodCost: 2,
     hideCost: 1,
@@ -1799,7 +1844,7 @@ export const FORGE_BLUEPRINTS: ForgeBlueprintDef[] = [
     minSkill: 2,
     merchantSold: true,
     merchantCost: 390,
-    blueprintTier: 'Unique',
+    blueprintTier: 'Uncommon',
     oreCost: 2,
     woodCost: 4,
     hideCost: 1,
@@ -1815,7 +1860,7 @@ export const FORGE_BLUEPRINTS: ForgeBlueprintDef[] = [
     minSkill: 2,
     merchantSold: true,
     merchantCost: 420,
-    blueprintTier: 'Unique',
+    blueprintTier: 'Uncommon',
     oreCost: 4,
     woodCost: 1,
     hideCost: 1,
@@ -1831,7 +1876,7 @@ export const FORGE_BLUEPRINTS: ForgeBlueprintDef[] = [
     minSkill: 3,
     merchantSold: true,
     merchantCost: 460,
-    blueprintTier: 'Unique',
+    blueprintTier: 'Uncommon',
     oreCost: 4,
     woodCost: 2,
     hideCost: 1,
@@ -1847,7 +1892,7 @@ export const FORGE_BLUEPRINTS: ForgeBlueprintDef[] = [
     minSkill: 3,
     merchantSold: true,
     merchantCost: 490,
-    blueprintTier: 'Unique',
+    blueprintTier: 'Uncommon',
     oreCost: 2,
     woodCost: 4,
     hideCost: 2,
@@ -1863,7 +1908,7 @@ export const FORGE_BLUEPRINTS: ForgeBlueprintDef[] = [
     minSkill: 3,
     merchantSold: true,
     merchantCost: 540,
-    blueprintTier: 'Unique',
+    blueprintTier: 'Uncommon',
     oreCost: 4,
     woodCost: 2,
     hideCost: 2,
@@ -1879,7 +1924,7 @@ export const FORGE_BLUEPRINTS: ForgeBlueprintDef[] = [
     minSkill: 3,
     merchantSold: true,
     merchantCost: 590,
-    blueprintTier: 'Unique',
+    blueprintTier: 'Uncommon',
     oreCost: 4,
     woodCost: 2,
     hideCost: 2,
@@ -2011,7 +2056,7 @@ export const FORGE_BLUEPRINTS: ForgeBlueprintDef[] = [
     minSkill: 4,
     merchantSold: true,
     merchantCost: 1550,
-    blueprintTier: 'Epic',
+    blueprintTier: 'Rare',
     oreCost: 6,
     woodCost: 2,
     hideCost: 2,
@@ -2027,7 +2072,7 @@ export const FORGE_BLUEPRINTS: ForgeBlueprintDef[] = [
     minSkill: 4,
     merchantSold: true,
     merchantCost: 1750,
-    blueprintTier: 'Epic',
+    blueprintTier: 'Rare',
     oreCost: 4,
     woodCost: 5,
     hideCost: 3,
@@ -2043,7 +2088,7 @@ export const FORGE_BLUEPRINTS: ForgeBlueprintDef[] = [
     minSkill: 4,
     merchantSold: true,
     merchantCost: 1980,
-    blueprintTier: 'Epic',
+    blueprintTier: 'Rare',
     oreCost: 6,
     woodCost: 3,
     hideCost: 2,
@@ -2059,7 +2104,7 @@ export const FORGE_BLUEPRINTS: ForgeBlueprintDef[] = [
     minSkill: 4,
     merchantSold: true,
     merchantCost: 2200,
-    blueprintTier: 'Epic',
+    blueprintTier: 'Rare',
     oreCost: 7,
     woodCost: 3,
     hideCost: 2,
@@ -2075,7 +2120,7 @@ export const FORGE_BLUEPRINTS: ForgeBlueprintDef[] = [
     minSkill: 5,
     merchantSold: true,
     merchantCost: 2450,
-    blueprintTier: 'Epic',
+    blueprintTier: 'Rare',
     oreCost: 6,
     woodCost: 2,
     hideCost: 3,
@@ -2155,81 +2200,208 @@ export const FORGE_BLUEPRINTS: ForgeBlueprintDef[] = [
 export interface WeaponRarityDef {
   id: WeaponRarity;
   label: string;
+  rankGate: string;
   color: string;
   borderClass: string;
   badgeClass: string;
   dmgMult: number;
   sellMult: number;
   durability: number;
+  bowSpeedMult: number;
+  bowGravityMult: number;
+  bowRangeMult: number;
+  attackSpeedMult: number;
+  armorPenBonus: number;
+  critBonus: number;
+  parryWindowMult: number;
+  description: string;
 }
 
-export const WEAPON_RARITY_ORDER: WeaponRarity[] = ['Normal', 'Unique', 'Rare', 'Epic', 'Legendary', 'Mystical'];
+export const WEAPON_RARITY_ORDER: WeaponRarity[] = ['Common', 'Uncommon', 'Unique', 'Rare', 'Legendary', 'Mythical'];
 
 export const WEAPON_RARITY_DEFS: Record<WeaponRarity, WeaponRarityDef> = {
-  Normal: {
-    id: 'Normal',
-    label: 'Normal',
-    color: '#d6d3d1',
-    borderClass: 'border-stone-500/40',
-    badgeClass: 'bg-stone-500/20 text-stone-200 border-stone-400/40',
+  Common: {
+    id: 'Common',
+    label: 'Common',
+    rankGate: 'Bóndi / Starter',
+    color: '#A0A0A0',
+    borderClass: 'border-[#A0A0A0]/45',
+    badgeClass: 'bg-[#A0A0A0]/15 text-[#D6D6D6] border-[#A0A0A0]/50',
     dmgMult: 1.0,
     sellMult: 1.0,
-    durability: 25,
+    durability: 30,
+    bowSpeedMult: 1.0,
+    bowGravityMult: 1.0,
+    bowRangeMult: 1.0,
+    attackSpeedMult: 1.0,
+    armorPenBonus: 0,
+    critBonus: 0,
+    parryWindowMult: 1.0,
+    description: 'Low damage, basic range, standard durability.',
+  },
+  Uncommon: {
+    id: 'Uncommon',
+    label: 'Uncommon',
+    rankGate: 'Drengr / Landowner',
+    color: '#4CAF50',
+    borderClass: 'border-[#4CAF50]/55',
+    badgeClass: 'bg-[#4CAF50]/20 text-[#9BE79E] border-[#4CAF50]/55',
+    dmgMult: 1.18,
+    sellMult: 1.4,
+    durability: 60,
+    bowSpeedMult: 1.16,
+    bowGravityMult: 0.86,
+    bowRangeMult: 1.22,
+    attackSpeedMult: 1.08,
+    armorPenBonus: 0.06,
+    critBonus: 0.04,
+    parryWindowMult: 1.1,
+    description: 'Modest bump in damage, range, and draw/swing speed.',
   },
   Unique: {
     id: 'Unique',
     label: 'Unique',
-    color: '#4ade80',
-    borderClass: 'border-emerald-400/50',
-    badgeClass: 'bg-emerald-500/20 text-emerald-200 border-emerald-400/50',
-    dmgMult: 1.1,
-    sellMult: 1.35,
-    durability: 70,
+    rankGate: '1-of-1 World Find',
+    color: '#FF8C00',
+    borderClass: 'border-[#FF8C00]/65',
+    badgeClass: 'bg-[#FF8C00]/20 text-[#FFD08A] border-[#FF8C00]/65',
+    dmgMult: 1.32,
+    sellMult: 2.0,
+    durability: 95,
+    bowSpeedMult: 1.24,
+    bowGravityMult: 0.78,
+    bowRangeMult: 1.32,
+    attackSpeedMult: 1.12,
+    armorPenBonus: 0.1,
+    critBonus: 0.07,
+    parryWindowMult: 1.2,
+    description: 'Named 1-of-1 relic with a signature passive perk.',
   },
   Rare: {
     id: 'Rare',
     label: 'Rare',
-    color: '#38bdf8',
-    borderClass: 'border-sky-400/50',
-    badgeClass: 'bg-sky-500/20 text-sky-200 border-sky-400/50',
-    dmgMult: 1.2,
-    sellMult: 1.75,
-    durability: 100,
-  },
-  Epic: {
-    id: 'Epic',
-    label: 'Epic',
-    color: '#c084fc',
-    borderClass: 'border-purple-400/60',
-    badgeClass: 'bg-purple-500/20 text-purple-200 border-purple-400/55',
-    dmgMult: 1.4,
-    sellMult: 2.6,
-    durability: 140,
+    rankGate: 'Húskarl',
+    color: '#2196F3',
+    borderClass: 'border-[#2196F3]/60',
+    badgeClass: 'bg-[#2196F3]/20 text-[#90CAF9] border-[#2196F3]/60',
+    dmgMult: 1.5,
+    sellMult: 2.8,
+    durability: 135,
+    bowSpeedMult: 1.38,
+    bowGravityMult: 0.66,
+    bowRangeMult: 1.48,
+    attackSpeedMult: 1.18,
+    armorPenBonus: 0.18,
+    critBonus: 0.1,
+    parryWindowMult: 1.25,
+    description: 'High raw damage, flatter arrow arc & strong armor pierce.',
   },
   Legendary: {
     id: 'Legendary',
     label: 'Legendary',
-    color: '#fbbf24',
-    borderClass: 'border-amber-400/70',
-    badgeClass: 'bg-amber-500/25 text-amber-200 border-amber-300/70',
-    dmgMult: 1.68,
-    sellMult: 4.5,
-    durability: 195,
+    rankGate: 'Hersir / Earl',
+    color: '#FFD700',
+    borderClass: 'border-[#FFD700]/75',
+    badgeClass: 'bg-[#FFD700]/20 text-[#FFE97D] border-[#FFD700]/75 shadow-[0_0_8px_rgba(255,215,0,0.28)]',
+    dmgMult: 1.82,
+    sellMult: 4.8,
+    durability: 200,
+    bowSpeedMult: 1.6,
+    bowGravityMult: 0.48,
+    bowRangeMult: 1.78,
+    attackSpeedMult: 1.28,
+    armorPenBonus: 0.28,
+    critBonus: 0.16,
+    parryWindowMult: 1.42,
+    description: 'Heavy damage, long velocity arrows, fast swings & crit bonuses.',
   },
-  Mystical: {
-    id: 'Mystical',
-    label: 'Mystical',
-    color: '#2dd4bf',
-    borderClass: 'border-teal-300/80',
-    badgeClass: 'bg-teal-400/25 text-teal-100 border-teal-300/80 shadow-[0_0_10px_rgba(45,212,191,0.35)]',
-    dmgMult: 2.1,
-    sellMult: 1.0, // Mystical sell prices use computeMysticalSellValue (20k–200k gold)
-    durability: 280,
+  Mythical: {
+    id: 'Mythical',
+    label: 'Mythical',
+    rankGate: 'Konungr Relic',
+    color: '#D500F9',
+    borderClass: 'border-[#D500F9]/80',
+    badgeClass: 'bg-[#D500F9]/22 text-[#F3B3FF] border-[#D500F9]/80 shadow-[0_0_12px_rgba(213,0,249,0.42)]',
+    dmgMult: 2.25,
+    sellMult: 1.0, // Mythical sell prices use computeMysticalSellValue (20k–200k gold)
+    durability: 300,
+    bowSpeedMult: 1.85,
+    bowGravityMult: 0.3,
+    bowRangeMult: 2.2,
+    attackSpeedMult: 1.38,
+    armorPenBonus: 0.4,
+    critBonus: 0.24,
+    parryWindowMult: 1.65,
+    description: 'Peak relic tier: maximum range, near-flat arc & devastating power.',
   },
 };
 
-export function isRarityRepairable(rarity: WeaponRarity = 'Normal'): boolean {
-  return rarity !== 'Normal';
+export interface UniqueWorldFindDef {
+  id: string;
+  blueprintId: BlueprintId;
+  name: string;
+  weaponType: WeaponId;
+  damage: number;
+  weight: number;
+  sellValue: number;
+  perk: UniquePerkId;
+  sourceHint: string;
+  description: string;
+}
+
+export const UNIQUE_WORLD_FINDS: UniqueWorldFindDef[] = [
+  {
+    id: 'uniq_crimson_seax',
+    blueprintId: 'bp_iron_seax',
+    name: "Bloodfang's Seax",
+    weaponType: 'sword',
+    damage: 44,
+    weight: 3,
+    sellValue: 920,
+    perk: 'bleed',
+    sourceHint: 'Raid Chests & Raider Captains',
+    description: 'Notched iron blade recovered from a fallen river-raider. Inflicts Rending Edge bleed.',
+  },
+  {
+    id: 'uniq_gale_recurve',
+    blueprintId: 'bp_recurve_bow',
+    name: "Hawk-Eye's Recurve",
+    weaponType: 'bow',
+    damage: 46,
+    weight: 2,
+    sellValue: 1120,
+    perk: 'quick_draw',
+    sourceHint: 'Coastal Raid Chests',
+    description: 'Bone-tipped hunting bow strung for lightning draws and longer reach.',
+  },
+  {
+    id: 'uniq_oak_breaker',
+    blueprintId: 'bp_bear_bearded',
+    name: "Skoll's Shield-Cleaver",
+    weaponType: 'axe',
+    damage: 68,
+    weight: 6,
+    sellValue: 1380,
+    perk: 'shield_break',
+    sourceHint: 'Buried Hoards & Island Bosses',
+    description: 'Broad-bearded iron axe that shatters enemy shields on impact.',
+  },
+  {
+    id: 'uniq_wardens_pike',
+    blueprintId: 'bp_iron_halberd',
+    name: "Hakon's Watch-Spear",
+    weaponType: 'spear',
+    damage: 50,
+    weight: 3,
+    sellValue: 1240,
+    perk: 'parry_guard',
+    sourceHint: "Earl's Raid Parties",
+    description: 'Balanced guard spear granting wider Perfect Parry timing.',
+  },
+];
+
+export function isRarityRepairable(rarity: WeaponRarity = 'Common'): boolean {
+  return rarity !== 'Common';
 }
 
 const MYSTICAL_SELL_TABLE: Partial<Record<BlueprintId, Record<CraftedQuality, number>>> = {
@@ -2332,37 +2504,37 @@ export const MYSTICAL_SHOP_WEAPONS: MysticalShopWeaponDef[] = [
 ];
 
 export function getWeaponRepairCost(item: CraftedWeaponItem): number {
-  const rarity = item.rarity ?? 'Normal';
+  const rarity = migrateWeaponRarity(item.rarity);
   if (!isRarityRepairable(rarity)) return 0;
   const maxDur = item.maxDurability ?? WEAPON_RARITY_DEFS[rarity].durability;
   const curDur = Math.max(0, Math.min(maxDur, item.durability ?? maxDur));
   if (curDur >= maxDur || maxDur <= 0) return 0;
   const missingFrac = (maxDur - curDur) / maxDur;
   const fullRateByRarity: Record<WeaponRarity, { pct: number; min: number }> = {
-    Normal: { pct: 0, min: 0 },
-    Unique: { pct: 0.35, min: 35 },
-    Rare: { pct: 0.3, min: 70 },
-    Epic: { pct: 0.28, min: 140 },
+    Common: { pct: 0, min: 0 },
+    Uncommon: { pct: 0.32, min: 30 },
+    Unique: { pct: 0.3, min: 60 },
+    Rare: { pct: 0.28, min: 110 },
     Legendary: { pct: 0.24, min: 320 },
-    Mystical: { pct: 0.1, min: 2000 },
+    Mythical: { pct: 0.1, min: 2000 },
   };
   const cfg = fullRateByRarity[rarity];
   const fullCost = Math.max(cfg.min, Math.round(item.sellValue * cfg.pct));
   return Math.max(15, Math.round(fullCost * missingFrac));
 }
 
-export const SMITH_RANK_NAMES = ['Uninitiated', 'Apprentice', 'Journeyman', 'Master', 'Legendary', 'Mystical'] as const;
+export const SMITH_RANK_NAMES = ['Uninitiated', 'Apprentice', 'Journeyman', 'Master', 'Legendary', 'Mythical'] as const;
 export const SMITH_APPRENTICESHIP_COST = 800;
 export const SMITH_RANK_XP_THRESHOLDS = [0, 0, 120, 300, 560, 920]; // cumulative total XP for levels 1..5
 
-// Odds by smithLevel (1..5): [Normal, Unique, Rare, Epic, Legendary, Mystical] (sum = 100)
-// Ranks 1–3 can NEVER forge Legendary or Mystical items.
+// Odds by smithLevel (1..5): [Common, Uncommon, Unique, Rare, Legendary, Mythical] (sum = 100)
+// Ranks 1–3 can NEVER forge Legendary or Mythical items. Unique items are primarily 1-of-1 world finds.
 export const SMITH_RARITY_ODDS: Record<number, [number, number, number, number, number, number]> = {
-  1: [62, 18.4, 16, 3.6, 0, 0],
-  2: [44, 20, 26, 10, 0, 0],
-  3: [28, 18, 31, 23, 0, 0],
-  4: [14, 14, 29.5, 35, 5.5, 2.0],
-  5: [6, 10, 22, 42, 14, 6],
+  1: [62, 26, 0, 12, 0, 0],
+  2: [42, 34, 0, 24, 0, 0],
+  3: [26, 36, 0, 38, 0, 0],
+  4: [12, 28, 0, 51, 7, 2],
+  5: [4, 18, 0, 56, 16, 6],
 };
 
 export function rollWeaponRarity(
@@ -2373,21 +2545,19 @@ export function rollWeaponRarity(
   const lv = Math.max(1, Math.min(5, smithLevel));
   const base = SMITH_RARITY_ODDS[lv] ?? SMITH_RARITY_ODDS[1];
   const luckBonus = Math.max(-0.15, hammerScore - 0.5) * 0.45 + (usedSkyIron ? 0.35 : 0);
-  const wNormal = Math.max(3, base[0] * (1 - luckBonus * 0.6));
-  const wUnique = Math.max(4, base[1] * (1 + luckBonus * 0.1));
-  const wRare = Math.max(5, base[2] * (1 + luckBonus * 0.25));
-  const wEpic = Math.max(1, base[3] * (1 + luckBonus * 0.55));
+  const wCommon = Math.max(2, base[0] * (1 - luckBonus * 0.6));
+  const wUncommon = Math.max(4, base[1] * (1 + luckBonus * 0.1));
+  const wRare = Math.max(5, base[3] * (1 + luckBonus * 0.45));
   const wLeg = lv >= 4 && base[4] > 0 ? base[4] * (1 + luckBonus * 0.75) : 0;
-  const wMys = lv >= 4 && base[5] > 0 ? base[5] * (1 + luckBonus * 0.9) : 0;
-  const total = wNormal + wUnique + wRare + wEpic + wLeg + wMys;
+  const wMyth = lv >= 4 && base[5] > 0 ? base[5] * (1 + luckBonus * 0.9) : 0;
+  const total = wCommon + wUncommon + wRare + wLeg + wMyth;
   let r = Math.random() * total;
-  if ((r -= wNormal) <= 0) return 'Normal';
-  if ((r -= wUnique) <= 0) return 'Unique';
+  if ((r -= wCommon) <= 0) return 'Common';
+  if ((r -= wUncommon) <= 0) return 'Uncommon';
   if ((r -= wRare) <= 0) return 'Rare';
-  if ((r -= wEpic) <= 0) return 'Epic';
   if (wLeg > 0 && (r -= wLeg) <= 0) return 'Legendary';
-  if (wMys > 0) return 'Mystical';
-  return 'Epic';
+  if (wMyth > 0) return 'Mythical';
+  return 'Rare';
 }
 
 export interface ExoticGoodDef {
@@ -2490,6 +2660,9 @@ export interface CraftedWeaponItem {
   damage: number;
   sellValue: number;
   weight: number;
+  uniquePerk?: UniquePerkId;
+  isUniqueWorldFind?: boolean;
+  uniqueFindId?: string;
 }
 
 export const FORGE_RENTAL_COST = 32;
@@ -3698,6 +3871,7 @@ export interface SaveState {
   exoticSpices: number;
   craftedWeapons: CraftedWeaponItem[];
   equippedCraftedId: string | null;
+  claimedUniqueIds?: string[];
   crewForgedCount: number; // forged weapons given to crew for bonus ATK
   taxMonth: number;
   taxOwed: number;
@@ -3847,6 +4021,7 @@ export function createInitialSave(): SaveState {
     exoticSpices: 0,
     craftedWeapons: [],
     equippedCraftedId: null,
+    claimedUniqueIds: [],
     crewForgedCount: 0,
     taxMonth: 1,
     taxOwed: 0,
@@ -4317,6 +4492,7 @@ export interface ContextPrompt {
     | 'land'
     | 'board'
     | 'dock'
+    | 'dock_ship'
     | 'mount'
     | 'claim'
     | 'collect_tax'

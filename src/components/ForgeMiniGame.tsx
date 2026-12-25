@@ -550,7 +550,7 @@ export function ForgeMiniGame({
 
         {/* DONE: REVEAL FINISHED WEAPON */}
         {step === 'done' && crafted && (() => {
-          const rarity = crafted.rarity ?? 'Normal';
+          const rarity = crafted.rarity ?? 'Common';
           const rDef = WEAPON_RARITY_DEFS[rarity];
           return (
           <div className="flex flex-col items-center text-center gap-3 w-full max-w-sm">
@@ -566,13 +566,13 @@ export function ForgeMiniGame({
               className="font-display text-xl font-bold"
               style={{
                 color: rDef.color,
-                textShadow: rarity === 'Mystical' ? '0 0 18px rgba(45, 212, 191, 0.6)' : undefined,
+                textShadow: rarity === 'Mythical' ? '0 0 18px rgba(213, 0, 249, 0.55)' : undefined,
               }}
             >
               {crafted.name}
             </div>
             <div className="text-xs text-stone-300 tabular-nums">
-              {crafted.damage} DMG · Dur {crafted.durability ?? rDef.durability} ({rarity === 'Normal' ? 'Non-repairable' : 'Repairable'}) · {crafted.weight} wt · Value <strong className="text-amber-300">{crafted.sellValue.toLocaleString()}g</strong>
+              {crafted.damage} DMG · Dur {crafted.durability ?? rDef.durability} ({rarity === 'Common' ? 'Non-repairable' : 'Repairable'}) · {crafted.weight} wt · Value <strong className="text-amber-300">{crafted.sellValue.toLocaleString()}g</strong>
             </div>
             <div className="flex flex-wrap justify-center gap-2 pt-1">
               <button

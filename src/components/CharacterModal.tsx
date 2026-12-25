@@ -17,6 +17,7 @@ import {
   MASTERY_META,
   masteryXpForNext,
   MAX_DAILY_TRAINING_TOTAL,
+  migrateWeaponRarity,
   STAT_KEYS,
   STAT_META,
   statXpForNext,
@@ -42,7 +43,7 @@ export function CharacterModal({ hud, onBuyOrEquipGear, onClose }: CharacterModa
   const equippedCrafted = hud.equippedCraftedId
     ? hud.craftedWeapons.find((c) => c.id === hud.equippedCraftedId && c.weaponType === hud.weapon) ?? null
     : null;
-  const rarityLabel = equippedCrafted ? WEAPON_RARITY_DEFS[equippedCrafted.rarity ?? 'Normal'].label : null;
+  const rarityLabel = equippedCrafted ? WEAPON_RARITY_DEFS[migrateWeaponRarity(equippedCrafted.rarity)].label : null;
 
   const requirements = [
     { label: 'Enlisted at Barracks', ok: hud.enlisted, text: hud.enlisted ? 'Yes' : 'No' },

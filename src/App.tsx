@@ -54,6 +54,7 @@ import {
   GameSettings,
   HOUSE_FURNITURE_DEFS,
   HudSnapshot,
+  migrateWeaponRarity,
   WEAPON_RARITY_DEFS,
   WeaponId,
   WEAPONS,
@@ -128,7 +129,7 @@ export default function App() {
   const equippedCrafted = hud?.equippedCraftedId
     ? hud.craftedWeapons.find((c) => c.id === hud.equippedCraftedId && c.weaponType === hud.weapon) ?? null
     : null;
-  const equippedRarityDef = equippedCrafted ? WEAPON_RARITY_DEFS[equippedCrafted.rarity ?? 'Normal'] : null;
+  const equippedRarityDef = equippedCrafted ? WEAPON_RARITY_DEFS[migrateWeaponRarity(equippedCrafted.rarity)] : null;
 
   return (
     <div className="fixed inset-0 w-full h-full overflow-hidden overscroll-none touch-none bg-[#1b3646]">
@@ -1160,6 +1161,9 @@ export default function App() {
           onSellFishSpecies={(sp) => engineRef.current?.sellFishSpecies(sp)}
           onEatFishSpecies={(sp) => engineRef.current?.eatFishSpecies(sp)}
           onBuildPond={() => engineRef.current?.buildFishPondAction()}
+          onHarvestPond={() => engineRef.current?.harvestFishPond()}
+          onStockPond={() => engineRef.current?.stockFishPond()}
+          onFeedPond={() => engineRef.current?.feedFishPond()}
           onDepositGold={(amt) => engineRef.current?.depositGoldToVault(amt)}
           onWithdrawGold={(amt) => engineRef.current?.withdrawGoldFromVault(amt)}
           onBuyFurniture={(type) => engineRef.current?.buyHouseFurniture(type)}

@@ -163,6 +163,9 @@ interface VillageModalProps {
   onSellFishSpecies: (species: FishSpecies) => void;
   onEatFishSpecies: (species: FishSpecies) => void;
   onBuildPond: () => void;
+  onHarvestPond?: () => void;
+  onStockPond?: () => void;
+  onFeedPond?: () => void;
   onDepositGold: (amount: number) => void;
   onWithdrawGold: (amount: number) => void;
   onBuyFurniture: (type: HouseFurnitureType) => void;
@@ -770,7 +773,7 @@ export function VillageModal(props: VillageModalProps) {
                       : 'Stock with Trout, Salmon, Char, or Pike from Astrid’s Market'}
                   </p>
                 </div>
-                {!hud.pondBuilt && (
+                {!hud.pondBuilt ? (
                   <button
                     onClick={props.onBuildPond}
                     disabled={hud.gold < POND_BUILD_COST}
@@ -780,6 +783,36 @@ export function VillageModal(props: VillageModalProps) {
                   >
                     Build · {POND_BUILD_COST}g
                   </button>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    {hud.pondFish.some((f) => f.stage === 'grown') && props.onHarvestPond && (
+                      <button
+                        type="button"
+                        onClick={props.onHarvestPond}
+                        className="px-3 py-1.5 rounded text-xs font-bold bg-emerald-400 hover:bg-emerald-300 text-stone-950 cursor-pointer whitespace-nowrap"
+                      >
+                        Harvest ({hud.pondFish.filter((f) => f.stage === 'grown').length})
+                      </button>
+                    )}
+                    {(hud.inventory.fingerlings ?? 0) > 0 && hud.pondFish.length < MAX_POND_FISH && props.onStockPond && (
+                      <button
+                        type="button"
+                        onClick={props.onStockPond}
+                        className="px-2.5 py-1.5 rounded text-xs font-semibold bg-sky-400 hover:bg-sky-300 text-stone-950 cursor-pointer whitespace-nowrap"
+                      >
+                        Stock
+                      </button>
+                    )}
+                    {(hud.inventory.feed ?? 0) > 0 && hud.pondFeed < 90 && props.onFeedPond && (
+                      <button
+                        type="button"
+                        onClick={props.onFeedPond}
+                        className="px-2.5 py-1.5 rounded text-xs font-semibold bg-amber-400 hover:bg-amber-300 text-stone-950 cursor-pointer whitespace-nowrap"
+                      >
+                        Feed
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
 

@@ -32,6 +32,7 @@ import {
   buildForestRock,
   buildFpvHands,
   buildGrassTuft,
+  buildHarborDockZone,
   buildHarborJetty,
   buildHarborWatchtower,
   buildHorse,
@@ -75,6 +76,7 @@ import {
   FarmPlotRig,
   FishPondRig,
   FpvHandsRig,
+  HarborDockZoneRig,
   HorseRig,
   HouseInteriorRig,
   LivestockDisplayPenRig,
@@ -289,8 +291,12 @@ import {
   getConsignmentSilver,
   getTotalSilver as calcTotalSilver,
   isEverydaySilverFish,
+  migrateWeaponRarity,
   normalizeWallet,
   SILVER_PER_GOLD,
+  UNIQUE_PERK_DEFS,
+  UNIQUE_WORLD_FINDS,
+  UniquePerkId,
   VILLAGE_NPCS,
   WAGON_TIERS,
   WEAPON_RARITY_DEFS,
@@ -312,6 +318,7 @@ interface IslandRuntime {
   group: THREE.Group;
   banner: BannerRig;
   dockPos: THREE.Vector3;
+  dockZone?: HarborDockZoneRig;
   beachPos: THREE.Vector3;
   bannerPos: THREE.Vector3;
   chests: { group: THREE.Group; pos: THREE.Vector3; collected: boolean }[];
@@ -414,6 +421,9 @@ interface UnitEntity {
   hpBar?: THREE.Mesh;
   hpBarFill?: THREE.Mesh;
   staggerTimer?: number;
+  bleedTimer?: number;
+  bleedTickTimer?: number;
+  bleedDmg?: number;
 }
 
 interface TowerStructure {
@@ -455,6 +465,7 @@ interface Projectile {
   gravity?: number;
   isPlayerShot?: boolean;
   drawPower?: number;
+  bleed?: boolean;
 }
 
 interface Particle {
@@ -741,6 +752,8 @@ export class FjordfallEngine {
   private playerShipPos = new THREE.Vector3(0, 0, 228);
   private playerShipYaw = Math.PI * 0.72;
   private playerShipSpeed = 0;
+  private sailSteerSmooth = 0;
+  private sailLookOffset = 0;
   private playerShipHp = 140;
   private playerShipMaxHp = 140;
   private shipHitCooldown = 0;
@@ -1293,13 +1306,15 @@ export class FjordfallEngine {
         if (wId === 'unarmed') continue;
         const cur = parsed.normalWeaponDurability[wId];
         if (typeof cur !== 'number' || !Number.isFinite(cur) || cur <= 0) {
-          parsed.normalWeaponDurability[wId] = WEAPON_RARITY_DEFS.Normal.durability;
+          parsed.normalWeaponDurability[wId] = WEAPON_RARITY_DEFS.Common.durability;
         }
       }
+      if (!Array.isArray(parsed.claimedUniqueIds)) parsed.claimedUniqueIds = [];
       if (Array.isArray(parsed.craftedWeapons)) {
         for (const cw of parsed.craftedWeapons) {
-          const r = cw.rarity ?? 'Normal';
-          const rDef = WEAPON_RARITY_DEFS[r] ?? WEAPON_RARITY_DEFS.Normal;
+          const r = migrateWeaponRarity(cw.rarity);
+          cw.rarity = r;
+          const rDef = WEAPON_RARITY_DEFS[r] ?? WEAPON_RARITY_DEFS.Common;
           if (typeof cw.maxDurability !== 'number' || !Number.isFinite(cw.maxDurability)) {
             cw.maxDurability = rDef.durability;
           }
@@ -1993,13 +2008,22 @@ export class FjordfallEngine {
         chests.push({ group: chest, pos: new THREE.Vector3(cx, cy, cz), collected: false });
       }
 
+      const dockZone = buildHarborDockZone(def.isHome ? 10.5 : 8.5);
+      if (def.isHome) {
+        dockZone.group.position.set(-10, 0, 224.5);
+      } else {
+        dockZone.group.position.set(dockTipPos.x, 0, dockTipPos.z);
+      }
+      this.scene.add(dockZone.group);
+
       this.scene.add(group);
       const islandRuntime: IslandRuntime = {
         def,
         group,
         banner,
-        dockPos: dockTipPos,
-        beachPos,
+        dockPos: def.isHome ? new THREE.Vector3(-10, 0, 224.5) : dockTipPos,
+        dockZone,
+        beachPos: def.isHome ? new THREE.Vector3(0, 0.95, 214) : beachPos,
         bannerPos,
         chests,
         wallsGroup,
@@ -3000,13 +3024,13 @@ export class FjordfallEngine {
     };
     this.interactables.push(this.troughsRig.waterTroughHit, this.troughsRig.feedTroughHit);
 
-    // Fish Pond proxy
-    addHitProxy(this.pondPos.x, this.pondPos.y, this.pondPos.z, 6.2, 1.8, 5.2, {
+    // Fish Pond proxy (generous bank & vertical bounds so looking anywhere at the pond triggers prompt)
+    addHitProxy(this.pondPos.x, this.pondPos.y, this.pondPos.z, 11.2, 3.4, 10.2, {
       key: 'Tap',
       label: 'Fish Pond',
       shortLabel: 'Pond',
       action: 'build_pond',
-      maxDist: 9.0,
+      maxDist: 11.5,
     });
 
     // Market, Livestock, Blacksmith proxies
@@ -3866,8 +3890,11 @@ export class FjordfallEngine {
     this.emitHud();
   }
 
-  public selectWeapon(w: WeaponId): void {
+  public selectWeapon(w: WeaponId, opts?: { keepCrafted?: boolean }): void {
     if (!this.save.unlockedWeapons.includes(w)) return;
+    if (!opts?.keepCrafted) {
+      this.save.equippedCraftedId = null;
+    }
     this.weapon = w;
     this.playerRig.setWeapon(w);
     this.playerRig.setShieldVisible(w === 'sword');
@@ -4100,6 +4127,8 @@ export class FjordfallEngine {
       window.dispatchEvent(new CustomEvent('fjordfall:open-task-board'));
     } else if (prompt.action === 'land' && prompt.targetId) {
       this.landOnIsland(prompt.targetId);
+    } else if (prompt.action === 'dock_ship' && prompt.targetId) {
+      this.dockShipAtIsland(prompt.targetId);
     } else if (prompt.action === 'dock' && prompt.targetId) {
       this.openVillage(prompt.targetId, 'shipyard');
     } else if (prompt.action === 'board') {
@@ -4909,6 +4938,9 @@ export class FjordfallEngine {
     if (slot === 'weapon') {
       this.weapon = 'unarmed';
       this.save.equippedCraftedId = null;
+      this.playerRig?.setWeapon('unarmed');
+      this.playerRig?.setShieldVisible(false);
+      this.fpvHands?.setWeapon('unarmed');
     } else if (slot === 'armor') {
       this.save.armor = 'none';
     } else if (slot === 'helmet') {
@@ -4920,6 +4952,7 @@ export class FjordfallEngine {
     } else if (slot === 'offHand') {
       this.save.offHand = 'none';
     }
+    this.rebuildPlayerRig();
     this.recomputePlayerStats();
     this.audio.playHit(false);
     this.persistSave();
@@ -5381,7 +5414,7 @@ export class FjordfallEngine {
       this.showBanner('Bought Baltic Amber Brazier! Place it in your cabin', 'gold', 3.2);
     } else if (kind === 'relic_saber') {
       this.save.gold -= cost;
-      const rarity = Math.random() < 0.25 ? 'Epic' : 'Rare';
+      const rarity = Math.random() < 0.25 ? 'Rare' : 'Uncommon';
       const rDef = WEAPON_RARITY_DEFS[rarity];
       const saber: CraftedWeaponItem = {
         id: `relic_${Date.now()}_${Math.floor(Math.random() * 999)}`,
@@ -6059,7 +6092,7 @@ export class FjordfallEngine {
         this.save.unlockedWeapons.push(wId);
       }
       if (!this.save.normalWeaponDurability[wId] || this.save.normalWeaponDurability[wId] <= 0) {
-        this.save.normalWeaponDurability[wId] = WEAPON_RARITY_DEFS.Normal.durability;
+        this.save.normalWeaponDurability[wId] = WEAPON_RARITY_DEFS.Common.durability;
       }
     }
     if (chosen.arrows > 0) {
@@ -8052,11 +8085,11 @@ export class FjordfallEngine {
     this.save.gold -= def.unlockCost;
     this.save.unlockedWeapons.push(w);
     if (!this.save.normalWeaponDurability) this.save.normalWeaponDurability = {};
-    this.save.normalWeaponDurability[w] = WEAPON_RARITY_DEFS.Normal.durability;
+    this.save.normalWeaponDurability[w] = WEAPON_RARITY_DEFS.Common.durability;
     this.selectWeapon(w);
     this.rebuildPlayerRig();
     this.audio.playCoin();
-    this.showBanner(`Bought ${def.name} (Dur ${WEAPON_RARITY_DEFS.Normal.durability}, non-repairable)`, 'gold', 2.4);
+    this.showBanner(`Bought ${def.name} (Dur ${WEAPON_RARITY_DEFS.Common.durability}, non-repairable)`, 'gold', 2.4);
     this.persistSave();
     this.emitHud();
     return true;
@@ -8069,7 +8102,7 @@ export class FjordfallEngine {
       return false;
     }
     this.save.gold -= cost;
-    const rarity = Math.random() < 0.25 ? 'Epic' : 'Rare';
+    const rarity = Math.random() < 0.35 ? 'Rare' : 'Uncommon';
     const rDef = WEAPON_RARITY_DEFS[rarity];
     const saber: CraftedWeaponItem = {
       id: `relic_${Date.now()}_${Math.floor(Math.random() * 999)}`,
@@ -8100,14 +8133,14 @@ export class FjordfallEngine {
       return false;
     }
     this.save.gold -= def.buyCost;
-    const rDef = WEAPON_RARITY_DEFS.Mystical;
+    const rDef = WEAPON_RARITY_DEFS.Mythical;
     const item: CraftedWeaponItem = {
       id: `mys_${Date.now()}_${Math.floor(Math.random() * 999)}`,
       blueprintId: def.blueprintId,
       name: def.name,
       weaponType: def.weaponType,
       quality: 'Masterwork',
-      rarity: 'Mystical',
+      rarity: 'Mythical',
       damage: def.damage,
       sellValue: def.sellValue,
       weight: def.weight,
@@ -8118,10 +8151,10 @@ export class FjordfallEngine {
     if (!this.save.unlockedWeapons.includes(def.weaponType)) {
       this.save.unlockedWeapons.push(def.weaponType);
       if (!this.save.normalWeaponDurability) this.save.normalWeaponDurability = {};
-      this.save.normalWeaponDurability[def.weaponType] = WEAPON_RARITY_DEFS.Normal.durability;
+      this.save.normalWeaponDurability[def.weaponType] = WEAPON_RARITY_DEFS.Common.durability;
     }
     this.save.equippedCraftedId = item.id;
-    this.selectWeapon(item.weaponType);
+    this.selectWeapon(item.weaponType, { keepCrafted: true });
     this.rebuildPlayerRig();
     this.audio.playVictoryFanfare();
     this.showBanner(`Acquired ${item.name} (${def.buyCost.toLocaleString()}g)!`, 'gold', 3.6);
@@ -8406,14 +8439,14 @@ export class FjordfallEngine {
     const rDef = WEAPON_RARITY_DEFS[rarity];
 
     const craftedSellValue =
-      rarity === 'Mystical'
+      rarity === 'Mythical'
         ? computeMysticalSellValue(bp.id, quality)
         : Math.round(bp.baseSell * qSellMult * rDef.sellMult);
 
     const crafted: CraftedWeaponItem = {
       id: `craft_${Date.now()}_${Math.floor(Math.random() * 999)}`,
       blueprintId: bp.id,
-      name: `${rarity === 'Normal' ? quality : rarity} ${bp.name}`,
+      name: `${rarity === 'Common' ? quality : rarity} ${bp.name}`,
       weaponType: bp.weaponType,
       quality,
       rarity,
@@ -8438,7 +8471,7 @@ export class FjordfallEngine {
     this.audio.playVictoryFanfare();
     this.showBanner(
       `Forged ${rarity} ${bp.name}${usedSkyIron ? ' (Sky-Iron)' : ''}!`,
-      rarity === 'Mystical' || rarity === 'Legendary' ? 'gold' : 'neutral',
+      rarity === 'Mythical' || rarity === 'Legendary' ? 'gold' : 'neutral',
       3.4,
     );
     this.persistSave();
@@ -8446,14 +8479,56 @@ export class FjordfallEngine {
     return crafted;
   }
 
+  public tryGrantUniqueWorldFind(sourceHint?: string): CraftedWeaponItem | null {
+    if (!this.save.claimedUniqueIds) this.save.claimedUniqueIds = [];
+    const available = UNIQUE_WORLD_FINDS.filter((u) => !this.save.claimedUniqueIds!.includes(u.id));
+    if (available.length === 0) return null;
+    const def = available[Math.floor(Math.random() * available.length)];
+    this.save.claimedUniqueIds.push(def.id);
+    const rDef = WEAPON_RARITY_DEFS.Unique;
+    const item: CraftedWeaponItem = {
+      id: `uniq_${def.id}_${Date.now()}`,
+      blueprintId: def.blueprintId,
+      name: def.name,
+      weaponType: def.weaponType,
+      quality: 'Masterwork',
+      rarity: 'Unique',
+      damage: def.damage,
+      sellValue: def.sellValue,
+      weight: def.weight,
+      durability: rDef.durability,
+      maxDurability: rDef.durability,
+      uniquePerk: def.perk,
+      isUniqueWorldFind: true,
+      uniqueFindId: def.id,
+    };
+    this.save.craftedWeapons.unshift(item);
+    if (!this.save.unlockedWeapons.includes(def.weaponType)) {
+      this.save.unlockedWeapons.push(def.weaponType);
+      if (!this.save.normalWeaponDurability) this.save.normalWeaponDurability = {};
+      this.save.normalWeaponDurability[def.weaponType] = WEAPON_RARITY_DEFS.Common.durability;
+    }
+    const perkLabel = UNIQUE_PERK_DEFS[def.perk].name;
+    this.audio.playVictoryFanfare();
+    this.showBanner(
+      `UNIQUE FIND${sourceHint ? ` (${sourceHint})` : ''}: ${def.name} — ${perkLabel}!`,
+      'gold',
+      4.5,
+    );
+    this.persistSave();
+    this.emitHud();
+    return item;
+  }
+
   public equipCraftedWeapon(id: string): boolean {
     const item = this.save.craftedWeapons.find((c) => c.id === id);
     if (!item) return false;
-    const maxDur = item.maxDurability ?? WEAPON_RARITY_DEFS[item.rarity ?? 'Normal'].durability;
+    const rarity = migrateWeaponRarity(item.rarity);
+    const maxDur = item.maxDurability ?? WEAPON_RARITY_DEFS[rarity].durability;
     const curDur = item.durability ?? maxDur;
     if (curDur <= 0) {
       this.showBanner(
-        isRarityRepairable(item.rarity)
+        isRarityRepairable(rarity)
           ? `${item.name} is broken! Repair it at Torvald's Blacksmith first.`
           : `${item.name} is shattered and cannot be repaired.`,
         'danger',
@@ -8464,10 +8539,10 @@ export class FjordfallEngine {
     if (!this.save.unlockedWeapons.includes(item.weaponType)) {
       this.save.unlockedWeapons.push(item.weaponType);
       if (!this.save.normalWeaponDurability) this.save.normalWeaponDurability = {};
-      this.save.normalWeaponDurability[item.weaponType] = WEAPON_RARITY_DEFS.Normal.durability;
+      this.save.normalWeaponDurability[item.weaponType] = WEAPON_RARITY_DEFS.Common.durability;
     }
     this.save.equippedCraftedId = item.id;
-    this.selectWeapon(item.weaponType);
+    this.selectWeapon(item.weaponType, { keepCrafted: true });
     this.rebuildPlayerRig();
     this.audio.playAnvilHit(false);
     this.showBanner(`Equipped ${item.name} (${item.damage} DMG)`, 'gold', 2.4);
@@ -8479,9 +8554,9 @@ export class FjordfallEngine {
   public repairCraftedWeapon(id: string): boolean {
     const item = this.save.craftedWeapons.find((c) => c.id === id);
     if (!item) return false;
-    const rarity = item.rarity ?? 'Normal';
+    const rarity = migrateWeaponRarity(item.rarity);
     if (!isRarityRepairable(rarity)) {
-      this.showBanner('Normal weapons cannot be repaired — forge a Unique or higher blade!', 'danger', 2.8);
+      this.showBanner('Common weapons cannot be repaired — forge an Uncommon or higher blade!', 'danger', 2.8);
       return false;
     }
     const maxDur = item.maxDurability ?? WEAPON_RARITY_DEFS[rarity].durability;
@@ -8512,7 +8587,7 @@ export class FjordfallEngine {
       : -1;
     if (craftedIdx !== -1) {
       const item = this.save.craftedWeapons[craftedIdx];
-      const rarity = item.rarity ?? 'Normal';
+      const rarity = migrateWeaponRarity(item.rarity);
       const maxDur = item.maxDurability ?? WEAPON_RARITY_DEFS[rarity].durability;
       const next = Math.max(0, (item.durability ?? maxDur) - amount);
       item.durability = next;
@@ -8528,7 +8603,7 @@ export class FjordfallEngine {
           this.save.equippedCraftedId = null;
           this.selectWeapon('unarmed');
           this.rebuildPlayerRig();
-          this.showBanner(`${item.name} shattered! Normal weapons cannot be repaired.`, 'danger', 3.4);
+          this.showBanner(`${item.name} shattered! Common weapons cannot be repaired.`, 'danger', 3.4);
         }
         this.persistSave();
       } else if (next <= 5) {
@@ -8537,9 +8612,9 @@ export class FjordfallEngine {
       return;
     }
 
-    // Standard Normal shop weapon durability (non-repairable)
+    // Standard Common shop weapon durability (non-repairable)
     if (!this.save.normalWeaponDurability) this.save.normalWeaponDurability = {};
-    const maxNormal = WEAPON_RARITY_DEFS.Normal.durability;
+    const maxNormal = WEAPON_RARITY_DEFS.Common.durability;
     const curNormal = this.save.normalWeaponDurability[this.weapon] ?? maxNormal;
     const nextNormal = Math.max(0, curNormal - amount);
     this.save.normalWeaponDurability[this.weapon] = nextNormal;
@@ -8549,7 +8624,7 @@ export class FjordfallEngine {
       delete this.save.normalWeaponDurability[this.weapon];
       this.selectWeapon('unarmed');
       this.rebuildPlayerRig();
-      this.showBanner(`${wName} shattered! Normal weapons cannot be repaired.`, 'danger', 3.4);
+      this.showBanner(`${wName} shattered! Common weapons cannot be repaired.`, 'danger', 3.4);
       this.persistSave();
     } else if (nextNormal <= 5) {
       this.showBanner(`${WEAPONS[this.weapon].shortName} nearly broken (${nextNormal}/${maxNormal})`, 'danger', 1.8);
@@ -8900,6 +8975,37 @@ export class FjordfallEngine {
     this.emitHud();
   }
 
+  public dockShipAtIsland(islandId: string): void {
+    const isl = this.islands.find((i) => i.def.id === islandId);
+    if (!isl) return;
+    // Gently snap & align ship parallel to the dock pier and zero speed
+    this.playerShipSpeed = 0;
+    this.sailSteerSmooth = 0;
+    this.sailLookOffset = 0;
+    this.fishingState = 'idle';
+    this.fishingTimer = 0;
+    if (isl.def.isHome) {
+      this.playerShipPos.set(-10, 0, 224.5);
+      this.playerShipYaw = Math.PI * 0.5;
+    } else {
+      const dx = isl.dockPos.x - isl.def.x;
+      const dz = isl.dockPos.z - isl.def.z;
+      const outwardAngle = Math.atan2(dx, dz);
+      this.playerShipPos.copy(isl.dockPos);
+      this.playerShipYaw = outwardAngle + Math.PI * 0.5;
+    }
+    this.playerShip.group.position.copy(this.playerShipPos);
+    this.playerShip.group.rotation.y = this.playerShipYaw;
+    if (this.save.islands[islandId]?.owner === 'player') {
+      this.playerShipHp = this.playerShipMaxHp;
+      this.playerHp = Math.min(this.playerMaxHp, this.playerHp + 25);
+    }
+    this.landOnIsland(islandId);
+    this.showBanner(`Docked & moored at ${isl.def.name} (0 kn)`, 'gold', 2.8);
+    this.persistSave();
+    this.emitHud();
+  }
+
   private boardShip(): void {
     if (!this.save.hasShip) return;
     this.mode = 'sail';
@@ -9068,6 +9174,7 @@ export class FjordfallEngine {
         ent.yaw = this.playerYaw;
         ent.rig.group.position.copy(ent.pos);
         ent.rig.group.rotation.y = ent.yaw;
+        ent.hitProxy.visible = true;
       }
       this.showBanner('Dismounted horse', 'neutral', 1.5);
     } else {
@@ -9134,32 +9241,36 @@ export class FjordfallEngine {
         return;
       }
       this.save.inventory.arrows = arrows - 1;
-      const spdRecovery = Math.max(0.68, 1 - Math.max(0, total.spd - 10) * 0.008 - (masteryArchery - 1) * 0.0022);
-      this.playerAttackTimer = def.cooldown * spdRecovery;
-      this.playerSwingAnim = 1.0;
-      this.audio.playBowShot();
-
       const equippedCrafted = this.save.equippedCraftedId
         ? this.save.craftedWeapons.find((c) => c.id === this.save.equippedCraftedId && c.weaponType === 'bow')
         : undefined;
+      const rDef = WEAPON_RARITY_DEFS[migrateWeaponRarity(equippedCrafted?.rarity)];
+      const perk: UniquePerkId | undefined = equippedCrafted?.uniquePerk;
+      const quickMult = perk === 'quick_draw' ? 0.78 : 1.0;
+
+      const spdRecovery = Math.max(0.55, (1 - Math.max(0, total.spd - 10) * 0.008 - (masteryArchery - 1) * 0.0022) / rDef.attackSpeedMult);
+      this.playerAttackTimer = def.cooldown * spdRecovery * quickMult;
+      this.playerSwingAnim = 1.0;
+      this.audio.playBowShot();
+
       const baseDmg = equippedCrafted ? equippedCrafted.damage : def.damage;
       const dexDmgMult = 1 + Math.max(0, total.dex - 10) * 0.015;
       const archMult = 1 + (masteryArchery - 1) * 0.014;
       const powerMult = 0.48 + drawPower * 0.92;
-      const critChance = Math.min(0.45, 0.06 + Math.max(0, total.dex - 10) * 0.008 + (masteryArchery - 1) * 0.003);
+      const critChance = Math.min(0.55, 0.06 + rDef.critBonus + Math.max(0, total.dex - 10) * 0.008 + (masteryArchery - 1) * 0.003);
       const isCrit = Math.random() < critChance;
       const critMult = isCrit ? 1.45 + (masteryArchery - 1) * 0.008 : 1.0;
 
       // True FPV camera aim direction with tiny sway reduced by Archery Mastery
       this.camera.getWorldDirection(_vecA);
-      const swayAmt = Math.max(0.002, (0.018 - masteryArchery * 0.00016) * (1 - drawPower * 0.45));
+      const swayAmt = Math.max(0.0015, (0.018 - masteryArchery * 0.00016) * (1 - drawPower * 0.45));
       _vecA.x += (Math.random() - 0.5) * swayAmt;
-      _vecA.y += (Math.random() - 0.5) * swayAmt + 0.035;
+      _vecA.y += (Math.random() - 0.5) * swayAmt + 0.032 * rDef.bowGravityMult;
       _vecA.z += (Math.random() - 0.5) * swayAmt;
       _vecA.normalize();
 
-      const arrowSpeed = 18 + drawPower * 28;
-      const arrowGravity = Math.max(9.8, 16.2 - (masteryArchery - 1) * 0.048);
+      const arrowSpeed = (20 + drawPower * 30) * rDef.bowSpeedMult;
+      const arrowGravity = Math.max(2.6, (15.5 - (masteryArchery - 1) * 0.045) * rDef.bowGravityMult);
       const origin = this.camera.position.clone().addScaledVector(_vecA, 0.85);
       const finalDmg = Math.round(
         baseDmg * (1 + (this.save.weaponLevel - 1) * 0.22 + this.save.damageBonus) * dexDmgMult * archMult * powerMult * critMult,
@@ -9168,15 +9279,23 @@ export class FjordfallEngine {
         gravity: arrowGravity,
         isPlayerShot: true,
         drawPower,
+        life: 3.2 * rDef.bowRangeMult,
+        bleed: perk === 'bleed',
       });
       this.applyEquippedWeaponWear(1);
       this.emitHud();
       return;
     }
 
+    const equippedCrafted = this.save.equippedCraftedId
+      ? this.save.craftedWeapons.find((c) => c.id === this.save.equippedCraftedId && c.weaponType === this.weapon)
+      : undefined;
+    const rDef = WEAPON_RARITY_DEFS[migrateWeaponRarity(equippedCrafted?.rarity)];
+    const perk: UniquePerkId | undefined = equippedCrafted?.uniquePerk;
+
     // Melee stamina check (heavy cleave costs more stamina, light slashes cheaper with DEX/Sword Mastery)
     const swordSpeedBonus = Math.min(0.28, (masterySword - 1) * 0.003);
-    const spdRecovery = Math.max(0.6, 1 - Math.max(0, total.spd - 10) * 0.008 - swordSpeedBonus);
+    const spdRecovery = Math.max(0.48, (1 - Math.max(0, total.spd - 10) * 0.008 - swordSpeedBonus) / rDef.attackSpeedMult);
     const baseStam = isHeavy ? 26 : this.weapon === 'axe' ? 16 : 9;
     const stamCost = Math.max(5, Math.round(baseStam * (1 - Math.min(0.32, (masterySword - 1) * 0.0032))));
     if (this.playerStamina < stamCost && this.weapon !== 'unarmed') {
@@ -9187,20 +9306,16 @@ export class FjordfallEngine {
 
     this.swordComboStep = isHeavy ? 0 : (this.swordComboStep + 1) % 3;
     this.swordComboResetTimer = 1.25;
-    this.playerAttackTimer = def.cooldown * spdRecovery * (isHeavy ? 1.28 : 0.9);
+    this.playerAttackTimer = def.cooldown * spdRecovery * (isHeavy ? 1.28 : 0.9) * (perk === 'quick_draw' ? 0.85 : 1.0);
     this.playerSwingAnim = 1.0;
 
     const strDmgMult = 1 + Math.max(0, total.str - 10) * 0.022;
     const swordMasteryMult = 1 + (masterySword - 1) * 0.015;
-    const critChance = Math.min(0.38, 0.06 + Math.max(0, total.dex - 10) * 0.008 + (masterySword - 1) * 0.002);
+    const critChance = Math.min(0.55, 0.06 + rDef.critBonus + Math.max(0, total.dex - 10) * 0.008 + (masterySword - 1) * 0.002);
     const isCrit = Math.random() < critChance;
     const critMult = isCrit ? 1.45 : 1.0;
     const heavyMult = isHeavy ? 1.72 : this.swordComboStep === 2 ? 1.18 : 1.0;
-    const armorPen = Math.min(0.55, (masterySword - 1) * 0.0055);
-
-    const equippedCrafted = this.save.equippedCraftedId
-      ? this.save.craftedWeapons.find((c) => c.id === this.save.equippedCraftedId && c.weaponType === this.weapon)
-      : undefined;
+    const armorPen = Math.min(0.75, (masterySword - 1) * 0.0055 + rDef.armorPenBonus);
     const baseDmg = equippedCrafted ? equippedCrafted.damage : def.damage;
 
     this.audio.playSwordSwing(this.weapon === 'axe' || isHeavy);
@@ -9231,8 +9346,8 @@ export class FjordfallEngine {
         dmg,
         new THREE.Vector3(dx, 0.3, dz).normalize(),
         def.knockback * (isHeavy ? 1.55 : 1),
-        def.breaksShield || isHeavy,
-        { armorPen, isHeavy, isHeadshot: isCrit && isHeavy, sourceWeapon: this.weapon },
+        def.breaksShield || isHeavy || perk === 'shield_break',
+        { armorPen, isHeavy, isHeadshot: isCrit && isHeavy, sourceWeapon: this.weapon, bleed: perk === 'bleed' },
       );
     }
 
@@ -9342,7 +9457,7 @@ export class FjordfallEngine {
     vel: THREE.Vector3,
     faction: Faction,
     damage: number,
-    opts?: { gravity?: number; isPlayerShot?: boolean; drawPower?: number },
+    opts?: { gravity?: number; isPlayerShot?: boolean; drawPower?: number; life?: number; bleed?: boolean },
   ): void {
     if (this.projectiles.length >= 45) {
       const oldest = this.projectiles.shift();
@@ -9358,10 +9473,11 @@ export class FjordfallEngine {
       vel,
       faction,
       damage,
-      life: 3.4,
+      life: opts?.life ?? 3.4,
       gravity: opts?.gravity ?? 14,
       isPlayerShot: opts?.isPlayerShot,
       drawPower: opts?.drawPower,
+      bleed: opts?.bleed,
     });
   }
 
@@ -9371,7 +9487,7 @@ export class FjordfallEngine {
     knockDir: THREE.Vector3,
     knockForce: number,
     breaksShield: boolean,
-    opts?: { armorPen?: number; isHeavy?: boolean; isHeadshot?: boolean; sourceWeapon?: WeaponId },
+    opts?: { armorPen?: number; isHeavy?: boolean; isHeadshot?: boolean; sourceWeapon?: WeaponId; bleed?: boolean },
   ): void {
     if (target.dead) return;
     const hitPos = target.pos.clone().add(new THREE.Vector3(0, opts?.isHeadshot ? 1.92 : 1.4, 0));
@@ -9432,6 +9548,11 @@ export class FjordfallEngine {
     }
 
     target.hp -= amount;
+    if (opts?.bleed && !wasBlocked && target.hp > 0 && target.faction !== 'player') {
+      target.bleedTimer = 3.2;
+      target.bleedTickTimer = 0.75;
+      target.bleedDmg = Math.max(2, Math.round(amount * 0.14));
+    }
     target.hitFlash = 0.16;
     target.rig.setHitFlash(true);
     target.vel.addScaledVector(knockDir, knockForce * (wasBlocked ? 0.45 : 0.78));
@@ -9489,6 +9610,9 @@ export class FjordfallEngine {
         }
         this.awardBattleXp(enemyRating, target.type === 'boss' ? 'Defeated Jarl' : opts?.isHeadshot ? 'Headshot Kill' : 'Victory');
         this.spawnParticles(target.pos.clone().add(new THREE.Vector3(0, 1.2, 0)), 0xf2c14e, 6, 6, 0.7);
+        if (target.type === 'boss' && Math.random() < 0.7) {
+          this.tryGrantUniqueWorldFind('Boss');
+        }
 
         if (target.islandId) {
           const left = this.units.filter((u) => u.islandId === target.islandId && u.faction !== 'player' && !u.dead).length;
@@ -9543,7 +9667,12 @@ export class FjordfallEngine {
     this.inShieldWallStance = blocking && nearAlly;
 
     if (blocking) {
-      const parryWindow = 0.24 + (shieldMastery - 1) * 0.0022;
+      const equippedCrafted = this.save.equippedCraftedId
+        ? this.save.craftedWeapons.find((c) => c.id === this.save.equippedCraftedId)
+        : undefined;
+      const rDef = WEAPON_RARITY_DEFS[migrateWeaponRarity(equippedCrafted?.rarity)];
+      const hasParryGuard = equippedCrafted?.uniquePerk === 'parry_guard';
+      const parryWindow = (0.24 + (shieldMastery - 1) * 0.0022) * rDef.parryWindowMult * (hasParryGuard ? 1.45 : 1.0);
       const isPerfectParry = !isArrow && this.elapsed - this.blockPressTimestamp <= parryWindow;
       if (isPerfectParry) {
         this.combatBlocks += 2;
@@ -9562,7 +9691,10 @@ export class FjordfallEngine {
         return;
       }
 
-      const stamDrain = Math.max(5, Math.round((isArrow ? 8 : 14) * (1 - Math.min(0.55, (shieldMastery - 1) * 0.0055))));
+      const stamDrain = Math.max(
+        4,
+        Math.round((isArrow ? 8 : 14) * (1 - Math.min(0.55, (shieldMastery - 1) * 0.0055)) * (hasParryGuard ? 0.75 : 1.0)),
+      );
       this.playerStamina = Math.max(0, this.playerStamina - stamDrain);
       const durLoss = Math.max(1, Math.round((isArrow ? 2 : 4) * (1 - Math.min(0.6, (shieldMastery - 1) * 0.006))));
       this.shieldDurability = Math.max(15, this.shieldDurability - durLoss);
@@ -10392,8 +10524,9 @@ export class FjordfallEngine {
         ent.hitProxy.visible = false;
         continue;
       }
-      ent.rig.group.visible = true;
-      ent.hitProxy.visible = true;
+      const isRidden = this.mounted && this.save.activeHorseId === ent.id;
+      ent.rig.group.visible = !this.insideEarlHall && !this.insideTavern;
+      ent.hitProxy.visible = !isRidden;
 
       let isMoving = false;
       let animSpeed = 10;
@@ -11267,14 +11400,17 @@ export class FjordfallEngine {
     const windBonus = windAlignment > 0.35 ? 1.22 : 1.0;
     const maxSpeed = (16 + tierBonus) * (1 + this.save.speedBonus) * windBonus * (brace ? 1.18 : 1);
 
-    const turnRate = 2.0;
-    this.playerShipYaw += steer * turnRate * dt;
+    const turnRate = 2.05;
+    this.sailSteerSmooth = THREE.MathUtils.damp(this.sailSteerSmooth, steer, 7, dt);
+    this.sailLookOffset = THREE.MathUtils.damp(this.sailLookOffset, steer, 4.5, dt);
+    const steerDir = this.playerShipSpeed < -0.5 ? -this.sailSteerSmooth : this.sailSteerSmooth;
+    this.playerShipYaw += steerDir * turnRate * dt;
 
     if (Math.abs(throttle) > 0.08) {
-      const targetSpd = throttle >= 0 ? throttle * maxSpeed : throttle * maxSpeed * 0.45;
-      this.playerShipSpeed = THREE.MathUtils.damp(this.playerShipSpeed, targetSpd, 2.5, dt);
+      const targetSpd = throttle >= 0 ? throttle * maxSpeed : throttle * maxSpeed * 0.58;
+      this.playerShipSpeed = THREE.MathUtils.damp(this.playerShipSpeed, targetSpd, 2.8, dt);
     } else {
-      this.playerShipSpeed = THREE.MathUtils.damp(this.playerShipSpeed, 0, 1.4, dt);
+      this.playerShipSpeed = THREE.MathUtils.damp(this.playerShipSpeed, 0, 1.8, dt);
     }
 
     const nx = this.playerShipPos.x + Math.sin(this.playerShipYaw) * this.playerShipSpeed * dt;
@@ -11349,9 +11485,26 @@ export class FjordfallEngine {
         nearestStreamDist = dist;
         nearestStreamId = isl.def.id;
       }
-      if (this.save.islands[isl.def.id].owner === 'player' && this.playerShipPos.distanceTo(isl.dockPos) < 20) {
+      const dockDist = this.playerShipPos.distanceTo(isl.dockPos);
+      if (this.save.islands[isl.def.id].owner === 'player' && dockDist < 24) {
         this.playerShipHp = Math.min(this.playerShipMaxHp, this.playerShipHp + dt * 10);
         this.playerHp = Math.min(this.playerMaxHp, this.playerHp + dt * 12);
+      }
+      if (isl.dockZone) {
+        const isOwned = this.save.islands[isl.def.id].owner === 'player';
+        isl.dockZone.group.visible = isOwned;
+        if (isOwned) {
+          const inRange = dockDist < 36;
+          const pulse = 0.5 + 0.5 * Math.sin(this.elapsed * (inRange ? 4.2 : 1.8));
+          isl.dockZone.ringMat.opacity = inRange ? 0.62 + pulse * 0.34 : 0.26 + pulse * 0.14;
+          isl.dockZone.fillMat.opacity = inRange ? 0.16 + pulse * 0.1 : 0.05 + pulse * 0.04;
+          for (let bi = 0; bi < isl.dockZone.beaconMats.length; bi++) {
+            isl.dockZone.beaconMats[bi].opacity = inRange ? 0.72 + pulse * 0.28 : 0.45 + pulse * 0.2;
+          }
+          for (let bi = 0; bi < isl.dockZone.buoys.length; bi++) {
+            isl.dockZone.buoys[bi].position.y = Math.sin(this.elapsed * 2.4 + bi * 1.55) * 0.14;
+          }
+        }
       }
     }
     if (nearestStreamId) {
@@ -11390,7 +11543,11 @@ export class FjordfallEngine {
       this.attackHoldTime += dt;
       if (this.weapon === 'bow') {
         const archLv = this.save.mastery?.archery ?? 1;
-        const drawDur = Math.max(0.45, 0.92 - (archLv - 1) * 0.0046);
+        const eqBow = this.save.equippedCraftedId
+          ? this.save.craftedWeapons.find((c) => c.id === this.save.equippedCraftedId && c.weaponType === 'bow')
+          : undefined;
+        const qdMult = eqBow?.uniquePerk === 'quick_draw' ? 0.72 : 1.0;
+        const drawDur = Math.max(0.32, (0.92 - (archLv - 1) * 0.0046) * qdMult);
         this.bowDrawPct = Math.min(1, this.attackHoldTime / drawDur);
         if (!this.bowDrawSfxPlayed && this.attackHoldTime > 0.06) {
           this.bowDrawSfxPlayed = true;
@@ -11486,22 +11643,24 @@ export class FjordfallEngine {
     } else {
       this.wagonSteerSmooth = THREE.MathUtils.damp(this.wagonSteerSmooth, 0, 8, dt);
       const activeHorse = this.mounted ? this.save.horses.find((h) => h.id === this.save.activeHorseId) : null;
-      const horseFactor = activeHorse ? 0.65 + 0.35 * (Math.min(activeHorse.water, activeHorse.feed) / 100) : 1;
+      const horseFactor = activeHorse
+        ? (0.85 + 0.15 * (Math.min(activeHorse.water, activeHorse.feed) / 100)) * (activeHorse.tier === 'war' ? 1.15 : 1.0)
+        : 1;
 
       if (this.dodgeTimer > 0) {
         // Smooth ease-out directional sidestep/dash curve (never stiff or teleporty!)
         const progress = 1 - this.dodgeTimer / this.dodgeDuration;
         const curve = Math.sin(Math.min(1, progress) * Math.PI * 0.85 + 0.15);
-        const dashSpeed = (this.mounted ? 18.5 * horseFactor : 15.6) * (0.45 + 0.65 * curve);
+        const dashSpeed = (this.mounted ? 30.0 * horseFactor : 15.6) * (0.45 + 0.65 * curve);
         this.playerVel.x = THREE.MathUtils.damp(this.playerVel.x, this.dodgeDirX * dashSpeed, 18, dt);
         this.playerVel.z = THREE.MathUtils.damp(this.playerVel.z, this.dodgeDirZ * dashSpeed, 18, dt);
       } else {
         let baseSpeed: number;
         if (this.mounted) {
           const galloping = this.horseGait === 'gallop' && moving && this.playerStamina > 2;
-          baseSpeed = (galloping ? 17.5 : 8.2) * horseFactor;
+          baseSpeed = (galloping ? 26.5 : 15.5) * horseFactor;
           if (galloping) {
-            this.playerStamina = Math.max(0, this.playerStamina - dt * 4.8);
+            this.playerStamina = Math.max(0, this.playerStamina - dt * 2.8);
           }
         } else {
           const overEnc = getCargoUsed(this.save.inventory) > this.getEffectiveMaxCargo();
@@ -11510,8 +11669,9 @@ export class FjordfallEngine {
         const { total: effStats } = this.getEffectiveStats();
         const spdStatBonus = Math.min(0.65, Math.max(0, effStats.spd - 10) * 0.018);
         const speed = baseSpeed * (1 + this.save.speedBonus + spdStatBonus) * (moving ? Math.max(0.35, mag) : 0);
-        this.playerVel.x = THREE.MathUtils.damp(this.playerVel.x, _vecC.x * speed, 10, dt);
-        this.playerVel.z = THREE.MathUtils.damp(this.playerVel.z, _vecC.z * speed, 10, dt);
+        const dampRate = this.mounted ? 14 : 10;
+        this.playerVel.x = THREE.MathUtils.damp(this.playerVel.x, _vecC.x * speed, dampRate, dt);
+        this.playerVel.z = THREE.MathUtils.damp(this.playerVel.z, _vecC.z * speed, dampRate, dt);
       }
       this.playerVel.y -= 22 * dt;
 
@@ -11699,9 +11859,14 @@ export class FjordfallEngine {
         this.playerWalkPhase += dt * gaitRate;
       }
 
-      // Keep the physical horse VISIBLE beneath you while mounted in FPV!
-      this.playerHorseRig.group.visible = this.mounted && !this.insideHouse && !this.insideEarlHall && !this.insideTavern;
-      if (this.mounted) {
+      // Reuse the single owned horseEntity when mounted so there is never a duplicate horse!
+      const hasOwnedEnt =
+        this.mounted &&
+        Boolean(this.save.activeHorseId) &&
+        this.horseEntities.some((e) => e.id === this.save.activeHorseId);
+      this.playerHorseRig.group.visible =
+        this.mounted && !hasOwnedEnt && !this.insideHouse && !this.insideEarlHall && !this.insideTavern;
+      if (this.mounted && !hasOwnedEnt) {
         this.playerHorseRig.group.position.copy(this.playerPos);
         this.playerHorseRig.group.rotation.y = this.playerYaw;
         const gallopAmp = this.horseGait === 'gallop' ? 0.56 : 0.30;
@@ -11714,7 +11879,7 @@ export class FjordfallEngine {
           ? Math.sin(this.playerWalkPhase * (this.horseGait === 'gallop' ? 1.5 : 1.0)) * (this.horseGait === 'gallop' ? 0.14 : 0.06)
           : Math.sin(this.elapsed * 1.4) * 0.03;
         this.playerHorseRig.tail.rotation.y = Math.sin(this.elapsed * (moving ? 5.2 : 2.1)) * 0.25;
-      } else {
+      } else if (!this.mounted) {
         this.playerRig.group.position.copy(this.playerPos);
         this.playerRig.group.rotation.y = this.playerYaw;
         this.playerRig.group.visible = this.cameraMode !== 'first';
@@ -11766,6 +11931,9 @@ export class FjordfallEngine {
         this.audio.playCoin();
         this.spawnParticles(chest.pos.clone().add(new THREE.Vector3(0, 1.0, 0)), 0xf2c14e, 14, 7.5, 0.9);
         this.showBanner(`Plundered ${amount} coins!`, 'gold', 2.4);
+        if (Math.random() < 0.35) {
+          this.tryGrantUniqueWorldFind('Raid Chest');
+        }
         this.persistSave();
       }
     }
@@ -11952,6 +12120,17 @@ export class FjordfallEngine {
       if (u.hitFlash > 0) {
         u.hitFlash -= dt;
         if (u.hitFlash <= 0) u.rig.setHitFlash(false);
+      }
+      if ((u.bleedTimer ?? 0) > 0 && !u.dead) {
+        u.bleedTimer = Math.max(0, (u.bleedTimer ?? 0) - dt);
+        u.bleedTickTimer = (u.bleedTickTimer ?? 0.75) - dt;
+        if (u.bleedTickTimer <= 0) {
+          u.bleedTickTimer = 0.75;
+          const bDmg = Math.max(2, u.bleedDmg ?? 3);
+          this.spawnParticles(u.pos.clone().add(new THREE.Vector3(0, 1.35, 0)), 0xb91c1c, 3, 2.2, 0.45);
+          this.damageUnit(u, bDmg, new THREE.Vector3(0, 0.1, 0), 0.5, false, { armorPen: 1.0 });
+          if (u.dead) continue;
+        }
       }
       if (u.attackTimer > 0) u.attackTimer -= dt;
       if (u.swingAnim > 0) u.swingAnim = Math.max(0, u.swingAnim - dt * 4.5);
@@ -12344,6 +12523,7 @@ export class FjordfallEngine {
                 this.damageUnit(u, dmg, _vecB.copy(p.vel).normalize(), isHeadshot ? 8 : 5, false, {
                   isHeadshot,
                   sourceWeapon: 'bow',
+                  bleed: p.bleed,
                 });
                 if (p.isPlayerShot) {
                   this.grantMasteryXp('archery', isHeadshot ? 12 : 5);
@@ -12470,22 +12650,35 @@ export class FjordfallEngine {
     this.fpvTilt = THREE.MathUtils.damp(this.fpvTilt, targetTilt, 12, dt);
 
     if (this.mode === 'sail') {
-      // TRUE FIRST-PERSON HELM VIEW over the Viking longship bow & sea!
+      // Elevated third-person chase camera above & behind the sail/yardarm so forward sightline is always crystal clear
       this.fpvHands.group.visible = false;
+      const shipScale = this.playerShip.group.scale.y || 1;
       const yaw = this.playerShipYaw + this.camYawOffset;
+      const backDist = 13.8 * shipScale;
+      const camH = 9.8 * shipScale;
+      const sideOff = -this.sailLookOffset * 2.2;
+      const rightX = Math.cos(yaw);
+      const rightZ = -Math.sin(yaw);
       _camTarget.set(
-        this.playerShipPos.x - Math.sin(this.playerShipYaw) * 3.8,
-        this.playerShipPos.y + 4.35,
-        this.playerShipPos.z - Math.cos(this.playerShipYaw) * 3.8,
+        this.playerShipPos.x - Math.sin(yaw) * backDist + rightX * sideOff,
+        this.playerShipPos.y + camH,
+        this.playerShipPos.z - Math.cos(yaw) * backDist + rightZ * sideOff,
       );
       _lookAt.set(
-        this.playerShipPos.x + Math.sin(yaw) * 28,
-        this.playerShipPos.y + 2.4 + this.fpvPitch * 12,
-        this.playerShipPos.z + Math.cos(yaw) * 28,
+        this.playerShipPos.x + Math.sin(yaw) * 36 + rightX * (-sideOff * 0.65),
+        this.playerShipPos.y + 1.8 + this.fpvPitch * 10,
+        this.playerShipPos.z + Math.cos(yaw) * 36 + rightZ * (-sideOff * 0.65),
       );
+      // Smoothly make the sail semi-transparent whenever the camera looks through it from behind
+      const sailMat = this.playerShip.sailMesh.material as THREE.MeshStandardMaterial;
+      if (sailMat && 'opacity' in sailMat) {
+        const behindFactor = Math.max(0, Math.cos(this.camYawOffset));
+        const targetOpacity = THREE.MathUtils.lerp(0.92, 0.38, behindFactor);
+        sailMat.opacity = THREE.MathUtils.damp(sailMat.opacity, targetOpacity, 8, dt);
+      }
       this.keyLight.position.set(this.playerShipPos.x + 42, 72, this.playerShipPos.z + 36);
       this.keyLight.target.position.copy(this.playerShipPos);
-      this.camera.position.lerp(_camTarget, Math.min(1, dt * 10));
+      this.camera.position.lerp(_camTarget, Math.min(1, dt * 8.5));
       this.camera.lookAt(_lookAt);
     } else {
       // FIRST-PERSON VIEW EVERYWHERE ON LAND, HORSEBACK, WAGON SEAT & INDOORS
@@ -12497,9 +12690,9 @@ export class FjordfallEngine {
           ? 0.03
           : Math.min(1, moveSpeed / 8.4) * 0.07;
       const bobY = Math.sin(this.playerWalkPhase * 2) * bobAmp - (this.dodgeTimer > 0 ? 0.14 : 0);
-      const eyeH = (this.drivingWagon ? 3.32 : this.mounted ? 3.12 : 2.22) + bobY;
-      // Offset camera slightly back when mounted so the horse's neck, mane, ears, bridle & reins are clearly visible
-      const backOff = this.mounted && !this.drivingWagon ? 0.38 : 0;
+      const eyeH = (this.drivingWagon ? 3.32 : this.mounted ? 3.48 : 2.22) + bobY;
+      // Shift mounted camera slightly forward and higher so ears/mane never clip the forward view
+      const backOff = this.mounted && !this.drivingWagon ? -0.22 : 0;
       const camX = this.playerPos.x - Math.sin(this.playerYaw) * backOff;
       const camZ = this.playerPos.z - Math.cos(this.playerYaw) * backOff;
 
@@ -12649,11 +12842,11 @@ export class FjordfallEngine {
           nearest = isl;
         }
       }
-      if (nearest && bestDist < 24) {
+      if (nearest && (bestDist < 26 || this.playerShipPos.distanceTo(nearest.dockPos) < 36)) {
         const owner = this.save.islands[nearest.def.id].owner;
         if (owner === 'player') {
-          primary = { key: 'E', label: `Manage ${nearest.def.name}`, shortLabel: 'Harbor', action: 'dock', targetId: nearest.def.id };
-          secondary = { key: 'Land', label: 'Go Ashore', shortLabel: 'Land', action: 'land', targetId: nearest.def.id };
+          primary = { key: 'E', label: `Dock at ${nearest.def.name}`, shortLabel: 'Dock', action: 'dock_ship', targetId: nearest.def.id };
+          secondary = { key: 'M', label: `Manage ${nearest.def.name}`, shortLabel: 'Harbor', action: 'dock', targetId: nearest.def.id };
         } else {
           primary = { key: 'E', label: `Raid ${nearest.def.name}`, shortLabel: 'Raid', action: 'land', targetId: nearest.def.id };
         }
@@ -12982,6 +13175,14 @@ export class FjordfallEngine {
             primary = this.save.hasShip
               ? { key: 'Tap', label: 'Board Ship', shortLabel: 'Sail', action: 'board' }
               : { key: 'Tap', label: 'Shipyard (5,000g)', shortLabel: 'Shipyard', action: 'dock', targetId: isl.def.id };
+          } else if (isl.def.isHome && this.save.pondBuilt && this.playerPos.distanceTo(this.pondPos) < 9.5) {
+            if (this.save.pondFish.some((f) => f.stage === 'grown')) {
+              primary = { key: 'Tap', label: 'Harvest Grown Fish', shortLabel: 'Harvest Fish', action: 'harvest_pond' };
+            } else if ((this.save.inventory.fingerlings ?? 0) > 0 && this.save.pondFish.length < MAX_POND_FISH) {
+              primary = { key: 'Tap', label: 'Stock Fingerling Fish', shortLabel: 'Stock Fish', action: 'stock_pond' };
+            } else if ((this.save.inventory.feed ?? 0) > 0 && this.save.pondFeed < 90) {
+              primary = { key: 'Tap', label: `Feed Pond (${Math.round(this.save.pondFeed)}%)`, shortLabel: 'Feed Pond', action: 'feed_pond' };
+            }
           } else if (
             isl.def.isHome &&
             skagenPierDeckY(this.playerPos.x, this.playerPos.z) !== null

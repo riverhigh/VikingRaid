@@ -118,7 +118,7 @@ export function NpcDialogModal({
   onBuyBakeryItem,
 }: NpcDialogModalProps) {
   const [selectedKit, setSelectedKit] = useState<EnlistKitId>('sword');
-  const [bpFilter, setBpFilter] = useState<'All' | Exclude<WeaponRarity, 'Mystical'>>('All');
+  const [bpFilter, setBpFilter] = useState<'All' | Exclude<WeaponRarity, 'Mythical'>>('All');
   const npc = VILLAGE_NPCS.find((n) => n.id === npcId);
   if (!npc) return null;
 
@@ -871,7 +871,7 @@ export function NpcDialogModal({
                 const ownedIds = hud.ownedBlueprintIds ?? [];
                 const ownedCount = merchantBps.filter((bp) => ownedIds.includes(bp.id) || (bp.id === 'sunblade' && hud.hasRunicBlueprint)).length;
                 const filtered = bpFilter === 'All' ? merchantBps : merchantBps.filter((bp) => bp.blueprintTier === bpFilter);
-                const tiers: ('All' | Exclude<WeaponRarity, 'Mystical'>)[] = ['All', 'Normal', 'Unique', 'Rare', 'Epic', 'Legendary'];
+                const tiers: ('All' | Exclude<WeaponRarity, 'Mythical'>)[] = ['All', 'Common', 'Uncommon', 'Unique', 'Rare', 'Legendary'];
                 return (
                   <div className="space-y-2 pt-2 border-t border-white/10">
                     <div className="flex items-center justify-between gap-2 text-xs">
@@ -883,7 +883,7 @@ export function NpcDialogModal({
                       </span>
                     </div>
                     <p className="text-[10.5px] text-stone-400">
-                      Normal weapon blueprints are <strong className="text-emerald-300">10% off</strong>. Rare, Epic &amp; Legendary designs cost more and unlock stronger forge recipes.
+                      Common weapon blueprints are <strong className="text-emerald-300">10% off</strong>. Uncommon, Rare &amp; Legendary designs unlock stronger forge recipes.
                     </p>
                     <div className="flex flex-wrap gap-1">
                       {tiers.map((t) => (
@@ -906,7 +906,7 @@ export function NpcDialogModal({
                         const isOwned = ownedIds.includes(bp.id) || (bp.id === 'sunblade' && hud.hasRunicBlueprint);
                         const cost = getBlueprintMerchantPrice(bp.merchantCost ?? 240, hud.merchantPriceMult);
                         const canBuy = !isOwned && ownedCount < MAX_MERCHANT_BLUEPRINTS && hud.gold >= cost;
-                        const tier = bp.blueprintTier ?? 'Normal';
+                        const tier = bp.blueprintTier ?? 'Common';
                         const rDef = WEAPON_RARITY_DEFS[tier];
                         return (
                           <div key={bp.id} className="flex items-center justify-between gap-2 py-2">
@@ -916,7 +916,7 @@ export function NpcDialogModal({
                                 <span className={`px-1.5 py-0.5 rounded border text-[8.5px] font-bold uppercase ${rDef.badgeClass}`}>
                                   {tier}
                                 </span>
-                                {tier === 'Normal' && (
+                                {tier === 'Common' && (
                                   <span className="text-[9.5px] text-emerald-300 font-semibold">-10%</span>
                                 )}
                               </div>
