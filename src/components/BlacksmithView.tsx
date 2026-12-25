@@ -13,6 +13,13 @@ import {
   FORGE_RENTAL_COST,
   ForgeBlueprintDef,
   formatMoney,
+  getForgeStaminaCost,
+  getForgeTimeAdvance,
+  getForgeWoodFuelCost,
+  getForgeXpReward,
+  getSmithRankFromXp,
+  getSmithRankRangeLabel,
+  getSmithXpMultiplier,
   getTotalSilver,
   getWeaponRepairCost,
   HudSnapshot,
@@ -33,7 +40,9 @@ import {
   SMITH_APPRENTICESHIP_COST,
   SMITH_CREW_BONUS_PER_WEAPON,
   SMITH_INCOME_PER_MIN,
+  SMITH_MAX_RANK,
   SMITH_RANK_NAMES,
+  SMITH_RANK_XP_TABLE,
   SMITH_RANK_XP_THRESHOLDS,
   SMITH_RARITY_ODDS,
   UNIQUE_PERK_DEFS,
@@ -108,9 +117,15 @@ export function BlacksmithView({
   const hides = hud.inventory.hides ?? 0;
   const rentalActive = hud.ownsBlacksmith || (hud.forgeRentalTimeLeft > 0 && hud.forgeCraftsLeft > 0);
   const rankName = hud.smithApprenticed ? (SMITH_RANK_NAMES[hud.smithLevel] ?? 'Apprentice') : 'Uninitiated';
-  const curThreshold = SMITH_RANK_XP_THRESHOLDS[hud.smithLevel] ?? 0;
-  const nextThreshold = hud.smithLevel >= 5 ? SMITH_RANK_XP_THRESHOLDS[5] : (SMITH_RANK_XP_THRESHOLDS[hud.smithLevel + 1] ?? 920);
-  const xpPct = hud.smithLevel >= 5 ? 100 : Math.max(0, Math.min(100, ((hud.smithXp - curThreshold) / Math.max(1, nextThreshold - curThreshold)) * 100));
+  const smithRank = hud.smithRank ?? getSmithRankFromXp(hud.smithXp);
+  const maxXp = SMITH_RANK_XP_TABLE[SMITH_MAX_RANK] ?? 596200;
+  const curRankXp = SMITH_RANK_XP_TABLE[smithRank] ?? 0;
+  const nextRankXp = smithRank >= SMITH_MAX_RANK ? maxXp : (SMITH_RANK_XP_TABLE[smithRank + 1] ?? maxXp);
+  const xpPct = smithRank >= SMITH_MAX_RANK
+    ? 100
+    : Math.max(0, Math.min(100, ((hud.smithXp - curRankXp) / Math.max(1, nextRankXp - curRankXp)) * 100));
+  const nextTierThreshold = hud.smithLevel >= 5 ? maxXp : (SMITH_RANK_XP_THRESHOLDS[hud.smithLevel + 1] ?? maxXp);
+  const overallPct = Math.max(0, Math.min(100, (hud.smithXp / Math.max(1, maxXp)) * 100));
   const odds = SMITH_RARITY_ODDS[Math.max(1, Math.min(5, hud.smithLevel))] ?? SMITH_RARITY_ODDS[1];
   const weaponUpgradeCost = hud.weaponLevel * 240;
   const repairableDamagedCount = hud.craftedWeapons.filter((cw) => {
@@ -519,16 +534,19 @@ export function BlacksmithView({
             className="p-4 rounded border border-amber-400/35"
             style={{ backgroundColor: 'rgba(224,174,72,0.07)' }}
           >
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="font-display text-lg text-amber-300">
-                {rankName} Smith {hud.smithApprenticed ? `· Tier ${hud.smithLevel}/5` : ''}
+                {rankName} Smith{' '}
+                {hud.smithApprenticed
+                  ? `· Rank ${smithRank}/${SMITH_MAX_RANK} (${getSmithRankRangeLabel(hud.smithLevel)})`
+                  : ''}
               </div>
               <span className="text-xs text-stone-300 tabular-nums">
                 {!hud.smithApprenticed
                   ? 'Locked'
-                  : hud.smithLevel >= 5
-                    ? 'Max Rank'
-                    : `${hud.smithXp}/${nextThreshold} XP`}
+                  : smithRank >= SMITH_MAX_RANK
+                    ? `${hud.smithXp.toLocaleString()} XP · Max Rank`
+                    : `${hud.smithXp.toLocaleString()} / ${nextRankXp.toLocaleString()} XP`}
               </span>
             </div>
             <div className="h-2 rounded bg-black/50 overflow-hidden mt-2">
@@ -537,6 +555,16 @@ export function BlacksmithView({
                 style={{ width: `${hud.smithApprenticed ? xpPct : 0}%` }}
               />
             </div>
+            {hud.smithApprenticed && (
+              <div className="flex flex-wrap items-center justify-between gap-2 mt-1.5 text-[10px] text-stone-400 tabular-nums">
+                <span>
+                  {hud.smithLevel >= 5
+                    ? `Pinnacle Mythical Tier (${overallPct.toFixed(1)}% to Rank 100)`
+                    : `Next Tier (${SMITH_RANK_NAMES[hud.smithLevel + 1]}): ${nextTierThreshold.toLocaleString()} XP`}
+                </span>
+                <span>Overall Mastery: {overallPct.toFixed(1)}%</span>
+              </div>
+            )}
             <div className="grid grid-cols-3 sm:grid-cols-6 gap-1 mt-3 text-center">
               {WEAPON_RARITY_ORDER.map((rKey, idx) => {
                 const rDef = WEAPON_RARITY_DEFS[rKey];
@@ -551,6 +579,34 @@ export function BlacksmithView({
                 );
               })}
             </div>
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 mt-3 text-[10px] tabular-nums">
+              {[
+                { tier: 1, name: 'Apprentice', range: '1–20', xp: '0+', span: '1–4 mo' },
+                { tier: 2, name: 'Journeyman', range: '21–45', xp: '3.2k', span: '6–12 mo' },
+                { tier: 3, name: 'Master', range: '46–75', xp: '21.2k', span: '1–2 yr' },
+                { tier: 4, name: 'Grandmaster', range: '76–95', xp: '106.2k', span: '2–4+ yr' },
+                { tier: 5, name: 'Mythical', range: '96–100', xp: '346.2k', span: 'Pinnacle' },
+              ].map((m) => {
+                const reached = hud.smithApprenticed && hud.smithLevel >= m.tier;
+                const active = hud.smithApprenticed && hud.smithLevel === m.tier;
+                return (
+                  <div
+                    key={m.tier}
+                    className={`p-1.5 rounded border ${
+                      active
+                        ? 'border-amber-400/60 bg-amber-400/15 text-amber-200'
+                        : reached
+                          ? 'border-emerald-400/30 bg-emerald-500/10 text-emerald-200'
+                          : 'border-white/10 bg-black/30 text-stone-400'
+                    }`}
+                  >
+                    <div className="font-semibold truncate">{m.name}</div>
+                    <div className="text-[9px] opacity-85">R{m.range} · {m.xp} XP</div>
+                    <div className="text-[9px] opacity-70">{m.span}</div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
 
           <div
@@ -559,12 +615,12 @@ export function BlacksmithView({
           >
             <div>
               <div className="font-semibold text-sm">
-                {hud.smithApprenticed ? 'Self-Driven Smithing Mastery' : 'Learn Basic Blacksmithing'}
+                {hud.smithApprenticed ? 'Long-Term Forging Mastery & Diminishing Returns' : 'Learn Basic Blacksmithing'}
               </div>
               <p className="text-xs text-stone-400 mt-0.5">
                 {hud.smithApprenticed
-                  ? 'Ranks climb purely by forging weapons: Apprentice → Journeyman → Master → Legendary → Mystical.'
-                  : `One-time ${SMITH_APPRENTICESHIP_COST.toLocaleString()}g apprenticeship unlocks the forge and basics. Afterwards, every weapon you forge earns rank XP.`}
+                  ? 'Forging below your tier gives steep diminishing returns (1 below: 22%, 2 below: 8%, 3+ below: 0% XP). Each craft consumes stamina, charcoal/wood fuel, and in-game hours—Earl/Barracks commissions and Sky-Iron ingots award the highest XP.'
+                  : `One-time ${SMITH_APPRENTICESHIP_COST.toLocaleString()}g apprenticeship unlocks the forge and basics. Afterwards, every weapon you forge earns rank XP on a multi-year 100-rank curve.`}
               </p>
             </div>
             {!hud.smithApprenticed ? (
@@ -674,8 +730,15 @@ export function BlacksmithView({
                 {unlockedBps.map((bp) => {
                   const meetsSkill = hud.smithLevel >= bp.minSkill;
                   const meetsOwner = !bp.requiresOwnership || hud.ownsBlacksmith;
-                  const hasMats = ore >= bp.oreCost && wood >= bp.woodCost && hides >= bp.hideCost;
-                  const canForge = hud.smithApprenticed && rentalActive && meetsSkill && meetsOwner && hasMats;
+                  const fuelWood = getForgeWoodFuelCost(bp.minSkill);
+                  const totalWood = bp.woodCost + fuelWood;
+                  const stamCost = getForgeStaminaCost(bp.minSkill);
+                  const hrsCost = (getForgeTimeAdvance(bp.minSkill) * 24).toFixed(1);
+                  const drMult = getSmithXpMultiplier(hud.smithLevel, bp.minSkill);
+                  const estXp = getForgeXpReward(bp.minSkill, 'Standard', hud.smithLevel, hud.exoticIngots > 0);
+                  const hasStamina = hud.stamina >= stamCost;
+                  const hasMats = ore >= bp.oreCost && wood >= totalWood && hides >= bp.hideCost;
+                  const canForge = hud.smithApprenticed && rentalActive && meetsSkill && meetsOwner && hasMats && hasStamina;
                   const rDef = bp.blueprintTier ? WEAPON_RARITY_DEFS[bp.blueprintTier] : null;
                   return (
                     <div
@@ -698,9 +761,26 @@ export function BlacksmithView({
                           {bp.requiresOwnership && (
                             <span className="text-[10px] text-amber-300 font-semibold">Owner</span>
                           )}
+                          {hud.smithApprenticed && meetsSkill && (
+                            <span
+                              className={`text-[10px] font-semibold tabular-nums ${
+                                drMult === 0
+                                  ? 'text-stone-500'
+                                  : drMult < 1
+                                    ? 'text-orange-300'
+                                    : 'text-emerald-300'
+                              }`}
+                            >
+                              {drMult === 0
+                                ? '0 XP (Outleveled)'
+                                : drMult < 1
+                                  ? `~+${estXp} XP (${Math.round(drMult * 100)}%)`
+                                  : `~+${estXp} XP`}
+                            </span>
+                          )}
                         </div>
                         <div className="text-[11px] text-stone-400 mt-0.5 tabular-nums">
-                          {bp.oreCost} Ore · {bp.woodCost} Wood{bp.hideCost > 0 ? ` · ${bp.hideCost} Hide` : ''} · Base {bp.baseDamage} DMG · Sells ~{bp.baseSell}g
+                          {bp.oreCost} Ore · {totalWood} Wood ({bp.woodCost}+{fuelWood} fuel){bp.hideCost > 0 ? ` · ${bp.hideCost} Hide` : ''} · {stamCost} Stam · {hrsCost}h · {bp.baseDamage} DMG · ~{bp.baseSell}g
                         </div>
                       </div>
                       <button
@@ -712,7 +792,9 @@ export function BlacksmithView({
                             : 'bg-white/5 text-stone-500 cursor-not-allowed'
                         }`}
                       >
-                        Forge Now
+                        {!hasStamina && hasMats && meetsSkill && meetsOwner && hud.smithApprenticed && rentalActive
+                          ? 'Low Stam'
+                          : 'Forge Now'}
                       </button>
                     </div>
                   );

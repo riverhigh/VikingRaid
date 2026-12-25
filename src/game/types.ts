@@ -598,7 +598,7 @@ export interface BirdDef {
   sellAdultSilver: number;
   eggValue: number;
   growSeconds: number;
-  growDays: number; // 56 (2 months) to 168 (6 months)
+  growDays: number; // 20 (chicken) to 42 (horse)
   eggSeconds: number;
   description: string;
 }
@@ -615,10 +615,10 @@ export const BIRD_DEFS: Record<BirdSpecies, BirdDef> = {
     sellBabySilver: 18,
     sellAdultSilver: 55,
     eggValue: 14,
-    growSeconds: 20160,
-    growDays: 56, // 2 months
+    growSeconds: 7200,
+    growDays: 20, // 20 days
     eggSeconds: 95,
-    description: 'Matures in 2 months (56d) · steady eggs & hatching',
+    description: 'Matures in 20 days · steady eggs & hatching',
   },
   turkey: {
     species: 'turkey',
@@ -631,10 +631,10 @@ export const BIRD_DEFS: Record<BirdSpecies, BirdDef> = {
     sellBabySilver: 28,
     sellAdultSilver: 88,
     eggValue: 22,
-    growSeconds: 25200,
-    growDays: 70, // 2.5 months
+    growSeconds: 9000,
+    growDays: 25, // 25 days
     eggSeconds: 125,
-    description: 'Matures in 2.5 months (70d) · rich prized eggs',
+    description: 'Matures in 25 days · rich prized eggs',
   },
 };
 
@@ -904,10 +904,14 @@ export interface FishSpeciesDef {
   sellPrice: number;
   healHp: number;
   growSeconds: number;
+  growDays: number;
   fishingZone: 'pier' | 'ocean';
   isRare?: boolean;
   description: string;
 }
+
+export const FISH_GROW_DAYS = 10; // All pond fish take 10 in-game days to mature
+const FISH_GROW_SECONDS = FISH_GROW_DAYS * 900; // Matches 900s in-game day length
 
 export const PIER_FISH_SPECIES: FishSpecies[] = ['perch', 'trout', 'salmon'];
 export const OCEAN_FISH_SPECIES: FishSpecies[] = ['char', 'pike', 'sturgeon', 'moonfin'];
@@ -924,10 +928,11 @@ export const FISH_DEFS: Record<FishSpecies, FishSpeciesDef> = {
     fingerlingCost: 8,
     sellPrice: 22,
     healHp: 22,
-    growSeconds: 200,
+    growSeconds: FISH_GROW_SECONDS,
+    growDays: FISH_GROW_DAYS,
     fishingZone: 'pier',
     isRare: false,
-    description: 'Common coastal perch caught right off the harbor pier',
+    description: 'Common coastal perch · matures in 10 days',
   },
   trout: {
     species: 'trout',
@@ -939,10 +944,11 @@ export const FISH_DEFS: Record<FishSpecies, FishSpeciesDef> = {
     fingerlingCost: 10,
     sellPrice: 28,
     healHp: 28,
-    growSeconds: 240,
+    growSeconds: FISH_GROW_SECONDS,
+    growDays: FISH_GROW_DAYS,
     fishingZone: 'pier',
     isRare: false,
-    description: 'Hardy speckled trout ideal for piers and starter ponds',
+    description: 'Hardy speckled trout · matures in 10 days',
   },
   salmon: {
     species: 'salmon',
@@ -954,10 +960,11 @@ export const FISH_DEFS: Record<FishSpecies, FishSpeciesDef> = {
     fingerlingCost: 14,
     sellPrice: 44,
     healHp: 36,
-    growSeconds: 300,
+    growSeconds: FISH_GROW_SECONDS,
+    growDays: FISH_GROW_DAYS,
     fishingZone: 'pier',
     isRare: false,
-    description: 'Bright pink-fleshed salmon caught near harbor currents',
+    description: 'Bright pink-fleshed salmon · matures in 10 days',
   },
   char: {
     species: 'char',
@@ -969,10 +976,11 @@ export const FISH_DEFS: Record<FishSpecies, FishSpeciesDef> = {
     fingerlingCost: 21,
     sellPrice: 68,
     healHp: 45,
-    growSeconds: 330,
+    growSeconds: FISH_GROW_SECONDS,
+    growDays: FISH_GROW_DAYS,
     fishingZone: 'ocean',
     isRare: true,
-    description: 'Rare scarlet-bellied delicacy found only in deep ocean',
+    description: 'Rare scarlet-bellied char · matures in 10 days',
   },
   pike: {
     species: 'pike',
@@ -984,10 +992,11 @@ export const FISH_DEFS: Record<FishSpecies, FishSpeciesDef> = {
     fingerlingCost: 27,
     sellPrice: 92,
     healHp: 56,
-    growSeconds: 380,
+    growSeconds: FISH_GROW_SECONDS,
+    growDays: FISH_GROW_DAYS,
     fishingZone: 'ocean',
     isRare: true,
-    description: 'Rare ambush hunter caught exclusively out on deep water',
+    description: 'Rare ambush hunter · matures in 10 days',
   },
   sturgeon: {
     species: 'sturgeon',
@@ -999,10 +1008,11 @@ export const FISH_DEFS: Record<FishSpecies, FishSpeciesDef> = {
     fingerlingCost: 52,
     sellPrice: 185,
     healHp: 68,
-    growSeconds: 450,
+    growSeconds: FISH_GROW_SECONDS,
+    growDays: FISH_GROW_DAYS,
     fishingZone: 'ocean',
     isRare: true,
-    description: 'Rare deep-sea prized catch reserved for true voyagers',
+    description: 'Rare deep-sea prized catch · matures in 10 days',
   },
   moonfin: {
     species: 'moonfin',
@@ -1014,10 +1024,11 @@ export const FISH_DEFS: Record<FishSpecies, FishSpeciesDef> = {
     fingerlingCost: 72,
     sellPrice: 260,
     healHp: 82,
-    growSeconds: 500,
+    growSeconds: FISH_GROW_SECONDS,
+    growDays: FISH_GROW_DAYS,
     fishingZone: 'ocean',
     isRare: true,
-    description: 'Legendary shimmering deep-ocean fish worth a fortune',
+    description: 'Legendary shimmering fish · matures in 10 days',
   },
 };
 
@@ -1201,7 +1212,8 @@ export interface NpcRequest {
 export interface PondFishSave {
   id: string;
   species: FishSpecies;
-  progress: number; // 0..1 fingerling -> grown
+  progress: number; // 0..1 fingerling -> grown (10 in-game days)
+  ageDays?: number;
   stage: 'fingerling' | 'grown';
 }
 
@@ -2523,18 +2535,116 @@ export function getWeaponRepairCost(item: CraftedWeaponItem): number {
   return Math.max(15, Math.round(fullCost * missingFrac));
 }
 
-export const SMITH_RANK_NAMES = ['Uninitiated', 'Apprentice', 'Journeyman', 'Master', 'Legendary', 'Mythical'] as const;
+export const SMITH_RANK_NAMES = ['Uninitiated', 'Apprentice', 'Journeyman', 'Master', 'Grandmaster', 'Mythical'] as const;
 export const SMITH_APPRENTICESHIP_COST = 800;
-export const SMITH_RANK_XP_THRESHOLDS = [0, 0, 120, 300, 560, 920]; // cumulative total XP for levels 1..5
+export const SMITH_MAX_RANK = 100;
+// Cumulative XP for tier milestones [unused, Tier1(Rank1), Tier2(Rank21), Tier3(Rank46), Tier4(Rank76), Tier5(Rank96), Max(Rank100)]
+export const SMITH_RANK_XP_THRESHOLDS = [0, 0, 3200, 21200, 106200, 346200, 596200];
 
-// Odds by smithLevel (1..5): [Common, Uncommon, Unique, Rare, Legendary, Mythical] (sum = 100)
-// Ranks 1–3 can NEVER forge Legendary or Mythical items. Unique items are primarily 1-of-1 world finds.
+// Precomputed cumulative XP table for Blacksmith Ranks 1..100 (steep multi-year exponential curve)
+export const SMITH_RANK_XP_TABLE: number[] = (() => {
+  const table: number[] = [0, 0]; // index 0 unused, rank 1 starts at 0 XP
+  const anchors: { r: number; xp: number }[] = [
+    { r: 1, xp: 0 },
+    { r: 21, xp: 3200 },    // Journeyman / Uncommon (~1-4 months)
+    { r: 46, xp: 21200 },   // Master / Rare (~6-12 months)
+    { r: 76, xp: 106200 },  // Grandmaster / Legendary (~1-2 years)
+    { r: 96, xp: 346200 },  // Mythical (~2-4+ years)
+    { r: 100, xp: 596200 }, // Pinnacle Mythical Master
+  ];
+  for (let i = 0; i < anchors.length - 1; i++) {
+    const a = anchors[i];
+    const b = anchors[i + 1];
+    const span = b.r - a.r;
+    for (let r = a.r + 1; r <= b.r; r++) {
+      const t = (r - a.r) / span;
+      // Exponential curve within each tier bracket
+      const curved = Math.pow(t, 1.55);
+      table[r] = Math.round(a.xp + (b.xp - a.xp) * curved);
+    }
+  }
+  return table;
+})();
+
+export function getSmithRankFromXp(xp: number): number {
+  const safeXp = Math.max(0, xp || 0);
+  let rank = 1;
+  for (let r = 2; r <= SMITH_MAX_RANK; r++) {
+    if (safeXp >= SMITH_RANK_XP_TABLE[r]) rank = r;
+    else break;
+  }
+  return rank;
+}
+
+export function getSmithTierFromRank(rank: number): number {
+  if (rank >= 96) return 5; // Mythical
+  if (rank >= 76) return 4; // Grandmaster / Legendary
+  if (rank >= 46) return 3; // Master / Rare
+  if (rank >= 21) return 2; // Journeyman / Uncommon
+  return 1;                 // Apprentice / Common
+}
+
+export function getSmithRankRangeLabel(tier: number): string {
+  if (tier === 1) return 'Ranks 1–20';
+  if (tier === 2) return 'Ranks 21–45';
+  if (tier === 3) return 'Ranks 46–75';
+  if (tier === 4) return 'Ranks 76–95';
+  return 'Ranks 96–100';
+}
+
+// Hard diminishing returns for forging below your current tier
+export function getSmithXpMultiplier(smithTier: number, blueprintMinSkill: number): number {
+  const diff = smithTier - blueprintMinSkill;
+  if (diff <= 0) return 1.0;  // Tier-appropriate or higher: 100% XP
+  if (diff === 1) return 0.22; // 1 tier below: 22% XP
+  if (diff === 2) return 0.08; // 2 tiers below: 8% XP
+  return 0.0;                  // 3+ tiers below: 0% XP (completely outleveled)
+}
+
+export function getForgeXpReward(
+  blueprintMinSkill: number,
+  quality: CraftedQuality,
+  smithTier: number,
+  usedSkyIron = false,
+): number {
+  const baseByTier: Record<number, number> = {
+    1: 28,
+    2: 85,
+    3: 220,
+    4: 520,
+    5: 950,
+  };
+  const qMult = quality === 'Masterwork' ? 1.32 : quality === 'Standard' ? 1.0 : 0.65;
+  const skyMult = usedSkyIron ? 1.65 : 1.0;
+  const drMult = getSmithXpMultiplier(smithTier, blueprintMinSkill);
+  const raw = (baseByTier[Math.max(1, Math.min(5, blueprintMinSkill))] ?? 28) * qMult * skyMult * drMult;
+  return drMult === 0 ? 0 : Math.max(1, Math.round(raw));
+}
+
+export function getForgeStaminaCost(blueprintMinSkill: number): number {
+  return 24 + Math.max(1, Math.min(5, blueprintMinSkill)) * 6; // 30..54 stamina per forge
+}
+
+export function getForgeWoodFuelCost(blueprintMinSkill: number): number {
+  if (blueprintMinSkill >= 4) return 3;
+  if (blueprintMinSkill >= 3) return 2;
+  return 1;
+}
+
+export function getForgeTimeAdvance(blueprintMinSkill: number): number {
+  // Fraction of an in-game 24h day consumed by heating, hammering & quenching
+  return 0.1 + Math.max(1, Math.min(5, blueprintMinSkill)) * 0.04; // 0.14 (~3.4h) -> 0.30 (~7.2h)
+}
+
+// Odds by smithLevel/tier (1..5): [Common, Uncommon, Unique, Rare, Legendary, Mythical] (sum = 100)
+// Master rank (Tier 3, Ranks 46–75) has EXACTLY 5% for Rare.
+// Unique items are strictly 1-of-1 world finds (0% forged).
 export const SMITH_RARITY_ODDS: Record<number, [number, number, number, number, number, number]> = {
-  1: [62, 26, 0, 12, 0, 0],
-  2: [42, 34, 0, 24, 0, 0],
-  3: [26, 36, 0, 38, 0, 0],
-  4: [12, 28, 0, 51, 7, 2],
-  5: [4, 18, 0, 56, 16, 6],
+  1: [88, 12, 0, 0, 0, 0],   // Apprentice (Ranks 1–20): 0% Rare
+  2: [64, 34, 0, 2, 0, 0],   // Journeyman (Ranks 21–45): 2% Rare
+  3: [35, 60, 0, 5, 0, 0],   // Master (Ranks 46–75): EXACTLY 5% Rare
+  4: [16, 55, 0, 24, 5, 0],  // Grandmaster (Ranks 76–95): 24% Rare, 5% Legendary
+  5: [5, 32, 0, 46, 14, 3],  // Mythical (Ranks 96–100): 46% Rare, 14% Legendary, 3% Mythical
 };
 
 export function rollWeaponRarity(
@@ -2544,20 +2654,20 @@ export function rollWeaponRarity(
 ): WeaponRarity {
   const lv = Math.max(1, Math.min(5, smithLevel));
   const base = SMITH_RARITY_ODDS[lv] ?? SMITH_RARITY_ODDS[1];
-  const luckBonus = Math.max(-0.15, hammerScore - 0.5) * 0.45 + (usedSkyIron ? 0.35 : 0);
-  const wCommon = Math.max(2, base[0] * (1 - luckBonus * 0.6));
-  const wUncommon = Math.max(4, base[1] * (1 + luckBonus * 0.1));
-  const wRare = Math.max(5, base[3] * (1 + luckBonus * 0.45));
-  const wLeg = lv >= 4 && base[4] > 0 ? base[4] * (1 + luckBonus * 0.75) : 0;
-  const wMyth = lv >= 4 && base[5] > 0 ? base[5] * (1 + luckBonus * 0.9) : 0;
+  const luckBonus = Math.max(-0.12, hammerScore - 0.5) * 0.4 + (usedSkyIron ? 0.32 : 0);
+  const wCommon = base[0] > 0 ? Math.max(1, base[0] * (1 - luckBonus * 0.55)) : 0;
+  const wUncommon = base[1] > 0 ? Math.max(2, base[1] * (1 + luckBonus * 0.12)) : 0;
+  const wRare = base[3] > 0 ? Math.max(0.5, base[3] * (1 + luckBonus * 0.4)) : 0;
+  const wLeg = lv >= 4 && base[4] > 0 ? base[4] * (1 + luckBonus * 0.65) : 0;
+  const wMyth = lv >= 5 && base[5] > 0 ? base[5] * (1 + luckBonus * 0.8) : 0;
   const total = wCommon + wUncommon + wRare + wLeg + wMyth;
   let r = Math.random() * total;
-  if ((r -= wCommon) <= 0) return 'Common';
-  if ((r -= wUncommon) <= 0) return 'Uncommon';
-  if ((r -= wRare) <= 0) return 'Rare';
+  if (wCommon > 0 && (r -= wCommon) <= 0) return 'Common';
+  if (wUncommon > 0 && (r -= wUncommon) <= 0) return 'Uncommon';
+  if (wRare > 0 && (r -= wRare) <= 0) return 'Rare';
   if (wLeg > 0 && (r -= wLeg) <= 0) return 'Legendary';
   if (wMyth > 0) return 'Mythical';
-  return 'Rare';
+  return 'Common';
 }
 
 export interface ExoticGoodDef {
@@ -2689,7 +2799,7 @@ export interface LivestockDef {
   butcherMeat: number;
   butcherHides: number;
   growSeconds: number;
-  growDays: number; // 56 (2 months) to 168 (6 months)
+  growDays: number; // 20 (chicken) to 42 (horse)
   breedCooldown: number;
   role: string;
 }
@@ -2707,10 +2817,10 @@ export const LIVESTOCK_DEFS: Record<LivestockSpecies, LivestockDef> = {
     sellAdultSilver: 390, // 3g 90s
     butcherMeat: 3,
     butcherHides: 1,
-    growSeconds: 30240,
-    growDays: 84, // 3 months
+    growSeconds: 7920,
+    growDays: 22, // 22 days
     breedCooldown: 320,
-    role: 'Hearty pink pig · matures in 3 months (84d)',
+    role: 'Hearty pink pig · matures in 22 days',
   },
   goat: {
     species: 'goat',
@@ -2724,10 +2834,10 @@ export const LIVESTOCK_DEFS: Record<LivestockSpecies, LivestockDef> = {
     sellAdultSilver: 280, // 2g 80s
     butcherMeat: 3,
     butcherHides: 2,
-    growSeconds: 35280,
-    growDays: 98, // 3.5 months
+    growSeconds: 8640,
+    growDays: 24, // 24 days
     breedCooldown: 350,
-    role: 'Horned Nordic goat · matures in 3.5 months (98d)',
+    role: 'Horned Nordic goat · matures in 24 days',
   },
   sheep: {
     species: 'sheep',
@@ -2741,10 +2851,10 @@ export const LIVESTOCK_DEFS: Record<LivestockSpecies, LivestockDef> = {
     sellAdultSilver: 290, // 2g 90s
     butcherMeat: 3,
     butcherHides: 2,
-    growSeconds: 40320,
-    growDays: 112, // 4 months
+    growSeconds: 9360,
+    growDays: 26, // 26 days
     breedCooldown: 370,
-    role: 'Thick wool fleece · matures in 4 months (112d)',
+    role: 'Thick wool fleece · matures in 26 days',
   },
   cow: {
     species: 'cow',
@@ -2758,10 +2868,10 @@ export const LIVESTOCK_DEFS: Record<LivestockSpecies, LivestockDef> = {
     sellAdultSilver: 980, // 9g 80s
     butcherMeat: 6,
     butcherHides: 3,
-    growSeconds: 50400,
-    growDays: 140, // 5 months
+    growSeconds: 10800,
+    growDays: 30, // 30 days
     breedCooldown: 420,
-    role: 'Highland cattle · matures in 5 months (140d)',
+    role: 'Highland cattle · matures in 30 days',
   },
   dog: {
     species: 'dog',
@@ -2775,10 +2885,10 @@ export const LIVESTOCK_DEFS: Record<LivestockSpecies, LivestockDef> = {
     sellAdultSilver: 220, // 2g 20s
     butcherMeat: 0,
     butcherHides: 0,
-    growSeconds: 40320,
-    growDays: 112, // 4 months
+    growSeconds: 10080,
+    growDays: 28, // 28 days
     breedCooldown: 380,
-    role: 'Patrols your pen & attacks wolves · matures in 4m (112d)',
+    role: 'Patrols your pen & attacks wolves · matures in 28 days',
   },
 };
 
@@ -2790,7 +2900,7 @@ export const HORSE_STABLE_BUILD_COST = 144;
 export const HORSE_PRICE = 14; // Working Horse base price (~14g 40s, +20%)
 export const HORSE_PRICE_SILVER = 1440; // 14g 40s (+20%)
 export const WARHORSE_PRICE_SILVER = 5400; // 54g (+20%, Earl's Steed / Warhorse)
-export const HORSE_GROW_DAYS = 168; // 6 months
+export const HORSE_GROW_DAYS = 42; // 1.5 months (42 days)
 export const MAX_STABLE_HORSES = 4;
 export const HORSE_COATS = [0x6b4426, 0x3b2c22, 0x9c7b52, 0x7a7f85] as const;
 export const WARHORSE_COATS = [0x1f242c, 0x5c1f1f, 0xd8d3c8] as const;
@@ -3858,8 +3968,9 @@ export interface SaveState {
   armor: ArmorId;
   ownedArmors: ArmorId[];
   smithApprenticed: boolean; // paid 1,000g one-time apprenticeship fee
-  smithLevel: number; // 1..5 (Apprentice -> Journeyman -> Master -> Legendary -> Mystical)
-  smithXp: number; // cumulative forging XP
+  smithLevel: number; // 1..5 tier gate (Apprentice -> Journeyman -> Master -> Grandmaster -> Mythical)
+  smithRank?: number; // 1..100 fine-grained multi-year rank
+  smithXp: number; // cumulative forging XP (0..596,200)
   forgeRentalTimeLeft: number; // real seconds remaining on daily rental
   forgeCraftsLeft: number; // crafts remaining in current rental
   ownsBlacksmith: boolean;
@@ -4688,6 +4799,7 @@ export interface HudSnapshot {
   ownedArmors: ArmorId[];
   smithApprenticed: boolean;
   smithLevel: number;
+  smithRank: number;
   smithXp: number;
   forgeRentalTimeLeft: number;
   forgeCraftsLeft: number;

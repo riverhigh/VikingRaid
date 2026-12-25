@@ -248,7 +248,7 @@ export function ForgeMiniGame({
             Forging: {blueprint.name}
           </h3>
           <p className="text-[11px] text-stone-400 tabular-nums">
-            {SMITH_RANK_NAMES[smithLevel] ?? `Lv ${smithLevel}`} Smith · Uni {(SMITH_RARITY_ODDS[smithLevel]?.[1] ?? 18.4)}% · Leg {(SMITH_RARITY_ODDS[smithLevel]?.[4] ?? 0)}% · Mys {(SMITH_RARITY_ODDS[smithLevel]?.[5] ?? 0)}%
+            {SMITH_RANK_NAMES[smithLevel] ?? `Lv ${smithLevel}`} Smith · Unc {SMITH_RARITY_ODDS[smithLevel]?.[1] ?? 12}% · Rare {SMITH_RARITY_ODDS[smithLevel]?.[3] ?? 0}% · Leg {SMITH_RARITY_ODDS[smithLevel]?.[4] ?? 0}% · Myth {SMITH_RARITY_ODDS[smithLevel]?.[5] ?? 0}%
             {exoticIngots > 0 && <span className="text-teal-300 font-semibold"> · Sky-Iron Boost Active</span>}
           </p>
         </div>

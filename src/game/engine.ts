@@ -155,6 +155,7 @@ import {
   EXTRA_CHEST_COST,
   Faction,
   FISH_DEFS,
+  FISH_GROW_DAYS,
   FISH_SPECIES_LIST,
   FISHING_ROD_COST_SILVER,
   FISHING_ROD_MAX_USES,
@@ -252,10 +253,18 @@ import {
   SaveState,
   SETTINGS_STORAGE_KEY,
   SHIP_TIERS,
+  getForgeStaminaCost,
+  getForgeTimeAdvance,
+  getForgeWoodFuelCost,
+  getForgeXpReward,
+  getSmithRankFromXp,
+  getSmithTierFromRank,
   SMITH_APPRENTICESHIP_COST,
   SMITH_CREW_BONUS_PER_WEAPON,
   SMITH_INCOME_PER_MIN,
+  SMITH_MAX_RANK,
   SMITH_RANK_NAMES,
+  SMITH_RANK_XP_TABLE,
   SMITH_RANK_XP_THRESHOLDS,
   SMITH_TRAIN_COSTS,
   SMITH_XP_PER_LEVEL,
@@ -1045,8 +1054,9 @@ export class FjordfallEngine {
       if (!parsed.armor) parsed.armor = 'none';
       if (!Array.isArray(parsed.ownedArmors)) parsed.ownedArmors = ['none'];
       if (typeof parsed.smithApprenticed !== 'boolean') parsed.smithApprenticed = Boolean(parsed.ownsBlacksmith || (parsed.smithLevel ?? 1) > 1);
-      if (typeof parsed.smithLevel !== 'number') parsed.smithLevel = 1;
-      if (typeof parsed.smithXp !== 'number') parsed.smithXp = 0;
+      if (typeof parsed.smithXp !== 'number' || !Number.isFinite(parsed.smithXp)) parsed.smithXp = 0;
+      parsed.smithRank = getSmithRankFromXp(parsed.smithXp);
+      parsed.smithLevel = getSmithTierFromRank(parsed.smithRank);
       if (typeof parsed.forgeRentalTimeLeft !== 'number') parsed.forgeRentalTimeLeft = 0;
       if (typeof parsed.forgeCraftsLeft !== 'number') parsed.forgeCraftsLeft = 0;
       if (typeof parsed.ownsBlacksmith !== 'boolean') parsed.ownsBlacksmith = false;
@@ -7933,6 +7943,23 @@ export class FjordfallEngine {
     for (const hs of this.save.horses ?? []) {
       hs.ageDays = (hs.ageDays ?? HORSE_GROW_DAYS) + 1;
     }
+    // Pond fish age by in-game days (10 days to mature when fed)
+    if (this.save.pondBuilt && (this.save.pondFish?.length ?? 0) > 0 && this.save.pondFeed > 0.5) {
+      for (const pf of this.save.pondFish) {
+        pf.ageDays = (pf.ageDays ?? 0) + 1;
+        if (pf.stage === 'fingerling') {
+          pf.progress = Math.min(1, pf.progress + 1 / Math.max(1, FISH_GROW_DAYS));
+          if (pf.progress >= 1) {
+            pf.stage = 'grown';
+            const def = FISH_DEFS[pf.species ?? 'trout'];
+            if (!silent) {
+              this.showBanner(`A ${def.name} in your pond is ready to harvest!`, 'gold', 3.0);
+            }
+          }
+        }
+      }
+      this.pondRig?.setPondFish(this.save.pondFish);
+    }
 
     // Process 5-14 day consignment ledger payouts!
     let paidOutSilver = 0;
@@ -8308,20 +8335,24 @@ export class FjordfallEngine {
   }
 
   public addSmithXp(amount: number): void {
-    if (this.save.smithLevel >= 5) return;
-    this.save.smithXp += amount;
-    while (
-      this.save.smithLevel < 5 &&
-      this.save.smithXp >= (SMITH_RANK_XP_THRESHOLDS[this.save.smithLevel + 1] ?? 9999)
-    ) {
-      this.save.smithLevel++;
-      const rankName = SMITH_RANK_NAMES[this.save.smithLevel] ?? `Rank ${this.save.smithLevel}`;
+    const cap = SMITH_RANK_XP_TABLE[SMITH_MAX_RANK] ?? 596200;
+    const prevRank = this.save.smithRank ?? getSmithRankFromXp(this.save.smithXp);
+    const prevTier = this.save.smithLevel ?? getSmithTierFromRank(prevRank);
+    if (prevRank >= SMITH_MAX_RANK || amount <= 0) return;
+
+    this.save.smithXp = Math.min(cap, this.save.smithXp + Math.round(amount));
+    const nextRank = getSmithRankFromXp(this.save.smithXp);
+    const nextTier = getSmithTierFromRank(nextRank);
+    this.save.smithRank = nextRank;
+    this.save.smithLevel = nextTier;
+
+    if (nextTier > prevTier) {
+      const rankName = SMITH_RANK_NAMES[nextTier] ?? `Tier ${nextTier}`;
       this.audio.playVictoryFanfare();
-      this.showBanner(`Blacksmith Rank Up: ${rankName} Smith!`, 'gold', 3.8);
-    }
-    const cap = SMITH_RANK_XP_THRESHOLDS[5];
-    if (this.save.smithLevel >= 5 && this.save.smithXp > cap) {
-      this.save.smithXp = cap;
+      this.showBanner(`Blacksmith Tier Up: ${rankName} Smith (Rank ${nextRank}/${SMITH_MAX_RANK})!`, 'gold', 4.2);
+    } else if (nextRank > prevRank) {
+      this.audio.playCoin();
+      this.showBanner(`Blacksmith Rank ${nextRank}/${SMITH_MAX_RANK}!`, 'gold', 2.4);
     }
   }
 
@@ -8412,17 +8443,40 @@ export class FjordfallEngine {
     if (!this.save.ownsBlacksmith && (this.save.forgeRentalTimeLeft <= 0 || this.save.forgeCraftsLeft <= 0)) {
       return null;
     }
+    const fuelWood = getForgeWoodFuelCost(bp.minSkill);
+    const totalWoodNeeded = bp.woodCost + fuelWood;
+    const staminaCost = getForgeStaminaCost(bp.minSkill);
     if (
       (this.save.inventory.ore ?? 0) < bp.oreCost ||
-      (this.save.inventory.wood ?? 0) < bp.woodCost ||
+      (this.save.inventory.wood ?? 0) < totalWoodNeeded ||
       this.save.inventory.hides < bp.hideCost
     ) {
+      if ((this.save.inventory.wood ?? 0) < totalWoodNeeded) {
+        this.showBanner(`Need ${totalWoodNeeded} Wood (${bp.woodCost} craft + ${fuelWood} charcoal fuel)`, 'danger', 2.8);
+      }
+      return null;
+    }
+    if (this.playerStamina < staminaCost) {
+      this.showBanner(`Too fatigued to forge! Need ${staminaCost} stamina — eat, drink, or rest.`, 'danger', 3.0);
       return null;
     }
 
     this.save.inventory.ore -= bp.oreCost;
-    this.save.inventory.wood -= bp.woodCost;
+    this.save.inventory.wood -= totalWoodNeeded;
     this.save.inventory.hides -= bp.hideCost;
+    this.playerStamina = Math.max(0, this.playerStamina - staminaCost);
+    this.save.hunger = Math.max(0, (this.save.hunger ?? 100) - (4 + bp.minSkill * 1.6));
+    this.save.thirst = Math.max(0, (this.save.thirst ?? 100) - (6 + bp.minSkill * 2.0));
+
+    // Realistic forging time advance on the 13-month calendar
+    const timeDelta = getForgeTimeAdvance(bp.minSkill);
+    const prevTod = this.save.timeOfDay ?? 0.34;
+    const nextTod = prevTod + timeDelta;
+    this.save.timeOfDay = nextTod % 1;
+    if (nextTod >= 1) {
+      this.advanceInGameDay(true);
+    }
+
     let usedSkyIron = false;
     if ((this.save.exoticIngots ?? 0) > 0) {
       this.save.exoticIngots--;
@@ -8458,19 +8512,34 @@ export class FjordfallEngine {
     };
 
     this.save.craftedWeapons.unshift(crafted);
-    this.addSmithXp(quality === 'Masterwork' ? 45 : quality === 'Standard' ? 32 : 20);
+    const smithTier = this.save.smithLevel ?? 1;
+    const xpGain = getForgeXpReward(bp.minSkill, quality, smithTier, usedSkyIron);
+    if (xpGain > 0) {
+      this.addSmithXp(xpGain);
+    }
+    let orderBonusXp = 0;
     if (this.save.activeRequest && this.save.activeRequest.kind === 'craft') {
       this.save.activeRequest.progress = Math.min(
         this.save.activeRequest.target,
         this.save.activeRequest.progress + 1,
       );
       if (this.save.activeRequest.progress >= this.save.activeRequest.target) {
-        this.showBanner(`Request ready! Return to ${this.save.activeRequest.npcName}`, 'gold', 3.2);
+        orderBonusXp = 120 * Math.max(1, bp.minSkill);
+        this.addSmithXp(orderBonusXp);
+        this.showBanner(
+          `Order ready! +${orderBonusXp} bonus Smith XP — return to ${this.save.activeRequest.npcName}`,
+          'gold',
+          3.4,
+        );
       }
     }
     this.audio.playVictoryFanfare();
+    const xpNote =
+      xpGain === 0
+        ? '0 XP (Outleveled)'
+        : `+${xpGain + orderBonusXp} XP${usedSkyIron ? ' · Sky-Iron' : ''}`;
     this.showBanner(
-      `Forged ${rarity} ${bp.name}${usedSkyIron ? ' (Sky-Iron)' : ''}!`,
+      `Forged ${rarity} ${bp.name} · ${xpNote}`,
       rarity === 'Mythical' || rarity === 'Legendary' ? 'gold' : 'neutral',
       3.4,
     );
@@ -13442,6 +13511,7 @@ export class FjordfallEngine {
       ownedArmors: [...(this.save.ownedArmors ?? ['none'])],
       smithApprenticed: Boolean(this.save.smithApprenticed),
       smithLevel: this.save.smithLevel ?? 1,
+      smithRank: this.save.smithRank ?? getSmithRankFromXp(this.save.smithXp ?? 0),
       smithXp: this.save.smithXp ?? 0,
       forgeRentalTimeLeft: Math.ceil(this.save.forgeRentalTimeLeft ?? 0),
       forgeCraftsLeft: this.save.forgeCraftsLeft ?? 0,
