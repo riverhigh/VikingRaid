@@ -26,6 +26,8 @@ import {
   ARMOR_DEFS,
   ARMOR_STAT_BONUSES,
   ArmorId,
+  BAKERY_ITEMS,
+  BakeryItemId,
   BOOTS_DEFS,
   BootsId,
   CARGO_WEIGHTS,
@@ -66,6 +68,7 @@ interface InventoryModalProps {
   onEquipOffHand: (id: OffHandItemId) => void;
   onUnequip: (slot: 'weapon' | 'armor' | 'helmet' | 'boots' | 'gauntlets' | 'offHand') => void;
   onEatCooked: (id: CookedFoodId) => void;
+  onEatBakery?: (id: BakeryItemId) => void;
   onDrinkWaterskin: () => void;
   onDropItem: (itemKey: DroppableItemKey, qty: number) => void;
   onSetHotbarSlot: (index: number, slot: HotbarSlotConfig) => void;
@@ -136,6 +139,7 @@ export function InventoryModal({
   onEquipOffHand,
   onUnequip,
   onEatCooked,
+  onEatBakery,
   onDrinkWaterskin,
   onDropItem,
   onSetHotbarSlot,
@@ -358,6 +362,24 @@ export function InventoryModal({
         primaryLabel: 'Eat',
         onPrimaryAction: () => onEatCooked(rec.id),
         hotbarConfig: { kind: 'food', id: rec.id, label: rec.name.split(' ')[0] },
+      });
+    }
+
+    // Bakery Goods (packed from Ingrid's East-Road Bakery)
+    for (const item of BAKERY_ITEMS) {
+      const qty = hud.bakeryItems?.[item.id] ?? 0;
+      if (qty <= 0) continue;
+      list.push({
+        key: `bakery:${item.id}`,
+        category: 'food',
+        name: item.name,
+        qty,
+        weightEach: 0.6,
+        rarity: item.vigorSeconds >= 60 ? 'Uncommon' : 'Common',
+        subtitle: `+${item.hpRestore} HP · +${item.hungerRestore} Food${item.thirstRestore > 0 ? ` · +${item.thirstRestore} Drink` : ''}${item.vigorSeconds > 0 ? ` · ${item.vigorSeconds}s Vigor` : ''}`,
+        icon: 'food',
+        primaryLabel: 'Eat',
+        onPrimaryAction: onEatBakery ? () => onEatBakery(item.id) : undefined,
       });
     }
 

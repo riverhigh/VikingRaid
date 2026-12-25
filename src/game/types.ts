@@ -1197,6 +1197,128 @@ export const BAKERY_ITEMS: BakeryItemDef[] = [
   },
 ];
 
+export const BAKERY_ITEM_IDS: BakeryItemId[] = BAKERY_ITEMS.map((b) => b.id);
+
+export function createEmptyBakeryItems(): Record<BakeryItemId, number> {
+  return {
+    honey_loaf: 0,
+    barley_flatbread: 0,
+    berry_tart: 0,
+    meat_pie: 0,
+    cardamom_bun: 0,
+    harvest_galette: 0,
+  };
+}
+
+export type TavernDineItemId =
+  | 'harbor_ale'
+  | 'honey_mead'
+  | 'dark_stout'
+  | 'lamb_stew'
+  | 'salmon_plate'
+  | 'boar_platter'
+  | 'skalds_feast';
+
+export interface TavernDineItemDef {
+  id: TavernDineItemId;
+  name: string;
+  category: 'drink' | 'meal';
+  priceSilver: number;
+  hungerRestore: number;
+  thirstRestore: number;
+  hpRestore: number;
+  staminaRestore: number;
+  vigorSeconds: number;
+  description: string;
+}
+
+export const TAVERN_DINE_MENU: TavernDineItemDef[] = [
+  {
+    id: 'harbor_ale',
+    name: 'Cold Harbor Ale',
+    category: 'drink',
+    priceSilver: 14,
+    hungerRestore: 4,
+    thirstRestore: 38,
+    hpRestore: 10,
+    staminaRestore: 35,
+    vigorSeconds: 45,
+    description: 'Crisp foam-topped northern ale poured straight from the oak keg. Dine-in only.',
+  },
+  {
+    id: 'honey_mead',
+    name: 'Spiced Honey Mead',
+    category: 'drink',
+    priceSilver: 26,
+    hungerRestore: 6,
+    thirstRestore: 48,
+    hpRestore: 20,
+    staminaRestore: 55,
+    vigorSeconds: 90,
+    description: 'Warm golden mead steeped with clover honey and juniper berries. Dine-in only.',
+  },
+  {
+    id: 'dark_stout',
+    name: 'Frostpeak Dark Stout',
+    category: 'drink',
+    priceSilver: 34,
+    hungerRestore: 10,
+    thirstRestore: 52,
+    hpRestore: 28,
+    staminaRestore: 75,
+    vigorSeconds: 120,
+    description: 'Rich roasted malt ale prized by raiders after long voyages. Dine-in only.',
+  },
+  {
+    id: 'lamb_stew',
+    name: 'Hearth Lamb Stew',
+    category: 'meal',
+    priceSilver: 32,
+    hungerRestore: 52,
+    thirstRestore: 14,
+    hpRestore: 46,
+    staminaRestore: 45,
+    vigorSeconds: 60,
+    description: 'Steaming wooden bowl of slow-simmered lamb, barley, and root herbs. Dine-in only.',
+  },
+  {
+    id: 'salmon_plate',
+    name: 'Seared Fjord Salmon',
+    category: 'meal',
+    priceSilver: 38,
+    hungerRestore: 56,
+    thirstRestore: 10,
+    hpRestore: 58,
+    staminaRestore: 55,
+    vigorSeconds: 90,
+    description: 'Butter-charred fjord salmon with dill and toasted rye. Dine-in only.',
+  },
+  {
+    id: 'boar_platter',
+    name: 'Roast Boar Platter',
+    category: 'meal',
+    priceSilver: 48,
+    hungerRestore: 74,
+    thirstRestore: 12,
+    hpRestore: 72,
+    staminaRestore: 70,
+    vigorSeconds: 120,
+    description: 'Carved hearth-roasted boar served sizzling on an oak trencher. Dine-in only.',
+  },
+  {
+    id: 'skalds_feast',
+    name: "Skald's Feast",
+    category: 'meal',
+    priceSilver: 68,
+    hungerRestore: 100,
+    thirstRestore: 65,
+    hpRestore: 100,
+    staminaRestore: 100,
+    vigorSeconds: 210,
+    description: 'Full hall spread of roast meats, salmon, bread, and honey mead. Dine-in only.',
+  },
+];
+
 export interface NpcRequest {
   id: string;
   npcId: NpcId;
@@ -4037,6 +4159,7 @@ export interface SaveState {
   hunger: number;
   thirst: number;
   cookedFoods: Record<CookedFoodId, number>;
+  bakeryItems?: Record<BakeryItemId, number>;
   vigorTimer: number;
   enlisted: boolean;
   enlistKit?: EnlistKitId | null;
@@ -4245,6 +4368,7 @@ export function createInitialSave(): SaveState {
       viking_stew: 0,
       seafood_chowder: 0,
     },
+    bakeryItems: createEmptyBakeryItems(),
     vigorTimer: 0,
     enlisted: false,
     enlistKit: null,
@@ -4335,6 +4459,7 @@ export function getInventorySlotsUsed(save: SaveState): number {
   count += Object.values(inv.seedsByCrop ?? {}).reduce((a, b) => a + (b || 0), 0);
   count += Object.values(inv.fingerlingsBySpecies ?? {}).reduce((a, b) => a + (b || 0), 0);
   count += Object.values(save.cookedFoods ?? {}).reduce((a, b) => a + (b || 0), 0);
+  count += Object.values(save.bakeryItems ?? {}).reduce((a, b) => a + (b || 0), 0);
   count += (save.exoticIngots ?? 0) + (save.exoticSpices ?? 0);
   return count;
 }
@@ -4617,6 +4742,7 @@ export interface ContextPrompt {
     | 'butcher'
     | 'stable'
     | 'tavern'
+    | 'open_tavern_dine'
     | 'build_pen'
     | 'fill_trough_water'
     | 'fill_trough_feed'
@@ -4733,9 +4859,11 @@ export interface HudSnapshot {
   hunger: number;
   thirst: number;
   cookedFoods: Record<CookedFoodId, number>;
+  bakeryItems: Record<BakeryItemId, number>;
   vigorTimer: number;
   horseGait: HorseGait;
   cookingOpen: boolean;
+  tavernDineOpen: boolean;
   pierFishingOpen: boolean;
   onPier: boolean;
   shipHp: number;

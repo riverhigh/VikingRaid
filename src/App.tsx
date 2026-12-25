@@ -23,6 +23,7 @@ import {
   Sunrise,
   Sunset,
   Swords,
+  Users,
   Utensils,
   Volume2,
   VolumeX,
@@ -40,6 +41,7 @@ import { NpcDialogModal } from './components/NpcDialogModal';
 import { PierFishingModal } from './components/PierFishingModal';
 import { SettingsModal } from './components/SettingsModal';
 import { TaskBoardModal } from './components/TaskBoardModal';
+import { TavernMenuModal } from './components/TavernMenuModal';
 import { TransferModal } from './components/TransferModal';
 import { VillageModal } from './components/VillageModal';
 import { VirtualJoystick } from './components/VirtualJoystick';
@@ -66,6 +68,7 @@ export default function App() {
   const [hud, setHud] = useState<HudSnapshot | null>(null);
   const [showMap, setShowMap] = useState(true);
   const [statusCollapsed, setStatusCollapsed] = useState(false);
+  const [mercsOpen, setMercsOpen] = useState(false);
   const [runEnabled, setRunEnabled] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [characterOpen, setCharacterOpen] = useState(false);
@@ -717,18 +720,22 @@ export default function App() {
               (hud.contextPrompt?.action === 'cut_tree' || hud.contextPrompt?.action === 'chop_wood') &&
               hud.unlockedWeapons.includes('axe') &&
               hud.weapon !== 'axe';
-            const showRod = hud.onPier || hud.contextPrompt?.action === 'pier_fish';
+            const showRod =
+              hud.contextPrompt?.action === 'pier_fish' ||
+              (hud.onPier && hud.secondaryPrompt?.action !== 'pier_fish');
             const combatOrder: WeaponId[] = ['sword', 'spear', 'bow'];
             const bestCombat = combatOrder.find((w) => hud.unlockedWeapons.includes(w));
             const showWeapon =
               Boolean(bestCombat) &&
               (hud.battleActive || hud.earlChallengeActive || hud.activeIslandEnemies > 0) &&
               (hud.weapon === 'unarmed' || hud.weapon === 'axe');
-            const hasCookedFood = Object.values(hud.cookedFoods ?? {}).some((q) => q > 0);
+            const hasCookedFood =
+              Object.values(hud.cookedFoods ?? {}).some((q) => q > 0) ||
+              Object.values(hud.bakeryItems ?? {}).some((q) => q > 0);
             const showFood = hasCookedFood && (hud.hunger < 65 || hud.hp < hud.maxHp * 0.7);
             if (!showAxe && !showRod && !showWeapon && !showFood) return null;
             return (
-              <div className="absolute left-1/2 -translate-x-1/2 bottom-[max(10.5rem,calc(env(safe-area-inset-bottom)+9.5rem))] md:bottom-4 z-20 flex items-center gap-1.5 pointer-events-auto">
+              <div className="absolute left-1/2 -translate-x-1/2 bottom-[max(13rem,calc(env(safe-area-inset-bottom)+12rem))] md:bottom-4 z-15 flex items-center gap-1.5 pointer-events-auto">
                 {showAxe && (
                   <button
                     type="button"
@@ -771,7 +778,7 @@ export default function App() {
                 {showFood && (
                   <button
                     type="button"
-                    onClick={() => engineRef.current?.openCooking()}
+                    onClick={() => setInventoryOpen(true)}
                     className="flex flex-col items-center justify-center min-w-[52px] h-11 px-2 rounded-lg border border-amber-300/70 text-amber-200 text-[9px] font-semibold transition-transform active:scale-95 cursor-pointer shadow-lg"
                     style={{ backgroundColor: 'rgba(12, 16, 22, 0.9)' }}
                   >
@@ -783,54 +790,96 @@ export default function App() {
             );
           })()}
 
-          {/* BOTTOM-LEFT: Touch-Friendly Virtual Joystick */}
+          {/* BOTTOM-LEFT: Touch-Friendly Virtual Joystick + Clean Collapsible Merc Controls */}
           <div className="absolute bottom-[max(1rem,calc(env(safe-area-inset-bottom)+0.5rem))] left-[max(0.75rem,calc(env(safe-area-inset-left)+0.25rem))] sm:bottom-5 sm:left-5 z-20 flex flex-col items-start gap-2">
-            {/* Tactical Formation + Squad Order strip (visible with troops or active battle) */}
-            {hud.mode === 'land' && (crewTotal > 0 || hud.battleActive) && (
-              <div className="flex flex-col gap-1 max-w-[230px]">
-                <div className="flex flex-wrap items-center gap-1">
-                  {([
-                    ['shield_wall', 'Shield Wall'],
-                    ['wedge', 'Wedge'],
-                    ['skirmish', 'Skirmish'],
-                  ] as [BattleFormation, string][]).map(([fid, label]) => (
-                    <button
-                      key={fid}
-                      type="button"
-                      onClick={() => engineRef.current?.setFormation(fid)}
-                      className={`px-2 py-1 rounded text-[10px] font-bold tracking-wide transition-colors whitespace-nowrap cursor-pointer border ${
-                        hud.formation === fid
-                          ? 'bg-amber-400 text-stone-950 border-amber-300'
-                          : 'text-amber-100/90 border-white/20 hover:bg-white/15'
-                      }`}
-                      style={hud.formation === fid ? undefined : { backgroundColor: 'rgba(14, 18, 24, 0.84)' }}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-                <div className="flex flex-wrap items-center gap-1">
-                  {([
-                    ['follow', 'Follow', 'Z'],
-                    ['charge', 'Charge', 'X'],
-                    ['hold', 'Hold', 'C'],
-                  ] as [BattleOrder, string, string][]).map(([id, label, key]) => (
-                    <button
-                      key={id}
-                      type="button"
-                      onClick={() => engineRef.current?.setOrder(id)}
-                      className={`px-2 py-1 rounded text-[10.5px] font-semibold transition-colors whitespace-nowrap cursor-pointer border ${
-                        hud.order === id
-                          ? 'bg-sky-400 text-stone-950 border-sky-300'
-                          : 'text-stone-200 border-white/20 hover:bg-white/15'
-                      }`}
-                      style={hud.order === id ? undefined : { backgroundColor: 'rgba(14, 18, 24, 0.82)' }}
-                    >
-                      <span className="hidden sm:inline text-[9.5px] opacity-75 mr-1">{key}</span>
-                      {label}
-                    </button>
-                  ))}
-                </div>
+            {hud.mode === 'land' && !hud.insideHouse && !hud.insideEarlHall && !hud.insideTavern && (crewTotal > 0 || hud.battleActive) && (
+              <div className="relative flex flex-col items-start gap-1.5">
+                {mercsOpen && (
+                  <div
+                    className="p-2 rounded-xl border border-amber-400/35 shadow-2xl space-y-1.5 w-[212px]"
+                    style={{ backgroundColor: 'rgba(12, 16, 22, 0.94)' }}
+                  >
+                    <div className="flex items-center justify-between px-0.5">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                        Merc Orders ({crewTotal})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setMercsOpen(false)}
+                        aria-label="Close merc controls"
+                        className="p-0.5 rounded text-stone-400 hover:text-stone-100 cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    <div className="text-[9.5px] text-stone-400 px-0.5">Formation</div>
+                    <div className="grid grid-cols-3 gap-1">
+                      {([
+                        ['shield_wall', 'Wall'],
+                        ['wedge', 'Wedge'],
+                        ['skirmish', 'Skirmish'],
+                      ] as [BattleFormation, string][]).map(([fid, label]) => (
+                        <button
+                          key={fid}
+                          type="button"
+                          onClick={() => engineRef.current?.setFormation(fid)}
+                          className={`py-1.5 px-1 rounded-md text-[10px] font-bold transition-colors whitespace-nowrap cursor-pointer border ${
+                            hud.formation === fid
+                              ? 'bg-amber-400 text-stone-950 border-amber-300'
+                              : 'text-amber-100/90 border-white/15 bg-white/5 hover:bg-white/10'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="text-[9.5px] text-stone-400 px-0.5 pt-0.5">Command</div>
+                    <div className="grid grid-cols-3 gap-1">
+                      {([
+                        ['follow', 'Follow', 'Z'],
+                        ['charge', 'Charge', 'X'],
+                        ['hold', 'Hold', 'C'],
+                      ] as [BattleOrder, string, string][]).map(([id, label, key]) => (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => engineRef.current?.setOrder(id)}
+                          className={`py-1.5 px-1 rounded-md text-[10px] font-bold transition-colors whitespace-nowrap cursor-pointer border ${
+                            hud.order === id
+                              ? 'bg-sky-400 text-stone-950 border-sky-300'
+                              : 'text-stone-200 border-white/15 bg-white/5 hover:bg-white/10'
+                          }`}
+                        >
+                          <span className="hidden sm:inline text-[9px] opacity-70 mr-0.5">{key}</span>
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setMercsOpen((v) => !v)}
+                  className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border text-[11px] font-semibold shadow-lg transition-colors cursor-pointer whitespace-nowrap ${
+                    mercsOpen
+                      ? 'bg-amber-400 text-stone-950 border-amber-300'
+                      : 'border-amber-300/45 text-amber-100 hover:bg-white/15'
+                  }`}
+                  style={mercsOpen ? undefined : { backgroundColor: 'rgba(12, 16, 22, 0.88)' }}
+                >
+                  <Users className="w-3.5 h-3.5 shrink-0" />
+                  <span className="tabular-nums">
+                    Mercs {crewTotal > 0 ? `(${crewTotal})` : ''}
+                  </span>
+                  <span className={`text-[9.5px] uppercase font-bold ${mercsOpen ? 'text-stone-800' : 'text-sky-300'}`}>
+                    · {hud.order}
+                  </span>
+                  {mercsOpen ? (
+                    <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                  ) : (
+                    <ChevronUp className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                </button>
               </div>
             )}
             <VirtualJoystick onChange={(x, y) => engineRef.current?.setJoystick(x, y)} />
@@ -1186,6 +1235,20 @@ export default function App() {
         />
       )}
 
+      {/* MEAD HALL TAVERN DINE-IN MENU (Ale, Mead & Hot Meals — dine-in only) */}
+      {hud && hud.phase === 'playing' && hud.tavernDineOpen && (
+        <TavernMenuModal
+          hud={hud}
+          onOrder={(itemId) => engineRef.current?.dineAtTavern(itemId)}
+          onOpenLedger={() => {
+            engineRef.current?.closeTavernDine();
+            engineRef.current?.openVillage('skagen', 'tavern');
+          }}
+          onExitTavern={() => engineRef.current?.exitTavern()}
+          onClose={() => engineRef.current?.closeTavernDine()}
+        />
+      )}
+
       {/* HARBOR PIER FISHING MINI-GAME (Common Fish Only) */}
       {hud && hud.phase === 'playing' && hud.pierFishingOpen && (
         <PierFishingModal
@@ -1220,7 +1283,7 @@ export default function App() {
           onAcceptEarlTask={(taskId) => engineRef.current?.acceptEarlTask(taskId)}
           onCompleteEarlTask={() => engineRef.current?.completeEarlTask()}
           onAbandonEarlTask={() => engineRef.current?.abandonEarlTask()}
-          onBuyBakeryItem={(itemId) => engineRef.current?.buyBakeryItem(itemId)}
+          onBuyBakeryItem={(itemId, eatNow) => engineRef.current?.buyBakeryItem(itemId, eatNow)}
         />
       )}
 
@@ -1337,6 +1400,7 @@ export default function App() {
           onEquipOffHand={(id) => engineRef.current?.equipOffHand(id)}
           onUnequip={(slot) => engineRef.current?.unequipGear(slot)}
           onEatCooked={(id) => engineRef.current?.consumeCookedFood(id)}
+          onEatBakery={(id) => engineRef.current?.eatBakeryItem(id)}
           onDrinkWaterskin={() => engineRef.current?.drinkFromWaterskin()}
           onDropItem={(k, q) => engineRef.current?.dropItem(k, q)}
           onSetHotbarSlot={(idx, slot) => engineRef.current?.setHotbarSlot(idx, slot)}

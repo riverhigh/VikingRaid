@@ -103,6 +103,9 @@ import {
   BattleOrder,
   BAKERY_ITEMS,
   BakeryItemId,
+  createEmptyBakeryItems,
+  TAVERN_DINE_MENU,
+  TavernDineItemId,
   BIRD_DEFS,
   BirdSpecies,
   BLACKSMITH_OWN_COST,
@@ -842,6 +845,7 @@ export class FjordfallEngine {
   private fishingState: FishingState = 'idle';
   private fishingTimer = 0;
   private cookingOpen = false;
+  private tavernDineOpen = false;
   private pierFishingOpen = false;
   private needsWarningTimer = 0;
   private merchantHere = true;
@@ -1224,6 +1228,11 @@ export class FjordfallEngine {
           viking_stew: 0,
           seafood_chowder: 0,
         };
+      }
+      if (!parsed.bakeryItems) {
+        parsed.bakeryItems = createEmptyBakeryItems();
+      } else {
+        parsed.bakeryItems = { ...createEmptyBakeryItems(), ...parsed.bakeryItems };
       }
       if (!parsed.inventory.fishBySpecies) {
         parsed.inventory.fishBySpecies = { perch: 0, trout: 0, salmon: 0, char: 0, pike: 0, sturgeon: 0, moonfin: 0 };
@@ -2906,7 +2915,7 @@ export class FjordfallEngine {
       key: 'Tap', label: 'Exit Tavern', shortLabel: 'Exit', action: 'exit_tavern', maxDist: 6.0,
     };
     this.tavernInterior.barLedgerHit.userData.interact = {
-      key: 'Tap', label: 'Tavern Ledger, Inn & Staff', shortLabel: 'Tavern Ledger', action: 'tavern', maxDist: 6.5,
+      key: 'Tap', label: 'Tavern Bar — Ale & Hot Meals (Dine-In)', shortLabel: 'Ale & Meals', action: 'open_tavern_dine', maxDist: 7.5,
     };
     this.tavernInterior.roomHits.forEach((hit, idx) => {
       hit.userData.interact = {
@@ -3074,10 +3083,10 @@ export class FjordfallEngine {
     });
     addHitProxy(this.tavernPos.x, this.tavernPos.y, this.tavernPos.z, 12.6, 5.0, 9.0, {
       key: 'Tap',
-      label: this.save.ownsTavern ? 'Manage Your Tavern' : `Mead Hall Tavern (${TAVERN_BUY_COST.toLocaleString()}g)`,
-      shortLabel: 'Tavern',
-      action: 'tavern',
-      maxDist: 11.5,
+      label: this.save.ownsTavern ? 'Enter Your Tavern' : 'Enter Mead Hall Tavern (Ale & Meals)',
+      shortLabel: 'Enter Tavern',
+      action: 'enter_tavern',
+      maxDist: 12.0,
     });
     addHitProxy(this.coopPos.x, this.coopPos.y, this.coopPos.z, 6.8, 2.2, 5.4, {
       key: 'Tap',
@@ -4049,6 +4058,8 @@ export class FjordfallEngine {
       this.openVillage('skagen', 'stable');
     } else if (prompt.action === 'tavern') {
       this.openVillage('skagen', 'tavern');
+    } else if (prompt.action === 'open_tavern_dine') {
+      this.openTavernDine();
     } else if (prompt.action === 'build_coop') {
       this.buildChickenCoopAction();
     } else if (prompt.action === 'coop_water') {
@@ -5886,12 +5897,61 @@ export class FjordfallEngine {
   public exitTavern(): void {
     if (!this.insideTavern) return;
     this.insideTavern = false;
+    this.tavernDineOpen = false;
     if (this.tavernInterior) this.tavernInterior.group.visible = false;
     this.playerPos.copy(this.savedOutsidePos);
     this.playerYaw = this.savedOutsideYaw;
     this.fpvPitch = 0;
     this.audio.playHit(false);
     this.emitHud();
+  }
+
+  public openTavernDine(): void {
+    if (!this.insideTavern) return;
+    this.tavernDineOpen = true;
+    this.emitHud();
+  }
+
+  public closeTavernDine(): void {
+    this.tavernDineOpen = false;
+    this.emitHud();
+  }
+
+  public dineAtTavern(itemId: TavernDineItemId): boolean {
+    if (!this.insideTavern) {
+      this.showBanner('Step inside the Mead Hall Tavern to drink or eat here.', 'danger', 2.4);
+      return false;
+    }
+    const item = TAVERN_DINE_MENU.find((i) => i.id === itemId);
+    if (!item) return false;
+    if (this.getTotalSilver() < item.priceSilver) {
+      this.showBanner(`Need ${formatMoney(item.priceSilver)} for ${item.name}`, 'danger', 2.2);
+      return false;
+    }
+    this.spendSilver(item.priceSilver);
+    this.save.hunger = Math.min(100, (this.save.hunger ?? 100) + item.hungerRestore);
+    this.save.thirst = Math.min(100, (this.save.thirst ?? 100) + item.thirstRestore);
+    this.playerHp = Math.min(this.playerMaxHp, this.playerHp + item.hpRestore);
+    this.playerStamina = Math.min(this.playerMaxStamina, this.playerStamina + item.staminaRestore);
+    if (item.vigorSeconds > 0) {
+      this.save.vigorTimer = Math.max(this.save.vigorTimer ?? 0, item.vigorSeconds);
+    }
+    this.save.tavernTotalServed = (this.save.tavernTotalServed ?? 0) + 1;
+    if (this.save.ownsTavern) {
+      // Owner gets a small hospitality discount back into the till
+      this.save.tavernGoldBank = Number(((this.save.tavernGoldBank ?? 0) + (item.priceSilver * 0.5) / SILVER_PER_GOLD).toFixed(2));
+    }
+    this.audio.playCoin();
+    const verb = item.category === 'drink' ? 'Drank' : 'Ate';
+    const vigorTxt = item.vigorSeconds > 0 ? ` · ${item.vigorSeconds}s Vigor` : '';
+    this.showBanner(
+      `${verb} ${item.name} (+${item.hpRestore} HP, +${item.hungerRestore} Food, +${item.thirstRestore} Drink${vigorTxt})`,
+      'gold',
+      2.8,
+    );
+    this.persistSave();
+    this.emitHud();
+    return true;
   }
 
   public getMonthlyTaxRate(): number {
@@ -6746,12 +6806,28 @@ export class FjordfallEngine {
     return true;
   }
 
-  public buyBakeryItem(itemId: BakeryItemId): boolean {
+  public buyBakeryItem(itemId: BakeryItemId, eatNow = false): boolean {
     const item = BAKERY_ITEMS.find((b) => b.id === itemId);
     if (!item) return false;
     if (this.getTotalSilver() < item.priceSilver) {
       this.showBanner(`Need ${formatMoney(item.priceSilver)} for ${item.name}`, 'danger', 2.2);
       return false;
+    }
+    if (!eatNow) {
+      const slotsUsed = getInventorySlotsUsed(this.save);
+      const slotsMax = getInventorySlotsMax(this.save);
+      if (slotsUsed >= slotsMax) {
+        this.showBanner(`Bag full (${slotsUsed}/${slotsMax} slots)! Eat or stow items first.`, 'danger', 2.6);
+        return false;
+      }
+      this.spendSilver(item.priceSilver);
+      if (!this.save.bakeryItems) this.save.bakeryItems = createEmptyBakeryItems();
+      this.save.bakeryItems[itemId] = (this.save.bakeryItems[itemId] ?? 0) + 1;
+      this.audio.playCoin();
+      this.showBanner(`Packed ${item.name} into your bag!`, 'gold', 2.4);
+      this.persistSave();
+      this.emitHud();
+      return true;
     }
     this.spendSilver(item.priceSilver);
     this.save.hunger = Math.min(100, (this.save.hunger ?? 100) + item.hungerRestore);
@@ -6767,6 +6843,32 @@ export class FjordfallEngine {
       `Bought & ate ${item.name} (+${item.hpRestore} HP, +${item.hungerRestore} Hunger${vigorTxt})`,
       'gold',
       2.8,
+    );
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public eatBakeryItem(itemId: BakeryItemId): boolean {
+    const item = BAKERY_ITEMS.find((b) => b.id === itemId);
+    if (!item) return false;
+    const qty = this.save.bakeryItems?.[itemId] ?? 0;
+    if (qty <= 0) return false;
+    if (!this.save.bakeryItems) this.save.bakeryItems = createEmptyBakeryItems();
+    this.save.bakeryItems[itemId] = qty - 1;
+    this.save.hunger = Math.min(100, (this.save.hunger ?? 100) + item.hungerRestore);
+    this.save.thirst = Math.min(100, (this.save.thirst ?? 100) + item.thirstRestore);
+    this.playerHp = Math.min(this.playerMaxHp, this.playerHp + item.hpRestore);
+    this.playerStamina = this.playerMaxStamina;
+    if (item.vigorSeconds > 0) {
+      this.save.vigorTimer = Math.max(this.save.vigorTimer ?? 0, item.vigorSeconds);
+    }
+    this.audio.playCoin();
+    const vigorTxt = item.vigorSeconds > 0 ? ` · Vigor ${item.vigorSeconds}s` : '';
+    this.showBanner(
+      `Ate ${item.name} (+${item.hpRestore} HP, +${item.hungerRestore} Hunger${vigorTxt})`,
+      'gold',
+      2.6,
     );
     this.persistSave();
     this.emitHud();
@@ -7770,6 +7872,24 @@ export class FjordfallEngine {
           timer: 1,
         });
       }
+    }
+    // Always keep Maren (Tavern Host) behind the bar inside Mead Hall Tavern so players can drink & eat anytime
+    if (!this.barkeepRig && this.tavernInterior) {
+      const marenRig = buildNpcCharacter({
+        id: 'maren',
+        name: 'Maren',
+        role: 'Tavern Host',
+        x: 0,
+        z: 0,
+        rotY: 0,
+        tunicColor: 0x7a3d22,
+        cloakColor: 0xd4a442,
+        greeting: '',
+      });
+      marenRig.group.position.copy(this.tavernInterior.barkeepAnchor);
+      marenRig.group.rotation.y = 0;
+      this.tavernInterior.group.add(marenRig.group);
+      this.barkeepRig = marenRig;
     }
   }
 
@@ -8989,6 +9109,7 @@ export class FjordfallEngine {
     this.insideHouse = false;
     this.insideEarlHall = false;
     this.insideTavern = false;
+    this.tavernDineOpen = false;
     if (this.houseInterior) this.houseInterior.group.visible = false;
     if (this.earlHallInterior) this.earlHallInterior.group.visible = false;
     if (this.tavernInterior) this.tavernInterior.group.visible = false;
@@ -9082,6 +9203,7 @@ export class FjordfallEngine {
     this.insideHouse = false;
     this.insideEarlHall = false;
     this.insideTavern = false;
+    this.tavernDineOpen = false;
     if (this.houseInterior) this.houseInterior.group.visible = false;
     if (this.earlHallInterior) this.earlHallInterior.group.visible = false;
     if (this.tavernInterior) this.tavernInterior.group.visible = false;
@@ -11200,7 +11322,7 @@ export class FjordfallEngine {
 
     // 1D. Survival needs drain (Hunger & Thirst) + Vigor buff timer
     // Running drains Hunger/Thirst faster, but higher SPD training noticeably improves endurance!
-    if (this.phase === 'playing' && !this.cookingOpen && !this.pierFishingOpen) {
+    if (this.phase === 'playing' && !this.cookingOpen && !this.tavernDineOpen && !this.pierFishingOpen) {
       const moveSpd = Math.hypot(this.playerVel.x, this.playerVel.z);
       const { total: effNeedStats } = this.getEffectiveStats();
       const enduranceFactor = Math.max(0.42, 1 - Math.max(0, effNeedStats.spd - 10) * 0.014);
@@ -12974,8 +13096,31 @@ export class FjordfallEngine {
         if (!data) continue;
         if (hit.distance <= data.maxDist) {
           primary = { key: data.key, label: data.label, shortLabel: data.shortLabel, action: data.action, targetId: data.targetId };
+          if (data.action === 'open_tavern_dine') {
+            secondary = {
+              key: 'M',
+              label: this.save.ownsTavern ? 'Manage Ledger & Inn' : 'Buy Tavern',
+              shortLabel: this.save.ownsTavern ? 'Ledger' : 'Buy',
+              action: 'tavern',
+            };
+          }
           break;
         }
+      }
+      // Fallback: if standing near the bar or dining tables inside the Tavern, offer Ale & Meals
+      if (!primary && this.playerPos.z < 3.6 && this.playerPos.y < this.tavernOriginY + 2.5) {
+        primary = {
+          key: 'Tap',
+          label: 'Tavern Bar — Ale & Hot Meals (Dine-In)',
+          shortLabel: 'Ale & Meals',
+          action: 'open_tavern_dine',
+        };
+        secondary = {
+          key: 'M',
+          label: this.save.ownsTavern ? 'Manage Ledger & Inn' : 'Buy Tavern',
+          shortLabel: this.save.ownsTavern ? 'Ledger' : 'Buy',
+          action: 'tavern',
+        };
       }
     } else if (this.activeIslandId) {
       const isl = this.islands.find((i) => i.def.id === this.activeIslandId);
@@ -13187,28 +13332,21 @@ export class FjordfallEngine {
               } else {
                 primary = { key: 'Tap', label: 'Open Wagon Cargo', shortLabel: 'Wagon Cargo', action: 'wagon_storage' };
               }
-            } else if (data.action === 'tavern') {
-              if (this.save.ownsTavern) {
-                primary = {
-                  key: 'Tap',
-                  label: this.save.tavernInnBuilt ? 'Enter Tavern & Inn' : 'Enter Your Tavern',
-                  shortLabel: 'Enter Tavern',
-                  action: 'enter_tavern',
-                };
-                secondary = {
-                  key: 'M',
-                  label: 'Manage Tavern Ledger',
-                  shortLabel: 'Manage',
-                  action: 'tavern',
-                };
-              } else {
-                primary = {
-                  key: 'Tap',
-                  label: 'Mead Hall Tavern (30,000g)',
-                  shortLabel: 'Tavern',
-                  action: 'tavern',
-                };
-              }
+            } else if (data.action === 'tavern' || data.action === 'enter_tavern') {
+              primary = {
+                key: 'Tap',
+                label: this.save.ownsTavern
+                  ? (this.save.tavernInnBuilt ? 'Enter Tavern & Inn' : 'Enter Your Tavern')
+                  : 'Enter Mead Hall Tavern (Ale & Meals)',
+                shortLabel: 'Enter Tavern',
+                action: 'enter_tavern',
+              };
+              secondary = {
+                key: 'M',
+                label: this.save.ownsTavern ? 'Manage Tavern Ledger' : 'Buy Tavern',
+                shortLabel: this.save.ownsTavern ? 'Manage' : 'Buy',
+                action: 'tavern',
+              };
             } else if (data.action === 'build_pond') {
               if (!this.save.pondBuilt) {
                 primary = { key: 'Tap', label: `Dig Fish Pond (${POND_BUILD_COST}g)`, shortLabel: `Pond ${POND_BUILD_COST}g`, action: 'build_pond' };
@@ -13232,7 +13370,22 @@ export class FjordfallEngine {
 
         const s = this.save.islands[isl.def.id];
         const aliveEnemies = this.units.filter((u) => u.islandId === isl.def.id && u.faction !== 'player' && !u.dead).length;
-        if (!primary) {
+        const onSkagenPier = isl.def.isHome && skagenPierDeckY(this.playerPos.x, this.playerPos.z) !== null;
+        const distToShip = this.save.hasShip
+          ? Math.hypot(this.playerPos.x - this.playerShipPos.x, this.playerPos.z - this.playerShipPos.z)
+          : Infinity;
+        const nearShipOrBeach = this.playerPos.distanceTo(isl.beachPos) < 12 || distToShip < 16 || onSkagenPier;
+
+        // Priority fix: on the pier/beach next to your ship, Board Ship must NOT be blocked by pier_fish
+        if (this.save.hasShip && nearShipOrBeach && (!primary || primary.action === 'pier_fish')) {
+          primary = { key: 'Tap', label: 'Board Ship', shortLabel: 'Board Ship', action: 'board' };
+          if (onSkagenPier) {
+            const hasRod = Boolean(this.save.hasFishingRod && (this.save.fishingRodDurability ?? 0) > 0);
+            secondary = hasRod
+              ? { key: 'F', label: `Fish off Pier (${this.save.fishingRodDurability}/${FISHING_ROD_MAX_USES})`, shortLabel: `Fish`, action: 'pier_fish' }
+              : { key: 'F', label: "Need Fishing Rod (Buy at Astrid's Market)", shortLabel: 'Need Rod', action: 'pier_fish' };
+          }
+        } else if (!primary) {
           if (this.drivingWagon) {
             primary = { key: 'Tap', label: 'Step Down from Wagon', shortLabel: 'Step Down', action: 'drive_wagon' };
             secondary = { key: 'U', label: 'Unhitch Horse', shortLabel: 'Unhitch', action: 'unhitch_horse' };
@@ -13240,9 +13393,9 @@ export class FjordfallEngine {
             primary = { key: 'Tap', label: `Claim ${isl.def.name}`, shortLabel: 'Claim', action: 'claim', targetId: isl.def.id };
           } else if (s.owner === 'player' && s.taxBank >= 10 && this.playerPos.distanceTo(isl.bannerPos) < 8) {
             primary = { key: 'Tap', label: `Collect ${Math.floor(s.taxBank)}g`, shortLabel: 'Collect', action: 'collect_tax', targetId: isl.def.id };
-          } else if (this.playerPos.distanceTo(isl.beachPos) < 11) {
+          } else if (nearShipOrBeach) {
             primary = this.save.hasShip
-              ? { key: 'Tap', label: 'Board Ship', shortLabel: 'Sail', action: 'board' }
+              ? { key: 'Tap', label: 'Board Ship', shortLabel: 'Board Ship', action: 'board' }
               : { key: 'Tap', label: 'Shipyard (5,000g)', shortLabel: 'Shipyard', action: 'dock', targetId: isl.def.id };
           } else if (isl.def.isHome && this.save.pondBuilt && this.playerPos.distanceTo(this.pondPos) < 9.5) {
             if (this.save.pondFish.some((f) => f.stage === 'grown')) {
@@ -13252,10 +13405,7 @@ export class FjordfallEngine {
             } else if ((this.save.inventory.feed ?? 0) > 0 && this.save.pondFeed < 90) {
               primary = { key: 'Tap', label: `Feed Pond (${Math.round(this.save.pondFeed)}%)`, shortLabel: 'Feed Pond', action: 'feed_pond' };
             }
-          } else if (
-            isl.def.isHome &&
-            skagenPierDeckY(this.playerPos.x, this.playerPos.z) !== null
-          ) {
+          } else if (onSkagenPier) {
             const hasRod = Boolean(this.save.hasFishingRod && (this.save.fishingRodDurability ?? 0) > 0);
             primary = hasRod
               ? { key: 'Tap', label: `Fish off Pier (${this.save.fishingRodDurability}/${FISHING_ROD_MAX_USES} uses)`, shortLabel: `Fish (${this.save.fishingRodDurability})`, action: 'pier_fish' }
@@ -13433,9 +13583,11 @@ export class FjordfallEngine {
       hunger: Math.round(this.save.hunger ?? 100),
       thirst: Math.round(this.save.thirst ?? 100),
       cookedFoods: { ...(this.save.cookedFoods ?? { roasted_meat: 0, grilled_fish: 0, carrot_soup: 0, pumpkin_broth: 0, seafood_chowder: 0, viking_stew: 0 }) },
+      bakeryItems: { ...createEmptyBakeryItems(), ...(this.save.bakeryItems ?? {}) },
       vigorTimer: Math.ceil(this.save.vigorTimer ?? 0),
       horseGait: this.horseGait,
       cookingOpen: this.cookingOpen,
+      tavernDineOpen: this.tavernDineOpen,
       pierFishingOpen: this.pierFishingOpen,
       onPier:
         this.mode === 'land' &&

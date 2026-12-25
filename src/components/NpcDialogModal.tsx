@@ -90,7 +90,7 @@ interface NpcDialogModalProps {
   onAcceptEarlTask?: (taskId: string) => void;
   onCompleteEarlTask?: () => void;
   onAbandonEarlTask?: () => void;
-  onBuyBakeryItem?: (itemId: BakeryItemId) => void;
+  onBuyBakeryItem?: (itemId: BakeryItemId, eatNow?: boolean) => void;
 }
 
 export function NpcDialogModal({
@@ -268,31 +268,53 @@ export function NpcDialogModal({
                   <CoinDisplay gold={hud.gold} silver={hud.silver} size="xs" />
                 </div>
                 <p className="text-[11px] text-stone-300">
-                  Freshly baked goods served warm from the stone oven — restores Hunger, HP &amp; Vigor on the spot.
+                  Freshly baked goods pack right into your bag for the road or sea — or enjoy one warm right here. (Tavern ale &amp; meals are dine-in only.)
                 </p>
                 <div className="divide-y divide-white/8 border-t border-b border-white/10">
                   {BAKERY_ITEMS.map((item) => {
                     const canBuy = totalPurseSilver >= item.priceSilver;
+                    const inBag = hud.bakeryItems?.[item.id] ?? 0;
                     return (
                       <div key={item.id} className="flex items-center justify-between gap-2.5 py-2.5">
                         <div className="min-w-0">
-                          <div className="text-xs font-semibold text-stone-100">{item.name}</div>
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-xs font-semibold text-stone-100">{item.name}</span>
+                            {inBag > 0 && (
+                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-400/30 tabular-nums">
+                                Bag ×{inBag}
+                              </span>
+                            )}
+                          </div>
                           <p className="text-[10.5px] text-stone-400 mt-0.5 leading-snug tabular-nums">
                             {item.description} (+{item.hungerRestore} Hunger{item.thirstRestore > 0 ? `, +${item.thirstRestore} Thirst` : ''}, +{item.hpRestore} HP{item.vigorSeconds > 0 ? `, ${item.vigorSeconds}s Vigor` : ''})
                           </p>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => onBuyBakeryItem?.(item.id)}
-                          disabled={!canBuy}
-                          className={`px-3 py-1.5 rounded text-xs font-semibold tabular-nums whitespace-nowrap shrink-0 cursor-pointer ${
-                            canBuy
-                              ? 'bg-amber-400 text-stone-950 hover:bg-amber-300'
-                              : 'bg-white/5 text-stone-500 cursor-not-allowed'
-                          }`}
-                        >
-                          Buy · {formatMoney(item.priceSilver)}
-                        </button>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => onBuyBakeryItem?.(item.id, false)}
+                            disabled={!canBuy}
+                            className={`px-2.5 py-1.5 rounded text-[11px] font-semibold tabular-nums whitespace-nowrap cursor-pointer ${
+                              canBuy
+                                ? 'bg-amber-400 text-stone-950 hover:bg-amber-300'
+                                : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                            }`}
+                          >
+                            Bag · {formatMoney(item.priceSilver)}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onBuyBakeryItem?.(item.id, true)}
+                            disabled={!canBuy}
+                            className={`px-2 py-1.5 rounded text-[11px] font-semibold border whitespace-nowrap cursor-pointer ${
+                              canBuy
+                                ? 'border-amber-300/45 text-amber-200 hover:bg-amber-400/15'
+                                : 'border-white/10 text-stone-500 cursor-not-allowed'
+                            }`}
+                          >
+                            Eat
+                          </button>
+                        </div>
                       </div>
                     );
                   })}
