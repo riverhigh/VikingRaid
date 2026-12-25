@@ -1,4 +1,4 @@
-import { Coins, Shield, Swords, X } from 'lucide-react';
+import { Check, Coins, Crown, Shield, Swords, X } from 'lucide-react';
 import {
   ARMOR_DEFS,
   ARMOR_STAT_BONUSES,
@@ -119,6 +119,73 @@ export function CharacterModal({ hud, onBuyOrEquipGear, onClose }: CharacterModa
         </div>
 
         <div className="p-5 space-y-5 max-h-[75vh] overflow-y-auto viking-scroll">
+          {/* Viking Rank Progression */}
+          <div className="p-3.5 rounded-md border border-amber-400/30 bg-amber-500/[0.06] space-y-2.5">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <Crown className="w-4 h-4 text-amber-300 shrink-0" />
+                  <span className="font-display text-base font-bold text-amber-200 tracking-wide">
+                    {hud.rankInfo.title}
+                  </span>
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-amber-300/80">
+                    Rank {hud.rankInfo.tierIndex + 1}/7
+                  </span>
+                </div>
+                <p className="text-[11px] text-stone-300 mt-0.5">{hud.rankInfo.subtitle}</p>
+              </div>
+              {hud.rankInfo.nextTitle && (
+                <span className="text-[10px] font-semibold text-stone-300 whitespace-nowrap tabular-nums">
+                  {hud.rankInfo.nextProgressPct}% → {hud.rankInfo.nextTitle}
+                </span>
+              )}
+            </div>
+
+            <div className="text-[10.5px] text-amber-100/85 bg-black/25 rounded px-2.5 py-1.5 border border-white/10">
+              {hud.rankInfo.perks}
+            </div>
+
+            {hud.rankInfo.nextTitle && (
+              <div className="space-y-1.5">
+                <div className="h-1.5 w-full bg-white/10 rounded overflow-hidden">
+                  <div
+                    className="h-full bg-amber-400 transition-all duration-300"
+                    style={{ width: `${Math.max(0, Math.min(100, hud.rankInfo.nextProgressPct))}%` }}
+                  />
+                </div>
+                {hud.rankInfo.nextSummary && (
+                  <p className="text-[10.5px] text-stone-400">{hud.rankInfo.nextSummary}</p>
+                )}
+                {hud.rankInfo.requirements.length > 0 && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 pt-0.5">
+                    {hud.rankInfo.requirements.map((req, idx) => (
+                      <div
+                        key={idx}
+                        className={`flex items-center justify-between gap-1.5 px-2 py-1 rounded text-[10px] border ${
+                          req.met
+                            ? 'border-emerald-400/30 bg-emerald-500/10 text-emerald-200'
+                            : 'border-white/10 bg-white/[0.02] text-stone-300'
+                        }`}
+                      >
+                        <span className="flex items-center gap-1 min-w-0 truncate">
+                          {req.met ? (
+                            <Check className="w-3 h-3 text-emerald-300 shrink-0" />
+                          ) : (
+                            <span className="w-1.5 h-1.5 rounded-full bg-stone-500 shrink-0" />
+                          )}
+                          <span className="truncate">{req.label}</span>
+                        </span>
+                        {req.progress && (
+                          <span className="tabular-nums text-[9.5px] opacity-85 shrink-0">{req.progress}</span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
           {/* 4 Core Combat Stats */}
           <div className="space-y-2.5">
             <div className="flex items-center justify-between text-xs">

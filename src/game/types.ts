@@ -3,7 +3,35 @@ export type ControlMode = 'sail' | 'land';
 export type WeaponId = 'unarmed' | 'sword' | 'spear' | 'axe' | 'bow';
 export type MercType = 'shield' | 'berserker' | 'archer' | 'horseman';
 export type BattleOrder = 'follow' | 'charge' | 'hold';
+export type BattleFormation = 'shield_wall' | 'wedge' | 'skirmish';
 export type RankTier = 'Farmer' | 'Hunter' | 'Sailor' | 'Captain' | 'Jarl' | 'King';
+export type VikingRankId =
+  | 'bondi'
+  | 'drengr'
+  | 'landowner'
+  | 'huskarl'
+  | 'hersir'
+  | 'earl'
+  | 'konungr';
+
+export interface VikingRankRequirement {
+  label: string;
+  met: boolean;
+  progress?: string;
+}
+
+export interface VikingRankInfo {
+  id: VikingRankId;
+  title: string;
+  subtitle: string;
+  perks: string;
+  tierIndex: number; // 0..6
+  nextTitle: string | null;
+  nextSubtitle: string | null;
+  nextProgressPct: number; // 0..100
+  nextSummary: string | null;
+  requirements: VikingRankRequirement[];
+}
 export type Faction = 'player' | 'raider' | 'kingdom';
 export type AnimalKind = 'deer' | 'boar' | 'wolf';
 export type LivestockSpecies = 'pig' | 'goat' | 'sheep' | 'cow' | 'dog';
@@ -2689,6 +2717,11 @@ export function getMaxCrew(save: SaveState): number {
   return SHIP_TIERS[Math.min(3, Math.max(0, save.shipLevel - 1))].maxCrew;
 }
 
+export const HERSIR_REP_REQ = 150_000;
+export const HERSIR_RAIDS_REQ = 2;
+export const HERSIR_REQ_STATS: CombatStats = { str: 28, def: 24, spd: 22, dex: 22 };
+export const KONUNGR_TOWNS_REQ = 3;
+
 export function computeTier(save: SaveState): RankTier {
   const ownedCount = Object.values(save.islands).filter((i) => i.owner === 'player').length;
   const crewTotal =
@@ -2700,6 +2733,160 @@ export function computeTier(save: SaveState): RankTier {
   if (save.hasShip) return 'Sailor';
   if (save.unlockedWeapons.some((w) => w !== 'unarmed') || save.huntsWon > 0) return 'Hunter';
   return 'Farmer';
+}
+
+export function computeVikingRankInfo(save: SaveState): VikingRankInfo {
+  const rep = Math.max(0, Math.round(save.reputation ?? 0));
+  const age = save.age ?? 16;
+  const enlisted = Boolean(save.enlisted);
+  const stats = save.stats ?? INITIAL_COMBAT_STATS;
+  const raids = (save.raidsWon ?? 0) + (save.earlRaidsCompleted ?? 0);
+  const ownedIslands = Object.values(save.islands).filter((i) => i.owner === 'player').length;
+  const isEarl = Boolean(save.ownsSkagenTitle);
+
+  const meetsHuskarlStats =
+    stats.str >= EARL_RAID_REQ_STATS.str &&
+    stats.def >= EARL_RAID_REQ_STATS.def &&
+    stats.spd >= EARL_RAID_REQ_STATS.spd &&
+    stats.dex >= EARL_RAID_REQ_STATS.dex;
+
+  const meetsHersirStats =
+    stats.str >= HERSIR_REQ_STATS.str &&
+    stats.def >= HERSIR_REQ_STATS.def &&
+    stats.spd >= HERSIR_REQ_STATS.spd &&
+    stats.dex >= HERSIR_REQ_STATS.dex;
+
+  const isKonungr = isEarl && (ownedIslands >= KONUNGR_TOWNS_REQ || save.islands.valgard?.owner === 'player');
+  const isHersir = rep >= HERSIR_REP_REQ && raids >= HERSIR_RAIDS_REQ && meetsHersirStats;
+  const isHuskarl = enlisted && age >= EARL_RAID_MIN_AGE && meetsHuskarlStats;
+  const isLandowner = rep >= EMPLOYEE_UNLOCK_REPUTATION;
+
+  if (isKonungr) {
+    return {
+      id: 'konungr',
+      title: 'Konungr',
+      subtitle: 'High King of the Fjord',
+      perks: 'Rule multiple towns, collect tribute, command full armies.',
+      tierIndex: 6,
+      nextTitle: null,
+      nextSubtitle: null,
+      nextProgressPct: 100,
+      nextSummary: null,
+      requirements: [],
+    };
+  }
+
+  if (isEarl) {
+    const reqs: VikingRankRequirement[] = [
+      { label: 'Rule Skagen as Earl', met: true },
+      { label: 'Conquer towns across the sea', met: ownedIslands >= KONUNGR_TOWNS_REQ, progress: `${ownedIslands}/${KONUNGR_TOWNS_REQ} Towns` },
+    ];
+    return {
+      id: 'earl',
+      title: 'Earl',
+      subtitle: 'Ruler of Skagen',
+      perks: 'Rules Earl’s Town House, commands the Barracks army & collects town taxes.',
+      tierIndex: 5,
+      nextTitle: 'Konungr',
+      nextSubtitle: 'High King',
+      nextProgressPct: Math.min(100, Math.round((ownedIslands / KONUNGR_TOWNS_REQ) * 100)),
+      nextSummary: `${ownedIslands} / ${KONUNGR_TOWNS_REQ} Towns conquered`,
+      requirements: reqs,
+    };
+  }
+
+  if (isHersir) {
+    const reqs: VikingRankRequirement[] = [
+      { label: 'Reputation', met: rep >= EARL_CHALLENGE_REPUTATION, progress: `${rep.toLocaleString()} / ${EARL_CHALLENGE_REPUTATION.toLocaleString()} Rep` },
+      { label: 'Defeat Earl Hakon & his garrison', met: isEarl },
+    ];
+    return {
+      id: 'hersir',
+      title: 'Hersir',
+      subtitle: 'War Captain',
+      perks: 'Directly command squads in Shield Wall, Wedge & Skirmish formations.',
+      tierIndex: 4,
+      nextTitle: 'Earl',
+      nextSubtitle: 'Town Ruler',
+      nextProgressPct: Math.min(100, Math.round((rep / EARL_CHALLENGE_REPUTATION) * 100)),
+      nextSummary: `${rep.toLocaleString()} / ${EARL_CHALLENGE_REPUTATION.toLocaleString()} Rep`,
+      requirements: reqs,
+    };
+  }
+
+  if (isHuskarl) {
+    const reqs: VikingRankRequirement[] = [
+      { label: 'Reputation', met: rep >= HERSIR_REP_REQ, progress: `${rep.toLocaleString()} / ${HERSIR_REP_REQ.toLocaleString()} Rep` },
+      { label: 'Raid victories', met: raids >= HERSIR_RAIDS_REQ, progress: `${raids}/${HERSIR_RAIDS_REQ} Raids` },
+      { label: `Stats ${HERSIR_REQ_STATS.str}/${HERSIR_REQ_STATS.def}/${HERSIR_REQ_STATS.spd}/${HERSIR_REQ_STATS.dex}`, met: meetsHersirStats, progress: `${stats.str}/${stats.def}/${stats.spd}/${stats.dex}` },
+    ];
+    const metCount = reqs.filter((r) => r.met).length;
+    const pct = Math.min(99, Math.round(((rep / HERSIR_REP_REQ) * 0.5 + (Math.min(raids, HERSIR_RAIDS_REQ) / HERSIR_RAIDS_REQ) * 0.25 + (metCount / reqs.length) * 0.25) * 100));
+    return {
+      id: 'huskarl',
+      title: 'Húskarl',
+      subtitle: "Earl's Raider",
+      perks: "Join the Earl’s raiding parties for loot, XP & rapid Reputation.",
+      tierIndex: 3,
+      nextTitle: 'Hersir',
+      nextSubtitle: 'War Captain',
+      nextProgressPct: pct,
+      nextSummary: `${rep.toLocaleString()} / ${HERSIR_REP_REQ.toLocaleString()} Rep`,
+      requirements: reqs,
+    };
+  }
+
+  if (isLandowner) {
+    const reqs: VikingRankRequirement[] = [
+      { label: 'Enlist at the Barracks', met: enlisted },
+      { label: `Age ${EARL_RAID_MIN_AGE}+`, met: age >= EARL_RAID_MIN_AGE, progress: `Age ${age}` },
+      { label: `Stats ${EARL_RAID_REQ_STATS.str}/${EARL_RAID_REQ_STATS.def}/${EARL_RAID_REQ_STATS.spd}/${EARL_RAID_REQ_STATS.dex}`, met: meetsHuskarlStats, progress: `${stats.str}/${stats.def}/${stats.spd}/${stats.dex}` },
+    ];
+    const pct = Math.min(100, Math.round((reqs.filter((r) => r.met).length / reqs.length) * 100));
+    return {
+      id: 'landowner',
+      title: 'Landowner',
+      subtitle: 'Prosperous Freeman',
+      perks: 'Hire Farmhands/Tenders on payroll & own/expand the Mead Hall Tavern.',
+      tierIndex: 2,
+      nextTitle: 'Húskarl',
+      nextSubtitle: "Earl's Raider",
+      nextProgressPct: pct,
+      nextSummary: `Age ${EARL_RAID_MIN_AGE}+, Enlisted & Raid Stats`,
+      requirements: reqs,
+    };
+  }
+
+  if (enlisted) {
+    const reqs: VikingRankRequirement[] = [
+      { label: 'Reputation', met: rep >= EMPLOYEE_UNLOCK_REPUTATION, progress: `${rep.toLocaleString()} / ${EMPLOYEE_UNLOCK_REPUTATION.toLocaleString()} Rep` },
+    ];
+    return {
+      id: 'drengr',
+      title: 'Drengr',
+      subtitle: 'Barracks Recruit',
+      perks: 'Full access to STR/DEF/SPD/DEX Barracks training & guard uniform.',
+      tierIndex: 1,
+      nextTitle: 'Landowner',
+      nextSubtitle: 'Prosperous Freeman',
+      nextProgressPct: Math.min(100, Math.round((rep / EMPLOYEE_UNLOCK_REPUTATION) * 100)),
+      nextSummary: `${rep.toLocaleString()} / ${EMPLOYEE_UNLOCK_REPUTATION.toLocaleString()} Rep`,
+      requirements: reqs,
+    };
+  }
+
+  return {
+    id: 'bondi',
+    title: 'Bóndi',
+    subtitle: 'Free Farmer',
+    perks: 'Own your starter farmstead, fish the pier, craft & trade at Skagen harbor.',
+    tierIndex: 0,
+    nextTitle: 'Drengr',
+    nextSubtitle: 'Barracks Recruit',
+    nextProgressPct: 0,
+    nextSummary: 'Enlist at the Barracks',
+    requirements: [{ label: 'Enlist at the Barracks inside Earl’s compound', met: false }],
+  };
 }
 
 export interface MinimapSnapshot {
@@ -2974,6 +3161,14 @@ export interface HudSnapshot {
   weapon: WeaponId;
   unlockedWeapons: WeaponId[];
   order: BattleOrder;
+  formation: BattleFormation;
+  inShieldWall: boolean;
+  battleActive: boolean;
+  armyMoralePlayer: number;
+  armyMoraleEnemy: number;
+  enemyRouting: boolean;
+  bloodFlash: number;
+  rankInfo: VikingRankInfo;
   crew: Record<MercType, number>;
   aliveAllies: number;
   activeIslandId: string | null;

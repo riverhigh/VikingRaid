@@ -91,6 +91,7 @@ import {
   AnimalSex,
   ARMOR_DEFS,
   ArmorId,
+  BattleFormation,
   BattleOrder,
   BIRD_DEFS,
   BirdSpecies,
@@ -104,6 +105,7 @@ import {
   CombatStats,
   computeEquipmentStatBonuses,
   computeTier,
+  computeVikingRankInfo,
   ContextPrompt,
   ControlMode,
   CookedFoodId,
@@ -228,6 +230,7 @@ import {
   EMPLOYEE_DEFS,
   EMPLOYEE_NAMES,
   EMPLOYEE_UNLOCK_REPUTATION,
+  VikingRankId,
   EmployeeRole,
   getTavernMaxStock,
   HiredEmployeeSave,
@@ -370,6 +373,7 @@ interface UnitEntity {
   ragdollRotVel: THREE.Vector3;
   walkPhase: number;
   holdPos: THREE.Vector3;
+  looted?: boolean;
   hpBar?: THREE.Mesh;
   hpBarFill?: THREE.Mesh;
 }
@@ -639,6 +643,13 @@ export class FjordfallEngine {
   private wagonSteerSmooth = 0;
   private weapon: WeaponId = 'unarmed';
   private order: BattleOrder = 'follow';
+  private formation: BattleFormation = 'shield_wall';
+  private armyMoralePlayer = 100;
+  private armyMoraleEnemy = 100;
+  private enemyRouting = false;
+  private inShieldWallStance = false;
+  private bloodFlash = 0;
+  private lastRankId: VikingRankId | null = null;
   private commandRing!: THREE.Mesh;
   private commandRingTimer = 0;
 
@@ -695,10 +706,25 @@ export class FjordfallEngine {
   private joyY = 0;
   private boostHeld = false;
 
-  // Shared particle/projectile geometries
+  // Shared particle/projectile geometries & cached combat FX materials (mobile GC safe)
   private particleGeo = new THREE.BoxGeometry(0.24, 0.24, 0.24);
   private arrowGeo = new THREE.CylinderGeometry(0.03, 0.03, 1.35, 5);
   private arrowMat = new THREE.MeshStandardMaterial({ color: 0x3b2a1a, roughness: 0.7 });
+  private bloodDecalGeo = (() => {
+    const g = new THREE.CircleGeometry(0.95, 10);
+    g.rotateX(-Math.PI / 2);
+    return g;
+  })();
+  private bloodDecalMat = new THREE.MeshBasicMaterial({
+    color: 0x4b0909,
+    transparent: true,
+    opacity: 0.72,
+    depthWrite: false,
+  });
+  private bloodBrightMat = new THREE.MeshBasicMaterial({ color: 0xb91c1c });
+  private bloodDarkMat = new THREE.MeshBasicMaterial({ color: 0x6b0f0f });
+  private sparkMat = new THREE.MeshBasicMaterial({ color: 0xfde68a });
+  private bloodDecals: { mesh: THREE.Mesh; life: number }[] = [];
 
   // Input state
   private keys = new Set<string>();
@@ -3025,6 +3051,71 @@ export class FjordfallEngine {
     }
   }
 
+  private spawnBloodSpray(pos: THREE.Vector3, dir: THREE.Vector3, count: number, heavy = false): void {
+    const maxParticles = 90;
+    const allowed = Math.max(0, Math.min(count, maxParticles - this.particles.length));
+    for (let i = 0; i < allowed; i++) {
+      const mat = i % 3 === 0 ? this.bloodDarkMat : this.bloodBrightMat;
+      const mesh = new THREE.Mesh(this.particleGeo, mat);
+      mesh.position.copy(pos);
+      const sc = (heavy ? 0.75 : 0.48) * (0.65 + Math.random() * 0.7);
+      mesh.scale.setScalar(sc);
+      this.scene.add(mesh);
+      const spread = heavy ? 4.8 : 3.2;
+      const vel = new THREE.Vector3(
+        dir.x * (heavy ? 6.5 : 4.2) + (Math.random() - 0.5) * spread,
+        1.8 + Math.random() * (heavy ? 4.8 : 3.1),
+        dir.z * (heavy ? 6.5 : 4.2) + (Math.random() - 0.5) * spread,
+      );
+      this.particles.push({
+        mesh,
+        pos: pos.clone(),
+        vel,
+        life: 0,
+        maxLife: (heavy ? 0.42 : 0.30) + Math.random() * 0.22,
+        gravity: 19,
+        scale0: sc,
+      });
+    }
+  }
+
+  private spawnBloodDecal(x: number, z: number, islDef: IslandDef | null): void {
+    // Strict FIFO pool cap so mobile FPS stays locked
+    if (this.bloodDecals.length >= 26) {
+      const oldest = this.bloodDecals.shift();
+      if (oldest) this.scene.remove(oldest.mesh);
+    }
+    const y = (islDef ? islandHeightAt(islDef, x, z) : 0) + 0.04;
+    const mesh = new THREE.Mesh(this.bloodDecalGeo, this.bloodDecalMat);
+    mesh.position.set(x + (Math.random() - 0.5) * 0.35, y, z + (Math.random() - 0.5) * 0.35);
+    const s = 0.65 + Math.random() * 0.8;
+    mesh.scale.set(s, 1, s * (0.8 + Math.random() * 0.4));
+    this.scene.add(mesh);
+    this.bloodDecals.push({ mesh, life: 45 });
+  }
+
+  private spawnSparks(pos: THREE.Vector3, count = 6): void {
+    const allowed = Math.max(0, Math.min(count, 90 - this.particles.length));
+    for (let i = 0; i < allowed; i++) {
+      const mesh = new THREE.Mesh(this.particleGeo, this.sparkMat);
+      mesh.position.copy(pos);
+      const sc = 0.28 + Math.random() * 0.26;
+      mesh.scale.setScalar(sc);
+      this.scene.add(mesh);
+      const a = Math.random() * Math.PI * 2;
+      const sp = 5.5 + Math.random() * 5.0;
+      this.particles.push({
+        mesh,
+        pos: pos.clone(),
+        vel: new THREE.Vector3(Math.cos(a) * sp, 2.2 + Math.random() * 4.5, Math.sin(a) * sp),
+        life: 0,
+        maxLife: 0.16 + Math.random() * 0.14,
+        gravity: 22,
+        scale0: sc,
+      });
+    }
+  }
+
   private showBanner(text: string, tone: EventBanner['tone'] = 'gold', duration = 3.2): void {
     this.banner = { text, tone, id: this.bannerId++ };
     this.bannerTimer = duration;
@@ -3175,6 +3266,14 @@ export class FjordfallEngine {
     this.insideEarlHall = false;
     this.insideTavern = false;
     this.earlChallengeActive = false;
+    this.armyMoralePlayer = 100;
+    this.armyMoraleEnemy = 100;
+    this.enemyRouting = false;
+    this.inShieldWallStance = false;
+    this.bloodFlash = 0;
+    this.lastRankId = computeVikingRankInfo(this.save).id;
+    for (const d of this.bloodDecals) this.scene.remove(d.mesh);
+    this.bloodDecals = [];
     if (this.houseInterior) this.houseInterior.group.visible = false;
     if (this.earlHallInterior) this.earlHallInterior.group.visible = false;
     if (this.tavernInterior) this.tavernInterior.group.visible = false;
@@ -3233,6 +3332,24 @@ export class FjordfallEngine {
         'neutral',
         1.8,
       );
+    }
+    this.emitHud();
+  }
+
+  public setFormation(formation: BattleFormation): void {
+    this.audio.unlock();
+    this.formation = formation;
+    this.audio.playWarHorn();
+    if (this.mode === 'land') {
+      this.commandRing.position.set(this.playerPos.x, this.playerPos.y + 0.14, this.playerPos.z);
+      this.commandRingTimer = 1.4;
+      const label =
+        formation === 'shield_wall'
+          ? 'Skjaldborg · Shield Wall!'
+          : formation === 'wedge'
+            ? 'Svínfylking · Boar Wedge!'
+            : 'Loose Skirmish!';
+      this.showBanner(label, 'neutral', 1.9);
     }
     this.emitHud();
   }
@@ -4798,6 +4915,9 @@ export class FjordfallEngine {
     this.talkingNpcId = null;
     if (this.insideEarlHall) this.exitEarlHall();
     this.earlChallengeActive = true;
+    this.armyMoralePlayer = 100;
+    this.armyMoraleEnemy = 100;
+    this.enemyRouting = false;
 
     // Move player into Earl's joined courtyard facing the Earl's Hall steps & garrison
     this.playerPos.set(0, islandHeightAt(skagen.def, 0, -34), -34);
@@ -7722,26 +7842,49 @@ export class FjordfallEngine {
     breaksShield: boolean,
   ): void {
     if (target.dead) return;
+    const hitPos = target.pos.clone().add(new THREE.Vector3(0, 1.4, 0));
+    const playerInWedge = this.formation === 'wedge' && target.faction !== 'player';
+    if (playerInWedge && this.mode === 'land') {
+      // Wedge (Svínfylking) boosts breakthrough damage & knockback
+      amount = Math.round(amount * 1.28);
+      knockForce *= 1.35;
+    }
+
+    const inShieldWall =
+      target.hasShield &&
+      (target.type === 'shield' || target.type === 'boss') &&
+      ((target.faction === 'player' && this.formation === 'shield_wall') ||
+        (target.faction !== 'player' && !this.enemyRouting && target.pos.distanceTo(this.playerPos) > 10));
+
+    let wasBlocked = false;
     if (target.hasShield && target.type === 'shield') {
       if (breaksShield) {
         target.hasShield = false;
         target.rig.setShieldVisible(false);
         this.audio.playShieldBreak();
-        this.spawnParticles(target.pos.clone().add(new THREE.Vector3(0, 1.5, 0)), 0x8a5d3b, 9, 8, 1.1);
-      } else if (Math.random() < 0.35) {
-        amount = Math.round(amount * 0.45);
+        this.spawnSparks(hitPos, 8);
+        this.spawnParticles(hitPos, 0x8a5d3b, 8, 8, 1.0);
+        this.addShake(0.24, 0.14);
+      } else if (Math.random() < (inShieldWall ? 0.62 : 0.35)) {
+        wasBlocked = true;
+        amount = Math.max(1, Math.round(amount * (inShieldWall ? 0.38 : 0.45)));
         this.audio.playShieldBlock();
+        this.spawnSparks(hitPos, 6);
+        this.addShake(0.16, 0.10);
       } else {
         this.audio.playHit(false);
       }
     } else {
+      if (inShieldWall) {
+        amount = Math.max(1, Math.round(amount * 0.6));
+      }
       this.audio.playHit(knockForce > 12);
     }
 
     target.hp -= amount;
     target.hitFlash = 0.16;
     target.rig.setHitFlash(true);
-    target.vel.addScaledVector(knockDir, knockForce * 0.7);
+    target.vel.addScaledVector(knockDir, knockForce * (wasBlocked ? 0.45 : 0.78));
 
     if (target.hpBarFill) {
       const ratio = Math.max(0, target.hp / target.maxHp);
@@ -7749,12 +7892,19 @@ export class FjordfallEngine {
       target.hpBarFill.position.x = -(1 - ratio) * 0.53;
     }
 
-    this.spawnParticles(target.pos.clone().add(new THREE.Vector3(0, 1.4, 0)), 0xd6483b, 4, 5, 0.75);
+    const heavyHit = !wasBlocked && (knockForce >= 10 || amount >= 28);
+    if (!wasBlocked) {
+      this.spawnBloodSpray(hitPos, knockDir, heavyHit ? 9 : 5, heavyHit);
+      if (heavyHit && target.faction !== 'player') {
+        this.hitstopTimer = Math.max(this.hitstopTimer, 0.042);
+      }
+    }
 
     if (target.hp <= 0) {
       target.dead = true;
+      target.looted = false;
       target.ragdollTime = 0;
-      target.vel.set(knockDir.x * knockForce, 5.8 + knockForce * 0.32, knockDir.z * knockForce);
+      target.vel.set(knockDir.x * knockForce, 5.2 + knockForce * 0.28, knockDir.z * knockForce);
       target.ragdollRotVel.set(
         (Math.random() - 0.5) * 14,
         (Math.random() - 0.5) * 10,
@@ -7762,10 +7912,21 @@ export class FjordfallEngine {
       );
       if (target.hpBar) target.hpBar.visible = false;
 
+      const islDef = target.islandId ? this.islands.find((x) => x.def.id === target.islandId)?.def ?? null : null;
+      this.spawnBloodSpray(hitPos, knockDir, 14, true);
+      this.spawnBloodDecal(target.pos.x, target.pos.z, islDef);
+      this.hitstopTimer = Math.max(this.hitstopTimer, 0.048);
+      this.addShake(0.36, 0.18);
+
       if (target.faction !== 'player') {
         const loot = target.type === 'boss' ? 120 : 24;
         this.save.gold += loot;
         this.save.renown += target.type === 'boss' ? 35 : 8;
+        this.armyMoraleEnemy = Math.max(0, this.armyMoraleEnemy - (target.type === 'boss' ? 30 : 9));
+        if (!this.enemyRouting && this.armyMoraleEnemy <= 20) {
+          this.enemyRouting = true;
+          this.showBanner('Enemy morale broken — they are ROUTING!', 'gold', 3.4);
+        }
         const enemyRating =
           target.type === 'boss'
             ? 42
@@ -7779,6 +7940,9 @@ export class FjordfallEngine {
           const left = this.units.filter((u) => u.islandId === target.islandId && u.faction !== 'player' && !u.dead).length;
           if (left === 0 && target.islandId === 'skagen' && this.earlChallengeActive) {
             this.earlChallengeActive = false;
+            this.enemyRouting = false;
+            this.armyMoraleEnemy = 100;
+            this.armyMoralePlayer = 100;
             this.save.ownsSkagenTitle = true;
             this.save.taxOwed = 0;
             this.save.taxDueDays = 0;
@@ -7790,12 +7954,16 @@ export class FjordfallEngine {
             this.persistSave();
             this.emitHud();
           } else if (left === 0 && this.save.islands[target.islandId].owner !== 'player') {
+            this.enemyRouting = false;
             this.showBanner('Defenders defeated! Raise your banner', 'gold', 3.8);
           }
         }
-      } else if (target.type !== 'boss' && this.save.crew[target.type] > 0) {
-        this.save.crew[target.type]--;
-        this.recomputePlayerStats();
+      } else {
+        this.armyMoralePlayer = Math.max(0, this.armyMoralePlayer - 8);
+        if (target.type !== 'boss' && this.save.crew[target.type] > 0) {
+          this.save.crew[target.type]--;
+          this.recomputePlayerStats();
+        }
       }
     }
   }
@@ -7813,17 +7981,24 @@ export class FjordfallEngine {
       this.mode === 'land' &&
       this.weapon === 'sword' &&
       (this.blockHeld || this.mouseDownRight || this.keys.has('KeyQ'));
+    const nearAlly =
+      this.mode === 'land' &&
+      this.formation === 'shield_wall' &&
+      this.units.some((u) => u.faction === 'player' && !u.dead && u.pos.distanceTo(this.playerPos) <= 5.5);
+    this.inShieldWallStance = blocking && nearAlly;
     if (blocking) {
       this.combatBlocks++;
-      const blockFactor = Math.max(0.14, 0.25 - Math.max(0, total.dex - 10) * 0.004);
+      const blockFactor = Math.max(0.14, 0.25 - Math.max(0, total.dex - 10) * 0.004) * (nearAlly ? 0.6 : 1);
       amount = Math.max(1, Math.round(amount * blockFactor));
-      this.fpvBlockRecoil = 1.0;
+      this.fpvBlockRecoil = nearAlly ? 0.72 : 1.0;
       this.audio.playShieldBlock();
-      this.spawnParticles(this.playerPos.clone().add(new THREE.Vector3(0, 1.6, 0)), 0xf7d788, 6, 6, 0.7);
+      this.spawnSparks(this.playerPos.clone().add(new THREE.Vector3(0, 1.55, 0)), nearAlly ? 8 : 5);
+      this.addShake(nearAlly ? 0.12 : 0.18, 0.10);
     } else {
       this.combatHitsTaken++;
       this.audio.playHit(false);
-      this.addShake(0.28, 0.14);
+      this.addShake(0.32, 0.16);
+      this.bloodFlash = Math.min(1, this.bloodFlash + Math.min(0.85, 0.35 + amount / 32));
     }
     const armorDef = ARMOR_DEFS[this.save.armor ?? 'none'] ?? ARMOR_DEFS.none;
     if (armorDef.defensePct > 0) {
@@ -8037,6 +8212,25 @@ export class FjordfallEngine {
 
     this.updateParticles(dt);
     this.updateCamera(dt);
+
+    if (this.bloodFlash > 0) {
+      this.bloodFlash = Math.max(0, this.bloodFlash - dt * 2.2);
+    }
+    for (let i = this.bloodDecals.length - 1; i >= 0; i--) {
+      this.bloodDecals[i].life -= dt;
+      if (this.bloodDecals[i].life <= 0) {
+        this.scene.remove(this.bloodDecals[i].mesh);
+        this.bloodDecals.splice(i, 1);
+      }
+    }
+    const anyEnemiesAlive =
+      this.earlChallengeActive ||
+      this.units.some((u) => u.faction !== 'player' && !u.dead && u.islandId === this.activeIslandId);
+    if (!anyEnemiesAlive) {
+      this.armyMoralePlayer = Math.min(100, this.armyMoralePlayer + dt * 12);
+      this.armyMoraleEnemy = Math.min(100, this.armyMoraleEnemy + dt * 12);
+      this.enemyRouting = false;
+    }
 
     if (this.commandRingTimer > 0) {
       this.commandRingTimer -= dt;
@@ -9575,6 +9769,10 @@ export class FjordfallEngine {
 
     const blocking =
       this.weapon === 'sword' && (this.blockHeld || this.mouseDownRight || this.keys.has('KeyQ'));
+    this.inShieldWallStance =
+      blocking &&
+      this.formation === 'shield_wall' &&
+      this.units.some((u) => u.faction === 'player' && !u.dead && u.pos.distanceTo(this.playerPos) <= 5.5);
     const legSwing = !this.mounted && moving ? Math.sin(this.playerWalkPhase) * 0.72 : 0;
     if (this.mounted) {
       this.playerRig.setMountedPose(true, false);
@@ -9712,6 +9910,25 @@ export class FjordfallEngine {
   }
 
   private updateUnits(dt: number): void {
+    // Cap lingering battlefield corpses for smooth mobile FPS (max 18)
+    let deadCount = 0;
+    for (let k = this.units.length - 1; k >= 0; k--) {
+      if (this.units[k].dead) {
+        deadCount++;
+        if (deadCount > 18) {
+          this.removeUnitAt(k);
+        }
+      }
+    }
+
+    const fwdX = Math.sin(this.playerYaw);
+    const fwdZ = Math.cos(this.playerYaw);
+    const rightX = Math.cos(this.playerYaw);
+    const rightZ = -Math.sin(this.playerYaw);
+
+    let allySlot = 0;
+    let allyArcherSlot = 0;
+
     for (let i = this.units.length - 1; i >= 0; i--) {
       const u = this.units[i];
       const root = u.horseRig ? u.horseRig.group : u.rig.group;
@@ -9732,7 +9949,24 @@ export class FjordfallEngine {
         root.position.copy(u.pos);
         u.rig.body.rotation.x += u.ragdollRotVel.x * dt;
         u.rig.body.rotation.z += u.ragdollRotVel.z * dt;
-        if (u.ragdollTime > 3.2) this.removeUnitAt(i);
+
+        // Auto-loot fallen enemy corpses for hack-silver when walking nearby
+        if (
+          !u.looted &&
+          u.faction !== 'player' &&
+          this.phase === 'playing' &&
+          this.mode === 'land' &&
+          u.pos.distanceTo(this.playerPos) < 2.6
+        ) {
+          u.looted = true;
+          const silverGain = 8 + Math.floor(Math.random() * 17);
+          this.addSilver(silverGain);
+          this.audio.playCoin();
+          this.spawnParticles(u.pos.clone().add(new THREE.Vector3(0, 0.7, 0)), 0xe2e8f0, 5, 4.5, 0.55);
+          this.showBanner(`Looted ${silverGain}s hack-silver`, 'neutral', 1.5);
+        }
+
+        if (u.ragdollTime > 18) this.removeUnitAt(i);
         continue;
       }
 
@@ -9770,17 +10004,67 @@ export class FjordfallEngine {
         }
       }
 
+      const hpRatio = u.hp / Math.max(1, u.maxHp);
+      const wounded = hpRatio < 0.3;
+      const formationSpeedMult =
+        u.faction === 'player'
+          ? this.formation === 'shield_wall'
+            ? 0.78
+            : this.formation === 'wedge'
+              ? 1.06
+              : 1.08
+          : !this.enemyRouting && targetPos && bestDist > 12
+            ? 0.84
+            : 1.0;
+      const effSpeed = u.speed * formationSpeedMult * (wounded ? 0.78 : 1.0);
+
       let moveGoal: THREE.Vector3 | null = null;
+      let isRouting = false;
       if (u.faction === 'player' && this.mode === 'land') {
+        let slotX = this.playerPos.x;
+        let slotZ = this.playerPos.z;
+        if (this.formation === 'shield_wall') {
+          if (u.type === 'archer') {
+            const idx = allyArcherSlot++;
+            const side = idx === 0 ? 0 : (idx % 2 === 1 ? -1 : 1) * Math.ceil(idx / 2);
+            slotX = this.playerPos.x - fwdX * 3.6 + rightX * (side * 2.1);
+            slotZ = this.playerPos.z - fwdZ * 3.6 + rightZ * (side * 2.1);
+          } else {
+            const idx = allySlot++;
+            const side = idx === 0 ? 0 : (idx % 2 === 1 ? -1 : 1) * Math.ceil(idx / 2);
+            slotX = this.playerPos.x + fwdX * 1.4 + rightX * (side * 1.55);
+            slotZ = this.playerPos.z + fwdZ * 1.4 + rightZ * (side * 1.55);
+          }
+        } else if (this.formation === 'wedge') {
+          const idx = allySlot++;
+          const rank = Math.floor((idx + 1) / 2);
+          const side = idx === 0 ? 0 : idx % 2 === 1 ? -1 : 1;
+          slotX = this.playerPos.x + fwdX * (2.6 - rank * 1.6) + rightX * (side * rank * 1.65);
+          slotZ = this.playerPos.z + fwdZ * (2.6 - rank * 1.6) + rightZ * (side * rank * 1.65);
+        } else {
+          // Loose skirmish arc
+          const idx = allySlot++;
+          const side = idx === 0 ? 0 : (idx % 2 === 1 ? -1 : 1) * Math.ceil(idx / 2);
+          slotX = this.playerPos.x + fwdX * 0.6 + rightX * (side * 3.4);
+          slotZ = this.playerPos.z + fwdZ * 0.6 + rightZ * (side * 3.4);
+        }
+        _vecTmp.set(slotX, u.pos.y, slotZ);
+
         if (this.order === 'follow') {
-          if (targetPos && bestDist < 12) moveGoal = targetPos;
-          else if (u.pos.distanceTo(this.playerPos) > 5.2) moveGoal = this.playerPos;
+          if (targetPos && bestDist < (this.formation === 'shield_wall' ? 7.5 : 13)) moveGoal = targetPos;
+          else if (u.pos.distanceTo(_vecTmp) > 1.6) moveGoal = _vecTmp.clone();
         } else if (this.order === 'charge') {
-          moveGoal = targetPos ?? this.playerPos;
+          moveGoal = targetPos ?? _vecTmp.clone();
         } else {
           if (targetPos && bestDist <= u.range + 1.5) moveGoal = targetPos;
-          else if (u.pos.distanceTo(u.holdPos) > 1.8) moveGoal = u.holdPos;
+          else if (u.pos.distanceTo(u.holdPos) > 1.5) moveGoal = u.holdPos;
         }
+      } else if (u.faction !== 'player' && this.enemyRouting && this.mode === 'land') {
+        isRouting = true;
+        const fx = u.pos.x - this.playerPos.x;
+        const fz = u.pos.z - this.playerPos.z;
+        const fd = Math.max(0.1, Math.hypot(fx, fz));
+        moveGoal = new THREE.Vector3(u.pos.x + (fx / fd) * 14, u.pos.y, u.pos.z + (fz / fd) * 14);
       } else if (targetPos) {
         moveGoal = targetPos;
       }
@@ -9790,19 +10074,19 @@ export class FjordfallEngine {
         const dx = moveGoal.x - u.pos.x;
         const dz = moveGoal.z - u.pos.z;
         const d = Math.sqrt(dx * dx + dz * dz);
-        const stopDist = targetPos === moveGoal ? (u.type === 'archer' ? 16 : u.range * 0.78) : 1.6;
+        const stopDist = !isRouting && targetPos === moveGoal ? (u.type === 'archer' ? 16 : u.range * 0.78) : 1.1;
         u.yaw += angleDiff(u.yaw, Math.atan2(dx, dz)) * Math.min(1, dt * 8);
 
         if (d > stopDist) {
           moving = true;
-          u.vel.x = THREE.MathUtils.damp(u.vel.x, (dx / d) * u.speed, 7, dt);
-          u.vel.z = THREE.MathUtils.damp(u.vel.z, (dz / d) * u.speed, 7, dt);
+          u.vel.x = THREE.MathUtils.damp(u.vel.x, (dx / d) * effSpeed, 7, dt);
+          u.vel.z = THREE.MathUtils.damp(u.vel.z, (dz / d) * effSpeed, 7, dt);
         } else {
           u.vel.x = THREE.MathUtils.damp(u.vel.x, 0, 10, dt);
           u.vel.z = THREE.MathUtils.damp(u.vel.z, 0, 10, dt);
         }
 
-        if (targetPos === moveGoal && d <= u.range + 0.5 && u.attackTimer <= 0) {
+        if (!isRouting && targetPos === moveGoal && d <= u.range + 0.5 && u.attackTimer <= 0) {
           u.attackTimer = u.attackCd;
           u.swingAnim = 1.0;
           if (u.type === 'archer') {
@@ -9861,7 +10145,7 @@ export class FjordfallEngine {
       root.position.copy(u.pos);
       root.rotation.y = u.yaw;
 
-      if (moving) u.walkPhase += dt * (u.horseRig ? 11 : 9);
+      if (moving) u.walkPhase += dt * (u.horseRig ? 11 : 9) * (wounded ? 0.72 : 1);
       const legSwing = moving ? Math.sin(u.walkPhase) * 0.65 : 0;
       if (u.horseRig) {
         u.horseRig.legFL.rotation.x = legSwing;
@@ -9876,8 +10160,16 @@ export class FjordfallEngine {
         u.rig.legL.rotation.x = -legSwing;
         u.rig.shinR.rotation.x = Math.max(0, legSwing * 0.45);
         u.rig.shinL.rotation.x = Math.max(0, -legSwing * 0.45);
+        // Visible battle wear: stagger/limp tilt below 30% HP
+        u.rig.body.rotation.z = wounded ? Math.sin(this.elapsed * 5 + u.id) * 0.12 + 0.16 : 0;
       }
       u.rig.armR.rotation.x = u.swingAnim > 0 ? -2.1 + (1 - u.swingAnim) * 2.9 : -0.2;
+      if (u.hasShield) {
+        const shieldRaised =
+          (u.faction === 'player' && this.formation === 'shield_wall') ||
+          (u.faction !== 'player' && !this.enemyRouting && targetPos !== null && bestDist > 10);
+        u.rig.armL.rotation.x = shieldRaised ? -1.3 : -legSwing * 0.35;
+      }
     }
   }
 
@@ -10070,7 +10362,12 @@ export class FjordfallEngine {
               _vecTmp.copy(u.pos);
               _vecTmp.y += 1.3;
               if (p.pos.distanceToSquared(_vecTmp) < 1.8) {
-                this.damageUnit(u, p.damage, _vecB.copy(p.vel).normalize(), 4, false);
+                if (this.formation === 'shield_wall' && u.hasShield && Math.random() < 0.75) {
+                  this.audio.playShieldBlock();
+                  this.spawnSparks(p.pos, 5);
+                } else {
+                  this.damageUnit(u, p.damage, _vecB.copy(p.vel).normalize(), 4, false);
+                }
                 remove = true;
                 break;
               }
@@ -10659,6 +10956,17 @@ export class FjordfallEngine {
             : tod >= 0.79 && tod < 0.87 ? 'Dusk'
               : 'Night';
 
+    const rankInfo = computeVikingRankInfo(this.save);
+    if (this.phase === 'playing') {
+      if (this.lastRankId !== null && rankInfo.id !== this.lastRankId) {
+        this.audio.playVictoryFanfare();
+        this.spawnParticles(this.playerPos.clone().add(new THREE.Vector3(0, 1.8, 0)), 0xf2c14e, 14, 7, 0.8);
+        this.showBanner(`Rank Up! You are now ${rankInfo.title} — ${rankInfo.subtitle}`, 'gold', 5.0);
+      }
+      this.lastRankId = rankInfo.id;
+    }
+    const battleActive = this.mode === 'land' && (this.earlChallengeActive || activeEnemies > 0);
+
     this.onHudUpdate({
       phase: this.phase,
       mode: this.mode,
@@ -10802,6 +11110,14 @@ export class FjordfallEngine {
       weapon: this.weapon,
       unlockedWeapons: [...this.save.unlockedWeapons],
       order: this.order,
+      formation: this.formation,
+      inShieldWall: this.inShieldWallStance,
+      battleActive,
+      armyMoralePlayer: Math.round(this.armyMoralePlayer),
+      armyMoraleEnemy: Math.round(this.armyMoraleEnemy),
+      enemyRouting: this.enemyRouting,
+      bloodFlash: this.bloodFlash,
+      rankInfo,
       crew: { ...this.save.crew },
       aliveAllies,
       activeIslandId: activeIsl?.def.id ?? null,
@@ -11009,6 +11325,11 @@ export class FjordfallEngine {
     this.particleGeo.dispose();
     this.arrowGeo.dispose();
     this.arrowMat.dispose();
+    this.bloodDecalGeo.dispose();
+    this.bloodDecalMat.dispose();
+    this.bloodBrightMat.dispose();
+    this.bloodDarkMat.dispose();
+    this.sparkMat.dispose();
     this.renderer.dispose();
     if (this.renderer.domElement.parentNode === this.container) {
       this.container.removeChild(this.renderer.domElement);
