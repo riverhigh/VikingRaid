@@ -143,6 +143,9 @@ import {
   EarlTaskDef,
   EARLSHIP_GOLD_COST,
   EARLSHIP_RENOWN_REQ,
+  ENLIST_ARMOR_BONUS,
+  ENLIST_STARTER_KITS,
+  EnlistKitId,
   EventBanner,
   EXOTIC_GOODS,
   ExoticItemId,
@@ -579,6 +582,16 @@ export class FjordfallEngine {
   } | null = null;
   private stuckArrows: StuckArrow[] = [];
   private nextStuckArrowId = 1;
+  private islandById = new Map<string, IslandRuntime>();
+  private npcProxyById = new Map<string, THREE.Object3D>();
+  private lastPondSig = '';
+  private lastPondBuilt: boolean | null = null;
+  private lastCoopBuilt: boolean | null = null;
+  private lastCoopSig = '';
+  private lastWagonSig = '';
+  private lastTroughSig = '';
+  private lastStableSig = '';
+  private lastSmithOwned: boolean | null = null;
   private archeryTargets: ArcheryTargetCollider[] = [];
   private playerHorseStablePos = new THREE.Vector3(-57, 0, -8);
   private taskBoardPos = new THREE.Vector3(-18.5, 0, 148);
@@ -1271,6 +1284,12 @@ export class FjordfallEngine {
       if (!Array.isArray(parsed.droppedItems)) parsed.droppedItems = [];
       if (typeof parsed.earlRaidCooldownDays !== 'number') parsed.earlRaidCooldownDays = 0;
       if (typeof parsed.earlRaidsCompleted !== 'number') parsed.earlRaidsCompleted = 0;
+      if (typeof parsed.enlistArmorBonus !== 'number' || !Number.isFinite(parsed.enlistArmorBonus)) {
+        parsed.enlistArmorBonus = parsed.enlisted ? ENLIST_ARMOR_BONUS : 0;
+      }
+      if (parsed.enlistKit !== 'bow' && parsed.enlistKit !== 'sword' && parsed.enlistKit !== 'spear_bow') {
+        parsed.enlistKit = null;
+      }
       return parsed;
     } catch {
       return null;
@@ -1935,7 +1954,7 @@ export class FjordfallEngine {
       }
 
       this.scene.add(group);
-      this.islands.push({
+      const islandRuntime: IslandRuntime = {
         def,
         group,
         banner,
@@ -1946,7 +1965,9 @@ export class FjordfallEngine {
         wallsGroup,
         spawnedGarrison: false,
         underAttack: false,
-      });
+      };
+      this.islands.push(islandRuntime);
+      this.islandById.set(def.id, islandRuntime);
     }
   }
 
@@ -5931,19 +5952,45 @@ export class FjordfallEngine {
     this.emitHud();
   }
 
-  public enlistBarracks(): void {
+  public enlistBarracks(kit: EnlistKitId = 'sword'): void {
     if (this.save.enlisted) {
       this.showBanner('You are already enlisted in the Skagen Garrison.', 'neutral', 2.2);
       return;
     }
+    const chosen = ENLIST_STARTER_KITS.find((k) => k.id === kit) ?? ENLIST_STARTER_KITS[1];
     const prevRank = this.lastRankId;
     this.save.enlisted = true;
+    this.save.enlistKit = chosen.id;
+    this.save.enlistArmorBonus = ENLIST_ARMOR_BONUS;
     this.save.renown = (this.save.renown ?? 0) + 10;
+
+    if (!this.save.normalWeaponDurability) this.save.normalWeaponDurability = {};
+    for (const wId of chosen.weapons) {
+      if (!this.save.unlockedWeapons.includes(wId)) {
+        this.save.unlockedWeapons.push(wId);
+      }
+      if (!this.save.normalWeaponDurability[wId] || this.save.normalWeaponDurability[wId] <= 0) {
+        this.save.normalWeaponDurability[wId] = WEAPON_RARITY_DEFS.Normal.durability;
+      }
+    }
+    if (chosen.arrows > 0) {
+      this.save.inventory.arrows = Math.min(MAX_ARROWS, (this.save.inventory.arrows ?? 0) + chosen.arrows);
+    }
+    if (this.weapon === 'unarmed' && chosen.weapons.length > 0) {
+      this.selectWeapon(chosen.weapons[0]);
+    }
+    this.rebuildPlayerRig();
+    this.recomputePlayerStats();
+
     if (prevRank === computeVikingRankInfo(this.save).id) {
       this.audio.playVictoryFanfare();
     }
     this.persistSave();
-    this.showBanner('Enlisted in the Skagen Garrison! Salary: 5g/mo (up to 80g/mo at Konungr).', 'gold', 3.8);
+    this.showBanner(
+      `Enlisted! Issued ${chosen.title} & +${ENLIST_ARMOR_BONUS} Armor. Salary: 5g–80g/mo.`,
+      'gold',
+      4.4,
+    );
     this.emitHud();
   }
 
@@ -9980,12 +10027,16 @@ export class FjordfallEngine {
   private updateChickenCoop(dt: number): void {
     const skagen = this.islands[0]?.def;
     if (!skagen || !this.coopRig) return;
-    this.coopRig.setBuilt(this.save.coopBuilt);
-    if (!this.save.coopBuilt) return;
+    const coopBuiltNow = Boolean(this.save.coopBuilt);
+    if (this.lastCoopBuilt !== coopBuiltNow) {
+      this.lastCoopBuilt = coopBuiltNow;
+      this.coopRig.setBuilt(coopBuiltNow);
+    }
+    if (!coopBuiltNow) return;
 
     const birdCount = this.save.coopBirds.length;
     if (birdCount > 0 && this.phase === 'playing') {
-      const drain = (0.18 + birdCount * 0.05) * dt;
+      const drain = (0.18 + birdCount * 0.05) * 0.85 * dt;
       this.save.coopWater = Math.max(0, this.save.coopWater - drain);
       this.save.coopFeed = Math.max(0, this.save.coopFeed - drain * 0.85);
     }
@@ -10036,10 +10087,22 @@ export class FjordfallEngine {
       }
     }
 
-    this.coopRig.setState(this.save.coopWater, this.save.coopFeed, this.save.coopEggs);
+    const coopSig = `${Math.round(this.save.coopWater)}|${Math.round(this.save.coopFeed)}|${this.save.coopEggs}`;
+    if (coopSig !== this.lastCoopSig) {
+      this.lastCoopSig = coopSig;
+      this.coopRig.setState(this.save.coopWater, this.save.coopFeed, this.save.coopEggs);
+    }
 
-    for (const ent of this.birdEntities) {
-      const sv = this.save.coopBirds.find((b) => b.id === ent.id);
+    const coopBirds = this.save.coopBirds;
+    for (let i = 0; i < this.birdEntities.length; i++) {
+      const ent = this.birdEntities[i];
+      let sv = null;
+      for (let j = 0; j < coopBirds.length; j++) {
+        if (coopBirds[j].id === ent.id) {
+          sv = coopBirds[j];
+          break;
+        }
+      }
       if (!sv) continue;
       const sc = sv.stage === 'adult' ? 1.0 : 0.38 + sv.ageProgress * 0.62;
       ent.mesh.scale.setScalar(sc);
@@ -10108,11 +10171,16 @@ export class FjordfallEngine {
 
   private updateWagonAndLead(dt: number): void {
     const skagen = this.islands[0]?.def;
-    const activeIsl = this.islands.find((i) => i.def.id === this.activeIslandId)?.def ?? skagen;
+    const activeIsl = (this.activeIslandId ? this.islandById.get(this.activeIslandId)?.def : undefined) ?? skagen;
     if (!skagen || !this.wagonRig) return;
     const tier = this.save.wagonTier ?? 0;
-    const cargoRatio = Math.min(1, getCargoUsed(this.save.inventory) / Math.max(1, getMaxCargo(this.save)));
-    this.wagonRig.setState(tier, cargoRatio, (this.save.wagonAnimalIds ?? []).length);
+    const wagonAnimalCount = (this.save.wagonAnimalIds ?? []).length;
+    const cargoRatio = tier > 0 ? Math.min(1, getCargoUsed(this.save.inventory) / Math.max(1, getMaxCargo(this.save))) : 0;
+    const wagonSig = `${tier}|${Math.round(cargoRatio * 10)}|${wagonAnimalCount}`;
+    if (wagonSig !== this.lastWagonSig) {
+      this.lastWagonSig = wagonSig;
+      this.wagonRig.setState(tier, cargoRatio, wagonAnimalCount);
+    }
 
     if (tier > 0 && this.mode === 'land' && !this.insideHouse) {
       this.wagonPos.y = islandHeightAt(skagen, this.wagonPos.x, this.wagonPos.z);
@@ -10127,13 +10195,14 @@ export class FjordfallEngine {
       this.wagonHitProxy.visible = false;
     }
 
-    // Drain horse water & feed gradually when playing, and update stable troughs
+    // Drain horse water & feed gradually when playing (15% reduced), and update stable troughs
     const horses = this.save.horses ?? [];
     if (this.phase === 'playing' && horses.length > 0) {
-      const rate = (this.save.horseStableBuilt ? 0.24 : 0.36) * dt;
+      const rate = (this.save.horseStableBuilt ? 0.24 : 0.36) * 0.85 * dt;
       let totalW = 0;
       let totalF = 0;
-      for (const h of horses) {
+      for (let i = 0; i < horses.length; i++) {
+        const h = horses[i];
         const activeBoost =
           (this.mounted && this.save.activeHorseId === h.id) ||
           (this.drivingWagon && this.save.hitchedHorseId === h.id)
@@ -10144,7 +10213,13 @@ export class FjordfallEngine {
         totalW += h.water;
         totalF += h.feed;
       }
-      this.playerHorseStableRig?.setLevels(totalW / horses.length, totalF / horses.length);
+      const avgW = totalW / horses.length;
+      const avgF = totalF / horses.length;
+      const stableSig = `${Math.round(avgW)}|${Math.round(avgF)}`;
+      if (stableSig !== this.lastStableSig) {
+        this.lastStableSig = stableSig;
+        this.playerHorseStableRig?.setLevels(avgW, avgF);
+      }
     }
 
     // Position & animate every owned physical horse (ALWAYS visible in world on land!)
@@ -10152,8 +10227,15 @@ export class FjordfallEngine {
     const wagonSpeed = this.drivingWagon ? Math.hypot(this.playerVel.x, this.playerVel.z) : 0;
     const playerSpeed = Math.hypot(this.playerVel.x, this.playerVel.z);
 
-    for (const ent of this.horseEntities) {
-      const saveH = horses.find((h) => h.id === ent.id);
+    for (let i = 0; i < this.horseEntities.length; i++) {
+      const ent = this.horseEntities[i];
+      let saveH = null;
+      for (let j = 0; j < horses.length; j++) {
+        if (horses[j].id === ent.id) {
+          saveH = horses[j];
+          break;
+        }
+      }
       if (!saveH) continue;
       if (this.mode !== 'land' || this.insideHouse || (!isHome && ent.id !== (this.save.activeHorseId ?? horses[0]?.id))) {
         ent.rig.group.visible = false;
@@ -10398,15 +10480,25 @@ export class FjordfallEngine {
     if (this.phase === 'playing') {
       const animalCount = this.save.livestock.length;
       if (animalCount > 0) {
-        const drainRate = (0.35 + animalCount * 0.08) * dt;
+        const drainRate = (0.35 + animalCount * 0.08) * 0.85 * dt;
         this.save.penWater = Math.max(0, this.save.penWater - drainRate);
         this.save.penFeed = Math.max(0, this.save.penFeed - drainRate * 0.85);
       }
-      this.troughsRig?.setLevels(this.save.penWater, this.save.penFeed);
+      const troughSig = `${Math.round(this.save.penWater)}|${Math.round(this.save.penFeed)}`;
+      if (troughSig !== this.lastTroughSig) {
+        this.lastTroughSig = troughSig;
+        this.troughsRig?.setLevels(this.save.penWater, this.save.penFeed);
+      }
       const caredFor = this.save.penWater > 1 && this.save.penFeed > 1;
 
       const countsBySpecies: Partial<Record<LivestockSpecies, { adultM: number; adultF: number }>> = {};
-      for (const item of this.save.livestock) {
+      let hasBreedCandidate = false;
+      let penCount = 0;
+      let dogCount = 0;
+      for (let i = 0; i < animalCount; i++) {
+        const item = this.save.livestock[i];
+        if (item.species === 'dog') dogCount++;
+        else penCount++;
         const def = LIVESTOCK_DEFS[item.species];
         if (item.stage === 'baby') {
           if (caredFor) item.ageProgress += dt / def.growSeconds;
@@ -10422,21 +10514,27 @@ export class FjordfallEngine {
             if (item.sex === 'male') slot.adultM++;
             else slot.adultF++;
             countsBySpecies[item.species] = slot;
+            if (slot.adultM >= 1 && slot.adultF >= 1) hasBreedCandidate = true;
           }
         }
       }
 
       // Trigger breeding when pen has an adult male + female pair
-      if (this.save.penBuilt) {
-        const penCount = this.save.livestock.filter((a) => a.species !== 'dog').length;
-        const dogCount = this.save.livestock.filter((a) => a.species === 'dog').length;
+      if (this.save.penBuilt && hasBreedCandidate) {
         for (const sp of Object.keys(countsBySpecies) as LivestockSpecies[]) {
           const pair = countsBySpecies[sp];
           if (!pair || pair.adultM < 1 || pair.adultF < 1) continue;
           if (sp === 'dog' ? dogCount >= MAX_GUARD_DOGS : penCount >= MAX_PEN_ANIMALS) continue;
           const def = LIVESTOCK_DEFS[sp];
-          const male = this.save.livestock.find((a) => a.species === sp && a.stage === 'adult' && a.sex === 'male' && a.breedCooldown <= 0);
-          const female = this.save.livestock.find((a) => a.species === sp && a.stage === 'adult' && a.sex === 'female' && a.breedCooldown <= 0);
+          let male = null;
+          let female = null;
+          for (let j = 0; j < this.save.livestock.length; j++) {
+            const a = this.save.livestock[j];
+            if (a.species !== sp || a.stage !== 'adult' || a.breedCooldown > 0) continue;
+            if (a.sex === 'male' && !male) male = a;
+            else if (a.sex === 'female' && !female) female = a;
+            if (male && female) break;
+          }
           if (male && female) {
             male.breedCooldown = def.breedCooldown;
             female.breedCooldown = def.breedCooldown;
@@ -10450,7 +10548,7 @@ export class FjordfallEngine {
               breedCooldown: 0,
             });
             this.syncLivestockMeshes();
-            this.spawnParticles(this.penPos.clone().add(new THREE.Vector3(0, 1.2, 0)), 0xf2d16b, 12, 4.5, 0.8);
+            this.spawnParticles(_vecA.copy(this.penPos).setY(this.penPos.y + 1.2), 0xf2d16b, 12, 4.5, 0.8);
             this.audio.playCoin();
             this.showBanner(`A new ${babySex} ${def.babyName} was born in your pen!`, 'gold', 3.4);
             this.persistSave();
@@ -10461,8 +10559,16 @@ export class FjordfallEngine {
     }
 
     // Animate & patrol livestock + guard dogs defending homestead from wolves/raiders!
-    for (const ent of this.livestockEntities) {
-      const saveItem = this.save.livestock.find((s) => s.id === ent.id);
+    const livestockList = this.save.livestock;
+    for (let i = 0; i < this.livestockEntities.length; i++) {
+      const ent = this.livestockEntities[i];
+      let saveItem = null;
+      for (let j = 0; j < livestockList.length; j++) {
+        if (livestockList[j].id === ent.id) {
+          saveItem = livestockList[j];
+          break;
+        }
+      }
       if (!saveItem) continue;
       const isDog = ent.species === 'dog';
       const fedPower = saveItem.fedPower ?? 0;
@@ -10505,7 +10611,7 @@ export class FjordfallEngine {
           } else if (ent.attackTimer <= 0) {
             ent.attackTimer = 0.85;
             const dogDmg = saveItem.stage === 'adult' ? 16 + Math.round(fedPower * 14) : 9 + Math.round(fedPower * 6);
-            this.damageAnimal(targetWolf, dogDmg, new THREE.Vector3(dx / dist, 0.1, dz / dist));
+            this.damageAnimal(targetWolf, dogDmg, _vecA.set(dx / dist, 0.1, dz / dist));
           }
         }
       }
@@ -10601,7 +10707,11 @@ export class FjordfallEngine {
     if (this.smithRig) {
       const f = 0.88 + Math.sin(this.elapsed * 11.5) * 0.14 + Math.cos(this.elapsed * 17.3) * 0.08;
       this.smithRig.flameMesh.scale.set(0.95 + Math.sin(this.elapsed * 8.2) * 0.08, f, 0.95);
-      this.smithRig.setOwned(this.save.ownsBlacksmith);
+      const ownedNow = Boolean(this.save.ownsBlacksmith);
+      if (this.lastSmithOwned !== ownedNow) {
+        this.lastSmithOwned = ownedNow;
+        this.smithRig.setOwned(ownedNow);
+      }
     }
 
     // Respawn iron ore nodes & timber woodpiles
@@ -10636,10 +10746,14 @@ export class FjordfallEngine {
   private updateWorldExtras(dt: number): void {
     // 1. Fish Pond species growth & sculpted swimming animation + surface ripples
     if (this.pondRig) {
-      this.pondRig.setBuilt(this.save.pondBuilt);
-      if (this.save.pondBuilt) {
+      const pondBuiltNow = Boolean(this.save.pondBuilt);
+      if (this.lastPondBuilt !== pondBuiltNow) {
+        this.lastPondBuilt = pondBuiltNow;
+        this.pondRig.setBuilt(pondBuiltNow);
+      }
+      if (pondBuiltNow) {
         if (this.save.pondFish.length > 0 && this.save.pondFeed > 0.5) {
-          this.save.pondFeed = Math.max(0, this.save.pondFeed - dt * (0.14 + this.save.pondFish.length * 0.04));
+          this.save.pondFeed = Math.max(0, this.save.pondFeed - dt * (0.14 + this.save.pondFish.length * 0.04) * 0.85);
           for (const pf of this.save.pondFish) {
             if (pf.stage === 'fingerling') {
               const def = FISH_DEFS[pf.species ?? 'trout'];
@@ -10651,7 +10765,15 @@ export class FjordfallEngine {
             }
           }
         }
-        this.pondRig.setPondFish(this.save.pondFish);
+        let pondSig = `${this.save.pondFish.length}`;
+        for (let i = 0; i < this.save.pondFish.length; i++) {
+          const pf = this.save.pondFish[i];
+          pondSig += `|${pf.species}:${pf.stage}:${Math.round(pf.progress * 20)}`;
+        }
+        if (pondSig !== this.lastPondSig) {
+          this.lastPondSig = pondSig;
+          this.pondRig.setPondFish(this.save.pondFish);
+        }
         this.pondRig.fishGroups.forEach((fg, idx) => {
           if (!fg.group.visible) return;
           const speed = 0.38 + (idx % 3) * 0.14;
@@ -10854,7 +10976,11 @@ export class FjordfallEngine {
           npc.pos.y = islandHeightAt(skagen, npc.pos.x, npc.pos.z);
           npc.rig.group.position.copy(npc.pos);
           npc.rig.group.rotation.y = Math.atan2(dx, dz);
-          const proxy = this.interactables.find((o) => o.userData.npcId === npc.id);
+          let proxy = this.npcProxyById.get(npc.id);
+          if (!proxy) {
+            proxy = this.interactables.find((o) => o.userData.npcId === npc.id);
+            if (proxy) this.npcProxyById.set(npc.id, proxy);
+          }
           if (proxy) proxy.position.set(npc.pos.x, npc.pos.y + 1.2, npc.pos.z);
         }
       }
@@ -10905,12 +11031,32 @@ export class FjordfallEngine {
       }
     }
 
-    const owned = this.islands.filter((i) => this.save.islands[i.def.id].owner === 'player' && !i.def.isHome);
-    if (this.save.hasShip && owned.length > 0 && this.enemyShips.filter((e) => !e.dead && e.targetIslandId).length === 0) {
+    let ownedCount = 0;
+    for (let i = 0; i < this.islands.length; i++) {
+      const isl = this.islands[i];
+      if (!isl.def.isHome && this.save.islands[isl.def.id].owner === 'player') ownedCount++;
+    }
+    let hasActiveRaider = false;
+    for (let i = 0; i < this.enemyShips.length; i++) {
+      const e = this.enemyShips[i];
+      if (!e.dead && e.targetIslandId) {
+        hasActiveRaider = true;
+        break;
+      }
+    }
+    if (this.save.hasShip && ownedCount > 0 && !hasActiveRaider) {
       this.raidSpawnTimer -= dt;
       if (this.raidSpawnTimer <= 0) {
         this.raidSpawnTimer = 145;
-        const target = owned[Math.floor(Math.random() * owned.length)];
+        let pickIdx = Math.floor(Math.random() * ownedCount);
+        let target = this.islands[0];
+        for (let i = 0; i < this.islands.length; i++) {
+          const isl = this.islands[i];
+          if (!isl.def.isHome && this.save.islands[isl.def.id].owner === 'player') {
+            if (pickIdx === 0) { target = isl; break; }
+            pickIdx--;
+          }
+        }
         const spawnAngle = target.def.dockAngle + (Math.random() - 0.5) * 1.1;
         this.spawnEnemyShip(
           new THREE.Vector3(
@@ -11605,7 +11751,7 @@ export class FjordfallEngine {
     for (let i = this.units.length - 1; i >= 0; i--) {
       const u = this.units[i];
       const root = u.horseRig ? u.horseRig.group : u.rig.group;
-      const isl = u.islandId ? this.islands.find((x) => x.def.id === u.islandId) : null;
+      const isl = u.islandId ? (this.islandById.get(u.islandId) ?? null) : null;
 
       if (u.dead) {
         u.ragdollTime += dt;
@@ -12965,6 +13111,8 @@ export class FjordfallEngine {
       raidsWon: this.save.raidsWon,
       huntsWon: this.save.huntsWon,
       enlisted: Boolean(this.save.enlisted),
+      enlistKit: this.save.enlistKit ?? null,
+      enlistArmorBonus: this.save.enlistArmorBonus ?? 0,
       stats: { ...(this.save.stats ?? INITIAL_COMBAT_STATS) },
       statXp: { ...(this.save.statXp ?? { str: 0, def: 0, spd: 0, dex: 0 }) },
       statBonuses: computeEquipmentStatBonuses(this.save, this.weapon),

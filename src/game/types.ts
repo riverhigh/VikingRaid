@@ -1442,11 +1442,55 @@ export function formatStatBonusSummary(bonuses: Partial<CombatStats>): string {
   return parts.length > 0 ? parts.join(' · ') : 'No stat bonus';
 }
 
+export type EnlistKitId = 'bow' | 'sword' | 'spear_bow';
+
+export const ENLIST_ARMOR_BONUS = 10;
+
+export interface EnlistKitDef {
+  id: EnlistKitId;
+  title: string;
+  shortLabel: string;
+  weapons: WeaponId[];
+  arrows: number;
+  armorBonus: number;
+  description: string;
+}
+
+export const ENLIST_STARTER_KITS: EnlistKitDef[] = [
+  {
+    id: 'bow',
+    title: 'Bow & Arrows',
+    shortLabel: 'Bow & Arrows',
+    weapons: ['bow'],
+    arrows: 24,
+    armorBonus: ENLIST_ARMOR_BONUS,
+    description: 'Basic Bow, 24 Arrows & +10 Garrison Armor',
+  },
+  {
+    id: 'sword',
+    title: 'Basic Sword',
+    shortLabel: 'Sword',
+    weapons: ['sword'],
+    arrows: 0,
+    armorBonus: ENLIST_ARMOR_BONUS,
+    description: 'Basic Sword & +10 Garrison Armor',
+  },
+  {
+    id: 'spear_bow',
+    title: 'Spear & Bow',
+    shortLabel: 'Spear & Bow',
+    weapons: ['spear', 'bow'],
+    arrows: 12,
+    armorBonus: ENLIST_ARMOR_BONUS,
+    description: 'Basic Spear, Basic Bow, 12 Arrows & +10 Garrison Armor',
+  },
+];
+
 export function computeEquipmentStatBonuses(
   save: Pick<
     SaveState,
     'armor' | 'helmet' | 'boots' | 'gauntlets' | 'hasVarangianCloak' | 'craftedWeapons' | 'equippedCraftedId'
-  >,
+  > & { enlistArmorBonus?: number },
   activeWeapon: WeaponId = 'unarmed',
 ): CombatStats {
   const out: CombatStats = { str: 0, def: 0, spd: 0, dex: 0 };
@@ -1463,6 +1507,9 @@ export function computeEquipmentStatBonuses(
   add(GAUNTLETS_DEFS[save.gauntlets ?? 'none']?.bonuses);
   if (save.hasVarangianCloak) {
     add({ def: 3, spd: 2, dex: 2 });
+  }
+  if ((save.enlistArmorBonus ?? 0) > 0) {
+    out.def += save.enlistArmorBonus ?? 0;
   }
   add(WEAPON_STAT_BONUSES[activeWeapon]);
   if (save.equippedCraftedId) {
@@ -3174,6 +3221,8 @@ export interface SaveState {
   cookedFoods: Record<CookedFoodId, number>;
   vigorTimer: number;
   enlisted: boolean;
+  enlistKit?: EnlistKitId | null;
+  enlistArmorBonus?: number;
   stats: CombatStats;
   statXp: CombatStats;
   trainingSessionsToday: number;
@@ -3378,6 +3427,8 @@ export function createInitialSave(): SaveState {
     },
     vigorTimer: 0,
     enlisted: false,
+    enlistKit: null,
+    enlistArmorBonus: 0,
     stats: { ...INITIAL_COMBAT_STATS },
     statXp: { str: 0, def: 0, spd: 0, dex: 0 },
     trainingSessionsToday: 0,
@@ -3994,6 +4045,8 @@ export interface HudSnapshot {
   raidsWon: number;
   huntsWon: number;
   enlisted: boolean;
+  enlistKit: EnlistKitId | null;
+  enlistArmorBonus: number;
   stats: CombatStats;
   statXp: CombatStats;
   statBonuses: CombatStats;

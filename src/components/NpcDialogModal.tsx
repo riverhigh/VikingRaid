@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Anchor, Coins, Crown, Landmark, Shield, Sparkles, Store, Swords, X } from 'lucide-react';
 import { CoinDisplay } from './CoinDisplay';
 import {
@@ -16,6 +17,9 @@ import {
   EMPLOYEE_DEFS,
   EMPLOYEE_UNLOCK_REPUTATION,
   EmployeeRole,
+  ENLIST_ARMOR_BONUS,
+  ENLIST_STARTER_KITS,
+  EnlistKitId,
   EXOTIC_GOODS,
   ExoticItemId,
   formatMoney,
@@ -69,7 +73,7 @@ interface NpcDialogModalProps {
   onPayTax: () => void;
   onClaimEarlship: () => void;
   onChallengeEarl: () => void;
-  onEnlist?: () => void;
+  onEnlist?: (kit: EnlistKitId) => void;
   onJoinEarlParty?: () => void;
   onDepartEarlRaid?: () => void;
   onOpenCharacter?: () => void;
@@ -103,11 +107,14 @@ export function NpcDialogModal({
   onAbandonEarlTask,
   onBuyBakeryItem,
 }: NpcDialogModalProps) {
+  const [selectedKit, setSelectedKit] = useState<EnlistKitId>('sword');
   const npc = VILLAGE_NPCS.find((n) => n.id === npcId);
   if (!npc) return null;
 
   const isEarl = npcId === 'earl_hakon';
   const isCaptain = npcId === 'captain_olaf';
+  const issuedKit = hud.enlistKit ? ENLIST_STARTER_KITS.find((k) => k.id === hud.enlistKit) : null;
+  const chosenKit = ENLIST_STARTER_KITS.find((k) => k.id === selectedKit) ?? ENLIST_STARTER_KITS[1];
   const totalStats = {
     str: hud.stats.str + hud.statBonuses.str,
     def: hud.stats.def + hud.statBonuses.def,
@@ -304,14 +311,53 @@ export function NpcDialogModal({
                     {hud.enlisted ? `${hud.monthlySalary}g / mo` : '5g/mo (lowest) → 80g/mo (highest)'}
                   </span>
                 </div>
+                {!hud.enlisted && (
+                  <div className="space-y-1.5 pt-1">
+                    <div className="flex items-center justify-between text-[10.5px]">
+                      <span className="font-semibold text-amber-200">Choose ONE Starter Weapon Kit</span>
+                      <span className="text-sky-300 font-semibold">Includes +{ENLIST_ARMOR_BONUS} Armor</span>
+                    </div>
+                    <div className="grid grid-cols-1 gap-1.5">
+                      {ENLIST_STARTER_KITS.map((kit) => {
+                        const active = selectedKit === kit.id;
+                        return (
+                          <button
+                            key={kit.id}
+                            type="button"
+                            onClick={() => setSelectedKit(kit.id)}
+                            className={`text-left px-2.5 py-2 rounded border transition-colors cursor-pointer ${
+                              active
+                                ? 'border-amber-400 bg-amber-500/20 text-amber-100'
+                                : 'border-white/10 bg-black/25 hover:bg-white/10 text-stone-200'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-bold text-[11px]">{kit.title}</span>
+                              <span className="text-[10px] font-semibold text-sky-300">+{kit.armorBonus} Armor</span>
+                            </div>
+                            <p className="text-[10px] text-stone-300/90 mt-0.5">{kit.description}</p>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+                {hud.enlisted && (issuedKit || hud.enlistArmorBonus > 0) && (
+                  <div className="flex items-center justify-between px-2.5 py-1.5 rounded bg-sky-950/40 border border-sky-400/25 text-[10.5px]">
+                    <span className="text-stone-200">
+                      Issued Kit: <strong className="text-amber-200">{issuedKit ? issuedKit.title : 'Garrison Issue'}</strong>
+                    </span>
+                    <span className="font-bold text-sky-300">+{hud.enlistArmorBonus} Armor</span>
+                  </div>
+                )}
                 <div className="flex gap-2">
                   {!hud.enlisted ? (
                     <button
                       type="button"
-                      onClick={() => onEnlist?.()}
+                      onClick={() => onEnlist?.(selectedKit)}
                       className="flex-1 py-2.5 rounded bg-amber-400 hover:bg-amber-300 text-stone-950 font-bold text-xs cursor-pointer"
                     >
-                      Enlist in Barracks
+                      Enlist with {chosenKit.shortLabel} (+{ENLIST_ARMOR_BONUS} Armor)
                     </button>
                   ) : (
                     <span className="flex-1 py-2 rounded text-center bg-emerald-500/15 border border-emerald-400/35 text-emerald-200 font-semibold text-xs">

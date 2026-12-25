@@ -318,6 +318,12 @@ export function CharacterModal({ hud, onBuyOrEquipGear, onClose }: CharacterModa
                 {formatStatBonusSummary(ARMOR_STAT_BONUSES[hud.armor])}
               </span>
             </div>
+            {hud.enlistArmorBonus > 0 && (
+              <div className="flex items-center justify-between text-[11px] pt-0.5">
+                <span className="text-stone-300 pl-5">Garrison Enlistment Armor</span>
+                <span className="text-emerald-300 font-semibold tabular-nums">+{hud.enlistArmorBonus} DEF</span>
+              </div>
+            )}
           </div>
 
           {/* Earl's Raiding Party Gate */}
