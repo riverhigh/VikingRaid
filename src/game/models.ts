@@ -2120,6 +2120,7 @@ export function buildFallenLog(scale = 1): THREE.Group {
 export interface AnimalPenRig {
   group: THREE.Group;
   setBuilt: (built: boolean) => void;
+  setTier: (tier: number) => void;
 }
 
 export function buildAnimalPen(textures: GameTextures): AnimalPenRig {
@@ -2222,6 +2223,99 @@ export function buildAnimalPen(textures: GameTextures): AnimalPenRig {
   bale.castShadow = true;
 
   builtGroup.add(trough, hay, tub, water, bale);
+
+  // TIER 2: Braced double-rail reinforcement, iron corner brackets & second feed trough
+  const tier2Group = new THREE.Group();
+  const ironMat = makeMat(0x525a62, 0.42, 0.78);
+  const stoneCapMat = makeMat(0x7c8287, 0.88, 0.05, { map: textures.stone, flatShading: true });
+  const lanternGlowMat = new THREE.MeshStandardMaterial({
+    color: 0xffd27a,
+    emissive: 0xffaa33,
+    emissiveIntensity: 1.6,
+    roughness: 0.3,
+  });
+  for (const [cx, cz] of [[-halfW, -halfD], [halfW, -halfD], [-halfW, halfD], [halfW, halfD]]) {
+    const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.24, 0.36), ironMat);
+    bracket.position.set(cx, 1.08, cz);
+    tier2Group.add(bracket);
+    const baseBrace = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.2, 0.38), ironMat);
+    baseBrace.position.set(cx, 0.55, cz);
+    tier2Group.add(baseBrace);
+  }
+  const extraRailBack = new THREE.Mesh(new THREE.BoxGeometry(halfW * 2, 0.11, 0.09), darkWood);
+  extraRailBack.position.set(0, 1.38, -halfD);
+  const extraRailL = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.11, halfD * 2), darkWood);
+  extraRailL.position.set(-halfW, 1.38, 0);
+  const extraRailR = extraRailL.clone();
+  extraRailR.position.x = halfW;
+  const trough2 = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.56, 0.88), darkWood);
+  trough2.position.set(3.2, 0.28, 3.0);
+  trough2.castShadow = true;
+  const hay2 = new THREE.Mesh(new THREE.CapsuleGeometry(0.3, 1.65, 4, 6), hayMat);
+  hay2.rotation.z = Math.PI / 2;
+  hay2.position.set(3.2, 0.62, 3.0);
+  tier2Group.add(extraRailBack, extraRailL, extraRailR, trough2, hay2);
+  tier2Group.visible = false;
+  builtGroup.add(tier2Group);
+
+  // TIER 3: Covered timber lean-to shelter roof + stone corner caps + extra hay stack
+  const tier3Group = new THREE.Group();
+  const shelterRoofMat = makeMat(0x7c3b28, 0.85, 0.03);
+  for (const [px, pz, h] of [[-5.6, -4.4, 2.75], [-1.0, -4.4, 2.75], [-5.6, -1.6, 2.15], [-1.0, -1.6, 2.15]]) {
+    const sp = new THREE.Mesh(new THREE.BoxGeometry(0.22, h, 0.22), darkWood);
+    sp.position.set(px, h / 2, pz);
+    sp.castShadow = true;
+    tier3Group.add(sp);
+  }
+  const shelterRoof = new THREE.Mesh(new THREE.BoxGeometry(5.3, 0.16, 3.5), shelterRoofMat);
+  shelterRoof.position.set(-3.3, 2.52, -3.0);
+  shelterRoof.rotation.x = 0.22;
+  shelterRoof.castShadow = true;
+  const shelterBeam = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.18, 0.2), darkWood);
+  shelterBeam.position.set(-3.3, 2.78, -4.4);
+  tier3Group.add(shelterRoof, shelterBeam);
+  for (const [cx, cz] of [[-halfW, -halfD], [halfW, -halfD], [-halfW, halfD], [halfW, halfD]]) {
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 0.22, 6), stoneCapMat);
+    cap.position.set(cx, 1.56, cz);
+    tier3Group.add(cap);
+  }
+  const bale2 = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 1.05, 8), hayMat);
+  bale2.rotation.z = Math.PI / 2;
+  bale2.position.set(-4.1, 0.62, -3.3);
+  tier3Group.add(bale2);
+  tier3Group.visible = false;
+  builtGroup.add(tier3Group);
+
+  // TIER 4: Fortified Jarl's gate arch, twin brass lanterns & expanded east hay canopy
+  const tier4Group = new THREE.Group();
+  const brassMat = makeMat(0xd4a43a, 0.28, 0.85);
+  const archPostL = new THREE.Mesh(new THREE.BoxGeometry(0.32, 3.1, 0.32), darkWood);
+  archPostL.position.set(-1.6, 1.55, halfD);
+  const archPostR = archPostL.clone();
+  archPostR.position.x = 1.6;
+  const archCross = new THREE.Mesh(new THREE.BoxGeometry(4.1, 0.28, 0.34), darkWood);
+  archCross.position.set(0, 3.05, halfD);
+  const archCrest = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.24, 0.14), brassMat);
+  archCrest.position.set(0, 3.3, halfD);
+  for (const lx of [-1.6, 1.6]) {
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.16, 0.42), brassMat);
+    cap.position.set(lx, 3.22, halfD);
+    const lant = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.34, 0.24), lanternGlowMat);
+    lant.position.set(lx, 2.75, halfD + 0.3);
+    tier4Group.add(cap, lant);
+  }
+  const eastRoof = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.15, 2.8), shelterRoofMat);
+  eastRoof.position.set(4.1, 2.35, -3.0);
+  eastRoof.rotation.x = 0.2;
+  for (const [ex, ez] of [[2.6, -4.2], [5.6, -4.2], [2.6, -1.8], [5.6, -1.8]]) {
+    const ep = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.3, 0.18), darkWood);
+    ep.position.set(ex, 1.15, ez);
+    tier4Group.add(ep);
+  }
+  tier4Group.add(archPostL, archPostR, archCross, archCrest, eastRoof);
+  tier4Group.visible = false;
+  builtGroup.add(tier4Group);
+
   group.add(builtGroup);
 
   return {
@@ -2229,6 +2323,13 @@ export function buildAnimalPen(textures: GameTextures): AnimalPenRig {
     setBuilt(built: boolean) {
       unbuiltGroup.visible = !built;
       builtGroup.visible = built;
+    },
+    setTier(tier: number) {
+      tier2Group.visible = tier >= 2;
+      tier3Group.visible = tier >= 3;
+      tier4Group.visible = tier >= 4;
+      const sc = tier >= 4 ? 1.1 : tier >= 3 ? 1.06 : tier >= 2 ? 1.03 : 1.0;
+      builtGroup.scale.set(sc, 1, sc);
     },
   };
 }
@@ -2500,6 +2601,10 @@ export interface FpvHandsRig {
   bowGroup: THREE.Group;
   bowString: THREE.Mesh;
   bowArrow: THREE.Group;
+  slashTrail: THREE.Mesh;
+  slashTrailMat: THREE.MeshBasicMaterial;
+  thrustTrail: THREE.Mesh;
+  thrustTrailMat: THREE.MeshBasicMaterial;
   reinsGroup: THREE.Group;
   reinL: THREE.Mesh;
   reinR: THREE.Mesh;
@@ -2638,29 +2743,57 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
     m.visible = false;
   });
 
-  // Visible leather wagon reins extending forward from both fists toward the horse collar
+  // Dynamic FPV blade slash arc ribbon & spear thrust streak (zero external assets)
+  const slashTrailGeo = new THREE.RingGeometry(0.46, 0.72, 20, 1, -0.85, 1.7);
+  const slashTrailMat = new THREE.MeshBasicMaterial({
+    color: 0xffe4a8,
+    transparent: true,
+    opacity: 0,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const slashTrail = new THREE.Mesh(slashTrailGeo, slashTrailMat);
+  slashTrail.position.set(0.02, -0.04, -0.78);
+  slashTrail.visible = false;
+
+  const thrustTrailGeo = new THREE.ConeGeometry(0.11, 0.92, 10, 1, true);
+  thrustTrailGeo.rotateX(-Math.PI / 2);
+  const thrustTrailMat = new THREE.MeshBasicMaterial({
+    color: 0xdff5ff,
+    transparent: true,
+    opacity: 0,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const thrustTrail = new THREE.Mesh(thrustTrailGeo, thrustTrailMat);
+  thrustTrail.position.set(0.08, -0.06, -1.05);
+  thrustTrail.visible = false;
+
+  // Visible symmetric leather wagon reins extending straight from driver's fists toward the horse collar
   const leatherReinMat = makeMat(0x4a2e19, 0.78, 0.08);
   const reinsGroup = new THREE.Group();
   const reinCurveL = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-0.34, -0.30, -0.58),
-    new THREE.Vector3(-0.28, -0.44, -1.25),
-    new THREE.Vector3(-0.22, -0.52, -2.05),
-    new THREE.Vector3(-0.18, -0.44, -2.75),
+    new THREE.Vector3(-0.24, -0.27, -0.52),
+    new THREE.Vector3(-0.20, -0.44, -1.25),
+    new THREE.Vector3(-0.15, -0.55, -2.05),
+    new THREE.Vector3(-0.11, -0.48, -2.65),
   ]);
   const reinCurveR = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0.34, -0.30, -0.58),
-    new THREE.Vector3(0.28, -0.44, -1.25),
-    new THREE.Vector3(0.22, -0.52, -2.05),
-    new THREE.Vector3(0.18, -0.44, -2.75),
+    new THREE.Vector3(0.24, -0.27, -0.52),
+    new THREE.Vector3(0.20, -0.44, -1.25),
+    new THREE.Vector3(0.15, -0.55, -2.05),
+    new THREE.Vector3(0.11, -0.48, -2.65),
   ]);
-  const reinL = new THREE.Mesh(new THREE.TubeGeometry(reinCurveL, 12, 0.022, 6, false), leatherReinMat);
-  const reinR = new THREE.Mesh(new THREE.TubeGeometry(reinCurveR, 12, 0.022, 6, false), leatherReinMat);
-  const brassCross = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.03, 0.03), gold);
-  brassCross.position.set(0, -0.46, -2.55);
+  const reinL = new THREE.Mesh(new THREE.TubeGeometry(reinCurveL, 12, 0.017, 6, false), leatherReinMat);
+  const reinR = new THREE.Mesh(new THREE.TubeGeometry(reinCurveR, 12, 0.017, 6, false), leatherReinMat);
+  const brassCross = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.025, 0.025), gold);
+  brassCross.position.set(0, -0.50, -2.42);
   reinsGroup.add(reinL, reinR, brassCross);
   reinsGroup.visible = false;
 
-  group.add(leftHand, rightHand, reinsGroup);
+  group.add(leftHand, rightHand, slashTrail, thrustTrail, reinsGroup);
   group.visible = false;
 
   return {
@@ -2671,6 +2804,10 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
     bowGroup: bow,
     bowString: bStr,
     bowArrow,
+    slashTrail,
+    slashTrailMat,
+    thrustTrail,
+    thrustTrailMat,
     reinsGroup,
     reinL,
     reinR,
@@ -2689,6 +2826,8 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
           if (m) m.visible = false;
         });
         shield.visible = false;
+        slashTrail.visible = false;
+        thrustTrail.visible = false;
       }
     },
   };
@@ -3377,6 +3516,7 @@ export interface FishPondRig {
   }[];
   ripples: THREE.Mesh[];
   setBuilt(built: boolean): void;
+  setTier(tier: number): void;
   setPondFish(list: PondFishSave[]): void;
 }
 
@@ -3565,7 +3705,7 @@ export function buildFishPond(textures: GameTextures): FishPondRig {
   // Sculpted fish meshes (body + dorsal fin + tail fin + eyes) colored per species!
   const fishGroups: FishPondRig['fishGroups'] = [];
   const eyeMat = new THREE.MeshBasicMaterial({ color: 0x111518 });
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < 24; i++) {
     const fg = new THREE.Group();
     const bodyMat = new THREE.MeshStandardMaterial({ color: 0x6ea8a1, roughness: 0.38, metalness: 0.25 });
     const finMat = new THREE.MeshStandardMaterial({ color: 0xd69f6a, roughness: 0.5, metalness: 0.1, side: THREE.DoubleSide });
@@ -3591,6 +3731,72 @@ export function buildFishPond(textures: GameTextures): FishPondRig {
     fishGroups.push({ group: fg, bodyMat, finMat, tail });
   }
 
+  // TIER 2: Stone-lined pond bank ring & wider planked timber dock
+  const pondTier2 = new THREE.Group();
+  for (let i = 0; i < 20; i++) {
+    const a = (i / 20) * Math.PI * 2;
+    if (a > 1.15 && a < 2.0) continue;
+    const stone = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.36, 0.56), rockMat);
+    stone.position.set(Math.cos(a) * 4.75, 0.32, Math.sin(a) * 3.72);
+    stone.rotation.y = -a + Math.PI / 2;
+    stone.castShadow = true;
+    pondTier2.add(stone);
+  }
+  const sideWingL = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.1, 2.15), woodMat);
+  sideWingL.position.set(-1.18, 0.58, 3.4);
+  const sideWingR = sideWingL.clone();
+  sideWingR.position.x = 1.18;
+  pondTier2.add(sideWingL, sideWingR);
+  pondTier2.visible = false;
+  builtGroup.add(pondTier2);
+
+  // TIER 3: Dock railing posts, hanging lantern & fish storage barrel
+  const pondTier3 = new THREE.Group();
+  const pondLanternMat = new THREE.MeshStandardMaterial({
+    color: 0xffd27a,
+    emissive: 0xffaa33,
+    emissiveIntensity: 1.6,
+    roughness: 0.3,
+  });
+  for (const px of [-1.42, 1.42]) {
+    const rPost = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 1.65, 6), darkWood);
+    rPost.position.set(px, 0.85, 2.55);
+    rPost.castShadow = true;
+    pondTier3.add(rPost);
+    const railSide = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 1.85), woodMat);
+    railSide.position.set(px, 1.25, 3.45);
+    pondTier3.add(railSide);
+  }
+  const lanternPole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 2.6, 6), darkWood);
+  lanternPole.position.set(1.42, 1.35, 2.55);
+  const lanternArm = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.08, 0.08), darkWood);
+  lanternArm.position.set(1.15, 2.58, 2.55);
+  const lanternGlobe = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.3, 0.24), pondLanternMat);
+  lanternGlobe.position.set(0.92, 2.34, 2.55);
+  const fishBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.29, 0.62, 9), darkWood);
+  fishBarrel.position.set(-1.12, 0.9, 2.95);
+  pondTier3.add(lanternPole, lanternArm, lanternGlobe, fishBarrel);
+  pondTier3.visible = false;
+  builtGroup.add(pondTier3);
+
+  // TIER 4: Grand Nordic fishery arch, twin pier lanterns & extra stone coping
+  const pondTier4 = new THREE.Group();
+  const copedRing = new THREE.Mesh(new THREE.TorusGeometry(4.65, 0.22, 6, 28), rockMat);
+  copedRing.scale.set(1.12, 0.88, 0.8);
+  copedRing.rotation.x = Math.PI / 2;
+  copedRing.position.y = 0.44;
+  const dockArchTop = new THREE.Mesh(new THREE.BoxGeometry(3.25, 0.2, 0.22), darkWood);
+  dockArchTop.position.set(0, 2.62, 2.55);
+  const poleL4 = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 2.62, 6), darkWood);
+  poleL4.position.set(-1.42, 1.35, 2.55);
+  const lanternGlobeL = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.3, 0.24), pondLanternMat);
+  lanternGlobeL.position.set(-0.92, 2.34, 2.55);
+  const brassBadge = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.2, 0.1), makeMat(0xd4a43a, 0.26, 0.88));
+  brassBadge.position.set(0, 2.75, 2.55);
+  pondTier4.add(copedRing, dockArchTop, poleL4, lanternGlobeL, brassBadge);
+  pondTier4.visible = false;
+  builtGroup.add(pondTier4);
+
   group.add(unbuiltGroup, builtGroup);
   builtGroup.visible = false;
 
@@ -3601,6 +3807,13 @@ export function buildFishPond(textures: GameTextures): FishPondRig {
     setBuilt(built: boolean) {
       unbuiltGroup.visible = !built;
       builtGroup.visible = built;
+    },
+    setTier(tier: number) {
+      pondTier2.visible = tier >= 2;
+      pondTier3.visible = tier >= 3;
+      pondTier4.visible = tier >= 4;
+      const sc = tier >= 4 ? 1.14 : tier >= 3 ? 1.09 : tier >= 2 ? 1.04 : 1.0;
+      builtGroup.scale.set(sc, 1, sc);
     },
     setPondFish(list: PondFishSave[]) {
       fishGroups.forEach((f, idx) => {
@@ -3872,6 +4085,7 @@ export interface ChickenCoopRig {
   feedHit: THREE.Mesh;
   eggsHit: THREE.Mesh;
   setBuilt: (built: boolean) => void;
+  setTier: (tier: number) => void;
   setState: (waterPct: number, feedPct: number, eggs: number) => void;
 }
 
@@ -3972,12 +4186,14 @@ export function buildChickenCoop(textures: GameTextures): ChickenCoopRig {
   builtGroup.add(nest, straw);
 
   const eggMeshes: THREE.Mesh[] = [];
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < 20; i++) {
     const egg = new THREE.Mesh(new THREE.SphereGeometry(0.11, 7, 6), eggMat);
     egg.scale.set(0.85, 1.18, 0.85);
-    const col = i % 5;
-    const row = Math.floor(i / 5);
-    egg.position.set(0.82 + col * 0.39, 0.6, -2.18 + row * 0.34);
+    const inWing = i >= 10;
+    const localIdx = inWing ? i - 10 : i;
+    const col = localIdx % 5;
+    const row = Math.floor(localIdx / 5);
+    egg.position.set(0.82 + col * 0.39, inWing ? 1.08 : 0.6, -2.18 + row * 0.34);
     egg.visible = false;
     builtGroup.add(egg);
     eggMeshes.push(egg);
@@ -3994,6 +4210,75 @@ export function buildChickenCoop(textures: GameTextures): ChickenCoopRig {
   const feedMesh = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.1, 0.52), feedMat);
   feedMesh.position.set(1.3, 0.39, 2.35);
   builtGroup.add(waterBox, waterMesh, feedBox, feedMesh);
+
+  // TIER 2: Upper nesting box rack + covered nesting awning + second feed trough
+  const coopTier2 = new THREE.Group();
+  const nestUpper = new THREE.Mesh(new THREE.BoxGeometry(2.45, 0.42, 1.15), postMat);
+  nestUpper.position.set(1.6, 0.74, -2.0);
+  const strawUpper = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.16, 0.92), strawMat);
+  strawUpper.position.set(1.6, 0.96, -2.0);
+  const nestRoof = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.14, 1.55), roofMat);
+  nestRoof.position.set(1.6, 1.55, -2.0);
+  nestRoof.rotation.x = 0.28;
+  nestRoof.castShadow = true;
+  for (const nx of [0.35, 2.85]) {
+    const np = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.5, 0.14), postMat);
+    np.position.set(nx, 0.75, -2.55);
+    coopTier2.add(np);
+  }
+  coopTier2.add(nestUpper, strawUpper, nestRoof);
+  coopTier2.visible = false;
+  builtGroup.add(coopTier2);
+
+  // TIER 3: Expanded roofed poultry barn wing with ridge cupola
+  const coopTier3 = new THREE.Group();
+  const barnWing = new THREE.Mesh(new THREE.BoxGeometry(2.35, 1.85, 2.15), postMat);
+  barnWing.position.set(2.45, 0.95, 0.6);
+  barnWing.castShadow = true;
+  const wingRoof = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.16, 2.6), roofMat);
+  wingRoof.position.set(2.45, 2.02, 0.6);
+  wingRoof.rotation.z = -0.18;
+  wingRoof.castShadow = true;
+  const cupola = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.55, 0.65), postMat);
+  cupola.position.set(-2.3, 3.05, -1.65);
+  const cupolaCap = new THREE.Mesh(new THREE.ConeGeometry(0.58, 0.45, 4), roofMat);
+  cupolaCap.rotation.y = Math.PI / 4;
+  cupolaCap.position.set(-2.3, 3.55, -1.65);
+  coopTier3.add(barnWing, wingRoof, cupola, cupolaCap);
+  coopTier3.visible = false;
+  builtGroup.add(coopTier3);
+
+  // TIER 4: Covered pergola aviary run roof, stone corner plinths & hanging lanterns
+  const coopTier4 = new THREE.Group();
+  const stonePlinthMat = makeMat(0x7c8287, 0.88, 0.05, { map: textures.stone });
+  const coopLanternMat = new THREE.MeshStandardMaterial({
+    color: 0xffd27a,
+    emissive: 0xffaa33,
+    emissiveIntensity: 1.5,
+    roughness: 0.3,
+  });
+  for (const [cx, cz] of [[-4, -3], [4, -3], [-4, 3], [4, 3]]) {
+    const tp = new THREE.Mesh(new THREE.BoxGeometry(0.22, 2.65, 0.22), postMat);
+    tp.position.set(cx, 1.32, cz);
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.28, 0.42), stonePlinthMat);
+    plinth.position.set(cx, 0.14, cz);
+    coopTier4.add(tp, plinth);
+  }
+  const pergolaBeamL = new THREE.Mesh(new THREE.BoxGeometry(8.5, 0.16, 0.18), postMat);
+  pergolaBeamL.position.set(0, 2.65, 3);
+  const pergolaBeamR = pergolaBeamL.clone();
+  pergolaBeamR.position.z = -3;
+  coopTier4.add(pergolaBeamL, pergolaBeamR);
+  for (let gx = -3.2; gx <= 3.2; gx += 1.6) {
+    const slat = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.1, 6.2), postMat);
+    slat.position.set(gx, 2.74, 0);
+    coopTier4.add(slat);
+  }
+  const coopLantern = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.34, 0.26), coopLanternMat);
+  coopLantern.position.set(0, 2.42, 3.0);
+  coopTier4.add(coopLantern);
+  coopTier4.visible = false;
+  builtGroup.add(coopTier4);
 
   // Hitboxes
   const waterHit = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.4, 1.4), new THREE.MeshBasicMaterial({ visible: false }));
@@ -4019,6 +4304,13 @@ export function buildChickenCoop(textures: GameTextures): ChickenCoopRig {
     setBuilt(built: boolean) {
       builtGroup.visible = built;
       outlineGroup.visible = !built;
+    },
+    setTier(tier: number) {
+      coopTier2.visible = tier >= 2;
+      coopTier3.visible = tier >= 3;
+      coopTier4.visible = tier >= 4;
+      const sc = tier >= 4 ? 1.12 : tier >= 3 ? 1.08 : tier >= 2 ? 1.04 : 1.0;
+      builtGroup.scale.set(sc, 1, sc);
     },
     setState(waterPct: number, feedPct: number, eggs: number) {
       waterMesh.visible = waterPct > 2;

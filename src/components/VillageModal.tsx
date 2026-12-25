@@ -61,15 +61,15 @@ import {
   HORSE_STABLE_BUILD_COST,
   WARHORSE_PRICE_SILVER,
   MARKET_PRICES,
-  MAX_COOP_BIRDS,
+  COOP_UPGRADES,
   MAX_GUARD_DOGS,
-  MAX_PEN_ANIMALS,
-  MAX_POND_FISH,
   MAX_STABLE_HORSES,
   MERC_DEFS,
   MercType,
   PEN_BUILD_COST,
+  PEN_UPGRADES,
   POND_BUILD_COST,
+  POND_UPGRADES,
   SHIP_TIERS,
   StashState,
   computeInnRoomRate,
@@ -119,12 +119,14 @@ interface VillageModalProps {
   onBuyLeatherBag: () => void;
   onBuyHorseSaddlebag: () => void;
   onBuildPen: () => void;
+  onUpgradePen?: () => void;
   onBuyLivestock: (species: LivestockSpecies, sex: AnimalSex) => void;
   onSellLivestock: (id: string, consign?: boolean) => void;
   onButcherLivestock: (id: string) => void;
   onSellButcherGoods: (consign?: boolean) => void;
   onBuyButcherItem: (kind: 'meat' | 'hide') => void;
   onBuildCoop: () => void;
+  onUpgradeCoop?: () => void;
   onBuyCoopBird: (sp: BirdSpecies, sex: AnimalSex) => void;
   onSellCoopBird: (id: string) => void;
   onCollectCoopEggs: () => void;
@@ -163,6 +165,7 @@ interface VillageModalProps {
   onSellFishSpecies: (species: FishSpecies) => void;
   onEatFishSpecies: (species: FishSpecies) => void;
   onBuildPond: () => void;
+  onUpgradePond?: () => void;
   onHarvestPond?: () => void;
   onStockPond?: () => void;
   onFeedPond?: () => void;
@@ -664,27 +667,56 @@ export function VillageModal(props: VillageModalProps) {
                   </button>
                 </div>
               ) : (
-                <div className="grid grid-cols-3 gap-4 pb-4 border-b border-white/10 text-xs tabular-nums">
-                  <div>
-                    <div className="text-stone-400">Herd Capacity</div>
-                    <div className="text-sm font-semibold mt-0.5 text-stone-100">
-                      {hud.livestock.filter((a) => a.species !== 'dog').length}/{MAX_PEN_ANIMALS} · Dogs {hud.livestock.filter((a) => a.species === 'dog').length}/{MAX_GUARD_DOGS}
+                <div className="space-y-3 pb-4 border-b border-white/10">
+                  <div className="grid grid-cols-3 gap-4 text-xs tabular-nums">
+                    <div>
+                      <div className="text-stone-400">Herd · T{hud.penTier} {PEN_UPGRADES[hud.penTier].name}</div>
+                      <div className="text-sm font-semibold mt-0.5 text-stone-100">
+                        {hud.livestock.filter((a) => a.species !== 'dog').length}/{hud.penMaxAnimals} · Dogs {hud.livestock.filter((a) => a.species === 'dog').length}/{MAX_GUARD_DOGS}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-stone-400 flex items-center gap-1">
+                        <Droplets className="w-3.5 h-3.5 text-sky-400" /> Water Trough
+                      </div>
+                      <div className={`text-sm font-semibold mt-0.5 ${hud.penWater <= 15 ? 'text-red-300' : 'text-sky-200'}`}>
+                        {hud.penWater}% {hud.penWater <= 1 ? '(Paused)' : ''}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-stone-400">Feed Trough</div>
+                      <div className={`text-sm font-semibold mt-0.5 ${hud.penFeed <= 15 ? 'text-red-300' : 'text-amber-200'}`}>
+                        {hud.penFeed}% {hud.penFeed <= 1 ? '(Paused)' : ''}
+                      </div>
                     </div>
                   </div>
-                  <div>
-                    <div className="text-stone-400 flex items-center gap-1">
-                      <Droplets className="w-3.5 h-3.5 text-sky-400" /> Water Trough
-                    </div>
-                    <div className={`text-sm font-semibold mt-0.5 ${hud.penWater <= 15 ? 'text-red-300' : 'text-sky-200'}`}>
-                      {hud.penWater}% {hud.penWater <= 1 ? '(Paused)' : ''}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-stone-400">Feed Trough</div>
-                    <div className={`text-sm font-semibold mt-0.5 ${hud.penFeed <= 15 ? 'text-red-300' : 'text-amber-200'}`}>
-                      {hud.penFeed}% {hud.penFeed <= 1 ? '(Paused)' : ''}
-                    </div>
-                  </div>
+                  {hud.penTier < 4 && props.onUpgradePen && (() => {
+                    const next = PEN_UPGRADES[(hud.penTier + 1) as 2 | 3 | 4];
+                    const canAfford = totalPurseSilver >= next.costGold * SILVER_PER_GOLD;
+                    return (
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-white/8 text-xs">
+                        <div className="min-w-0">
+                          <div className="font-semibold text-amber-200">
+                            Upgrade to T{next.tier} · {next.name}
+                          </div>
+                          <p className="text-[11px] text-stone-400 tabular-nums">
+                            {next.description} · Max livestock {hud.penMaxAnimals} → {next.capacity}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={props.onUpgradePen}
+                          disabled={!canAfford}
+                          className={`px-3.5 py-2 rounded text-xs font-bold tabular-nums whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5 ${
+                            canAfford ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                          }`}
+                        >
+                          <span>Upgrade</span>
+                          <span style={canAfford ? undefined : { color: '#FFD700' }}>{next.costGold.toLocaleString()}g</span>
+                        </button>
+                      </div>
+                    );
+                  })()}
                 </div>
               )}
 
@@ -703,7 +735,7 @@ export function VillageModal(props: VillageModalProps) {
                     const count = isDog
                       ? hud.livestock.filter((a) => a.species === 'dog').length
                       : hud.livestock.filter((a) => a.species !== 'dog').length;
-                    const cap = isDog ? MAX_GUARD_DOGS : MAX_PEN_ANIMALS;
+                    const cap = isDog ? MAX_GUARD_DOGS : hud.penMaxAnimals;
                     const canBuy = hud.penBuilt && count < cap && totalPurseSilver >= buySilver;
                     const coatColors: Record<LivestockSpecies, string> = {
                       pig: '#e8a79c',
@@ -761,59 +793,92 @@ export function VillageModal(props: VillageModalProps) {
                 </div>
               </div>
 
-              <div className="flex items-center justify-between gap-3 pt-2">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 text-sm font-medium text-sky-200">
-                    <Fish className="w-4 h-4" />
-                    <span>{hud.pondBuilt ? `Fish Pond · ${hud.pondFish.length}/${MAX_POND_FISH} Fish` : 'Dig Homestead Fish Pond'}</span>
+              <div className="space-y-2.5 pt-2 border-t border-white/10">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 text-sm font-medium text-sky-200">
+                      <Fish className="w-4 h-4 shrink-0" />
+                      <span>
+                        {hud.pondBuilt
+                          ? `Fish Pond T${hud.pondTier} · ${hud.pondFish.length}/${hud.pondMaxFish} Fish`
+                          : 'Dig Homestead Fish Pond'}
+                      </span>
+                    </div>
+                    <p className="text-xs text-stone-400 mt-0.5 tabular-nums">
+                      {hud.pondBuilt
+                        ? `${POND_UPGRADES[hud.pondTier].name} · ${hud.pondGrowthMult}x growth · Feed ${hud.pondFeed}% · ${hud.pondFish.filter((f) => f.stage === 'grown').length} ready`
+                        : 'Stock with Trout, Salmon, Char, or Pike from Astrid’s Market'}
+                    </p>
                   </div>
-                  <p className="text-xs text-stone-400 mt-0.5 tabular-nums">
-                    {hud.pondBuilt
-                      ? `Feed ${hud.pondFeed}% · ${hud.pondFish.filter((f) => f.stage === 'grown').length} ready to harvest`
-                      : 'Stock with Trout, Salmon, Char, or Pike from Astrid’s Market'}
-                  </p>
+                  {!hud.pondBuilt ? (
+                    <button
+                      onClick={props.onBuildPond}
+                      disabled={hud.gold < POND_BUILD_COST}
+                      className={`px-4 py-2 rounded text-xs font-semibold tabular-nums whitespace-nowrap shrink-0 cursor-pointer ${
+                        hud.gold >= POND_BUILD_COST ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                      }`}
+                    >
+                      Build · {POND_BUILD_COST}g
+                    </button>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                      {hud.pondFish.some((f) => f.stage === 'grown') && props.onHarvestPond && (
+                        <button
+                          type="button"
+                          onClick={props.onHarvestPond}
+                          className="px-3 py-1.5 rounded text-xs font-bold bg-emerald-400 hover:bg-emerald-300 text-stone-950 cursor-pointer whitespace-nowrap"
+                        >
+                          Harvest ({hud.pondFish.filter((f) => f.stage === 'grown').length})
+                        </button>
+                      )}
+                      {(hud.inventory.fingerlings ?? 0) > 0 && hud.pondFish.length < hud.pondMaxFish && props.onStockPond && (
+                        <button
+                          type="button"
+                          onClick={props.onStockPond}
+                          className="px-2.5 py-1.5 rounded text-xs font-semibold bg-sky-400 hover:bg-sky-300 text-stone-950 cursor-pointer whitespace-nowrap"
+                        >
+                          Stock
+                        </button>
+                      )}
+                      {(hud.inventory.feed ?? 0) > 0 && hud.pondFeed < 90 && props.onFeedPond && (
+                        <button
+                          type="button"
+                          onClick={props.onFeedPond}
+                          className="px-2.5 py-1.5 rounded text-xs font-semibold bg-amber-400 hover:bg-amber-300 text-stone-950 cursor-pointer whitespace-nowrap"
+                        >
+                          Feed
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
-                {!hud.pondBuilt ? (
-                  <button
-                    onClick={props.onBuildPond}
-                    disabled={hud.gold < POND_BUILD_COST}
-                    className={`px-4 py-2 rounded text-xs font-semibold tabular-nums whitespace-nowrap shrink-0 cursor-pointer ${
-                      hud.gold >= POND_BUILD_COST ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
-                    }`}
-                  >
-                    Build · {POND_BUILD_COST}g
-                  </button>
-                ) : (
-                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                    {hud.pondFish.some((f) => f.stage === 'grown') && props.onHarvestPond && (
+                {hud.pondBuilt && hud.pondTier < 4 && props.onUpgradePond && (() => {
+                  const next = POND_UPGRADES[(hud.pondTier + 1) as 2 | 3 | 4];
+                  const canAfford = totalPurseSilver >= next.costGold * SILVER_PER_GOLD;
+                  return (
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/8 text-xs">
+                      <div className="min-w-0">
+                        <div className="font-semibold text-sky-200">
+                          Upgrade to T{next.tier} · {next.name}
+                        </div>
+                        <p className="text-[11px] text-stone-400 tabular-nums">
+                          {next.description} · Max fish {hud.pondMaxFish} → {next.capacity} · Growth {next.bonus ?? 1}x
+                        </p>
+                      </div>
                       <button
                         type="button"
-                        onClick={props.onHarvestPond}
-                        className="px-3 py-1.5 rounded text-xs font-bold bg-emerald-400 hover:bg-emerald-300 text-stone-950 cursor-pointer whitespace-nowrap"
+                        onClick={props.onUpgradePond}
+                        disabled={!canAfford}
+                        className={`px-3.5 py-2 rounded text-xs font-bold tabular-nums whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5 ${
+                          canAfford ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                        }`}
                       >
-                        Harvest ({hud.pondFish.filter((f) => f.stage === 'grown').length})
+                        <span>Upgrade</span>
+                        <span style={canAfford ? undefined : { color: '#FFD700' }}>{next.costGold.toLocaleString()}g</span>
                       </button>
-                    )}
-                    {(hud.inventory.fingerlings ?? 0) > 0 && hud.pondFish.length < MAX_POND_FISH && props.onStockPond && (
-                      <button
-                        type="button"
-                        onClick={props.onStockPond}
-                        className="px-2.5 py-1.5 rounded text-xs font-semibold bg-sky-400 hover:bg-sky-300 text-stone-950 cursor-pointer whitespace-nowrap"
-                      >
-                        Stock
-                      </button>
-                    )}
-                    {(hud.inventory.feed ?? 0) > 0 && hud.pondFeed < 90 && props.onFeedPond && (
-                      <button
-                        type="button"
-                        onClick={props.onFeedPond}
-                        className="px-2.5 py-1.5 rounded text-xs font-semibold bg-amber-400 hover:bg-amber-300 text-stone-950 cursor-pointer whitespace-nowrap"
-                      >
-                        Feed
-                      </button>
-                    )}
-                  </div>
-                )}
+                    </div>
+                  );
+                })()}
               </div>
 
               <p className="text-xs text-stone-500">
@@ -1223,30 +1288,59 @@ export function VillageModal(props: VillageModalProps) {
                 </div>
               ) : (
                 <>
-                  <div className="grid grid-cols-3 gap-4 pb-4 border-b border-white/10 text-xs tabular-nums">
-                    <div>
-                      <div className="text-stone-400">Birds</div>
-                      <div className="text-sm font-semibold mt-0.5">{hud.coopBirds.length}/{MAX_COOP_BIRDS}</div>
-                    </div>
-                    <div>
-                      <div className="text-stone-400">Water / Feed</div>
-                      <div className="text-sm font-semibold mt-0.5 text-sky-200">{hud.coopWater}% · {hud.coopFeed}%</div>
-                    </div>
-                    <div className="flex items-center justify-between">
+                  <div className="space-y-3 pb-4 border-b border-white/10">
+                    <div className="grid grid-cols-3 gap-4 text-xs tabular-nums">
                       <div>
-                        <div className="text-stone-400">Nest Eggs</div>
-                        <div className="text-sm font-semibold mt-0.5 text-amber-300">{hud.coopEggs}</div>
+                        <div className="text-stone-400">Birds · T{hud.coopTier} {COOP_UPGRADES[hud.coopTier].name}</div>
+                        <div className="text-sm font-semibold mt-0.5">{hud.coopBirds.length}/{hud.coopMaxBirds}</div>
                       </div>
-                      <button
-                        onClick={props.onCollectCoopEggs}
-                        disabled={hud.coopEggs <= 0}
-                        className={`px-2.5 py-1.5 rounded text-xs font-semibold cursor-pointer ${
-                          hud.coopEggs > 0 ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
-                        }`}
-                      >
-                        Gather
-                      </button>
+                      <div>
+                        <div className="text-stone-400">Water / Feed</div>
+                        <div className="text-sm font-semibold mt-0.5 text-sky-200">{hud.coopWater}% · {hud.coopFeed}%</div>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <div className="text-stone-400">Nest Eggs</div>
+                          <div className="text-sm font-semibold mt-0.5 text-amber-300">{hud.coopEggs}/{hud.coopMaxEggs}</div>
+                        </div>
+                        <button
+                          onClick={props.onCollectCoopEggs}
+                          disabled={hud.coopEggs <= 0}
+                          className={`px-2.5 py-1.5 rounded text-xs font-semibold cursor-pointer ${
+                            hud.coopEggs > 0 ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                          }`}
+                        >
+                          Gather
+                        </button>
+                      </div>
                     </div>
+                    {hud.coopTier < 4 && props.onUpgradeCoop && (() => {
+                      const next = COOP_UPGRADES[(hud.coopTier + 1) as 2 | 3 | 4];
+                      const canAfford = totalPurseSilver >= next.costGold * SILVER_PER_GOLD;
+                      return (
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-white/8 text-xs">
+                          <div className="min-w-0">
+                            <div className="font-semibold text-amber-200">
+                              Upgrade to T{next.tier} · {next.name}
+                            </div>
+                            <p className="text-[11px] text-stone-400 tabular-nums">
+                              {next.description} · Max birds {hud.coopMaxBirds} → {next.capacity} · Max eggs {hud.coopMaxEggs} → {next.bonus ?? hud.coopMaxEggs}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={props.onUpgradeCoop}
+                            disabled={!canAfford}
+                            className={`px-3.5 py-2 rounded text-xs font-bold tabular-nums whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5 ${
+                              canAfford ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                            }`}
+                          >
+                            <span>Upgrade</span>
+                            <span style={canAfford ? undefined : { color: '#FFD700' }}>{next.costGold.toLocaleString()}g</span>
+                          </button>
+                        </div>
+                      );
+                    })()}
                   </div>
                   <div className="divide-y divide-white/8 border-b border-white/10">
                     {(['chicken', 'turkey'] as BirdSpecies[]).map((sp) => {
@@ -1254,7 +1348,7 @@ export function VillageModal(props: VillageModalProps) {
                       const trend = hud.animalMarket?.[sp];
                       const buySilver = getAnimalMarketPriceSilver(def.buySilver, sp, hud.animalMarket);
                       const adultSilver = getAnimalMarketPriceSilver(def.sellAdultSilver, sp, hud.animalMarket);
-                      const can = hud.coopBirds.length < MAX_COOP_BIRDS && totalPurseSilver >= buySilver;
+                      const can = hud.coopBirds.length < hud.coopMaxBirds && totalPurseSilver >= buySilver;
                       return (
                         <div key={sp} className="flex items-center justify-between py-3 gap-3">
                           <div>

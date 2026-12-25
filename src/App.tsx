@@ -39,6 +39,7 @@ import { InventoryModal } from './components/InventoryModal';
 import { Minimap } from './components/Minimap';
 import { NpcDialogModal } from './components/NpcDialogModal';
 import { PierFishingModal } from './components/PierFishingModal';
+import { RadialWeaponDial } from './components/RadialWeaponDial';
 import { SettingsModal } from './components/SettingsModal';
 import { TaskBoardModal } from './components/TaskBoardModal';
 import { TavernMenuModal } from './components/TavernMenuModal';
@@ -369,7 +370,7 @@ export default function App() {
                   />
                 </div>
               )}
-              {hud.contextPrompt && !hud.placingFurniture && (
+              {hud.contextPrompt && !hud.placingFurniture && !hud.drivingWagon && !hud.mounted && (
                 <div
                   className="mt-3 px-3 py-1.5 rounded text-center border border-amber-400/35 max-w-[82vw]"
                   style={{ backgroundColor: 'rgba(12, 16, 22, 0.9)' }}
@@ -382,12 +383,14 @@ export default function App() {
                       {hud.contextPrompt.inspectDetail}
                     </div>
                   )}
-                  {hud.contextPrompt.action === 'drink_well' &&
-                    hud.secondaryPrompt?.action === 'fill_water' && (
-                      <div className="mt-1 pt-1 border-t border-white/10 text-[10px] text-sky-200 leading-snug">
-                        {hud.secondaryPrompt.label}
-                      </div>
-                    )}
+                  {((hud.contextPrompt.action === 'drink_well' &&
+                    hud.secondaryPrompt?.action === 'fill_water') ||
+                    hud.secondaryPrompt?.action === 'upgrade_coop' ||
+                    hud.secondaryPrompt?.action === 'upgrade_pond') && (
+                    <div className="mt-1 pt-1 border-t border-white/10 text-[10px] text-sky-200 leading-snug">
+                      {hud.secondaryPrompt.label}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -930,39 +933,23 @@ export default function App() {
 
           {/* BOTTOM-RIGHT: Context-Sensitive Tap Action Buttons (zero clipping!) */}
           <div className="absolute bottom-[max(0.875rem,calc(env(safe-area-inset-bottom)+0.5rem))] right-[max(0.625rem,calc(env(safe-area-inset-right)+0.25rem))] sm:bottom-5 sm:right-5 z-20 flex flex-col items-end gap-1.5 max-w-[56vw] sm:max-w-none">
-            {/* Weapon Quick-Swap Row + Equipped Rarity Badge */}
-            {hud.mode === 'land' && canSwitchWeapons && (
-              <div className="flex flex-col items-end gap-1">
-                {equippedCrafted && equippedRarityDef && (
-                  <div
-                    className={`px-2 py-0.5 rounded border text-[9.5px] font-bold uppercase tracking-wide whitespace-nowrap ${equippedRarityDef.badgeClass}`}
-                  >
-                    {equippedRarityDef.label} · {equippedCrafted.damage} DMG
-                  </div>
-                )}
-                <div className="flex flex-wrap justify-end gap-1">
-                  {(Object.keys(WEAPONS) as WeaponId[])
-                    .filter((w) => w !== 'unarmed' && hud.unlockedWeapons.includes(w))
-                    .map((wId) => {
-                      const w = WEAPONS[wId];
-                      const active = hud.weapon === wId;
-                      return (
-                        <button
-                          key={wId}
-                          onClick={() => engineRef.current?.selectWeapon(wId)}
-                          className={`px-2.5 py-1 rounded text-[11px] font-semibold whitespace-nowrap cursor-pointer border ${
-                            active
-                              ? 'bg-amber-400 text-stone-950 border-amber-300'
-                              : 'text-stone-200 border-white/20 hover:bg-white/15'
-                          }`}
-                          style={active ? undefined : { backgroundColor: 'rgba(14, 18, 24, 0.82)' }}
-                        >
-                          <span className="hidden sm:inline opacity-70 mr-1">{w.key}</span>
-                          {w.shortName}
-                        </button>
-                      );
-                    })}
-                </div>
+            {/* Compact Circle/Radial Weapon Dial (Replaces Flat Bar) */}
+            {hud.mode === 'land' && canSwitchWeapons && !hud.drivingWagon && (
+              <div className="mb-1 mr-0.5">
+                <RadialWeaponDial
+                  weapon={hud.weapon}
+                  unlockedWeapons={hud.unlockedWeapons}
+                  craftedBadge={
+                    equippedCrafted && equippedRarityDef
+                      ? {
+                          label: equippedRarityDef.label,
+                          damage: equippedCrafted.damage,
+                          badgeClass: equippedRarityDef.badgeClass,
+                        }
+                      : null
+                  }
+                  onSelect={(wId) => engineRef.current?.selectWeapon(wId)}
+                />
               </div>
             )}
 
@@ -1083,6 +1070,43 @@ export default function App() {
                 </button>
                 </div>
               </div>
+            ) : hud.drivingWagon ? (
+              /* Streamlined Wagon Driving Controls: Step Down, Lead (Rope), and compact Weapon Dial */
+              <div className="flex flex-col items-end gap-2">
+                {canSwitchWeapons && (
+                  <RadialWeaponDial
+                    weapon={hud.weapon}
+                    unlockedWeapons={hud.unlockedWeapons}
+                    craftedBadge={
+                      equippedCrafted && equippedRarityDef
+                        ? {
+                            label: equippedRarityDef.label,
+                            damage: equippedCrafted.damage,
+                            badgeClass: equippedRarityDef.badgeClass,
+                          }
+                        : null
+                    }
+                    onSelect={(wId) => engineRef.current?.selectWeapon(wId)}
+                  />
+                )}
+                <div className="flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.leadHitchedHorseFromWagon()}
+                    className="px-3.5 py-2.5 rounded-full border border-amber-300/55 text-amber-200 font-semibold text-xs shadow-lg active:scale-95 transition-transform cursor-pointer whitespace-nowrap"
+                    style={{ backgroundColor: 'rgba(20, 18, 12, 0.9)' }}
+                  >
+                    Lead (Rope)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.triggerContextAction('drive_wagon')}
+                    className="px-4 py-2.5 rounded-full bg-amber-400 hover:bg-amber-300 text-stone-950 font-bold text-xs shadow-lg active:scale-95 transition-transform cursor-pointer whitespace-nowrap"
+                  >
+                    Step Down
+                  </button>
+                </div>
+              </div>
             ) : (
               <>
                 {/* Quick Owned-Seed Selector Row when aiming at an empty farm plot */}
@@ -1131,7 +1155,7 @@ export default function App() {
                     </button>
                   )}
 
-                  {hud.mounted && !hud.drivingWagon && (
+                  {hud.mounted && (
                     <button
                       onClick={() => engineRef.current?.toggleHorseGait()}
                       className="px-3 py-2.5 rounded-full border border-amber-400/45 text-amber-200 font-semibold text-xs cursor-pointer whitespace-nowrap"
@@ -1141,7 +1165,7 @@ export default function App() {
                     </button>
                   )}
 
-                  {hud.leadingHorseId && !hud.mounted && !hud.drivingWagon && (
+                  {hud.leadingHorseId && !hud.mounted && (
                     <button
                       type="button"
                       onClick={() => engineRef.current?.releaseLeadingHorse()}
@@ -1152,20 +1176,20 @@ export default function App() {
                     </button>
                   )}
 
-                  {(hud.hasHorse || hud.drivingWagon) && (
+                  {hud.hasHorse && (
                     <button
                       onClick={() => engineRef.current?.triggerContextAction('mount')}
                       className="px-3 py-2.5 rounded-full border border-white/25 text-stone-100 font-semibold text-xs cursor-pointer whitespace-nowrap"
                       style={{ backgroundColor: 'rgba(14, 18, 24, 0.86)' }}
                     >
-                      {hud.drivingWagon ? 'Step Down' : hud.mounted ? 'Dismount' : 'Mount'}
+                      {hud.mounted ? 'Dismount' : 'Mount'}
                     </button>
                   )}
                 </div>
 
                 {/* Combat Action Buttons */}
                 <div className="flex flex-wrap justify-end items-center gap-1.5 sm:gap-2">
-                  {!hud.mounted && !hud.drivingWagon && (
+                  {!hud.mounted && (
                     <button
                       type="button"
                       onClick={handleToggleRun}
@@ -1273,12 +1297,14 @@ export default function App() {
           onBuyLeatherBag={() => engineRef.current?.buyLeatherBag()}
           onBuyHorseSaddlebag={() => engineRef.current?.buyHorseSaddlebag()}
           onBuildPen={() => engineRef.current?.buildAnimalPen()}
+          onUpgradePen={() => engineRef.current?.upgradeAnimalPen()}
           onBuyLivestock={(sp, sex) => engineRef.current?.buyLivestock(sp, sex)}
           onSellLivestock={(id, consign) => engineRef.current?.sellLivestockMode(id, consign)}
           onButcherLivestock={(id) => engineRef.current?.butcherLivestock(id)}
           onSellButcherGoods={(consign) => engineRef.current?.sellButcherGoodsMode(consign)}
           onBuyButcherItem={(kind) => engineRef.current?.buyButcherItem(kind)}
           onBuildCoop={() => engineRef.current?.buildChickenCoopAction()}
+          onUpgradeCoop={() => engineRef.current?.upgradeChickenCoop()}
           onBuyCoopBird={(sp, sex) => engineRef.current?.buyCoopBird(sp, sex)}
           onSellCoopBird={(id) => engineRef.current?.sellCoopBird(id)}
           onCollectCoopEggs={() => engineRef.current?.collectCoopEggs()}
@@ -1317,6 +1343,7 @@ export default function App() {
           onSellFishSpecies={(sp) => engineRef.current?.sellFishSpecies(sp)}
           onEatFishSpecies={(sp) => engineRef.current?.eatFishSpecies(sp)}
           onBuildPond={() => engineRef.current?.buildFishPondAction()}
+          onUpgradePond={() => engineRef.current?.upgradeFishPond()}
           onHarvestPond={() => engineRef.current?.harvestFishPond()}
           onStockPond={() => engineRef.current?.stockFishPond()}
           onFeedPond={() => engineRef.current?.feedFishPond()}

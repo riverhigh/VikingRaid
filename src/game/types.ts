@@ -642,6 +642,35 @@ export const COOP_BUILD_COST = 76;
 export const MAX_COOP_BIRDS = 12;
 export const MAX_COOP_EGGS = 10;
 
+export interface FarmUpgradeTierDef {
+  tier: 1 | 2 | 3 | 4;
+  name: string;
+  capacity: number;
+  bonus?: number;
+  costGold: number;
+  description: string;
+}
+
+export const COOP_UPGRADES: Record<1 | 2 | 3 | 4, FarmUpgradeTierDef> = {
+  1: { tier: 1, name: 'Timber Coop', capacity: 6, bonus: 10, costGold: 0, description: 'Basic fenced yard & small A-frame roost' },
+  2: { tier: 2, name: 'Nesting Wing', capacity: 12, bonus: 16, costGold: 200, description: 'Extra side nesting boxes & larger feeder' },
+  3: { tier: 3, name: 'Poultry Barn', capacity: 20, bonus: 24, costGold: 550, description: 'Expanded roofed coop with ridge cupola' },
+  4: { tier: 4, name: 'Grand Aviary', capacity: 30, bonus: 36, costGold: 1200, description: 'Covered run, stone plinth & hanging lanterns' },
+};
+
+export function getCoopTier(save: { coopTier?: number }): 1 | 2 | 3 | 4 {
+  const t = Math.round(save.coopTier ?? 1);
+  return (t < 1 ? 1 : t > 4 ? 4 : t) as 1 | 2 | 3 | 4;
+}
+
+export function getMaxCoopBirds(save: { coopTier?: number }): number {
+  return COOP_UPGRADES[getCoopTier(save)].capacity;
+}
+
+export function getMaxCoopEggs(save: { coopTier?: number }): number {
+  return COOP_UPGRADES[getCoopTier(save)].bonus ?? MAX_COOP_EGGS;
+}
+
 export interface CoopBirdSave {
   id: string;
   species: BirdSpecies;
@@ -1341,6 +1370,26 @@ export interface PondFishSave {
 
 export const POND_BUILD_COST = 96;
 export const MAX_POND_FISH = 10;
+
+export const POND_UPGRADES: Record<1 | 2 | 3 | 4, FarmUpgradeTierDef> = {
+  1: { tier: 1, name: 'Dug Pond', capacity: 10, bonus: 1.0, costGold: 0, description: 'Small earthen basin & starter pier' },
+  2: { tier: 2, name: 'Stone-Lined Basin', capacity: 20, bonus: 1.25, costGold: 280, description: 'Reinforced stone bank & wider timber dock' },
+  3: { tier: 3, name: 'Fishery Dock', capacity: 35, bonus: 1.55, costGold: 720, description: 'Expanded pond, railed dock & pier lantern' },
+  4: { tier: 4, name: 'Royal Hatchery', capacity: 50, bonus: 2.0, costGold: 1500, description: 'Stone-coped pond, twin lanterns & 2x growth' },
+};
+
+export function getPondTier(save: { pondTier?: number }): 1 | 2 | 3 | 4 {
+  const t = Math.round(save.pondTier ?? 1);
+  return (t < 1 ? 1 : t > 4 ? 4 : t) as 1 | 2 | 3 | 4;
+}
+
+export function getMaxPondFish(save: { pondTier?: number }): number {
+  return POND_UPGRADES[getPondTier(save)].capacity;
+}
+
+export function getPondGrowthMult(save: { pondTier?: number }): number {
+  return POND_UPGRADES[getPondTier(save)].bonus ?? 1.0;
+}
 
 export const EXTRA_CHEST_COST = 800;
 export const BASE_CHEST_STORAGE = 200;
@@ -3018,6 +3067,22 @@ export const PEN_BUILD_COST = 48;
 export const MAX_PEN_ANIMALS = 12;
 export const MAX_GUARD_DOGS = 3;
 
+export const PEN_UPGRADES: Record<1 | 2 | 3 | 4, FarmUpgradeTierDef> = {
+  1: { tier: 1, name: 'Split-Rail Pen', capacity: 4, costGold: 0, description: 'Starter wooden paddock for a small herd' },
+  2: { tier: 2, name: 'Braced Paddock', capacity: 8, costGold: 250, description: 'Reinforced double rails & extra hay trough' },
+  3: { tier: 3, name: 'Sheltered Ranch', capacity: 14, costGold: 650, description: 'Covered timber lean-to & stone post caps' },
+  4: { tier: 4, name: 'Jarl’s Homestead', capacity: 20, costGold: 1400, description: 'Fortified ranch pen, gate arch & lanterns' },
+};
+
+export function getPenTier(save: { penTier?: number }): 1 | 2 | 3 | 4 {
+  const t = Math.round(save.penTier ?? 1);
+  return (t < 1 ? 1 : t > 4 ? 4 : t) as 1 | 2 | 3 | 4;
+}
+
+export function getMaxPenAnimals(save: { penTier?: number }): number {
+  return PEN_UPGRADES[getPenTier(save)].capacity;
+}
+
 export const HORSE_STABLE_BUILD_COST = 144;
 export const HORSE_PRICE = 14; // Working Horse base price (~14g 40s, +20%)
 export const HORSE_PRICE_SILVER = 1440; // 14g 40s (+20%)
@@ -4116,16 +4181,19 @@ export interface SaveState {
   safeHouse: StashState;
   farmPlots: FarmPlotSave[];
   penBuilt: boolean;
+  penTier?: number;
   livestock: LivestockSave[];
   penWater: number; // 0..100 manually filled water trough
   penFeed: number; // 0..100 manually filled food trough
   coopBuilt: boolean;
+  coopTier?: number;
   coopBirds: CoopBirdSave[];
   coopWater: number;
   coopFeed: number;
   coopEggs: number;
   coopHatchTimer: number;
   pondBuilt: boolean;
+  pondTier?: number;
   pondFeed: number; // 0..100
   pondFish: PondFishSave[];
   consignments: ConsignmentEntry[];
@@ -4307,6 +4375,7 @@ export function createInitialSave(): SaveState {
       { stage: 'empty', progress: 0, cropType: 'wheat' },
     ],
     penBuilt: false,
+    penTier: 1,
     livestock: [
       {
         id: 'father_pig_1',
@@ -4320,12 +4389,14 @@ export function createInitialSave(): SaveState {
     penWater: 55,
     penFeed: 45,
     coopBuilt: false,
+    coopTier: 1,
     coopBirds: [],
     coopWater: 60,
     coopFeed: 50,
     coopEggs: 0,
     coopHatchTimer: 0,
     pondBuilt: false,
+    pondTier: 1,
     pondFeed: 50,
     pondFish: [],
     consignments: [],
@@ -4745,14 +4816,17 @@ export interface ContextPrompt {
     | 'tavern'
     | 'open_tavern_dine'
     | 'build_pen'
+    | 'upgrade_pen'
     | 'fill_trough_water'
     | 'fill_trough_feed'
     | 'build_coop'
+    | 'upgrade_coop'
     | 'coop_water'
     | 'coop_feed'
     | 'coop_eggs'
     | 'coop_manage'
     | 'build_pond'
+    | 'upgrade_pond'
     | 'stock_pond'
     | 'feed_pond'
     | 'harvest_pond'
@@ -4882,10 +4956,15 @@ export interface HudSnapshot {
   safeHouseMax: number;
   safeHouse: StashState;
   penBuilt: boolean;
+  penTier: 1 | 2 | 3 | 4;
+  penMaxAnimals: number;
   livestock: LivestockSave[];
   penWater: number;
   penFeed: number;
   coopBuilt: boolean;
+  coopTier: 1 | 2 | 3 | 4;
+  coopMaxBirds: number;
+  coopMaxEggs: number;
   coopBirds: CoopBirdSave[];
   coopWater: number;
   coopFeed: number;
@@ -4910,6 +4989,9 @@ export interface HudSnapshot {
   wagesOwed: number;
   monthlyPayroll: number;
   pondBuilt: boolean;
+  pondTier: 1 | 2 | 3 | 4;
+  pondMaxFish: number;
+  pondGrowthMult: number;
   pondFeed: number;
   pondFish: PondFishSave[];
   fishingState: FishingState;

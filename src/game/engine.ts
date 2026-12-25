@@ -125,6 +125,7 @@ import {
   CookedFoodId,
   COOKING_RECIPES,
   COOP_BUILD_COST,
+  COOP_UPGRADES,
   CraftedQuality,
   CraftedWeaponItem,
   createInitialSave,
@@ -177,12 +178,20 @@ import {
   getAnimalMarketPriceSilver,
   getBlueprintMerchantPrice,
   getCargoUsed,
+  getCoopTier,
   getEnlistedMonthlySalary,
   getHouseMaxStorage,
   getInventorySlotsMax,
   getInventorySlotsUsed,
   getMaxCargo,
+  getMaxCoopBirds,
+  getMaxCoopEggs,
   getMaxCrew,
+  getMaxPenAnimals,
+  getMaxPondFish,
+  getPenTier,
+  getPondGrowthMult,
+  getPondTier,
   getWagonStorageMax,
   getWeaponRepairCost,
   isRarityRepairable,
@@ -248,8 +257,10 @@ import {
   NpcRequest,
   OCEAN_FISH_SPECIES,
   PEN_BUILD_COST,
+  PEN_UPGRADES,
   PIER_FISH_SPECIES,
   POND_BUILD_COST,
+  POND_UPGRADES,
   REPUTATION_GAIN_MULT,
   rollWeaponRarity,
   SAVE_STORAGE_KEY,
@@ -640,6 +651,9 @@ export class FjordfallEngine {
   private lastPondSig = '';
   private lastPondBuilt: boolean | null = null;
   private lastCoopBuilt: boolean | null = null;
+  private lastPenTier = 0;
+  private lastCoopTier = 0;
+  private lastPondTier = 0;
   private lastCoopSig = '';
   private lastWagonSig = '';
   private lastTroughSig = '';
@@ -676,9 +690,13 @@ export class FjordfallEngine {
   private hitchedHorsePos = new THREE.Vector3(-67, 0, 26.05);
   private hitchedHorseYaw = 0;
   private leadRopeMesh!: THREE.Mesh;
+  private leadRopeGeo!: THREE.BufferGeometry;
   private _ropeStart = new THREE.Vector3();
   private _ropeEnd = new THREE.Vector3();
   private _ropeDir = new THREE.Vector3();
+  private _ropeMid = new THREE.Vector3();
+  private _ropeSide = new THREE.Vector3();
+  private _ropeNormal = new THREE.Vector3();
   private _ropeUp = new THREE.Vector3(0, 1, 0);
   private wagonHitProxy: THREE.Mesh | null = null;
   private horseEntities: HorseEntity[] = [];
@@ -815,6 +833,9 @@ export class FjordfallEngine {
   private headshotFlash = 0;
   private fpvPitch = 0;
   private fpvTilt = 0;
+  private fpvPunchZ = 0;
+  private fpvPunchPitch = 0;
+  private fpvPunchYaw = 0;
   private mounted = false;
   private horseGait: HorseGait = 'gallop';
   private drivingWagon = false;
@@ -1135,6 +1156,9 @@ export class FjordfallEngine {
       if (typeof parsed.penWater !== 'number') parsed.penWater = 55;
       if (typeof parsed.penFeed !== 'number') parsed.penFeed = 45;
       if (typeof parsed.pondBuilt !== 'boolean') parsed.pondBuilt = false;
+      if (typeof parsed.pondTier !== 'number') parsed.pondTier = 1;
+      if (typeof parsed.penTier !== 'number') parsed.penTier = 1;
+      if (typeof parsed.coopTier !== 'number') parsed.coopTier = 1;
       if (typeof parsed.pondFeed !== 'number') parsed.pondFeed = 50;
       if (!Array.isArray(parsed.pondFish)) parsed.pondFish = [];
       else parsed.pondFish = parsed.pondFish.map((pf) => ({ ...pf, species: pf.species ?? 'trout' }));
@@ -1600,11 +1624,68 @@ export class FjordfallEngine {
       this.wagonPos.z + Math.cos(this.wagonYaw) * 4.05,
     );
     this.hitchedHorseYaw = this.wagonYaw;
-    const ropeGeo = new THREE.CylinderGeometry(0.026, 0.026, 1, 6);
-    const ropeMat = new THREE.MeshStandardMaterial({ color: 0xc29c64, roughness: 0.92, metalness: 0.02 });
-    this.leadRopeMesh = new THREE.Mesh(ropeGeo, ropeMat);
+    // Dynamic thin braided curved rope mesh (10 lengthwise segments x 5 radial sides, zero GC updates!)
+    const ropeSegs = 10;
+    const ropeRadSegs = 5;
+    const ropeVerts = (ropeSegs + 1) * (ropeRadSegs + 1);
+    const ropePositions = new Float32Array(ropeVerts * 3);
+    const ropeUvs = new Float32Array(ropeVerts * 2);
+    const ropeIndices: number[] = [];
+    for (let i = 0; i <= ropeSegs; i++) {
+      for (let j = 0; j <= ropeRadSegs; j++) {
+        const vi = i * (ropeRadSegs + 1) + j;
+        ropeUvs[vi * 2] = j / ropeRadSegs;
+        ropeUvs[vi * 2 + 1] = (i / ropeSegs) * 8;
+        if (i < ropeSegs && j < ropeRadSegs) {
+          const a = vi;
+          const b = vi + ropeRadSegs + 1;
+          const c = b + 1;
+          const d = a + 1;
+          ropeIndices.push(a, b, d, b, c, d);
+        }
+      }
+    }
+    this.leadRopeGeo = new THREE.BufferGeometry();
+    this.leadRopeGeo.setAttribute('position', new THREE.BufferAttribute(ropePositions, 3));
+    this.leadRopeGeo.setAttribute('uv', new THREE.BufferAttribute(ropeUvs, 2));
+    this.leadRopeGeo.setIndex(ropeIndices);
+    const ropeTexCanvas = document.createElement('canvas');
+    ropeTexCanvas.width = 32;
+    ropeTexCanvas.height = 64;
+    const rCtx = ropeTexCanvas.getContext('2d');
+    if (rCtx) {
+      rCtx.fillStyle = '#a8814a';
+      rCtx.fillRect(0, 0, 32, 64);
+      rCtx.strokeStyle = '#6f5027';
+      rCtx.lineWidth = 4;
+      for (let y = -16; y < 80; y += 16) {
+        rCtx.beginPath();
+        rCtx.moveTo(0, y);
+        rCtx.lineTo(32, y + 16);
+        rCtx.stroke();
+      }
+      rCtx.strokeStyle = '#d4b379';
+      rCtx.lineWidth = 2;
+      for (let y = -16; y < 80; y += 16) {
+        rCtx.beginPath();
+        rCtx.moveTo(0, y + 7);
+        rCtx.lineTo(32, y + 23);
+        rCtx.stroke();
+      }
+    }
+    const ropeTex = new THREE.CanvasTexture(ropeTexCanvas);
+    ropeTex.colorSpace = THREE.SRGBColorSpace;
+    ropeTex.wrapS = THREE.RepeatWrapping;
+    ropeTex.wrapT = THREE.RepeatWrapping;
+    const ropeMat = new THREE.MeshStandardMaterial({
+      map: ropeTex,
+      roughness: 0.9,
+      metalness: 0.02,
+    });
+    this.leadRopeMesh = new THREE.Mesh(this.leadRopeGeo, ropeMat);
     this.leadRopeMesh.visible = false;
     this.leadRopeMesh.castShadow = false;
+    this.leadRopeMesh.frustumCulled = false;
     this.scene.add(this.leadRopeMesh);
     this.syncDroppedBundleMeshes();
 
@@ -2169,6 +2250,7 @@ export class FjordfallEngine {
     this.penRig = buildAnimalPen(this.textures);
     this.penRig.group.position.set(penX, penY - 0.04, penZ);
     this.penRig.setBuilt(this.save.penBuilt);
+    this.penRig.setTier(getPenTier(this.save));
     this.skagenTownGroup.add(this.penRig.group);
     this.penPos.set(penX, penY, penZ);
     this.syncLivestockMeshes();
@@ -2184,6 +2266,7 @@ export class FjordfallEngine {
     this.pondRig = buildFishPond(this.textures);
     this.pondRig.group.position.set(this.pondPos.x, pndY - 0.04, this.pondPos.z);
     this.pondRig.setBuilt(this.save.pondBuilt);
+    this.pondRig.setTier(getPondTier(this.save));
     this.skagenTownGroup.add(this.pondRig.group);
     this.pondPos.y = pndY;
 
@@ -2192,6 +2275,7 @@ export class FjordfallEngine {
     this.coopRig = buildChickenCoop(this.textures);
     this.coopRig.group.position.set(this.coopPos.x, cpY - 0.04, this.coopPos.z);
     this.coopRig.setBuilt(this.save.coopBuilt);
+    this.coopRig.setTier(getCoopTier(this.save));
     this.coopRig.setState(this.save.coopWater, this.save.coopFeed, this.save.coopEggs);
     this.skagenTownGroup.add(this.coopRig.group);
     this.coopPos.y = cpY;
@@ -3942,13 +4026,25 @@ export class FjordfallEngine {
       this.fpvHands.setDrivingReins(false);
       this.fpvHands.group.visible = this.mode === 'land';
     }
-    if (this.penRig) this.penRig.setBuilt(this.save.penBuilt);
+    if (this.penRig) {
+      this.penRig.setBuilt(this.save.penBuilt);
+      this.penRig.setTier(getPenTier(this.save));
+    }
+    if (this.coopRig) {
+      this.coopRig.setBuilt(this.save.coopBuilt);
+      this.coopRig.setTier(getCoopTier(this.save));
+      this.coopRig.setState(this.save.coopWater, this.save.coopFeed, this.save.coopEggs);
+    }
     if (this.playerHorseStableRig) this.playerHorseStableRig.setBuilt(this.save.horseStableBuilt);
     if (this.troughsRig) this.troughsRig.setLevels(this.save.penWater, this.save.penFeed);
     if (this.pondRig) {
       this.pondRig.setBuilt(this.save.pondBuilt);
+      this.pondRig.setTier(getPondTier(this.save));
       this.pondRig.setPondFish(this.save.pondFish);
     }
+    this.lastPenTier = getPenTier(this.save);
+    this.lastCoopTier = getCoopTier(this.save);
+    this.lastPondTier = getPondTier(this.save);
     this.rebuildHouseFurniture();
     this.syncLivestockMeshes();
     this.syncHorseMeshes();
@@ -4112,6 +4208,8 @@ export class FjordfallEngine {
       this.openTavernDine();
     } else if (prompt.action === 'build_coop') {
       this.buildChickenCoopAction();
+    } else if (prompt.action === 'upgrade_coop') {
+      this.upgradeChickenCoop();
     } else if (prompt.action === 'coop_water') {
       this.fillCoopWater();
     } else if (prompt.action === 'coop_feed') {
@@ -4148,12 +4246,16 @@ export class FjordfallEngine {
       this.toggleDriveWagon();
     } else if (prompt.action === 'build_pen') {
       this.buildAnimalPen();
+    } else if (prompt.action === 'upgrade_pen') {
+      this.upgradeAnimalPen();
     } else if (prompt.action === 'fill_trough_water') {
       this.fillWaterTrough();
     } else if (prompt.action === 'fill_trough_feed') {
       this.fillFeedTrough();
     } else if (prompt.action === 'build_pond') {
       this.buildFishPondAction();
+    } else if (prompt.action === 'upgrade_pond') {
+      this.upgradeFishPond();
     } else if (prompt.action === 'stock_pond') {
       this.stockFishPond();
     } else if (prompt.action === 'feed_pond') {
@@ -4227,10 +4329,39 @@ export class FjordfallEngine {
     }
     this.save.gold -= PEN_BUILD_COST;
     this.save.penBuilt = true;
+    this.save.penTier = 1;
     this.penRig?.setBuilt(true);
+    this.penRig?.setTier(1);
+    this.lastPenTier = 1;
     this.spawnParticles(this.penPos.clone().add(new THREE.Vector3(0, 1.0, 0)), 0xd6b87c, 16, 6.5, 0.9);
     this.audio.playVictoryFanfare();
     this.showBanner('Animal pen built! Buy livestock at the village market', 'gold', 3.4);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public upgradeAnimalPen(): boolean {
+    if (!this.save.penBuilt) return this.buildAnimalPen();
+    const curTier = getPenTier(this.save);
+    if (curTier >= 4) {
+      this.showBanner('Animal Pen is already at maximum Tier 4!', 'neutral', 2.2);
+      return false;
+    }
+    const nextTier = (curTier + 1) as 2 | 3 | 4;
+    const def = PEN_UPGRADES[nextTier];
+    const costSilver = def.costGold * 100;
+    if (this.getTotalSilver() < costSilver) {
+      this.showBanner(`Need ${def.costGold.toLocaleString()}g to upgrade to ${def.name} (Tier ${nextTier})`, 'danger', 2.8);
+      return false;
+    }
+    this.spendSilver(costSilver);
+    this.save.penTier = nextTier;
+    this.penRig?.setTier(nextTier);
+    this.lastPenTier = nextTier;
+    this.spawnParticles(this.penPos.clone().add(new THREE.Vector3(0, 1.8, 0)), 0xf2c14e, 24, 8, 1.0);
+    this.audio.playVictoryFanfare();
+    this.showBanner(`Upgraded Pen → Tier ${nextTier}: ${def.name} (${def.capacity} max livestock)!`, 'gold', 3.4);
     this.persistSave();
     this.emitHud();
     return true;
@@ -4244,12 +4375,13 @@ export class FjordfallEngine {
     }
     const penCount = this.save.livestock.filter((a) => a.species !== 'dog').length;
     const dogCount = this.save.livestock.filter((a) => a.species === 'dog').length;
+    const maxPen = getMaxPenAnimals(this.save);
     if (species === 'dog' && dogCount >= MAX_GUARD_DOGS) {
       this.showBanner(`Maximum ${MAX_GUARD_DOGS} guard dogs on homestead`, 'neutral', 2.4);
       return false;
     }
-    if (species !== 'dog' && penCount >= MAX_PEN_ANIMALS) {
-      this.showBanner(`Pen is full (${MAX_PEN_ANIMALS}/${MAX_PEN_ANIMALS})! Sell adult animals to make room`, 'danger', 2.6);
+    if (species !== 'dog' && penCount >= maxPen) {
+      this.showBanner(`Pen is full (${penCount}/${maxPen})! Upgrade your pen or sell animals`, 'danger', 2.6);
       return false;
     }
     const costSilver = getAnimalMarketPriceSilver(def.buySilver, species, this.save.animalMarket);
@@ -5626,8 +5758,11 @@ export class FjordfallEngine {
     }
     this.save.gold -= POND_BUILD_COST;
     this.save.pondBuilt = true;
+    this.save.pondTier = 1;
     this.save.pondFeed = 55;
     this.pondRig?.setBuilt(true);
+    this.pondRig?.setTier(1);
+    this.lastPondTier = 1;
     this.audio.playSplash();
     this.spawnParticles(this.pondPos.clone().add(new THREE.Vector3(0, 0.8, 0)), 0x4db8e8, 18, 6, 0.9);
     this.showBanner('Fish Pond built! Buy fingerlings at the market to stock it', 'gold', 3.4);
@@ -5635,10 +5770,40 @@ export class FjordfallEngine {
     this.emitHud();
   }
 
+  public upgradeFishPond(): boolean {
+    if (!this.save.pondBuilt) {
+      this.buildFishPondAction();
+      return this.save.pondBuilt;
+    }
+    const curTier = getPondTier(this.save);
+    if (curTier >= 4) {
+      this.showBanner('Fish Pond is already at maximum Tier 4!', 'neutral', 2.2);
+      return false;
+    }
+    const nextTier = (curTier + 1) as 2 | 3 | 4;
+    const def = POND_UPGRADES[nextTier];
+    const costSilver = def.costGold * 100;
+    if (this.getTotalSilver() < costSilver) {
+      this.showBanner(`Need ${def.costGold.toLocaleString()}g to upgrade to ${def.name} (Tier ${nextTier})`, 'danger', 2.8);
+      return false;
+    }
+    this.spendSilver(costSilver);
+    this.save.pondTier = nextTier;
+    this.pondRig?.setTier(nextTier);
+    this.lastPondTier = nextTier;
+    this.spawnParticles(this.pondPos.clone().add(new THREE.Vector3(0, 1.4, 0)), 0x5db6db, 24, 7.5, 1.0);
+    this.audio.playVictoryFanfare();
+    this.showBanner(`Upgraded Pond → Tier ${nextTier}: ${def.name} (${def.capacity} fish · ${def.bonus}x growth)!`, 'gold', 3.4);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
   public stockFishPond(species?: FishSpecies): void {
     if (!this.save.pondBuilt) return;
-    if (this.save.pondFish.length >= MAX_POND_FISH) {
-      this.showBanner(`Pond is full (${MAX_POND_FISH}/${MAX_POND_FISH})`, 'neutral', 2.2);
+    const maxFish = getMaxPondFish(this.save);
+    if (this.save.pondFish.length >= maxFish) {
+      this.showBanner(`Pond is full (${this.save.pondFish.length}/${maxFish})! Upgrade your pond for more capacity`, 'neutral', 2.4);
       return;
     }
     const chosen =
@@ -5659,7 +5824,7 @@ export class FjordfallEngine {
     });
     this.pondRig?.setPondFish(this.save.pondFish);
     this.audio.playSplash();
-    this.showBanner(`Stocked a ${FISH_DEFS[chosen].fingerlingName} (${this.save.pondFish.length}/${MAX_POND_FISH})`, 'gold', 2.4);
+    this.showBanner(`Stocked a ${FISH_DEFS[chosen].fingerlingName} (${this.save.pondFish.length}/${maxFish})`, 'gold', 2.4);
     this.persistSave();
     this.emitHud();
   }
@@ -7446,9 +7611,38 @@ export class FjordfallEngine {
     }
     this.save.gold -= COOP_BUILD_COST;
     this.save.coopBuilt = true;
+    this.save.coopTier = 1;
     this.coopRig?.setBuilt(true);
+    this.coopRig?.setTier(1);
+    this.lastCoopTier = 1;
     this.audio.playVictoryFanfare();
     this.showBanner('Chicken Coop built! Buy chickens or turkeys to collect eggs', 'gold', 3.0);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public upgradeChickenCoop(): boolean {
+    if (!this.save.coopBuilt) return this.buildChickenCoopAction();
+    const curTier = getCoopTier(this.save);
+    if (curTier >= 4) {
+      this.showBanner('Chicken Coop is already at maximum Tier 4!', 'neutral', 2.2);
+      return false;
+    }
+    const nextTier = (curTier + 1) as 2 | 3 | 4;
+    const def = COOP_UPGRADES[nextTier];
+    const costSilver = def.costGold * 100;
+    if (this.getTotalSilver() < costSilver) {
+      this.showBanner(`Need ${def.costGold.toLocaleString()}g to upgrade to ${def.name} (Tier ${nextTier})`, 'danger', 2.8);
+      return false;
+    }
+    this.spendSilver(costSilver);
+    this.save.coopTier = nextTier;
+    this.coopRig?.setTier(nextTier);
+    this.lastCoopTier = nextTier;
+    this.spawnParticles(this.coopPos.clone().add(new THREE.Vector3(0, 1.8, 0)), 0xf7d87c, 22, 7.5, 1.0);
+    this.audio.playVictoryFanfare();
+    this.showBanner(`Upgraded Coop → Tier ${nextTier}: ${def.name} (${def.capacity} birds · ${def.bonus ?? 10} eggs)!`, 'gold', 3.4);
     this.persistSave();
     this.emitHud();
     return true;
@@ -7510,8 +7704,9 @@ export class FjordfallEngine {
       this.showBanner('Build the Chicken Coop first!', 'danger', 2.4);
       return false;
     }
-    if (this.save.coopBirds.length >= MAX_COOP_BIRDS) {
-      this.showBanner(`Coop is full (${MAX_COOP_BIRDS}/${MAX_COOP_BIRDS})`, 'danger', 2.2);
+    const maxBirds = getMaxCoopBirds(this.save);
+    if (this.save.coopBirds.length >= maxBirds) {
+      this.showBanner(`Coop is full (${this.save.coopBirds.length}/${maxBirds})! Upgrade your coop`, 'danger', 2.4);
       return false;
     }
     const costSilver = getAnimalMarketPriceSilver(def.buySilver, species, this.save.animalMarket);
@@ -8115,12 +8310,13 @@ export class FjordfallEngine {
     for (const hs of this.save.horses ?? []) {
       hs.ageDays = (hs.ageDays ?? HORSE_GROW_DAYS) + 1;
     }
-    // Pond fish age by in-game days (10 days to mature when fed)
+    // Pond fish age by in-game days (accelerated by Pond Tier growth multiplier!)
     if (this.save.pondBuilt && (this.save.pondFish?.length ?? 0) > 0 && this.save.pondFeed > 0.5) {
+      const pondMult = getPondGrowthMult(this.save);
       for (const pf of this.save.pondFish) {
         pf.ageDays = (pf.ageDays ?? 0) + 1;
         if (pf.stage === 'fingerling') {
-          pf.progress = Math.min(1, pf.progress + 1 / Math.max(1, FISH_GROW_DAYS));
+          pf.progress = Math.min(1, pf.progress + (1 / Math.max(1, FISH_GROW_DAYS)) * pondMult);
           if (pf.progress >= 1) {
             pf.stage = 'grown';
             const def = FISH_DEFS[pf.species ?? 'trout'];
@@ -9427,6 +9623,12 @@ export class FjordfallEngine {
     this.emitHud();
   }
 
+  public leadHitchedHorseFromWagon(): void {
+    const hid = this.save.hitchedHorseId ?? this.save.activeHorseId ?? this.save.horses[0]?.id;
+    if (!hid) return;
+    this.toggleLeadHorse(hid);
+  }
+
   private toggleLeadHorse(horseId: string): void {
     if (this.save.leadingHorseId === horseId) {
       this.releaseLeadingHorse();
@@ -9434,8 +9636,17 @@ export class FjordfallEngine {
     }
     this.save.leadingHorseId = horseId;
     this.mounted = false;
-    this.drivingWagon = false;
+    if (this.drivingWagon) {
+      this.drivingWagon = false;
+      this.playerPos.set(
+        this.wagonPos.x + Math.cos(this.wagonYaw) * 2.25,
+        this.wagonPos.y,
+        this.wagonPos.z - Math.sin(this.wagonYaw) * 2.25,
+      );
+      this.playerYaw = this.wagonYaw;
+    }
     this.fpvHands?.setDrivingReins(false);
+    this.fpvHands?.setWeapon(this.weapon);
     const h = this.save.horses.find((x) => x.id === horseId);
     const isHitched = this.save.hitchedHorseId === horseId && (this.save.wagonTier ?? 0) > 0;
     this.showBanner(
@@ -9743,12 +9954,21 @@ export class FjordfallEngine {
     }
 
     if (hitAny) {
-      this.addShake(isHeavy || this.weapon === 'axe' ? 0.52 : 0.22, 0.15);
-      if (isHeavy || this.weapon === 'axe') this.hitstopTimer = Math.max(this.hitstopTimer, 0.048);
+      const heavyStrike = isHeavy || this.weapon === 'axe';
+      const isSpear = this.weapon === 'spear';
+      this.addShake(heavyStrike ? 0.54 : isSpear ? 0.34 : 0.28, heavyStrike ? 0.17 : 0.14);
+      this.hitstopTimer = Math.max(this.hitstopTimer, heavyStrike ? 0.056 : isSpear ? 0.044 : 0.036);
+      this.fpvPunchZ += isSpear ? -0.14 : -0.07;
+      this.fpvPunchPitch += heavyStrike ? -0.045 : isSpear ? -0.025 : -0.018;
+      this.fpvPunchYaw += this.swordComboStep === 1 ? -0.026 : 0.026;
       if (this.weapon === 'sword' || this.weapon === 'axe') {
         this.grantMasteryXp('sword', isHeavy ? 8 : 4);
       }
       this.applyEquippedWeaponWear(isHeavy ? 2 : 1);
+    } else if (this.weapon === 'spear') {
+      // Crisp forward reach impulse even on a whiffed spear thrust
+      this.fpvPunchZ += -0.055;
+      this.fpvPunchPitch += -0.012;
     }
   }
 
@@ -10742,7 +10962,7 @@ export class FjordfallEngine {
           b.eggTimer -= dt;
           if (b.eggTimer <= 0) {
             b.eggTimer = def.eggSeconds;
-            if (this.save.coopEggs < MAX_COOP_EGGS) {
+            if (this.save.coopEggs < getMaxCoopEggs(this.save)) {
               this.save.coopEggs++;
               this.showBanner(`Fresh egg laid in your Chicken Coop (${this.save.coopEggs})`, 'gold', 2.0);
             }
@@ -10751,7 +10971,7 @@ export class FjordfallEngine {
       }
 
       // Left-behind eggs can hatch into chicks/poults over time if coop has space & water/feed!
-      if (this.save.coopEggs >= 1 && this.save.coopBirds.length < MAX_COOP_BIRDS && cared) {
+      if (this.save.coopEggs >= 1 && this.save.coopBirds.length < getMaxCoopBirds(this.save) && cared) {
         this.save.coopHatchTimer = (this.save.coopHatchTimer ?? 0) + dt;
         if (this.save.coopHatchTimer >= 165) {
           this.save.coopHatchTimer = 0;
@@ -10941,22 +11161,31 @@ export class FjordfallEngine {
       const isHitched = this.save.hitchedHorseId === ent.id && tier > 0 && isHome;
 
       if (isLed && isHitched && activeIsl) {
-        // Leading a hitched horse by rope on foot — horse follows rope, wagon articulates behind!
-        const tx = this.playerPos.x - Math.sin(this.playerYaw) * 2.95 + Math.cos(this.playerYaw) * 0.55;
-        const tz = this.playerPos.z - Math.cos(this.playerYaw) * 2.95 - Math.sin(this.playerYaw) * 0.55;
+        // Leading a hitched horse by rope on foot — position ahead-right inside FOV while wagon trails behind!
+        const fwdX = Math.sin(this.playerYaw);
+        const fwdZ = Math.cos(this.playerYaw);
+        const rightX = Math.cos(this.playerYaw);
+        const rightZ = -Math.sin(this.playerYaw);
+        const tx = this.playerPos.x + fwdX * 1.65 + rightX * 2.25;
+        const tz = this.playerPos.z + fwdZ * 1.65 + rightZ * 2.25;
         const dx = tx - ent.pos.x;
         const dz = tz - ent.pos.z;
         const dist = Math.hypot(dx, dz);
         let movedDist = 0;
-        if (dist > 0.45) {
-          const step = Math.min(dist, Math.max(4.6, playerSpeed * 1.06) * dt);
+        if (dist > 0.35) {
+          const step = Math.min(dist, Math.max(4.8, playerSpeed * 1.12) * dt);
           ent.pos.x += (dx / dist) * step;
           ent.pos.z += (dz / dist) * step;
           if (isHome) this.resolveSolidCollision(ent.pos, 0.95);
-          ent.yaw += angleDiff(ent.yaw, Math.atan2(dx, dz)) * Math.min(1, dt * 8.5);
+          const targetYaw = dist > 1.2 ? Math.atan2(dx, dz) : this.playerYaw;
+          ent.yaw += angleDiff(ent.yaw, targetYaw) * Math.min(1, dt * 8.5);
           movedDist = step;
-          isMoving = true;
-          animSpeed = 6.5 + Math.min(6, playerSpeed * 0.7);
+          isMoving = dist > 0.55 || playerSpeed > 0.25;
+          animSpeed = 6.5 + Math.min(6, playerSpeed * 0.72);
+        } else {
+          ent.yaw += angleDiff(ent.yaw, this.playerYaw) * Math.min(1, dt * 6);
+          isMoving = playerSpeed > 0.3;
+          animSpeed = 6.0 + Math.min(6, playerSpeed * 0.72);
         }
         ent.pos.y = walkSurfaceHeightAt(activeIsl, ent.pos.x, ent.pos.z);
         this.hitchedHorsePos.copy(ent.pos);
@@ -11011,21 +11240,30 @@ export class FjordfallEngine {
         isMoving = playerSpeed > 0.4;
         animSpeed = 8 + playerSpeed * 0.55;
       } else if (isLed && activeIsl) {
-        // Led behind/beside the player on foot by visible taut rope
-        const tx = this.playerPos.x - Math.sin(this.playerYaw) * 2.85 + Math.cos(this.playerYaw) * 0.55;
-        const tz = this.playerPos.z - Math.cos(this.playerYaw) * 2.85 - Math.sin(this.playerYaw) * 0.55;
+        // Led smoothly slightly ahead-and-right within forward FOV so horse walks visibly beside player!
+        const fwdX = Math.sin(this.playerYaw);
+        const fwdZ = Math.cos(this.playerYaw);
+        const rightX = Math.cos(this.playerYaw);
+        const rightZ = -Math.sin(this.playerYaw);
+        const tx = this.playerPos.x + fwdX * 1.5 + rightX * 2.05;
+        const tz = this.playerPos.z + fwdZ * 1.5 + rightZ * 2.05;
         const dx = tx - ent.pos.x;
         const dz = tz - ent.pos.z;
         const dist = Math.hypot(dx, dz);
-        if (dist > 0.45) {
-          const pace = Math.max(4.6, playerSpeed * 1.08);
+        if (dist > 0.35) {
+          const pace = Math.max(4.8, playerSpeed * 1.15);
           const step = Math.min(dist, pace * dt);
           ent.pos.x += (dx / dist) * step;
           ent.pos.z += (dz / dist) * step;
           if (isHome) this.resolveSolidCollision(ent.pos, 0.92);
-          ent.yaw += angleDiff(ent.yaw, Math.atan2(dx, dz)) * Math.min(1, dt * 8.5);
-          isMoving = true;
-          animSpeed = 6.5 + Math.min(6, playerSpeed * 0.65);
+          const targetYaw = dist > 1.25 ? Math.atan2(dx, dz) : this.playerYaw;
+          ent.yaw += angleDiff(ent.yaw, targetYaw) * Math.min(1, dt * 8.5);
+          isMoving = dist > 0.55 || playerSpeed > 0.25;
+          animSpeed = 6.5 + Math.min(6, playerSpeed * 0.68);
+        } else {
+          ent.yaw += angleDiff(ent.yaw, this.playerYaw) * Math.min(1, dt * 6);
+          isMoving = playerSpeed > 0.3;
+          animSpeed = 6.0 + Math.min(6, playerSpeed * 0.68);
         }
         ent.pos.y = walkSurfaceHeightAt(activeIsl, ent.pos.x, ent.pos.z);
         activeLedHorseEnt = ent;
@@ -11065,8 +11303,8 @@ export class FjordfallEngine {
       ent.rig.tail.rotation.y = Math.sin(this.elapsed * (isMoving ? 5.2 : 2.1) + saveH.homeSlot) * 0.25;
     }
 
-    // Dynamic taut lead rope from player's hand to led horse's halter/bridle
-    if (this.leadRopeMesh) {
+    // Dynamic thin curved braided lead rope connecting player's right hand directly to horse's bridle ring!
+    if (this.leadRopeMesh && this.leadRopeGeo) {
       const showRope =
         Boolean(activeLedHorseEnt) &&
         this.mode === 'land' &&
@@ -11080,22 +11318,51 @@ export class FjordfallEngine {
         const rightZ = -Math.sin(this.playerYaw);
         const fwdX = Math.sin(this.playerYaw);
         const fwdZ = Math.cos(this.playerYaw);
+        // Anchor right at the visible FPV right hand position
         this._ropeStart.set(
-          this.playerPos.x + rightX * 0.34 - fwdX * 0.12,
-          this.playerPos.y + 1.28,
-          this.playerPos.z + rightZ * 0.34 - fwdZ * 0.12,
+          this.playerPos.x + fwdX * 0.62 + rightX * 0.36,
+          this.playerPos.y + 1.62 + Math.sin(this.fpvPitch) * 0.22,
+          this.playerPos.z + fwdZ * 0.62 + rightZ * 0.36,
         );
+        // Anchor right at the led horse's bridle/halter ring
         this._ropeEnd.set(
-          activeLedHorseEnt.pos.x + Math.sin(activeLedHorseEnt.yaw) * 1.12,
+          activeLedHorseEnt.pos.x + Math.sin(activeLedHorseEnt.yaw) * 1.15,
           activeLedHorseEnt.pos.y + 1.56,
-          activeLedHorseEnt.pos.z + Math.cos(activeLedHorseEnt.yaw) * 1.12,
+          activeLedHorseEnt.pos.z + Math.cos(activeLedHorseEnt.yaw) * 1.15,
         );
+        const posAttr = this.leadRopeGeo.getAttribute('position') as THREE.BufferAttribute;
+        const ropeSegs = 10;
+        const ropeRadSegs = 5;
+        const radius = 0.015;
         this._ropeDir.subVectors(this._ropeEnd, this._ropeStart);
-        const ropeLen = Math.max(0.1, this._ropeDir.length());
-        this.leadRopeMesh.position.copy(this._ropeStart).addScaledVector(this._ropeDir, 0.5);
+        const ropeDist = Math.max(0.2, this._ropeDir.length());
+        const sag = Math.min(0.18, Math.max(0.04, 0.26 - ropeDist * 0.05));
         this._ropeDir.normalize();
-        this.leadRopeMesh.quaternion.setFromUnitVectors(this._ropeUp, this._ropeDir);
-        this.leadRopeMesh.scale.set(1, ropeLen, 1);
+        this._ropeSide.crossVectors(this._ropeDir, this._ropeUp);
+        if (this._ropeSide.lengthSq() < 0.0001) this._ropeSide.set(1, 0, 0);
+        this._ropeSide.normalize();
+        this._ropeNormal.crossVectors(this._ropeSide, this._ropeDir).normalize();
+        for (let i = 0; i <= ropeSegs; i++) {
+          const t = i / ropeSegs;
+          const catenary = -Math.sin(t * Math.PI) * sag;
+          const cx = THREE.MathUtils.lerp(this._ropeStart.x, this._ropeEnd.x, t);
+          const cy = THREE.MathUtils.lerp(this._ropeStart.y, this._ropeEnd.y, t) + catenary;
+          const cz = THREE.MathUtils.lerp(this._ropeStart.z, this._ropeEnd.z, t);
+          for (let j = 0; j <= ropeRadSegs; j++) {
+            const ang = (j / ropeRadSegs) * Math.PI * 2;
+            const ca = Math.cos(ang) * radius;
+            const sa = Math.sin(ang) * radius;
+            const vi = i * (ropeRadSegs + 1) + j;
+            posAttr.setXYZ(
+              vi,
+              cx + this._ropeSide.x * ca + this._ropeNormal.x * sa,
+              cy + this._ropeSide.y * ca + this._ropeNormal.y * sa,
+              cz + this._ropeSide.z * ca + this._ropeNormal.z * sa,
+            );
+          }
+        }
+        posAttr.needsUpdate = true;
+        this.leadRopeGeo.computeVertexNormals();
         this.leadRopeMesh.visible = true;
       } else {
         this.leadRopeMesh.visible = false;
@@ -11319,7 +11586,7 @@ export class FjordfallEngine {
         for (const sp of Object.keys(countsBySpecies) as LivestockSpecies[]) {
           const pair = countsBySpecies[sp];
           if (!pair || pair.adultM < 1 || pair.adultF < 1) continue;
-          if (sp === 'dog' ? dogCount >= MAX_GUARD_DOGS : penCount >= MAX_PEN_ANIMALS) continue;
+          if (sp === 'dog' ? dogCount >= MAX_GUARD_DOGS : penCount >= getMaxPenAnimals(this.save)) continue;
           const def = LIVESTOCK_DEFS[sp];
           let male = null;
           let female = null;
@@ -11547,12 +11814,18 @@ export class FjordfallEngine {
         this.pondRig.setBuilt(pondBuiltNow);
       }
       if (pondBuiltNow) {
+        const curPondTier = getPondTier(this.save);
+        if (this.lastPondTier !== curPondTier) {
+          this.lastPondTier = curPondTier;
+          this.pondRig.setTier(curPondTier);
+        }
+        const pondMult = getPondGrowthMult(this.save);
         if (this.save.pondFish.length > 0 && this.save.pondFeed > 0.5) {
           this.save.pondFeed = Math.max(0, this.save.pondFeed - dt * (0.14 + this.save.pondFish.length * 0.04) * 0.85 * 0.7);
           for (const pf of this.save.pondFish) {
             if (pf.stage === 'fingerling') {
               const def = FISH_DEFS[pf.species ?? 'trout'];
-              pf.progress = Math.min(1, pf.progress + dt / def.growSeconds);
+              pf.progress = Math.min(1, pf.progress + (dt / def.growSeconds) * pondMult);
               if (pf.progress >= 1) {
                 pf.stage = 'grown';
                 this.showBanner(`A ${def.name} in your pond is ready to harvest!`, 'gold', 3.0);
@@ -12076,7 +12349,13 @@ export class FjordfallEngine {
     if (!isl) return;
 
     if (this.playerAttackTimer > 0) this.playerAttackTimer -= dt;
-    if (this.playerSwingAnim > 0) this.playerSwingAnim = Math.max(0, this.playerSwingAnim - dt * 4.2);
+    if (this.playerSwingAnim > 0) {
+      const swingSpeed = this.weapon === 'spear' ? 3.2 : this.weapon === 'axe' ? 2.6 : 3.0;
+      this.playerSwingAnim = Math.max(0, this.playerSwingAnim - dt * swingSpeed);
+    }
+    this.fpvPunchZ = THREE.MathUtils.damp(this.fpvPunchZ, 0, 14, dt);
+    this.fpvPunchPitch = THREE.MathUtils.damp(this.fpvPunchPitch, 0, 12, dt);
+    this.fpvPunchYaw = THREE.MathUtils.damp(this.fpvPunchYaw, 0, 12, dt);
     if (this.fpvBlockRecoil > 0) this.fpvBlockRecoil = Math.max(0, this.fpvBlockRecoil - dt * 5.0);
     if (this.dodgeTimer > 0) this.dodgeTimer = Math.max(0, this.dodgeTimer - dt);
     if (this.dodgeCooldown > 0) this.dodgeCooldown = Math.max(0, this.dodgeCooldown - dt);
@@ -12237,12 +12516,12 @@ export class FjordfallEngine {
       if (curSpd > 0.25) {
         this.playerWalkPhase += dt * (4.5 + curSpd * 0.72);
       }
-      // Driver view sits on the wagon bench, looking slightly toward the steering horse
-      this.playerYaw = this.wagonYaw + angleDiff(this.wagonYaw, this.hitchedHorseYaw) * 0.28;
+      // Driver sits dead-center on the wagon bench looking straight down between the two shafts
+      this.playerYaw = this.wagonYaw + angleDiff(this.wagonYaw, this.hitchedHorseYaw) * 0.1;
       this.playerPos.set(
-        this.wagonPos.x + Math.sin(this.wagonYaw) * 1.15,
+        this.wagonPos.x + Math.sin(this.wagonYaw) * 0.45,
         this.wagonPos.y,
-        this.wagonPos.z + Math.cos(this.wagonYaw) * 1.15,
+        this.wagonPos.z + Math.cos(this.wagonYaw) * 0.45,
       );
       this.playerGrounded = true;
       this.playerRig.group.visible = false;
@@ -13331,13 +13610,19 @@ export class FjordfallEngine {
         : Math.sin(this.playerWalkPhase * 2) * bobAmp - (this.dodgeTimer > 0 ? 0.14 : 0);
       const lateralSway = isRiding && moveSpeed > 0.5 ? Math.cos(this.playerWalkPhase * 0.72) * (galloping ? 0.045 : 0.028) : 0;
 
-      // Seated saddle eye height (2.74) frames horse's arched neck, mane, shoulders & ears naturally below the horizon
-      const eyeH = (this.drivingWagon ? 3.32 : isRiding ? 2.74 : 2.22) + bobY;
-      const backOff = isRiding ? 0.56 : 0;
+      // Centered elevated driving camera behind wagon box looking straight down between shafts over horse's back
+      const eyeH = (this.drivingWagon ? 3.72 : isRiding ? 2.74 : 2.22) + bobY;
+      const backOff = this.drivingWagon ? 1.55 : isRiding ? 0.56 : 0;
       const rightX = Math.cos(this.playerYaw);
       const rightZ = -Math.sin(this.playerYaw);
-      const camX = this.playerPos.x - Math.sin(this.playerYaw) * backOff + rightX * lateralSway;
-      const camZ = this.playerPos.z - Math.cos(this.playerYaw) * backOff + rightZ * lateralSway;
+      const camX =
+        this.playerPos.x -
+        Math.sin(this.playerYaw) * (backOff - this.fpvPunchZ) +
+        rightX * lateralSway;
+      const camZ =
+        this.playerPos.z -
+        Math.cos(this.playerYaw) * (backOff - this.fpvPunchZ) +
+        rightZ * lateralSway;
 
       // Natural turn banking roll & subtle pitch bob while mounted
       const yawDelta = angleDiff(this.lastCamPlayerYaw, this.playerYaw);
@@ -13357,7 +13642,7 @@ export class FjordfallEngine {
       }
 
       _camTarget.set(camX, this.playerPos.y + eyeH, camZ);
-      this.camera.position.lerp(_camTarget, Math.min(1, dt * (isRiding ? 18 : 22)));
+      this.camera.position.lerp(_camTarget, Math.min(1, dt * (this.drivingWagon ? 16 : isRiding ? 18 : 22)));
       if (this.shakeTime > 0) {
         this.shakeTime -= dt;
         this.camera.position.x += (Math.random() - 0.5) * this.shakeStrength * 0.65;
@@ -13365,12 +13650,12 @@ export class FjordfallEngine {
       }
 
       this.camera.rotation.order = 'YXZ';
-      this.camera.rotation.y = this.playerYaw + Math.PI;
+      this.camera.rotation.y = this.playerYaw + Math.PI + this.fpvPunchYaw;
       this.camera.rotation.x = this.drivingWagon
-        ? -0.14 + this.fpvPitch * 0.6
-        : this.fpvPitch + this.horsePitchBob;
+        ? -0.20 + this.fpvPitch * 0.45
+        : this.fpvPitch + this.horsePitchBob + this.fpvPunchPitch;
       this.camera.rotation.z = this.drivingWagon
-        ? -this.wagonSteerSmooth * 0.03
+        ? -this.wagonSteerSmooth * 0.022
         : this.fpvTilt + this.horseRollLean;
 
       this.keyLight.position.set(this.playerPos.x + 38, 68, this.playerPos.z + 32);
@@ -13441,50 +13726,170 @@ export class FjordfallEngine {
           rotZ -= ch * 0.35;
         }
 
+        // Reset FPV weapon trails each frame unless actively swinging
+        let showSlash = false;
+        let showThrust = false;
+
         if (this.playerSwingAnim > 0) {
           const p = 1 - this.playerSwingAnim;
+          const easeOutCubic = (x: number) => 1 - Math.pow(1 - x, 3);
+          const easeInOut = (x: number) => (x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2);
+
           if (this.weapon === 'spear') {
-            const thrust = Math.sin(p * Math.PI);
-            rz -= thrust * 0.34;
-            ry += thrust * 0.06;
-            rotX = -thrust * 0.12;
+            // Crisp underarm draw-back → explosive forward thrust toward crosshair → clean guard recoil
+            if (p < 0.24) {
+              const t = easeOutCubic(p / 0.24);
+              rx += t * 0.08;
+              ry -= t * 0.09;
+              rz += t * 0.24;
+              rotX = t * 0.14;
+              rotY = -t * 0.08;
+              rotZ = t * 0.1;
+            } else if (p < 0.52) {
+              const t = easeOutCubic((p - 0.24) / 0.28);
+              rx = THREE.MathUtils.lerp(rx + 0.08, 0.14, t);
+              ry = THREE.MathUtils.lerp(ry - 0.09, -0.06, t);
+              rz = THREE.MathUtils.lerp(rz + 0.24, -1.16, t);
+              rotX = THREE.MathUtils.lerp(0.14, -0.22, t);
+              rotY = THREE.MathUtils.lerp(-0.08, 0.14, t);
+              rotZ = THREE.MathUtils.lerp(0.1, -0.04, t);
+              showThrust = t > 0.15;
+              this.fpvHands.thrustTrailMat.opacity = Math.sin(t * Math.PI) * 0.55;
+              this.fpvHands.thrustTrail.position.set(0.06, -0.04, THREE.MathUtils.lerp(-0.92, -1.35, t));
+              this.fpvHands.thrustTrail.scale.set(0.85 + t * 0.35, 0.85 + t * 0.35, 0.9 + t * 0.55);
+            } else {
+              const t = easeInOut((p - 0.52) / 0.48);
+              rx = THREE.MathUtils.lerp(0.14, rx, t);
+              ry = THREE.MathUtils.lerp(-0.06, ry, t);
+              rz = THREE.MathUtils.lerp(-1.16, rz, t);
+              rotX = THREE.MathUtils.lerp(-0.22, 0, t);
+              rotY = THREE.MathUtils.lerp(0.14, 0, t);
+              rotZ = THREE.MathUtils.lerp(-0.04, 0, t);
+            }
           } else if (this.weapon === 'axe') {
-            const arc = Math.sin(p * Math.PI);
-            rx -= p * 0.26;
-            ry += Math.sin(p * Math.PI * 1.1) * 0.14 - p * 0.18;
-            rz -= arc * 0.18;
-            rotX = -1.25 * p + 0.35 * (1 - p);
-            rotZ = 0.65 * p - 0.3;
+            if (p < 0.25) {
+              const t = easeOutCubic(p / 0.25);
+              rx += t * 0.1;
+              ry += t * 0.26;
+              rz += t * 0.14;
+              rotX = t * 0.55;
+              rotZ = -t * 0.42;
+            } else if (p < 0.6) {
+              const t = easeOutCubic((p - 0.25) / 0.35);
+              rx = THREE.MathUtils.lerp(rx + 0.1, -0.22, t);
+              ry = THREE.MathUtils.lerp(ry + 0.26, -0.24, t);
+              rz = THREE.MathUtils.lerp(rz + 0.14, -0.78, t);
+              rotX = THREE.MathUtils.lerp(0.55, -1.38, t);
+              rotY = t * 0.25;
+              rotZ = THREE.MathUtils.lerp(-0.42, 0.65, t);
+              showSlash = true;
+              this.fpvHands.slashTrailMat.opacity = Math.sin(t * Math.PI) * 0.5;
+              this.fpvHands.slashTrail.rotation.set(0.35, -0.1, -0.9 + t * 0.9);
+            } else {
+              const t = easeInOut((p - 0.6) / 0.4);
+              rx = THREE.MathUtils.lerp(-0.22, rx, t);
+              ry = THREE.MathUtils.lerp(-0.24, ry, t);
+              rz = THREE.MathUtils.lerp(-0.78, rz, t);
+              rotX = THREE.MathUtils.lerp(-1.38, 0, t);
+              rotY = THREE.MathUtils.lerp(0.25, 0, t);
+              rotZ = THREE.MathUtils.lerp(0.65, 0, t);
+            }
           } else if (this.weapon === 'bow') {
             const release = Math.sin(p * Math.PI);
             rz += release * 0.08;
             this.fpvHands.bowString.position.z = -0.14;
-          } else {
-            const slash = Math.sin(p * Math.PI);
-            if (this.swordComboStep === 1) {
-              // Reverse diagonal slash
-              rx += slash * 0.24;
-              ry += Math.sin(p * Math.PI * 1.2) * 0.1 - p * 0.06;
-              rz -= slash * 0.22;
-              rotX = -0.82 * slash;
-              rotY = -0.62 * (p - 0.4);
-              rotZ = -0.58 * slash;
-            } else if (this.swordComboStep === 2) {
-              // Crisp lunge thrust finisher
-              rz -= slash * 0.32;
-              ry += slash * 0.04;
-              rotX = -0.2 * slash;
+          } else if (this.swordComboStep === 1) {
+            // Sword Combo 2: snappy horizontal/upward reverse backhand slash across screen
+            if (p < 0.2) {
+              const t = easeOutCubic(p / 0.2);
+              rx -= t * 0.34;
+              ry -= t * 0.16;
+              rz += t * 0.1;
+              rotX = -t * 0.18;
+              rotY = -t * 0.72;
+              rotZ = t * 0.65;
+            } else if (p < 0.54) {
+              const t = easeOutCubic((p - 0.2) / 0.34);
+              rx = THREE.MathUtils.lerp(rx - 0.34, 0.52, t);
+              ry = THREE.MathUtils.lerp(ry - 0.16, 0.08, t);
+              rz = THREE.MathUtils.lerp(rz + 0.1, -0.78, t);
+              rotX = THREE.MathUtils.lerp(-0.18, -0.45, t);
+              rotY = THREE.MathUtils.lerp(-0.72, 0.92, t);
+              rotZ = THREE.MathUtils.lerp(0.65, -0.88, t);
+              showSlash = true;
+              this.fpvHands.slashTrailMat.opacity = Math.sin(t * Math.PI) * 0.62;
+              this.fpvHands.slashTrail.rotation.set(0.2, 0.0, 2.6 - t * 1.4);
             } else {
-              // Overhead / forehand slash
-              rx -= slash * 0.28;
-              ry += Math.sin(p * Math.PI * 1.2) * 0.12 - p * 0.08;
-              rz -= slash * 0.22;
-              rotX = -0.95 * slash;
-              rotY = 0.55 * (p - 0.4);
-              rotZ = 0.52 * slash;
+              const t = easeInOut((p - 0.54) / 0.46);
+              rx = THREE.MathUtils.lerp(0.52, rx, t);
+              ry = THREE.MathUtils.lerp(0.08, ry, t);
+              rz = THREE.MathUtils.lerp(-0.78, rz, t);
+              rotX = THREE.MathUtils.lerp(-0.45, 0, t);
+              rotY = THREE.MathUtils.lerp(0.92, 0, t);
+              rotZ = THREE.MathUtils.lerp(-0.88, 0, t);
+            }
+          } else if (this.swordComboStep === 2) {
+            // Sword Combo 3: explosive forward lunge thrust finisher
+            if (p < 0.2) {
+              const t = easeOutCubic(p / 0.2);
+              rx += t * 0.06;
+              ry -= t * 0.08;
+              rz += t * 0.22;
+              rotX = -t * 0.45;
+              rotZ = -t * 0.12;
+            } else if (p < 0.5) {
+              const t = easeOutCubic((p - 0.2) / 0.3);
+              rx = THREE.MathUtils.lerp(rx + 0.06, 0.12, t);
+              ry = THREE.MathUtils.lerp(ry - 0.08, -0.05, t);
+              rz = THREE.MathUtils.lerp(rz + 0.22, -1.08, t);
+              rotX = THREE.MathUtils.lerp(-0.45, -1.18, t);
+              rotY = t * 0.12;
+              showThrust = t > 0.18;
+              this.fpvHands.thrustTrailMat.opacity = Math.sin(t * Math.PI) * 0.58;
+              this.fpvHands.thrustTrail.position.set(0.05, -0.04, THREE.MathUtils.lerp(-0.88, -1.28, t));
+              this.fpvHands.thrustTrail.scale.set(0.9, 0.9, 0.95 + t * 0.45);
+            } else {
+              const t = easeInOut((p - 0.5) / 0.5);
+              rx = THREE.MathUtils.lerp(0.12, rx, t);
+              ry = THREE.MathUtils.lerp(-0.05, ry, t);
+              rz = THREE.MathUtils.lerp(-1.08, rz, t);
+              rotX = THREE.MathUtils.lerp(-1.18, 0, t);
+              rotY = THREE.MathUtils.lerp(0.12, 0, t);
+            }
+          } else {
+            // Sword Combo 1: wide forehand high-right to low-left diagonal slash with trail arc
+            if (p < 0.2) {
+              const t = easeOutCubic(p / 0.2);
+              rx += t * 0.22;
+              ry += t * 0.28;
+              rz += t * 0.14;
+              rotX = t * 0.42;
+              rotY = t * 0.48;
+              rotZ = -t * 0.55;
+            } else if (p < 0.54) {
+              const t = easeOutCubic((p - 0.2) / 0.34);
+              rx = THREE.MathUtils.lerp(rx + 0.22, -0.36, t);
+              ry = THREE.MathUtils.lerp(ry + 0.28, -0.22, t);
+              rz = THREE.MathUtils.lerp(rz + 0.14, -0.82, t);
+              rotX = THREE.MathUtils.lerp(0.42, -1.16, t);
+              rotY = THREE.MathUtils.lerp(0.48, -0.78, t);
+              rotZ = THREE.MathUtils.lerp(-0.55, 0.72, t);
+              showSlash = true;
+              this.fpvHands.slashTrailMat.opacity = Math.sin(t * Math.PI) * 0.68;
+              this.fpvHands.slashTrail.rotation.set(0.28, 0.0, -0.65 + t * 1.35);
+            } else {
+              const t = easeInOut((p - 0.54) / 0.46);
+              rx = THREE.MathUtils.lerp(-0.36, rx, t);
+              ry = THREE.MathUtils.lerp(-0.22, ry, t);
+              rz = THREE.MathUtils.lerp(-0.82, rz, t);
+              rotX = THREE.MathUtils.lerp(-1.16, 0, t);
+              rotY = THREE.MathUtils.lerp(-0.78, 0, t);
+              rotZ = THREE.MathUtils.lerp(0.72, 0, t);
             }
           }
         }
+        this.fpvHands.slashTrail.visible = showSlash;
+        this.fpvHands.thrustTrail.visible = showThrust;
         this.fpvHands.rightHand.position.set(rx, ry, rz);
         this.fpvHands.rightHand.rotation.set(rotX, rotY, rotZ);
       }
@@ -13599,6 +14004,10 @@ export class FjordfallEngine {
     } else if (this.activeIslandId) {
       const isl = this.islands.find((i) => i.def.id === this.activeIslandId);
       if (isl) {
+        // Automatically HIDE all floating world inspection tooltips while Driving Wagon or Mounted!
+        if (this.drivingWagon || this.mounted) {
+          return { primary: null, secondary: null };
+        }
         if (isl.def.isHome) {
           // ABSOLUTE CENTER-SCREEN CROSSHAIR RAYCASTING (No standing-on-top trigger bug!)
           this.raycaster.setFromCamera(this.centerNdc, this.camera);
@@ -13606,7 +14015,30 @@ export class FjordfallEngine {
           for (const hit of hits) {
             const data = hit.object.userData.interact as (ContextPrompt & { maxDist: number }) | undefined;
             if (!data || hit.distance > data.maxDist) continue;
-            if (data.action === 'build_pen' && this.save.penBuilt) continue;
+            if (data.action === 'build_pen' && this.save.penBuilt) {
+              const pTier = getPenTier(this.save);
+              const pMax = getMaxPenAnimals(this.save);
+              const pCount = this.save.livestock.filter((a) => a.species !== 'dog').length;
+              if (pTier < 4) {
+                const next = PEN_UPGRADES[(pTier + 1) as 2 | 3 | 4];
+                primary = {
+                  key: 'Tap',
+                  label: `Animal Pen · T${pTier} (${pCount}/${pMax})`,
+                  inspectDetail: `Next: T${next.tier} ${next.name} (${next.capacity} max) · ${next.costGold.toLocaleString()}g`,
+                  shortLabel: `Upgrade T${next.tier} (${next.costGold}g)`,
+                  action: 'upgrade_pen',
+                };
+              } else {
+                primary = {
+                  key: 'Inspect',
+                  label: `Animal Pen · T4 Max (${pCount}/${pMax})`,
+                  inspectDetail: PEN_UPGRADES[4].name,
+                  shortLabel: 'Max Tier',
+                  action: 'inspect',
+                };
+              }
+              break;
+            }
             if (data.action === 'build_horse_stable' && this.save.horseStableBuilt) continue;
             if (data.action === 'talk_npc' && data.targetId === 'orik' && !this.merchantHere) continue;
             if (data.action === 'mine_ore') {
@@ -13682,9 +14114,30 @@ export class FjordfallEngine {
                 action: 'fill_water',
               };
             } else if (data.action === 'coop_manage' || data.action === 'build_coop') {
-              primary = this.save.coopBuilt
-                ? { key: 'Tap', label: `Chicken Coop (${this.save.coopBirds.length}/${MAX_COOP_BIRDS})`, shortLabel: 'Coop', action: 'coop_manage' }
-                : { key: 'Tap', label: `Build Chicken Coop (${COOP_BUILD_COST}g)`, shortLabel: `Coop ${COOP_BUILD_COST}g`, action: 'build_coop' };
+              if (!this.save.coopBuilt) {
+                primary = { key: 'Tap', label: `Build Chicken Coop (${COOP_BUILD_COST}g)`, shortLabel: `Coop ${COOP_BUILD_COST}g`, action: 'build_coop' };
+              } else {
+                const cTier = getCoopTier(this.save);
+                const cMax = getMaxCoopBirds(this.save);
+                const next = cTier < 4 ? COOP_UPGRADES[(cTier + 1) as 2 | 3 | 4] : null;
+                primary = {
+                  key: 'Tap',
+                  label: `Chicken Coop · T${cTier} (${this.save.coopBirds.length}/${cMax} birds)`,
+                  inspectDetail: next
+                    ? `Next: T${next.tier} ${next.name} (${next.capacity} birds) · ${next.costGold.toLocaleString()}g`
+                    : `${COOP_UPGRADES[4].name} (Max Tier)`,
+                  shortLabel: 'Coop',
+                  action: 'coop_manage',
+                };
+                if (next) {
+                  secondary = {
+                    key: 'U',
+                    label: `Upgrade Coop → T${next.tier} (${next.costGold}g)`,
+                    shortLabel: `Up T${next.tier} (${next.costGold}g)`,
+                    action: 'upgrade_coop',
+                  };
+                }
+              }
             } else if (data.action === 'coop_eggs') {
               if (!this.save.coopBuilt || this.save.coopEggs <= 0) continue;
               primary = { key: 'Tap', label: `Collect ${this.save.coopEggs} Egg${this.save.coopEggs > 1 ? 's' : ''}`, shortLabel: 'Collect Eggs', action: 'coop_eggs' };
@@ -13828,13 +14281,40 @@ export class FjordfallEngine {
             } else if (data.action === 'build_pond') {
               if (!this.save.pondBuilt) {
                 primary = { key: 'Tap', label: `Dig Fish Pond (${POND_BUILD_COST}g)`, shortLabel: `Pond ${POND_BUILD_COST}g`, action: 'build_pond' };
-              } else if (this.save.pondFish.some((f) => f.stage === 'grown')) {
-                primary = { key: 'Tap', label: 'Harvest Grown Fish', shortLabel: 'Harvest Fish', action: 'harvest_pond' };
-              } else if ((this.save.inventory.fingerlings ?? 0) > 0 && this.save.pondFish.length < MAX_POND_FISH) {
-                primary = { key: 'Tap', label: 'Stock Fingerling Fish', shortLabel: 'Stock Fish', action: 'stock_pond' };
-              } else if ((this.save.inventory.feed ?? 0) > 0 && this.save.pondFeed < 90) {
-                primary = { key: 'Tap', label: `Feed Pond (${Math.round(this.save.pondFeed)}%)`, shortLabel: 'Feed Pond', action: 'feed_pond' };
-              } else continue;
+              } else {
+                const pTier = getPondTier(this.save);
+                const pMax = getMaxPondFish(this.save);
+                const pMult = getPondGrowthMult(this.save);
+                const next = pTier < 4 ? POND_UPGRADES[(pTier + 1) as 2 | 3 | 4] : null;
+                const pondDetail = next
+                  ? `T${pTier} · ${this.save.pondFish.length}/${pMax} fish (${pMult}x) · Next: T${next.tier} ${next.costGold.toLocaleString()}g`
+                  : `T4 Max · ${this.save.pondFish.length}/${pMax} fish (${pMult}x growth)`;
+                if (this.save.pondFish.some((f) => f.stage === 'grown')) {
+                  primary = { key: 'Tap', label: 'Harvest Grown Fish', inspectDetail: pondDetail, shortLabel: 'Harvest Fish', action: 'harvest_pond' };
+                } else if ((this.save.inventory.fingerlings ?? 0) > 0 && this.save.pondFish.length < pMax) {
+                  primary = { key: 'Tap', label: 'Stock Fingerling Fish', inspectDetail: pondDetail, shortLabel: 'Stock Fish', action: 'stock_pond' };
+                } else if ((this.save.inventory.feed ?? 0) > 0 && this.save.pondFeed < 90) {
+                  primary = { key: 'Tap', label: `Feed Pond (${Math.round(this.save.pondFeed)}%)`, inspectDetail: pondDetail, shortLabel: 'Feed Pond', action: 'feed_pond' };
+                } else if (next) {
+                  primary = {
+                    key: 'Tap',
+                    label: `Fish Pond · T${pTier} (${this.save.pondFish.length}/${pMax})`,
+                    inspectDetail: `Next: T${next.tier} ${next.name} (${next.capacity} fish · ${next.bonus}x) · ${next.costGold.toLocaleString()}g`,
+                    shortLabel: `Up T${next.tier} (${next.costGold}g)`,
+                    action: 'upgrade_pond',
+                  };
+                } else {
+                  primary = { key: 'Inspect', label: `Fish Pond · T4 Max (${this.save.pondFish.length}/${pMax})`, inspectDetail: `${pMult}x growth yield`, shortLabel: 'Max Tier', action: 'inspect' };
+                }
+                if (next && primary.action !== 'upgrade_pond') {
+                  secondary = {
+                    key: 'U',
+                    label: `Upgrade Pond → T${next.tier} (${next.costGold}g)`,
+                    shortLabel: `Up T${next.tier} (${next.costGold}g)`,
+                    action: 'upgrade_pond',
+                  };
+                }
+              }
             } else if (data.action === 'fill_trough_water') {
               primary = { key: 'Tap', label: `Fill Water Trough (${Math.round(this.save.penWater)}%)`, shortLabel: 'Water Trough', action: 'fill_trough_water' };
             } else if (data.action === 'fill_trough_feed') {
@@ -13876,9 +14356,10 @@ export class FjordfallEngine {
               ? { key: 'Tap', label: 'Board Ship', shortLabel: 'Board Ship', action: 'board' }
               : { key: 'Tap', label: 'Shipyard (5,000g)', shortLabel: 'Shipyard', action: 'dock', targetId: isl.def.id };
           } else if (isl.def.isHome && this.save.pondBuilt && this.playerPos.distanceTo(this.pondPos) < 9.5) {
+            const pMax = getMaxPondFish(this.save);
             if (this.save.pondFish.some((f) => f.stage === 'grown')) {
               primary = { key: 'Tap', label: 'Harvest Grown Fish', shortLabel: 'Harvest Fish', action: 'harvest_pond' };
-            } else if ((this.save.inventory.fingerlings ?? 0) > 0 && this.save.pondFish.length < MAX_POND_FISH) {
+            } else if ((this.save.inventory.fingerlings ?? 0) > 0 && this.save.pondFish.length < pMax) {
               primary = { key: 'Tap', label: 'Stock Fingerling Fish', shortLabel: 'Stock Fish', action: 'stock_pond' };
             } else if ((this.save.inventory.feed ?? 0) > 0 && this.save.pondFeed < 90) {
               primary = { key: 'Tap', label: `Feed Pond (${Math.round(this.save.pondFeed)}%)`, shortLabel: 'Feed Pond', action: 'feed_pond' };
@@ -14089,10 +14570,15 @@ export class FjordfallEngine {
       safeHouseMax: getHouseMaxStorage(this.save),
       safeHouse: { ...this.save.safeHouse },
       penBuilt: this.save.penBuilt,
+      penTier: getPenTier(this.save),
+      penMaxAnimals: getMaxPenAnimals(this.save),
       livestock: this.save.livestock.map((l) => ({ ...l })),
       penWater: Math.round(this.save.penWater ?? 0),
       penFeed: Math.round(this.save.penFeed ?? 0),
       coopBuilt: Boolean(this.save.coopBuilt),
+      coopTier: getCoopTier(this.save),
+      coopMaxBirds: getMaxCoopBirds(this.save),
+      coopMaxEggs: getMaxCoopEggs(this.save),
       coopBirds: (this.save.coopBirds ?? []).map((b) => ({ ...b })),
       coopWater: Math.round(this.save.coopWater ?? 0),
       coopFeed: Math.round(this.save.coopFeed ?? 0),
@@ -14117,6 +14603,9 @@ export class FjordfallEngine {
       wagesOwed: Math.round(this.save.wagesOwed ?? 0),
       monthlyPayroll: this.getMonthlyPayroll(),
       pondBuilt: Boolean(this.save.pondBuilt),
+      pondTier: getPondTier(this.save),
+      pondMaxFish: getMaxPondFish(this.save),
+      pondGrowthMult: getPondGrowthMult(this.save),
       pondFeed: Math.round(this.save.pondFeed ?? 0),
       pondFish: (this.save.pondFish ?? []).map((f) => ({ ...f })),
       fishingState: this.fishingState,
