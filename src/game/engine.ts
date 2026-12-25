@@ -5544,12 +5544,14 @@ export class FjordfallEngine {
       this.showBanner('You are already enlisted in the Skagen Garrison.', 'neutral', 2.2);
       return;
     }
+    const prevRank = this.lastRankId;
     this.save.enlisted = true;
-    this.save.renown += 10;
-    this.audio.playVictoryFanfare();
-    this.showBanner('Enlisted in the Skagen Garrison! Use the yard training stations.', 'gold', 3.6);
+    this.save.renown = (this.save.renown ?? 0) + 10;
+    if (prevRank === computeVikingRankInfo(this.save).id) {
+      this.audio.playVictoryFanfare();
+    }
     this.persistSave();
-    this.emitHud();
+    this.showBanner('Enlisted in the Skagen Garrison! Use the yard training stations.', 'gold', 3.6);
   }
 
   private getTrainingBlockReason(stat: CombatStatKey): string | null {
@@ -12068,12 +12070,18 @@ export class FjordfallEngine {
 
     const rankInfo = computeVikingRankInfo(this.save);
     if (this.phase === 'playing') {
-      if (this.lastRankId !== null && rankInfo.id !== this.lastRankId) {
+      const prevRankId = this.lastRankId;
+      this.lastRankId = rankInfo.id;
+      if (prevRankId !== null && rankInfo.id !== prevRankId) {
         this.audio.playVictoryFanfare();
         this.spawnParticles(this.playerPos.clone().add(new THREE.Vector3(0, 1.8, 0)), 0xf2c14e, 14, 7, 0.8);
-        this.showBanner(`Rank Up! You are now ${rankInfo.title} — ${rankInfo.subtitle}`, 'gold', 5.0);
+        this.banner = {
+          text: `Rank Up! You are now ${rankInfo.title} — ${rankInfo.subtitle}`,
+          tone: 'gold',
+          id: this.bannerId++,
+        };
+        this.bannerTimer = 5.0;
       }
-      this.lastRankId = rankInfo.id;
     }
     const battleActive = this.mode === 'land' && (this.earlChallengeActive || activeEnemies > 0);
 
