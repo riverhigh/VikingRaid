@@ -124,6 +124,12 @@ interface VillageModalProps {
   onHireEmployee: (role: EmployeeRole) => void;
   onFireEmployee: (id: string) => void;
   onPayEmployeeWages: () => void;
+  onUpgradeTavernStorage: () => void;
+  onBuildTavernInn: () => void;
+  onFurnishInnRoom: (roomId: string, patch: { bed?: InnBedTier; decor?: InnDecorKey }) => void;
+  onHireEmployee: (role: EmployeeRole) => void;
+  onFireEmployee: (id: string) => void;
+  onPayEmployeeWages: () => void;
   onSellWeapon: (w: WeaponId) => void;
   onBuyArmor: (a: ArmorId) => void;
   onSellArmor: (a: ArmorId) => void;
@@ -179,6 +185,7 @@ export function VillageModal(props: VillageModalProps) {
   const [houseSection, setHouseSection] = useState<'storage' | 'furniture'>(
     store === 'stash' ? 'storage' : 'furniture',
   );
+  const [tavernSection, setTavernSection] = useState<'bar' | 'inn' | 'staff'>('bar');
   const [tavernSection, setTavernSection] = useState<'bar' | 'inn' | 'staff'>('bar');
 
   useEffect(() => {

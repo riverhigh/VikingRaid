@@ -4081,6 +4081,8 @@ export class FjordfallEngine {
         !this.insideHouse &&
         !this.insideEarlHall &&
         !this.insideTavern &&
+        !this.insideTavern &&
+        !this.insideTavern &&
         this.activeIslandId === 'skagen' &&
         Math.abs(this.playerPos.x) <= 8.5 &&
         this.playerPos.z >= 194 &&
