@@ -31,6 +31,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { CharacterModal } from './components/CharacterModal';
+import { CoinDisplay } from './components/CoinDisplay';
 import { CookingModal } from './components/CookingModal';
 import { DeathModal } from './components/DeathModal';
 import { InventoryModal } from './components/InventoryModal';
@@ -49,7 +50,6 @@ import {
   CROP_DEFS,
   CROP_TYPES_LIST,
   DEFAULT_GAME_SETTINGS,
-  formatWallet,
   GameSettings,
   HOUSE_FURNITURE_DEFS,
   HudSnapshot,
@@ -375,10 +375,7 @@ export default function App() {
                 {statusCollapsed ? (
                   <div className="mt-1.5 space-y-1">
                     <div className="flex items-center justify-between text-[10.5px] tabular-nums">
-                      <span className="flex items-center gap-1 text-amber-300 font-semibold">
-                        <Coins className="w-3 h-3 shrink-0" />
-                        {formatWallet(hud.gold, hud.silver)}
-                      </span>
+                      <CoinDisplay gold={hud.gold} silver={hud.silver} size="xs" />
                       <span className="text-stone-300">
                         {hud.mode === 'sail' ? `${hud.shipHp}/${hud.shipMaxHp}` : `${hud.hp}/${hud.maxHp}`} HP
                       </span>
@@ -430,10 +427,7 @@ export default function App() {
                     </div>
 
                     <div className="flex items-center justify-between mt-1.5 text-xs tabular-nums">
-                      <span className="flex items-center gap-1 text-amber-300 font-semibold">
-                        <Coins className="w-3.5 h-3.5 shrink-0" />
-                        {formatWallet(hud.gold, hud.silver)}
-                      </span>
+                      <CoinDisplay gold={hud.gold} silver={hud.silver} size="sm" />
                       <span className="text-stone-300 text-[10.5px]">
                         Cargo {hud.cargoUsed}/{hud.cargoMax}
                       </span>
@@ -1020,7 +1014,7 @@ export default function App() {
           onUpgradeWeapons={() => engineRef.current?.upgradeWeapons()}
           onBuyOrUpgradeShip={() => engineRef.current?.buyOrUpgradeShip()}
           onRepairShip={() => engineRef.current?.repairShip()}
-          onBuyHorse={() => engineRef.current?.buyHorse()}
+          onBuyHorse={(tier) => engineRef.current?.buyHorse(tier)}
           onBuildHorseStable={() => engineRef.current?.buildPlayerHorseStableAction()}
           onFeedHorse={(id) => engineRef.current?.feedHorseDirect(id)}
           onWaterHorse={(id) => engineRef.current?.waterHorseDirect(id)}

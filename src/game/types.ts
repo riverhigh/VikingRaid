@@ -360,6 +360,9 @@ export interface BirdDef {
   buyCost: number;
   sellBaby: number;
   sellAdult: number;
+  buySilver: number;
+  sellBabySilver: number;
+  sellAdultSilver: number;
   eggValue: number;
   growSeconds: number;
   growDays: number; // 56 (2 months) to 168 (6 months)
@@ -372,9 +375,12 @@ export const BIRD_DEFS: Record<BirdSpecies, BirdDef> = {
     species: 'chicken',
     name: 'Chicken',
     babyName: 'Chick',
-    buyCost: 22,
-    sellBaby: 12,
-    sellAdult: 46,
+    buyCost: 0.25,
+    sellBaby: 0.18,
+    sellAdult: 0.55,
+    buySilver: 25,
+    sellBabySilver: 18,
+    sellAdultSilver: 55,
     eggValue: 14,
     growSeconds: 20160,
     growDays: 56, // 2 months
@@ -385,9 +391,12 @@ export const BIRD_DEFS: Record<BirdSpecies, BirdDef> = {
     species: 'turkey',
     name: 'Turkey',
     babyName: 'Poult',
-    buyCost: 42,
-    sellBaby: 22,
-    sellAdult: 88,
+    buyCost: 0.4,
+    sellBaby: 0.28,
+    sellAdult: 0.88,
+    buySilver: 40,
+    sellBabySilver: 28,
+    sellAdultSilver: 88,
     eggValue: 22,
     growSeconds: 25200,
     growDays: 70, // 2.5 months
@@ -1514,6 +1523,9 @@ export interface LivestockDef {
   buyCost: number;
   sellBaby: number;
   sellAdult: number;
+  buySilver: number;
+  sellBabySilver: number;
+  sellAdultSilver: number;
   butcherMeat: number;
   butcherHides: number;
   growSeconds: number;
@@ -1527,9 +1539,12 @@ export const LIVESTOCK_DEFS: Record<LivestockSpecies, LivestockDef> = {
     species: 'pig',
     name: 'Pig',
     babyName: 'Piglet',
-    buyCost: 35,
-    sellBaby: 20,
-    sellAdult: 85,
+    buyCost: 2,
+    sellBaby: 1.4,
+    sellAdult: 3.9,
+    buySilver: 200, // 2g
+    sellBabySilver: 140, // 1g 40s
+    sellAdultSilver: 390, // 3g 90s
     butcherMeat: 3,
     butcherHides: 1,
     growSeconds: 30240,
@@ -1541,9 +1556,12 @@ export const LIVESTOCK_DEFS: Record<LivestockSpecies, LivestockDef> = {
     species: 'goat',
     name: 'Goat',
     babyName: 'Kid',
-    buyCost: 50,
-    sellBaby: 30,
-    sellAdult: 115,
+    buyCost: 1.5,
+    sellBaby: 1.05,
+    sellAdult: 2.8,
+    buySilver: 150, // 1g 50s
+    sellBabySilver: 105, // 1g 5s
+    sellAdultSilver: 280, // 2g 80s
     butcherMeat: 3,
     butcherHides: 2,
     growSeconds: 35280,
@@ -1555,9 +1573,12 @@ export const LIVESTOCK_DEFS: Record<LivestockSpecies, LivestockDef> = {
     species: 'sheep',
     name: 'Sheep',
     babyName: 'Lamb',
-    buyCost: 60,
-    sellBaby: 35,
-    sellAdult: 135,
+    buyCost: 1.5,
+    sellBaby: 1.05,
+    sellAdult: 2.9,
+    buySilver: 150, // 1g 50s
+    sellBabySilver: 105, // 1g 5s
+    sellAdultSilver: 290, // 2g 90s
     butcherMeat: 3,
     butcherHides: 2,
     growSeconds: 40320,
@@ -1569,9 +1590,12 @@ export const LIVESTOCK_DEFS: Record<LivestockSpecies, LivestockDef> = {
     species: 'cow',
     name: 'Cow',
     babyName: 'Calf',
-    buyCost: 110,
-    sellBaby: 60,
-    sellAdult: 240,
+    buyCost: 5,
+    sellBaby: 3.5,
+    sellAdult: 9.8,
+    buySilver: 500, // 5g
+    sellBabySilver: 350, // 3g 50s
+    sellAdultSilver: 980, // 9g 80s
     butcherMeat: 6,
     butcherHides: 3,
     growSeconds: 50400,
@@ -1583,9 +1607,12 @@ export const LIVESTOCK_DEFS: Record<LivestockSpecies, LivestockDef> = {
     species: 'dog',
     name: 'Guard Dog',
     babyName: 'Pup',
-    buyCost: 90,
-    sellBaby: 45,
-    sellAdult: 140,
+    buyCost: 1.2,
+    sellBaby: 0.8,
+    sellAdult: 2.2,
+    buySilver: 120, // 1g 20s
+    sellBabySilver: 80, // 80s
+    sellAdultSilver: 220, // 2g 20s
     butcherMeat: 0,
     butcherHides: 0,
     growSeconds: 40320,
@@ -1600,15 +1627,71 @@ export const MAX_PEN_ANIMALS = 12;
 export const MAX_GUARD_DOGS = 3;
 
 export const HORSE_STABLE_BUILD_COST = 180;
-export const HORSE_PRICE = 320; // ~2.9x the 110g cow price
+export const HORSE_PRICE = 12; // Working Horse base price (12g)
+export const HORSE_PRICE_SILVER = 1200; // 12g
+export const WARHORSE_PRICE_SILVER = 4500; // 45g (Earl's Steed / Warhorse)
 export const HORSE_GROW_DAYS = 168; // 6 months
 export const MAX_STABLE_HORSES = 4;
 export const HORSE_COATS = [0x6b4426, 0x3b2c22, 0x9c7b52, 0x7a7f85] as const;
+export const WARHORSE_COATS = [0x1f242c, 0x5c1f1f, 0xd8d3c8] as const;
 export const HORSE_NAMES = ['Skadi', 'Baldr', 'Valkyr', 'Stormur'] as const;
+export const WARHORSE_NAMES = ['Sleipnir', 'Hrímfaxi', 'Gyllir', 'Svaðilfari'] as const;
+
+export type AnimalMarketKey = LivestockSpecies | BirdSpecies | 'horse' | 'warhorse';
+
+export interface AnimalMarketEntry {
+  mult: number; // e.g. 0.78..1.28
+  pct: number; // integer percent swing, e.g. -22 or +28
+  reason: string;
+}
+
+export type AnimalMarketMap = Record<AnimalMarketKey, AnimalMarketEntry>;
+
+export const ANIMAL_MARKET_KEYS: AnimalMarketKey[] = [
+  'chicken',
+  'turkey',
+  'dog',
+  'goat',
+  'sheep',
+  'pig',
+  'cow',
+  'horse',
+  'warhorse',
+];
+
+const MARKET_DOWN_REASONS = ['Harbor surplus', 'Bumper herd', 'Easy forage', 'Low demand'];
+const MARKET_UP_REASONS = ['Winter shortage', 'High demand', 'Jarl levy', 'Scarce stock'];
+
+export function rollMonthlyAnimalMarket(month: number, isWinter = false): AnimalMarketMap {
+  const out = {} as AnimalMarketMap;
+  ANIMAL_MARKET_KEYS.forEach((key, idx) => {
+    // Deterministic-feel seeded entropy mixed with Math.random so every month feels fresh
+    const biasUp = isWinter ? 0.64 : 0.5;
+    const goUp = Math.random() < biasUp;
+    // Swing roughly ±20% to ±30%
+    const mag = 20 + Math.floor(Math.random() * 11);
+    const pct = goUp ? mag : -mag;
+    const mult = Number((1 + pct / 100).toFixed(2));
+    const pool = goUp ? MARKET_UP_REASONS : MARKET_DOWN_REASONS;
+    const reason = pool[(month + idx + Math.floor(Math.random() * pool.length)) % pool.length];
+    out[key] = { mult, pct, reason };
+  });
+  return out;
+}
+
+export function getAnimalMarketPriceSilver(
+  baseSilver: number,
+  key: AnimalMarketKey,
+  market?: AnimalMarketMap,
+): number {
+  const mult = market?.[key]?.mult ?? 1;
+  return Math.max(1, Math.round(baseSilver * mult));
+}
 
 export interface HorseSave {
   id: string;
   name: string;
+  tier?: 'work' | 'war';
   coatColor: number;
   water: number; // 0..100
   feed: number; // 0..100
@@ -2414,6 +2497,8 @@ export interface SaveState {
   timeOfDay: number; // 0..1 daily clock (0.25 dawn, 0.5 noon, 0.78 sunset, 0 night)
   totalDaysPassed: number;
   lastSleptDay?: number;
+  animalMarket?: AnimalMarketMap;
+  animalMarketMonth?: number;
   islands: Record<string, IslandSaveState>;
   hpBonus: number;
   damageBonus: number;
@@ -2599,6 +2684,8 @@ export function createInitialSave(): SaveState {
     timeOfDay: 0.34, // crisp morning start (~08:10)
     totalDaysPassed: 1,
     lastSleptDay: 0,
+    animalMarket: rollMonthlyAnimalMarket(1, false),
+    animalMarketMonth: 1,
     islands,
     hpBonus: 0,
     damageBonus: 0,
@@ -3172,6 +3259,7 @@ export interface HudSnapshot {
   enemyRouting: boolean;
   bloodFlash: number;
   sleepFade: number;
+  animalMarket: AnimalMarketMap;
   rankInfo: VikingRankInfo;
   crew: Record<MercType, number>;
   aliveAllies: number;

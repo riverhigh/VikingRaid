@@ -1,4 +1,5 @@
 import { Anchor, Coins, Crown, Landmark, Shield, Sparkles, Store, Swords, X } from 'lucide-react';
+import { CoinDisplay } from './CoinDisplay';
 import {
   DAYS_PER_MONTH,
   EARL_CHALLENGE_REPUTATION,
@@ -13,7 +14,6 @@ import {
   EmployeeRole,
   EXOTIC_GOODS,
   ExoticItemId,
-  formatWallet,
   HudSnapshot,
   MARKET_PRICES,
   MAX_DAILY_TRAINING_TOTAL,
@@ -494,9 +494,7 @@ export function NpcDialogModal({
                 <span className="flex items-center gap-1 text-teal-300 font-semibold">
                   <Sparkles className="w-3.5 h-3.5" /> Exotic Goods Only
                 </span>
-                <span className="flex items-center gap-1 text-amber-300 font-semibold">
-                  <Coins className="w-3.5 h-3.5" /> {formatWallet(hud.gold, hud.silver)}
-                </span>
+                <CoinDisplay gold={hud.gold} silver={hud.silver} size="xs" />
               </div>
               <div className="text-[11px] text-stone-400 tabular-nums">
                 Departing in ~{Math.ceil(hud.merchantTimeLeft / 60)} min · Sky-Iron Ingots: <strong className="text-sky-300">{hud.exoticIngots}</strong> · Spices: <strong className="text-amber-200">{hud.exoticSpices}</strong>

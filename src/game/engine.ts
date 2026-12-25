@@ -150,6 +150,7 @@ import {
   GameSettings,
   GAUNTLETS_DEFS,
   GauntletsId,
+  getAnimalMarketPriceSilver,
   getCargoUsed,
   getHouseMaxStorage,
   getInventorySlotsMax,
@@ -165,7 +166,12 @@ import {
   HORSE_GROW_DAYS,
   HORSE_NAMES,
   HORSE_PRICE,
+  HORSE_PRICE_SILVER,
   HORSE_STABLE_BUILD_COST,
+  WARHORSE_COATS,
+  WARHORSE_NAMES,
+  WARHORSE_PRICE_SILVER,
+  rollMonthlyAnimalMarket,
   HorseGait,
   HorseSave,
   HotbarSlotConfig,
@@ -966,6 +972,11 @@ export class FjordfallEngine {
       if (typeof parsed.timeOfDay !== 'number') parsed.timeOfDay = 0.34;
       if (typeof parsed.lastSleptDay !== 'number') parsed.lastSleptDay = 0;
       if (typeof parsed.totalDaysPassed !== 'number') parsed.totalDaysPassed = 1;
+      if (!parsed.animalMarket || !parsed.animalMarket.cow || !parsed.animalMarket.warhorse) {
+        const calInit = formatCalendarDate(parsed.totalDaysPassed);
+        parsed.animalMarket = rollMonthlyAnimalMarket(calInit.month, calInit.month >= 10);
+        parsed.animalMarketMonth = calInit.month;
+      }
       if (typeof parsed.horseStableBuilt !== 'boolean') parsed.horseStableBuilt = false;
       if (!Array.isArray(parsed.horses)) parsed.horses = [];
       if (parsed.hasHorse && parsed.horses.length === 0) {
@@ -3582,11 +3593,12 @@ export class FjordfallEngine {
       this.showBanner(`Pen is full (${MAX_PEN_ANIMALS}/${MAX_PEN_ANIMALS})! Sell adult animals to make room`, 'danger', 2.6);
       return false;
     }
-    if (this.save.gold < def.buyCost) {
-      this.showBanner(`Need ${def.buyCost}g for a young ${def.name}`, 'danger', 2.4);
+    const costSilver = getAnimalMarketPriceSilver(def.buySilver, species, this.save.animalMarket);
+    if (this.getTotalSilver() < costSilver) {
+      this.showBanner(`Need ${formatMoney(costSilver)} for a young ${def.name}`, 'danger', 2.4);
       return false;
     }
-    this.save.gold -= def.buyCost;
+    this.spendSilver(costSilver);
     this.save.livestock.push({
       id: `${species}_${Date.now()}_${Math.floor(Math.random() * 999)}`,
       species,
@@ -3597,7 +3609,7 @@ export class FjordfallEngine {
     });
     this.syncLivestockMeshes();
     this.audio.playCoin();
-    this.showBanner(`Bought a ${sex} ${def.babyName} for your homestead!`, 'gold', 2.6);
+    this.showBanner(`Bought a ${sex} ${def.babyName} for ${formatMoney(costSilver)}!`, 'gold', 2.6);
     this.persistSave();
     this.emitHud();
     return true;
@@ -3608,12 +3620,13 @@ export class FjordfallEngine {
     if (idx === -1) return false;
     const item = this.save.livestock[idx];
     const def = LIVESTOCK_DEFS[item.species];
-    const value = item.stage === 'adult' ? def.sellAdult : def.sellBaby;
+    const baseSilver = item.stage === 'adult' ? def.sellAdultSilver : def.sellBabySilver;
+    const valueSilver = getAnimalMarketPriceSilver(baseSilver, item.species, this.save.animalMarket);
     this.save.livestock.splice(idx, 1);
-    this.save.gold += value;
+    this.addSilver(valueSilver);
     this.syncLivestockMeshes();
     this.audio.playCoin();
-    this.showBanner(`Sold ${item.stage === 'adult' ? def.name : def.babyName} to Bjorn for ${value}g`, 'gold', 2.4);
+    this.showBanner(`Sold ${item.stage === 'adult' ? def.name : def.babyName} to Bjorn for ${formatMoney(valueSilver)}`, 'gold', 2.4);
     this.persistSave();
     this.emitHud();
     return true;
@@ -6062,8 +6075,8 @@ export class FjordfallEngine {
     }
     const item = this.save.livestock[idx];
     const def = LIVESTOCK_DEFS[item.species];
-    const fullGold = item.stage === 'adult' ? def.sellAdult : def.sellBaby;
-    const fullSilver = fullGold * SILVER_PER_GOLD;
+    const baseSilver = item.stage === 'adult' ? def.sellAdultSilver : def.sellBabySilver;
+    const fullSilver = getAnimalMarketPriceSilver(baseSilver, item.species, this.save.animalMarket);
     const label = `${item.stage === 'adult' ? def.name : def.babyName}`;
     this.save.livestock.splice(idx, 1);
     this.save.wagonAnimalIds = (this.save.wagonAnimalIds ?? []).filter((aid) => aid !== id);
@@ -6213,8 +6226,12 @@ export class FjordfallEngine {
       this.showBanner(`Coop is full (${MAX_COOP_BIRDS}/${MAX_COOP_BIRDS})`, 'danger', 2.2);
       return false;
     }
-    if (this.save.gold < def.buyCost) return false;
-    this.save.gold -= def.buyCost;
+    const costSilver = getAnimalMarketPriceSilver(def.buySilver, species, this.save.animalMarket);
+    if (this.getTotalSilver() < costSilver) {
+      this.showBanner(`Need ${formatMoney(costSilver)} for a ${def.babyName}`, 'danger', 2.2);
+      return false;
+    }
+    this.spendSilver(costSilver);
     this.save.coopBirds.push({
       id: `${species}_${Date.now()}_${Math.floor(Math.random() * 999)}`,
       species,
@@ -6225,7 +6242,7 @@ export class FjordfallEngine {
     });
     this.syncBirdMeshes();
     this.audio.playCoin();
-    this.showBanner(`Bought a ${sex} ${def.babyName} for your coop!`, 'gold', 2.2);
+    this.showBanner(`Bought a ${sex} ${def.babyName} for ${formatMoney(costSilver)}!`, 'gold', 2.2);
     this.persistSave();
     this.emitHud();
     return true;
@@ -6236,12 +6253,14 @@ export class FjordfallEngine {
     if (idx === -1) return false;
     const bird = this.save.coopBirds[idx];
     const def = BIRD_DEFS[bird.species];
-    const payout = Math.round((bird.stage === 'adult' ? def.sellAdult : def.sellBaby) * 0.8);
+    const baseSilver = bird.stage === 'adult' ? def.sellAdultSilver : def.sellBabySilver;
+    const marketSilver = getAnimalMarketPriceSilver(baseSilver, bird.species, this.save.animalMarket);
+    const payoutSilver = Math.max(1, Math.round(marketSilver * 0.8));
     this.save.coopBirds.splice(idx, 1);
-    this.save.gold += payout;
+    this.addSilver(payoutSilver);
     this.syncBirdMeshes();
     this.audio.playCoin();
-    this.showBanner(`Sold ${def.name} for ${payout}g`, 'gold', 2.0);
+    this.showBanner(`Sold ${bird.stage === 'adult' ? def.name : def.babyName} for ${formatMoney(payoutSilver)}`, 'gold', 2.0);
     this.persistSave();
     this.emitHud();
     return true;
@@ -6843,6 +6862,14 @@ export class FjordfallEngine {
         this.save.taxMonth = nextMonth;
         this.save.lastPayrollMonth = nextMonth;
 
+        // 0) Dynamic Monthly Livestock & Horse Market Fluctuation (±20% to ±30%)
+        const calNow = formatCalendarDate(this.save.totalDaysPassed);
+        this.save.animalMarket = rollMonthlyAnimalMarket(nextMonth, calNow.month >= 10);
+        this.save.animalMarketMonth = calNow.month;
+        if (!silent) {
+          this.showBanner(`Month ${calNow.month} Livestock Market shifted! Check Freya's trend arrows.`, 'neutral', 4.0);
+        }
+
         // 1) Earl Taxes / Skagen Tribute
         if (this.save.ownsSkagenTitle) {
           const tribute = 260;
@@ -7332,20 +7359,30 @@ export class FjordfallEngine {
     return true;
   }
 
-  public buyHorse(): boolean {
+  public buyHorse(tier: 'work' | 'war' = 'work'): boolean {
     if (this.save.horses.length >= MAX_STABLE_HORSES) {
       this.showBanner(`Stable full (${MAX_STABLE_HORSES}/${MAX_STABLE_HORSES} horses)`, 'neutral', 2.4);
       return false;
     }
-    if (this.save.gold < HORSE_PRICE) return false;
-    this.save.gold -= HORSE_PRICE;
+    const isWar = tier === 'war';
+    const marketKey = isWar ? 'warhorse' : 'horse';
+    const baseSilver = isWar ? WARHORSE_PRICE_SILVER : HORSE_PRICE_SILVER;
+    const costSilver = getAnimalMarketPriceSilver(baseSilver, marketKey, this.save.animalMarket);
+    if (this.getTotalSilver() < costSilver) {
+      this.showBanner(`Need ${formatMoney(costSilver)} for a ${isWar ? "Warhorse" : 'Working Horse'}`, 'danger', 2.4);
+      return false;
+    }
+    this.spendSilver(costSilver);
     const usedSlots = new Set(this.save.horses.map((h) => h.homeSlot));
     let slot = 0;
     while (usedSlots.has(slot) && slot < 3) slot++;
+    const namePool = isWar ? WARHORSE_NAMES : HORSE_NAMES;
+    const coatPool = isWar ? WARHORSE_COATS : HORSE_COATS;
     const newHorse: HorseSave = {
       id: `horse_${Date.now()}_${Math.floor(Math.random() * 999)}`,
-      name: HORSE_NAMES[this.save.horses.length % HORSE_NAMES.length],
-      coatColor: HORSE_COATS[this.save.horses.length % HORSE_COATS.length],
+      name: namePool[this.save.horses.length % namePool.length],
+      tier,
+      coatColor: coatPool[this.save.horses.length % coatPool.length],
       water: 90,
       feed: 90,
       health: 100,
@@ -7357,7 +7394,11 @@ export class FjordfallEngine {
     this.save.activeHorseId = newHorse.id;
     this.syncHorseMeshes();
     this.audio.playCoin();
-    this.showBanner(`Bought ${newHorse.name} (${HORSE_PRICE}g)! Visit your Horse Stable`, 'gold', 3.0);
+    this.showBanner(
+      `Bought ${isWar ? 'Warhorse ' : ''}${newHorse.name} (${formatMoney(costSilver)})! Visit your Horse Stable`,
+      'gold',
+      3.0,
+    );
     this.persistSave();
     this.emitHud();
     return true;
@@ -11280,6 +11321,9 @@ export class FjordfallEngine {
       enemyRouting: this.enemyRouting,
       bloodFlash: this.bloodFlash,
       sleepFade: this.sleepFade,
+      animalMarket:
+        this.save.animalMarket ??
+        (this.save.animalMarket = rollMonthlyAnimalMarket(cal.month, cal.month >= 10)),
       rankInfo,
       crew: { ...this.save.crew },
       aliveAllies,

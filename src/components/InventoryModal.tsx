@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { CoinDisplay } from './CoinDisplay';
 import {
   AlertTriangle,
   ArrowDown,
@@ -35,7 +36,6 @@ import {
   CROP_TYPES_LIST,
   DroppableItemKey,
   formatStatBonusSummary,
-  formatWallet,
   GAUNTLETS_DEFS,
   GauntletsId,
   HELMET_DEFS,
@@ -520,7 +520,7 @@ export function InventoryModal({
               <span className="truncate">Pack &amp; Equipment</span>
             </h2>
             <div className="flex items-center flex-wrap gap-1.5 mt-1 text-[10.5px] text-stone-300 tabular-nums">
-              <span>Purse <strong className="text-amber-300">{formatWallet(hud.gold, hud.silver)}</strong></span>
+              <span className="inline-flex items-center gap-1.5">Purse <CoinDisplay gold={hud.gold} silver={hud.silver} size="xs" /></span>
               <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/30 text-emerald-200">
                 Player Bag {hud.extraLeatherBags > 0 ? 'Upgraded' : 'Base'} (1/1)
               </span>

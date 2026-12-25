@@ -1,4 +1,5 @@
 import { Check, Coins, Crown, Shield, Swords, X } from 'lucide-react';
+import { CoinDisplay } from './CoinDisplay';
 import {
   ARMOR_DEFS,
   ARMOR_STAT_BONUSES,
@@ -7,7 +8,6 @@ import {
   EARL_RAID_MIN_AGE,
   EARL_RAID_REQ_STATS,
   formatStatBonusSummary,
-  formatWallet,
   GAUNTLETS_DEFS,
   GauntletsId,
   HELMET_DEFS,
@@ -103,10 +103,7 @@ export function CharacterModal({ hud, onBuyOrEquipGear, onClose }: CharacterModa
             </p>
           </div>
           <div className="flex items-center gap-3">
-            <span className="flex items-center gap-1 text-xs font-semibold text-amber-300 tabular-nums">
-              <Coins className="w-3.5 h-3.5" />
-              {formatWallet(hud.gold, hud.silver)}
-            </span>
+            <CoinDisplay gold={hud.gold} silver={hud.silver} size="sm" />
             <button
               type="button"
               onClick={onClose}

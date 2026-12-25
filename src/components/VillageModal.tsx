@@ -18,6 +18,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { CoinDisplay, SilverValueDisplay } from './CoinDisplay';
 import {
   AnimalSex,
   ArmorId,
@@ -38,7 +39,8 @@ import {
   FishSpecies,
   formatAnimalAge,
   formatMoney,
-  formatWallet,
+  AnimalMarketEntry,
+  getAnimalMarketPriceSilver,
   getConsignmentSilver,
   getTotalSilver,
   isEverydaySilverFish,
@@ -50,7 +52,9 @@ import {
   LIVESTOCK_DEFS,
   LivestockSpecies,
   HORSE_PRICE,
+  HORSE_PRICE_SILVER,
   HORSE_STABLE_BUILD_COST,
+  WARHORSE_PRICE_SILVER,
   MARKET_PRICES,
   MAX_COOP_BIRDS,
   MAX_GUARD_DOGS,
@@ -92,7 +96,7 @@ interface VillageModalProps {
   onUpgradeWeapons: () => void;
   onBuyOrUpgradeShip: () => void;
   onRepairShip: () => void;
-  onBuyHorse: () => void;
+  onBuyHorse: (tier?: 'work' | 'war') => void;
   onBuildHorseStable: () => void;
   onFeedHorse: (id: string) => void;
   onWaterHorse: (id: string) => void;
@@ -175,6 +179,23 @@ const STASH_ITEMS: {
   { id: 'wood', label: 'Timber Wood', weight: CARGO_WEIGHTS.wood },
   { id: 'plunder', label: 'Raid Plunder', weight: CARGO_WEIGHTS.plunder },
 ];
+
+function MarketTrendBadge({ entry }: { entry?: AnimalMarketEntry }) {
+  if (!entry) return null;
+  const down = entry.pct < 0;
+  return (
+    <span
+      title={entry.reason}
+      className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-bold tabular-nums border whitespace-nowrap ${
+        down
+          ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
+          : 'bg-red-500/15 border-red-400/40 text-red-300'
+      }`}
+    >
+      {down ? '▼' : '▲'} {down ? `${entry.pct}%` : `+${entry.pct}%`}
+    </span>
+  );
+}
 
 export function VillageModal(props: VillageModalProps) {
   const { hud, onClose } = props;
@@ -276,9 +297,8 @@ export function VillageModal(props: VillageModalProps) {
           </div>
           <div className="flex items-center gap-3 shrink-0">
             <div className="text-right tabular-nums">
-              <div className="flex items-center justify-end gap-1 text-amber-300 font-semibold text-sm">
-                <Coins className="w-4 h-4" />
-                <span>{formatWallet(hud.gold, hud.silver)}</span>
+              <div className="flex items-center justify-end">
+                <CoinDisplay gold={hud.gold} silver={hud.silver} size="md" />
               </div>
               <div className="text-[11px] text-stone-400">
                 Bag {hud.cargoUsed}/{hud.cargoMax}
@@ -380,7 +400,10 @@ export function VillageModal(props: VillageModalProps) {
                     {marketConsignments.map((c) => (
                       <div key={c.id} className="flex justify-between text-xs text-stone-300 tabular-nums">
                         <span className="truncate pr-2">{c.label}</span>
-                        <span className="shrink-0 text-amber-200">{formatMoney(getConsignmentSilver(c))} · {c.daysLeft}d left</span>
+                        <span className="inline-flex items-center gap-1.5 shrink-0 text-stone-300">
+                          <SilverValueDisplay totalSilver={getConsignmentSilver(c)} size="xs" />
+                          <span>· {c.daysLeft}d left</span>
+                        </span>
                       </div>
                     ))}
                   </div>
@@ -611,16 +634,22 @@ export function VillageModal(props: VillageModalProps) {
               )}
 
               <div className="space-y-2.5">
-                <div className="text-xs font-semibold text-stone-300">Buy Young Animals (See Display Pens Beside Freya · Adult ♂ + ♀ Breed)</div>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-stone-300">
+                  <span className="font-semibold">Buy Young Animals (Adult ♂ + ♀ Breed · Adults Sell Higher)</span>
+                  <span className="text-[10.5px] text-amber-300/90">Month {hud.calendarMonth} Market · ±20–30%</span>
+                </div>
                 <div className="divide-y divide-white/8 border-t border-b border-white/10">
                   {(['pig', 'goat', 'sheep', 'cow', 'dog'] as LivestockSpecies[]).map((sp) => {
                     const def = LIVESTOCK_DEFS[sp];
+                    const trend = hud.animalMarket?.[sp];
+                    const buySilver = getAnimalMarketPriceSilver(def.buySilver, sp, hud.animalMarket);
+                    const adultSilver = getAnimalMarketPriceSilver(def.sellAdultSilver, sp, hud.animalMarket);
                     const isDog = sp === 'dog';
                     const count = isDog
                       ? hud.livestock.filter((a) => a.species === 'dog').length
                       : hud.livestock.filter((a) => a.species !== 'dog').length;
                     const cap = isDog ? MAX_GUARD_DOGS : MAX_PEN_ANIMALS;
-                    const canBuy = hud.penBuilt && count < cap && hud.gold >= def.buyCost;
+                    const canBuy = hud.penBuilt && count < cap && totalPurseSilver >= buySilver;
                     const coatColors: Record<LivestockSpecies, string> = {
                       pig: '#e8a79c',
                       goat: '#cbbda5',
@@ -640,13 +669,16 @@ export function VillageModal(props: VillageModalProps) {
                             <span>{def.babyName}</span>
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-400/20 border border-amber-400/45 text-amber-300 text-xs font-bold tabular-nums">
                               <Coins className="w-3 h-3 shrink-0" />
-                              {def.buyCost}g
+                              {formatMoney(buySilver)}
                             </span>
+                            <MarketTrendBadge entry={trend} />
                             <span className="text-xs text-stone-400 tabular-nums">
                               {def.growDays}d ({growMo} mo)
                             </span>
                           </div>
-                          <p className="text-xs text-stone-400 mt-0.5">{def.role}</p>
+                          <p className="text-xs text-stone-400 mt-0.5">
+                            {def.role} · Adult worth {formatMoney(adultSilver)}
+                          </p>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
                           <button
@@ -746,7 +778,10 @@ export function VillageModal(props: VillageModalProps) {
                     {butcherConsignments.map((c) => (
                       <div key={c.id} className="flex justify-between text-xs text-stone-300 tabular-nums">
                         <span className="truncate pr-2">{c.label}</span>
-                        <span className="shrink-0 text-amber-200">{formatMoney(getConsignmentSilver(c))} · {c.daysLeft}d left</span>
+                        <span className="inline-flex items-center gap-1.5 shrink-0 text-stone-300">
+                          <SilverValueDisplay totalSilver={getConsignmentSilver(c)} size="xs" />
+                          <span>· {c.daysLeft}d left</span>
+                        </span>
                       </div>
                     ))}
                   </div>
@@ -789,7 +824,9 @@ export function VillageModal(props: VillageModalProps) {
                   <div className="divide-y divide-white/8 border-t border-b border-white/10">
                     {hud.livestock.map((item) => {
                       const def = LIVESTOCK_DEFS[item.species];
-                      const sellPrice = item.stage === 'adult' ? def.sellAdult : def.sellBaby;
+                      const trend = hud.animalMarket?.[item.species];
+                      const baseSellSilver = item.stage === 'adult' ? def.sellAdultSilver : def.sellBabySilver;
+                      const sellPriceSilver = getAnimalMarketPriceSilver(baseSellSilver, item.species, hud.animalMarket);
                       const growPct = item.stage === 'adult' ? 100 : Math.round(item.ageProgress * 100);
                       const inWagon = hud.wagonAnimalIds.includes(item.id);
                       const isLed = hud.leadingAnimalId === item.id;
@@ -798,12 +835,15 @@ export function VillageModal(props: VillageModalProps) {
                       return (
                         <div key={item.id} className="flex flex-wrap sm:flex-nowrap items-center justify-between py-3 gap-3">
                           <div className="min-w-0">
-                            <div className="text-sm font-medium">
-                              {item.stage === 'adult' ? def.name : def.babyName}{' '}
-                              <span className={item.sex === 'male' ? 'text-sky-300' : 'text-pink-300'}>
-                                {item.sex === 'male' ? '♂' : '♀'}
+                            <div className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
+                              <span>
+                                {item.stage === 'adult' ? def.name : def.babyName}{' '}
+                                <span className={item.sex === 'male' ? 'text-sky-300' : 'text-pink-300'}>
+                                  {item.sex === 'male' ? '♂' : '♀'}
+                                </span>
                               </span>
-                              <span className="text-xs text-stone-400 font-normal ml-2 tabular-nums">
+                              <MarketTrendBadge entry={trend} />
+                              <span className="text-xs text-stone-400 font-normal tabular-nums">
                                 {item.stage === 'adult' ? 'Adult' : `Growing ${growPct}%`} · Age {formatAnimalAge(item.ageDays)} · {inWagon ? 'In Wagon' : isLed ? 'Leading' : 'At Pen'}
                               </span>
                             </div>
@@ -843,13 +883,13 @@ export function VillageModal(props: VillageModalProps) {
                                   onClick={() => props.onSellLivestock(item.id, false)}
                                   className="px-2.5 py-1.5 rounded bg-amber-400 hover:bg-amber-300 text-stone-950 text-xs font-semibold tabular-nums cursor-pointer"
                                 >
-                                  {formatMoney(Math.round(sellPrice * SILVER_PER_GOLD * 0.8))}
+                                  {formatMoney(Math.max(1, Math.round(sellPriceSilver * 0.8)))}
                                 </button>
                                 <button
                                   onClick={() => props.onSellLivestock(item.id, true)}
                                   className="px-2.5 py-1.5 rounded bg-emerald-500 hover:bg-emerald-400 text-stone-950 text-xs font-semibold tabular-nums cursor-pointer"
                                 >
-                                  Consign {formatMoney(sellPrice * SILVER_PER_GOLD)}
+                                  Consign {formatMoney(sellPriceSilver)}
                                 </button>
                               </>
                             )}
@@ -887,29 +927,65 @@ export function VillageModal(props: VillageModalProps) {
               )}
 
               <div className="divide-y divide-white/8 border-t border-b border-white/10">
-                <div className="flex items-center justify-between py-3 gap-3">
-                  <div>
-                    <div className="text-sm font-medium">
-                      Norse Horse <span className="text-xs text-stone-400 tabular-nums">({hud.horses.length}/{MAX_STABLE_HORSES})</span>
-                    </div>
-                    <p className="text-xs text-stone-400">
-                      Fast travel or hitch directly to a wagon · needs daily water &amp; feed
-                    </p>
-                  </div>
-                  {hud.horses.length >= MAX_STABLE_HORSES ? (
-                    <span className="text-xs text-emerald-300 font-medium">Stable Full</span>
-                  ) : (
-                    <button
-                      onClick={props.onBuyHorse}
-                      disabled={hud.gold < HORSE_PRICE}
-                      className={`px-3.5 py-2 rounded text-xs font-semibold tabular-nums whitespace-nowrap shrink-0 cursor-pointer ${
-                        hud.gold >= HORSE_PRICE ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
-                      }`}
-                    >
-                      Buy · {HORSE_PRICE}g
-                    </button>
-                  )}
-                </div>
+                {(() => {
+                  const horseTrend = hud.animalMarket?.horse;
+                  const workHorseSilver = getAnimalMarketPriceSilver(HORSE_PRICE_SILVER, 'horse', hud.animalMarket);
+                  const warTrend = hud.animalMarket?.warhorse;
+                  const warHorseSilver = getAnimalMarketPriceSilver(WARHORSE_PRICE_SILVER, 'warhorse', hud.animalMarket);
+                  return (
+                    <>
+                      <div className="flex items-center justify-between py-3 gap-3">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
+                            <span>Working Horse</span>
+                            <MarketTrendBadge entry={horseTrend} />
+                            <span className="text-xs text-stone-400 tabular-nums">({hud.horses.length}/{MAX_STABLE_HORSES})</span>
+                          </div>
+                          <p className="text-xs text-stone-400">
+                            Supports 2 saddlebags · hitch to wagons · daily water &amp; feed
+                          </p>
+                        </div>
+                        {hud.horses.length >= MAX_STABLE_HORSES ? (
+                          <span className="text-xs text-emerald-300 font-medium">Stable Full</span>
+                        ) : (
+                          <button
+                            onClick={() => props.onBuyHorse('work')}
+                            disabled={totalPurseSilver < workHorseSilver}
+                            className={`px-3.5 py-2 rounded text-xs font-semibold tabular-nums whitespace-nowrap shrink-0 cursor-pointer ${
+                              totalPurseSilver >= workHorseSilver ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                            }`}
+                          >
+                            Buy · {formatMoney(workHorseSilver)}
+                          </button>
+                        )}
+                      </div>
+                      <div className="flex items-center justify-between py-3 gap-3">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-1.5 text-sm font-medium text-amber-200">
+                            <span>Warhorse / Earl&apos;s Steed</span>
+                            <MarketTrendBadge entry={warTrend} />
+                          </div>
+                          <p className="text-xs text-stone-400">
+                            Prized battle mount for raids &amp; nobles · rare coats
+                          </p>
+                        </div>
+                        {hud.horses.length >= MAX_STABLE_HORSES ? (
+                          <span className="text-xs text-emerald-300 font-medium">Stable Full</span>
+                        ) : (
+                          <button
+                            onClick={() => props.onBuyHorse('war')}
+                            disabled={totalPurseSilver < warHorseSilver}
+                            className={`px-3.5 py-2 rounded text-xs font-semibold tabular-nums whitespace-nowrap shrink-0 cursor-pointer ${
+                              totalPurseSilver >= warHorseSilver ? 'bg-amber-500 text-stone-950 hover:bg-amber-400' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                            }`}
+                          >
+                            Buy · {formatMoney(warHorseSilver)}
+                          </button>
+                        )}
+                      </div>
+                    </>
+                  );
+                })()}
 
                 {hud.horses.length > 0 && (
                   <div className="py-2.5 space-y-2">
@@ -1090,12 +1166,18 @@ export function VillageModal(props: VillageModalProps) {
                   <div className="divide-y divide-white/8 border-b border-white/10">
                     {(['chicken', 'turkey'] as BirdSpecies[]).map((sp) => {
                       const def = BIRD_DEFS[sp];
-                      const can = hud.coopBirds.length < MAX_COOP_BIRDS && hud.gold >= def.buyCost;
+                      const trend = hud.animalMarket?.[sp];
+                      const buySilver = getAnimalMarketPriceSilver(def.buySilver, sp, hud.animalMarket);
+                      const adultSilver = getAnimalMarketPriceSilver(def.sellAdultSilver, sp, hud.animalMarket);
+                      const can = hud.coopBirds.length < MAX_COOP_BIRDS && totalPurseSilver >= buySilver;
                       return (
                         <div key={sp} className="flex items-center justify-between py-3 gap-3">
                           <div>
-                            <div className="text-sm font-medium">{def.babyName} · {def.buyCost}g</div>
-                            <p className="text-xs text-stone-400">{def.description}</p>
+                            <div className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
+                              <span>{def.babyName} · {formatMoney(buySilver)}</span>
+                              <MarketTrendBadge entry={trend} />
+                            </div>
+                            <p className="text-xs text-stone-400">{def.description} · Adult {formatMoney(adultSilver)}</p>
                           </div>
                           <div className="flex gap-1.5">
                             <button
@@ -1127,17 +1209,24 @@ export function VillageModal(props: VillageModalProps) {
                       <div className="divide-y divide-white/8 border-t border-b border-white/10">
                         {hud.coopBirds.map((b) => {
                           const def = BIRD_DEFS[b.species];
+                          const trend = hud.animalMarket?.[b.species];
+                          const baseSilver = b.stage === 'adult' ? def.sellAdultSilver : def.sellBabySilver;
+                          const marketSilver = getAnimalMarketPriceSilver(baseSilver, b.species, hud.animalMarket);
+                          const sellSilver = Math.max(1, Math.round(marketSilver * 0.8));
                           return (
-                            <div key={b.id} className="flex items-center justify-between py-2 text-xs tabular-nums">
-                              <span>
-                                {b.stage === 'adult' ? def.name : def.babyName} {b.sex === 'male' ? '♂' : '♀'} ·{' '}
-                                {b.stage === 'adult' ? 'Adult' : `${Math.round(b.ageProgress * 100)}%`} · {formatAnimalAge(b.ageDays)}
+                            <div key={b.id} className="flex items-center justify-between py-2 text-xs tabular-nums gap-2">
+                              <span className="flex flex-wrap items-center gap-1.5">
+                                <span>
+                                  {b.stage === 'adult' ? def.name : def.babyName} {b.sex === 'male' ? '♂' : '♀'} ·{' '}
+                                  {b.stage === 'adult' ? 'Adult' : `${Math.round(b.ageProgress * 100)}%`} · {formatAnimalAge(b.ageDays)}
+                                </span>
+                                <MarketTrendBadge entry={trend} />
                               </span>
                               <button
                                 onClick={() => props.onSellCoopBird(b.id)}
-                                className="px-2.5 py-1 rounded bg-white/12 hover:bg-white/20 text-stone-100 cursor-pointer"
+                                className="px-2.5 py-1 rounded bg-white/12 hover:bg-white/20 text-stone-100 cursor-pointer shrink-0"
                               >
-                                Sell {Math.round((b.stage === 'adult' ? def.sellAdult : def.sellBaby) * 0.8)}g
+                                Sell {formatMoney(sellSilver)}
                               </button>
                             </div>
                           );
@@ -1546,7 +1635,7 @@ export function VillageModal(props: VillageModalProps) {
                   <strong className="text-amber-300">{hud.houseGoldVault.toLocaleString()}g</strong>
                   <span className="text-stone-500 mx-2">·</span>
                   <span className="text-stone-400">Pocket:</span>{' '}
-                  <strong className="text-stone-100">{formatWallet(hud.gold, hud.silver)}</strong>
+                  <CoinDisplay gold={hud.gold} silver={hud.silver} size="xs" className="align-middle" />
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   <button
@@ -1773,27 +1862,61 @@ export function VillageModal(props: VillageModalProps) {
                     </button>
                   </div>
                 )}
-                <div className="flex items-center justify-between py-3 gap-3">
-                  <div>
-                    <div className="text-sm font-medium">
-                      Norse Horse <span className="text-xs text-stone-400 tabular-nums">({hud.horses.length}/{MAX_STABLE_HORSES})</span>
-                    </div>
-                    <p className="text-xs text-stone-400">Faster travel, mounted charges &amp; wagon pulling</p>
-                  </div>
-                  {hud.horses.length >= MAX_STABLE_HORSES ? (
-                    <span className="text-xs text-emerald-300 font-medium">Stable Full</span>
-                  ) : (
-                    <button
-                      onClick={props.onBuyHorse}
-                      disabled={hud.gold < HORSE_PRICE}
-                      className={`px-3.5 py-2 rounded text-xs font-semibold tabular-nums cursor-pointer ${
-                        hud.gold >= HORSE_PRICE ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
-                      }`}
-                    >
-                      Buy · {HORSE_PRICE}g
-                    </button>
-                  )}
-                </div>
+                {(() => {
+                  const horseTrend = hud.animalMarket?.horse;
+                  const workHorseSilver = getAnimalMarketPriceSilver(HORSE_PRICE_SILVER, 'horse', hud.animalMarket);
+                  const warTrend = hud.animalMarket?.warhorse;
+                  const warHorseSilver = getAnimalMarketPriceSilver(WARHORSE_PRICE_SILVER, 'warhorse', hud.animalMarket);
+                  return (
+                    <>
+                      <div className="flex items-center justify-between py-3 gap-3">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
+                            <span>Working Horse</span>
+                            <MarketTrendBadge entry={horseTrend} />
+                            <span className="text-xs text-stone-400 tabular-nums">({hud.horses.length}/{MAX_STABLE_HORSES})</span>
+                          </div>
+                          <p className="text-xs text-stone-400">Supports 2 saddlebags, travel &amp; wagon pulling</p>
+                        </div>
+                        {hud.horses.length >= MAX_STABLE_HORSES ? (
+                          <span className="text-xs text-emerald-300 font-medium">Stable Full</span>
+                        ) : (
+                          <button
+                            onClick={() => props.onBuyHorse('work')}
+                            disabled={totalPurseSilver < workHorseSilver}
+                            className={`px-3.5 py-2 rounded text-xs font-semibold tabular-nums cursor-pointer ${
+                              totalPurseSilver >= workHorseSilver ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                            }`}
+                          >
+                            Buy · {formatMoney(workHorseSilver)}
+                          </button>
+                        )}
+                      </div>
+                      <div className="flex items-center justify-between py-3 gap-3">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-1.5 text-sm font-medium text-amber-200">
+                            <span>Warhorse / Earl&apos;s Steed</span>
+                            <MarketTrendBadge entry={warTrend} />
+                          </div>
+                          <p className="text-xs text-stone-400">Noble battle mount for raids &amp; fast charges</p>
+                        </div>
+                        {hud.horses.length >= MAX_STABLE_HORSES ? (
+                          <span className="text-xs text-emerald-300 font-medium">Stable Full</span>
+                        ) : (
+                          <button
+                            onClick={() => props.onBuyHorse('war')}
+                            disabled={totalPurseSilver < warHorseSilver}
+                            className={`px-3.5 py-2 rounded text-xs font-semibold tabular-nums cursor-pointer ${
+                              totalPurseSilver >= warHorseSilver ? 'bg-amber-500 text-stone-950 hover:bg-amber-400' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                            }`}
+                          >
+                            Buy · {formatMoney(warHorseSilver)}
+                          </button>
+                        )}
+                      </div>
+                    </>
+                  );
+                })()}
               </div>
             </>
           )}
