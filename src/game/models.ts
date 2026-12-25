@@ -4366,63 +4366,115 @@ export interface BarracksRig {
   bannerMats: THREE.MeshStandardMaterial[];
 }
 
-export function buildBarracks(textures: GameTextures, owner: Faction): BarracksRig {
+export const SKAGEN_GUARD_UNIFORM = {
+  faction: 'kingdom' as Faction,
+  helmet: 'steel' as const,
+  weapon: 'spear' as WeaponId,
+  hasShield: true,
+  tunicOverride: 0x235278,
+};
+
+export function buildBarracks(
+  textures: GameTextures,
+  owner: Faction,
+  options?: { enlarged?: boolean; unifiedGuardUniform?: boolean },
+): BarracksRig {
+  const enlarged = options?.enlarged ?? false;
+  const unified = options?.unifiedGuardUniform ?? false;
   const group = new THREE.Group();
   const stoneMat = makeMat(0x64686d, 0.92, 0.04, { map: textures.stone });
   const timberMat = makeMat(0x5c4028, 0.88, 0.02, { map: textures.wood });
   const darkWood = makeMat(0x3a2617, 0.9, 0.02);
   const roofMat = makeMat(0x463427, 0.86, 0.03, { map: textures.wood });
   const ironMat = makeMat(0x88929e, 0.35, 0.85);
-  const fCol = FACTION_COLORS[owner];
+  const goldMat = makeMat(0xd4a442, 0.38, 0.78);
+  const fCol = FACTION_COLORS[unified ? 'kingdom' : owner];
   const bannerMat = makeMat(fCol.flag, 0.82, 0.04, { side: THREE.DoubleSide });
   const bannerMats = [bannerMat];
 
   // Stone parade ground courtyard (+Z in front of hall)
-  const yard = new THREE.Mesh(new THREE.BoxGeometry(16, 0.24, 15), stoneMat);
-  yard.position.set(0, 0.12, 1.5);
+  const yardW = enlarged ? 28 : 16;
+  const yardD = enlarged ? 25 : 15;
+  const yardZ = enlarged ? 2.0 : 1.5;
+  const yard = new THREE.Mesh(new THREE.BoxGeometry(yardW, 0.24, yardD), stoneMat);
+  yard.position.set(0, 0.12, yardZ);
   yard.receiveShadow = true;
   group.add(yard);
 
-  // Main timber barracks hall at back (-Z)
-  const hallW = 13.5;
-  const hallD = 7.2;
-  const hallH = 4.2;
-  const hallZ = -2.4;
+  // Main timber & stone barracks hall at back (-Z)
+  const hallW = enlarged ? 24 : 13.5;
+  const hallD = enlarged ? 10 : 7.2;
+  const hallH = enlarged ? 5.4 : 4.2;
+  const hallZ = enlarged ? -6.5 : -2.4;
+  if (enlarged) {
+    // Raised stone foundation plinth for garrison look
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(hallW + 1.4, 0.6, hallD + 1.2), stoneMat);
+    plinth.position.set(0, 0.3, hallZ);
+    plinth.receiveShadow = true;
+    plinth.castShadow = true;
+    group.add(plinth);
+  }
   const hall = new THREE.Mesh(new THREE.BoxGeometry(hallW, hallH, hallD), timberMat);
-  hall.position.set(0, hallH * 0.5 + 0.2, hallZ);
+  hall.position.set(0, hallH * 0.5 + (enlarged ? 0.6 : 0.2), hallZ);
   hall.castShadow = true;
   hall.receiveShadow = true;
   group.add(hall);
 
   // Low timber framing posts along front
-  for (const px of [-6.5, -2.5, 2.5, 6.5]) {
-    const post = new THREE.Mesh(new THREE.BoxGeometry(0.36, hallH + 0.2, 0.36), darkWood);
-    post.position.set(px, hallH * 0.5 + 0.2, hallZ + hallD * 0.5);
+  const frontPosts = enlarged ? [-11.7, -7.2, -2.8, 2.8, 7.2, 11.7] : [-6.5, -2.5, 2.5, 6.5];
+  const baseLift = enlarged ? 0.6 : 0.2;
+  for (const px of frontPosts) {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(enlarged ? 0.48 : 0.36, hallH + 0.2, enlarged ? 0.48 : 0.36), darkWood);
+    post.position.set(px, hallH * 0.5 + baseLift, hallZ + hallD * 0.5);
     post.castShadow = true;
     group.add(post);
   }
 
+  // Enlarged garrison corner stone buttresses & windows
+  if (enlarged) {
+    for (const cx of [-hallW * 0.5, hallW * 0.5]) {
+      for (const cz of [hallZ - hallD * 0.5, hallZ + hallD * 0.5]) {
+        const buttress = new THREE.Mesh(new THREE.BoxGeometry(1.4, hallH + 0.5, 1.4), stoneMat);
+        buttress.position.set(cx, (hallH + 0.5) * 0.5 + 0.2, cz);
+        buttress.castShadow = true;
+        group.add(buttress);
+      }
+    }
+    const winMat = makeMat(0xffc970, 0.4, 0.1, { emissive: 0xffa638, emissiveIntensity: 0.35 });
+    for (const wx of [-9.4, -5.0, 5.0, 9.4]) {
+      const win = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.35, 0.18), winMat);
+      win.position.set(wx, baseLift + 3.0, hallZ + hallD * 0.5 + 0.05);
+      group.add(win);
+    }
+  }
+
   // Heavy double doorway facing parade ground
-  const door = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.8, 0.24), darkWood);
-  door.position.set(0, 1.6, hallZ + hallD * 0.5 + 0.06);
+  const door = new THREE.Mesh(new THREE.BoxGeometry(enlarged ? 3.8 : 2.6, enlarged ? 3.5 : 2.8, 0.24), darkWood);
+  door.position.set(0, baseLift + (enlarged ? 1.75 : 1.4), hallZ + hallD * 0.5 + 0.06);
   group.add(door);
+  if (enlarged) {
+    const lintel = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.38, 0.4), goldMat);
+    lintel.position.set(0, baseLift + 3.6, hallZ + hallD * 0.5 + 0.12);
+    group.add(lintel);
+  }
 
   // Properly outward/downward pitched roof (north slope & south slope)
-  const slopeLen = 4.9;
-  const roofRise = 2.6;
-  const slopeAngle = Math.atan2(roofRise, hallD * 0.5 + 0.45);
-  const roofF = new THREE.Mesh(new THREE.BoxGeometry(hallW + 1.0, 0.26, slopeLen), roofMat);
-  roofF.position.set(0, hallH + 0.2 + roofRise * 0.48, hallZ + hallD * 0.26);
+  const roofHalfSpan = hallD * 0.5 + (enlarged ? 0.8 : 0.45);
+  const roofRise = enlarged ? 3.6 : 2.6;
+  const slopeLen = Math.hypot(roofHalfSpan, roofRise);
+  const slopeAngle = Math.atan2(roofRise, roofHalfSpan);
+  const roofF = new THREE.Mesh(new THREE.BoxGeometry(hallW + (enlarged ? 1.8 : 1.0), 0.32, slopeLen), roofMat);
+  roofF.position.set(0, hallH + baseLift + roofRise * 0.48, hallZ + roofHalfSpan * 0.5);
   roofF.rotation.x = slopeAngle;
   roofF.castShadow = true;
   roofF.receiveShadow = true;
-  const roofB = new THREE.Mesh(new THREE.BoxGeometry(hallW + 1.0, 0.26, slopeLen), roofMat);
-  roofB.position.set(0, hallH + 0.2 + roofRise * 0.48, hallZ - hallD * 0.26);
+  const roofB = new THREE.Mesh(new THREE.BoxGeometry(hallW + (enlarged ? 1.8 : 1.0), 0.32, slopeLen), roofMat);
+  roofB.position.set(0, hallH + baseLift + roofRise * 0.48, hallZ - roofHalfSpan * 0.5);
   roofB.rotation.x = -slopeAngle;
   roofB.castShadow = true;
   roofB.receiveShadow = true;
-  const ridge = new THREE.Mesh(new THREE.BoxGeometry(hallW + 1.3, 0.3, 0.38), darkWood);
-  ridge.position.set(0, hallH + 0.2 + roofRise, hallZ);
+  const ridge = new THREE.Mesh(new THREE.BoxGeometry(hallW + (enlarged ? 2.2 : 1.3), 0.42, 0.44), darkWood);
+  ridge.position.set(0, hallH + baseLift + roofRise, hallZ);
   group.add(roofF, roofB, ridge);
 
   // Gable triangles on left & right ends
@@ -4431,85 +4483,143 @@ export function buildBarracks(textures: GameTextures, owner: Faction): BarracksR
   gableShape.lineTo(hallD * 0.5, 0);
   gableShape.lineTo(0, roofRise);
   gableShape.closePath();
-  const gableGeo = new THREE.ExtrudeGeometry(gableShape, { depth: 0.32, bevelEnabled: false });
+  const gableGeo = new THREE.ExtrudeGeometry(gableShape, { depth: 0.36, bevelEnabled: false });
   gableGeo.rotateY(Math.PI / 2);
   gableGeo.computeVertexNormals();
   const gL = new THREE.Mesh(gableGeo, timberMat);
-  gL.position.set(-hallW * 0.5, hallH + 0.16, hallZ);
+  gL.position.set(-hallW * 0.5, hallH + baseLift - 0.04, hallZ);
   const gR = new THREE.Mesh(gableGeo, timberMat);
-  gR.position.set(hallW * 0.5 - 0.32, hallH + 0.16, hallZ);
+  gR.position.set(hallW * 0.5 - 0.36, hallH + baseLift - 0.04, hallZ);
   group.add(gL, gR);
 
   // Hanging faction banners flanking doorway
-  for (const bx of [-2.4, 2.4]) {
+  const bannerXs = enlarged ? [-3.2, 3.2, -10.8, 10.8] : [-2.4, 2.4];
+  for (const bx of bannerXs) {
     const pole = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.12, 0.12), darkWood);
-    pole.position.set(bx, 3.65, hallZ + hallD * 0.5 + 0.28);
-    const cloth = new THREE.Mesh(new THREE.BoxGeometry(0.95, 2.2, 0.06), bannerMat);
-    cloth.position.set(bx, 2.55, hallZ + hallD * 0.5 + 0.28);
+    pole.position.set(bx, baseLift + (enlarged ? 4.4 : 3.45), hallZ + hallD * 0.5 + 0.32);
+    const cloth = new THREE.Mesh(new THREE.BoxGeometry(1.0, enlarged ? 2.9 : 2.2, 0.06), bannerMat);
+    cloth.position.set(bx, baseLift + (enlarged ? 2.95 : 2.35), hallZ + hallD * 0.5 + 0.32);
     group.add(pole, cloth);
+    if (unified) {
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.24, enlarged ? 2.9 : 2.2, 0.08), goldMat);
+      stripe.position.set(bx, baseLift + (enlarged ? 2.95 : 2.35), hallZ + hallD * 0.5 + 0.33);
+      group.add(stripe);
+    }
   }
 
-  // Spear / weapon rack on east flank of courtyard
-  const rackBase = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.28, 3.0), darkWood);
-  rackBase.position.set(6.4, 0.38, 3.6);
-  const rackRail = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 3.0), timberMat);
-  rackRail.position.set(6.4, 1.45, 3.6);
-  group.add(rackBase, rackRail);
-  for (let i = 0; i < 4; i++) {
-    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 2.4, 5), timberMat);
-    shaft.position.set(6.4, 1.55, 2.6 + i * 0.65);
-    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.32, 4), ironMat);
-    tip.position.set(6.4, 2.86, 2.6 + i * 0.65);
-    group.add(shaft, tip);
+  // Spear / weapon racks on east flank of courtyard
+  const addWeaponRack = (rx: number, rz: number) => {
+    const rackBase = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.28, 3.4), darkWood);
+    rackBase.position.set(rx, 0.38, rz);
+    const rackRail = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 3.4), timberMat);
+    rackRail.position.set(rx, 1.45, rz);
+    group.add(rackBase, rackRail);
+    for (let i = 0; i < 5; i++) {
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 2.5, 5), timberMat);
+      shaft.position.set(rx, 1.55, rz - 1.2 + i * 0.6);
+      const tip = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.34, 4), ironMat);
+      tip.position.set(rx, 2.9, rz - 1.2 + i * 0.6);
+      group.add(shaft, tip);
+    }
+  };
+
+  if (enlarged) {
+    addWeaponRack(11.4, 2.2);
+    addWeaponRack(11.4, 7.6);
+  } else {
+    addWeaponRack(6.4, 3.6);
   }
 
-  // Training straw dummy & archery target on west flank
-  const dummyPost = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 1.9, 6), darkWood);
-  dummyPost.position.set(-6.2, 1.1, 2.8);
-  const dummyArms = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.14, 0.14), timberMat);
-  dummyArms.position.set(-6.2, 1.55, 2.8);
-  const dummyBody = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.3, 0.9, 7), makeMat(0xc4a45a, 0.92, 0));
-  dummyBody.position.set(-6.2, 1.38, 2.8);
-  group.add(dummyPost, dummyArms, dummyBody);
+  // Training straw dummies & archery targets on west flank
+  const addDummy = (dx: number, dz: number) => {
+    const dummyPost = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 1.9, 6), darkWood);
+    dummyPost.position.set(dx, 1.1, dz);
+    const dummyArms = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.14, 0.14), timberMat);
+    dummyArms.position.set(dx, 1.55, dz);
+    const dummyBody = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.3, 0.9, 7), makeMat(0xc4a45a, 0.92, 0));
+    dummyBody.position.set(dx, 1.38, dz);
+    group.add(dummyPost, dummyArms, dummyBody);
+  };
+  const addTarget = (tx: number, tz: number) => {
+    const targetStand = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.8, 0.16), darkWood);
+    targetStand.position.set(tx, 1.0, tz);
+    targetStand.rotation.z = 0.12;
+    const targetDisc = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.68, 0.16, 14), makeMat(0xebe3cd, 0.85, 0));
+    targetDisc.rotation.z = Math.PI / 2;
+    targetDisc.position.set(tx + 0.18, 1.48, tz);
+    const bull = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.19, 10), makeMat(0xb82e24, 0.8, 0));
+    bull.rotation.z = Math.PI / 2;
+    bull.position.set(tx + 0.2, 1.48, tz);
+    group.add(targetStand, targetDisc, bull);
+  };
 
-  const targetStand = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.8, 0.16), darkWood);
-  targetStand.position.set(-6.2, 1.0, 6.2);
-  targetStand.rotation.z = 0.12;
-  const targetDisc = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.68, 0.16, 14), makeMat(0xebe3cd, 0.85, 0));
-  targetDisc.rotation.z = Math.PI / 2;
-  targetDisc.position.set(-6.02, 1.48, 6.2);
-  const bull = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.19, 10), makeMat(0xb82e24, 0.8, 0));
-  bull.rotation.z = Math.PI / 2;
-  bull.position.set(-6.0, 1.48, 6.2);
-  group.add(targetStand, targetDisc, bull);
+  if (enlarged) {
+    addDummy(-11.2, 1.0);
+    addDummy(-11.2, 4.0);
+    addDummy(-11.2, 7.0);
+    addTarget(-11.2, 10.6);
+    addTarget(-8.6, 10.6);
+    addTarget(11.4, -0.8);
+  } else {
+    addDummy(-6.2, 2.8);
+    addTarget(-6.2, 6.2);
+  }
 
   // Corner brazier torches
-  for (const bx of [-7.2, 7.2]) {
-    const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.3, 1.65, 6), ironMat);
-    stand.position.set(bx, 1.0, 8.2);
-    const flame = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.56, 6), new THREE.MeshBasicMaterial({ color: 0xffa638 }));
-    flame.position.set(bx, 2.02, 8.2);
-    group.add(stand, flame);
+  const brazierX = enlarged ? 12.6 : 7.2;
+  const brazierZs = enlarged ? [-1.0, 12.8] : [8.2];
+  for (const bx of [-brazierX, brazierX]) {
+    for (const bz of brazierZs) {
+      const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.3, 1.75, 6), ironMat);
+      stand.position.set(bx, 1.05, bz);
+      const flame = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.62, 6), new THREE.MeshBasicMaterial({ color: 0xffa638 }));
+      flame.position.set(bx, 2.12, bz);
+      group.add(stand, flame);
+    }
   }
 
-  // 6 visible drilling soldiers in formation
+  // Drilling soldiers in crisp ranks (12 unified town guards in enlarged garrison Barracks!)
   const soldiers: BarracksRig['soldiers'] = [];
-  const formation: { x: number; z: number; role: 'march' | 'spar' | 'archer'; w: WeaponId; shield: boolean }[] = [
-    { x: -2.0, z: 3.4, role: 'march', w: 'spear', shield: true },
-    { x: 0.0, z: 3.4, role: 'march', w: 'spear', shield: true },
-    { x: 2.0, z: 3.4, role: 'march', w: 'spear', shield: true },
-    { x: -1.8, z: 5.8, role: 'march', w: 'sword', shield: true },
-    { x: 0.8, z: 5.8, role: 'spar', w: 'axe', shield: false },
-    { x: 3.2, z: 5.8, role: 'archer', w: 'bow', shield: false },
-  ];
+  const formation: { x: number; z: number; role: 'march' | 'spar' | 'archer'; w: WeaponId; shield: boolean }[] = enlarged
+    ? [
+        // Front rank — 4 marching town guards
+        { x: -4.5, z: 3.0, role: 'march', w: 'spear', shield: true },
+        { x: -1.5, z: 3.0, role: 'march', w: 'spear', shield: true },
+        { x: 1.5, z: 3.0, role: 'march', w: 'spear', shield: true },
+        { x: 4.5, z: 3.0, role: 'march', w: 'spear', shield: true },
+        // Second rank — 4 marching town guards
+        { x: -4.5, z: 6.4, role: 'march', w: 'spear', shield: true },
+        { x: -1.5, z: 6.4, role: 'march', w: 'spear', shield: true },
+        { x: 1.5, z: 6.4, role: 'march', w: 'spear', shield: true },
+        { x: 4.5, z: 6.4, role: 'march', w: 'spear', shield: true },
+        // Sparring pair on the drilling yard flank
+        { x: -7.8, z: 2.2, role: 'spar', w: 'spear', shield: true },
+        { x: -7.8, z: 5.8, role: 'spar', w: 'spear', shield: true },
+        // Two garrison sentries flanking the Barracks doors
+        { x: -3.2, z: 0.2, role: 'archer', w: 'spear', shield: true },
+        { x: 3.2, z: 0.2, role: 'archer', w: 'spear', shield: true },
+      ]
+    : [
+        { x: -2.0, z: 3.4, role: 'march', w: 'spear', shield: true },
+        { x: 0.0, z: 3.4, role: 'march', w: 'spear', shield: true },
+        { x: 2.0, z: 3.4, role: 'march', w: 'spear', shield: true },
+        { x: -1.8, z: 5.8, role: 'march', w: 'sword', shield: true },
+        { x: 0.8, z: 5.8, role: 'spar', w: 'axe', shield: false },
+        { x: 3.2, z: 5.8, role: 'archer', w: 'bow', shield: false },
+      ];
   formation.forEach((f, idx) => {
-    const rig = buildStickmanWarrior(textures, {
-      faction: owner,
-      helmet: idx === 0 ? 'horns' : 'steel',
-      weapon: f.w,
-      hasShield: f.shield,
-      scale: 0.96,
-    });
+    const rig = buildStickmanWarrior(
+      textures,
+      unified
+        ? { ...SKAGEN_GUARD_UNIFORM, scale: 0.98 }
+        : {
+            faction: owner,
+            helmet: idx === 0 ? 'horns' : 'steel',
+            weapon: f.w,
+            hasShield: f.shield,
+            scale: 0.96,
+          },
+    );
     rig.group.position.set(f.x, 0.24, f.z);
     group.add(rig.group);
     soldiers.push({ rig, baseX: f.x, baseZ: f.z, phase: idx * 0.9, role: f.role });

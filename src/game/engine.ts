@@ -75,6 +75,7 @@ import {
   LongshipRig,
   NpcRig,
   PlayerHorseStableRig,
+  SKAGEN_GUARD_UNIFORM,
   StickmanRig,
   WagonRig,
 } from './models';
@@ -104,6 +105,7 @@ import {
   CROP_TYPES_LIST,
   CropType,
   DAYS_PER_MONTH,
+  DEFAULT_GAME_SETTINGS,
   EARL_CHALLENGE_REPUTATION,
   EARLSHIP_GOLD_COST,
   EARLSHIP_RENOWN_REQ,
@@ -120,12 +122,15 @@ import {
   FORGE_CRAFTS_PER_RENTAL,
   FORGE_RENTAL_COST,
   FORGE_RENTAL_DURATION_SEC,
+  formatAnimalAge,
   formatCalendarDate,
   GamePhase,
+  GameSettings,
   getCargoUsed,
   getHouseMaxStorage,
   getMaxCargo,
   getMaxCrew,
+  GraphicsQuality,
   HeirOption,
   HORSE_COATS,
   HORSE_GROW_DAYS,
@@ -162,6 +167,7 @@ import {
   rollWeaponRarity,
   SAVE_STORAGE_KEY,
   SaveState,
+  SETTINGS_STORAGE_KEY,
   SHIP_TIERS,
   SMITH_APPRENTICESHIP_COST,
   SMITH_CREW_BONUS_PER_WEAPON,
@@ -414,8 +420,8 @@ export class FjordfallEngine {
   private coopPos = new THREE.Vector3(-114, 0, 38);
   private penPos = new THREE.Vector3(-98, 0, 10);
   private smithPos = new THREE.Vector3(66, 0, 78);
-  private earlHallPos = new THREE.Vector3(0, 0, -56);
-  private barracksPos = new THREE.Vector3(-46, 0, -24);
+  private earlHallPos = new THREE.Vector3(0, 0, -54);
+  private barracksPos = new THREE.Vector3(-38, 0, -52);
   private watchtowerPos = new THREE.Vector3(34, 0, 182);
   private playerHorseStablePos = new THREE.Vector3(-98, 0, -8);
   private skagenTownGroup = new THREE.Group();
@@ -428,7 +434,7 @@ export class FjordfallEngine {
   private playerHorseStableRig!: PlayerHorseStableRig;
   private smithRig: BlacksmithCompoundRig | null = null;
   private coopRig!: ChickenCoopRig;
-  private birdEntities: { id: string; species: BirdSpecies; mesh: THREE.Group; pos: THREE.Vector3; yaw: number; wanderTimer: number; wanderAngle: number }[] = [];
+  private birdEntities: { id: string; species: BirdSpecies; mesh: THREE.Group; pos: THREE.Vector3; yaw: number; wanderTimer: number; wanderAngle: number; hitProxy?: THREE.Mesh }[] = [];
   private wagonRig!: WagonRig;
   private wagonPos = new THREE.Vector3(-108, 0, 22);
   private wagonYaw = 0;
@@ -476,7 +482,8 @@ export class FjordfallEngine {
   private merchantCart: THREE.Group | null = null;
   private livestockEntities: LivestockEntity[] = [];
   private safeHousePos = new THREE.Vector3();
-  private forestCenter = new THREE.Vector3(0, 0, -138);
+  private forestCenter = new THREE.Vector3(0, 0, -148);
+  private settings: GameSettings = { ...DEFAULT_GAME_SETTINGS };
   private animals: AnimalEntity[] = [];
   private forestRockColliders: { x: number; z: number; r: number }[] = [];
   private homesteadObstacles: { x: number; z: number; r: number; kind: 'building' | 'pond' | 'tree' | 'rock' }[] = [];
@@ -620,7 +627,12 @@ export class FjordfallEngine {
     this.onContextMenuBound = (e) => e.preventDefault();
     this.onResizeBound = () => this.handleResize();
 
+    this.settings = this.loadSettings();
+    this.audio.setVolume(this.settings.volume);
+    this.audio.setMuted(this.settings.muted);
+
     this.initScene();
+    this.applyGraphicsQuality(this.settings.graphicsQuality);
     this.attachEvents();
     this.recomputePlayerStats();
     this.playerHp = this.playerMaxHp;
@@ -628,6 +640,57 @@ export class FjordfallEngine {
     this.placePlayerAtSkagenFarm();
     this.emitHud();
     this.startLoop();
+  }
+
+  private loadSettings(): GameSettings {
+    try {
+      const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
+      if (!raw) return { ...DEFAULT_GAME_SETTINGS };
+      const parsed = JSON.parse(raw) as Partial<GameSettings>;
+      return {
+        volume: typeof parsed.volume === 'number' ? THREE.MathUtils.clamp(parsed.volume, 0, 1) : DEFAULT_GAME_SETTINGS.volume,
+        muted: typeof parsed.muted === 'boolean' ? parsed.muted : DEFAULT_GAME_SETTINGS.muted,
+        touchSensitivity: typeof parsed.touchSensitivity === 'number' ? THREE.MathUtils.clamp(parsed.touchSensitivity, 0.4, 2.0) : DEFAULT_GAME_SETTINGS.touchSensitivity,
+        graphicsQuality: parsed.graphicsQuality === 'low' || parsed.graphicsQuality === 'medium' || parsed.graphicsQuality === 'high' ? parsed.graphicsQuality : DEFAULT_GAME_SETTINGS.graphicsQuality,
+      };
+    } catch {
+      return { ...DEFAULT_GAME_SETTINGS };
+    }
+  }
+
+  public getSettings(): GameSettings {
+    return { ...this.settings };
+  }
+
+  public updateSettings(partial: Partial<GameSettings>): void {
+    this.settings = { ...this.settings, ...partial };
+    if (partial.volume !== undefined) this.audio.setVolume(this.settings.volume);
+    if (partial.muted !== undefined) this.audio.setMuted(this.settings.muted);
+    if (partial.graphicsQuality !== undefined) this.applyGraphicsQuality(this.settings.graphicsQuality);
+    try {
+      localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(this.settings));
+    } catch {
+      // ignore storage errors
+    }
+    this.emitHud();
+  }
+
+  private applyGraphicsQuality(q: GraphicsQuality): void {
+    if (!this.renderer) return;
+    if (this.isSoftwareGl || q === 'low') {
+      this.renderer.setPixelRatio(1);
+      this.renderer.shadowMap.enabled = false;
+    } else if (q === 'medium') {
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.35));
+      this.renderer.shadowMap.enabled = true;
+    } else {
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      this.renderer.shadowMap.enabled = true;
+    }
+    this.renderer.shadowMap.needsUpdate = true;
+    if (this.scene?.fog instanceof THREE.FogExp2) {
+      this.scene.fog.density = q === 'low' ? 0.0034 : q === 'medium' ? 0.0029 : 0.0026;
+    }
   }
 
   private loadSave(): SaveState | null {
@@ -1261,28 +1324,28 @@ export class FjordfallEngine {
       if (def.isHome) {
         this.forestRockColliders = [];
         const forestClearings: [number, number, number][] = [
-          [0, -134, 13], [-36, -126, 9], [34, -128, 9], [-14, -156, 9], [-24, -112, 8], [26, -114, 8], [-48, -142, 9], [42, -148, 9],
+          [0, -148, 13], [-36, -144, 9], [34, -144, 9], [-14, -168, 9], [-24, -128, 8], [26, -128, 8], [-48, -156, 9], [42, -158, 9],
         ];
         const inClearing = (fx: number, fz: number) => {
-          if (Math.abs(fx) < 8.0 && fz > -182) return true; // Main hunting trail
-          if (Math.abs(fz + 128) < 5.2 && Math.abs(fx) < 62) return true; // Cross trail
+          if (Math.abs(fx) < 8.0 && fz > -186) return true; // Main hunting trail
+          if (Math.abs(fz + 144) < 5.2 && Math.abs(fx) < 62) return true; // Cross trail
           for (const [cx, cz, cr] of forestClearings) {
             if (Math.hypot(fx - cx, fz - cz) < cr) return true;
           }
           return false;
         };
 
-        // 132 dense interactive low-poly pine trees across the deep northern woods (choppable with axe!)
+        // 132 dense interactive low-poly pine trees pushed north behind palisade (z: -118..-190)
         this.forestTrees = [];
         let placedTrees = 0;
-        for (let t = 0; t < 300 && placedTrees < 132; t++) {
+        for (let t = 0; t < 340 && placedTrees < 132; t++) {
           const h1 = Math.sin(t * 127.1 + 311.7) * 43758.5453;
           const h2 = Math.sin(t * 269.5 + 183.3) * 43758.5453;
           const u = h1 - Math.floor(h1);
           const v = h2 - Math.floor(h2);
           const fx = -152 + u * 304;
-          const fz = -98 - v * 92;
-          if (Math.hypot(fx, fz) > 194) continue;
+          const fz = -118 - v * 72;
+          if (Math.hypot(fx, fz) > 196) continue;
           if (inClearing(fx, fz)) continue;
           const ty = islandHeightAt(def, fx, fz);
           if (ty < 1.15) continue;
@@ -1328,17 +1391,17 @@ export class FjordfallEngine {
           placedTrees++;
         }
 
-        // 74 wild berry bushes & undergrowth
+        // 74 wild berry bushes & undergrowth pushed north behind palisade (z: -116..-186)
         let placedBushes = 0;
-        for (let b = 0; b < 160 && placedBushes < 74; b++) {
+        for (let b = 0; b < 180 && placedBushes < 74; b++) {
           const h1 = Math.sin(b * 419.2 + 91.7) * 43758.5453;
           const h2 = Math.sin(b * 157.3 + 219.1) * 43758.5453;
           const u = h1 - Math.floor(h1);
           const v = h2 - Math.floor(h2);
           const fx = -142 + u * 284;
-          const fz = -96 - v * 90;
-          if (Math.hypot(fx, fz) > 192) continue;
-          if (Math.abs(fx) < 6.5 && fz > -176) continue;
+          const fz = -116 - v * 70;
+          if (Math.hypot(fx, fz) > 194) continue;
+          if (Math.abs(fx) < 6.5 && fz > -182) continue;
           const ty = islandHeightAt(def, fx, fz);
           if (ty < 1.1) continue;
           const bush = buildForestBush(0.75 + (b % 4) * 0.18, b % 3 === 0);
@@ -1348,16 +1411,16 @@ export class FjordfallEngine {
           placedBushes++;
         }
 
-        // 32 moss-capped boulders (gentle obstacle colliders)
+        // 32 moss-capped boulders pushed north behind palisade
         let placedRocks = 0;
-        for (let r = 0; r < 68 && placedRocks < 32; r++) {
+        for (let r = 0; r < 80 && placedRocks < 32; r++) {
           const h1 = Math.sin(r * 743.1 + 57.3) * 43758.5453;
           const h2 = Math.sin(r * 313.7 + 441.2) * 43758.5453;
           const u = h1 - Math.floor(h1);
           const v = h2 - Math.floor(h2);
           const fx = -138 + u * 276;
-          const fz = -99 - v * 86;
-          if (Math.hypot(fx, fz) > 188 || inClearing(fx, fz)) continue;
+          const fz = -120 - v * 66;
+          if (Math.hypot(fx, fz) > 190 || inClearing(fx, fz)) continue;
           const ty = islandHeightAt(def, fx, fz);
           if (ty < 1.15) continue;
           const sc = 0.85 + (r % 4) * 0.28;
@@ -1369,15 +1432,15 @@ export class FjordfallEngine {
           placedRocks++;
         }
 
-        // 16 fallen mossy logs
+        // 16 fallen mossy logs pushed north behind palisade
         for (let l = 0; l < 16; l++) {
           const h1 = Math.sin(l * 521.4 + 13.7) * 43758.5453;
           const h2 = Math.sin(l * 241.9 + 89.2) * 43758.5453;
           const u = h1 - Math.floor(h1);
           const v = h2 - Math.floor(h2);
           const fx = -126 + u * 252;
-          const fz = -102 - v * 78;
-          if (Math.hypot(fx, fz) > 184 || Math.abs(fx) < 9) continue;
+          const fz = -122 - v * 58;
+          if (Math.hypot(fx, fz) > 186 || Math.abs(fx) < 9) continue;
           const ty = islandHeightAt(def, fx, fz);
           if (ty < 1.2) continue;
           const log = buildFallenLog(0.8 + (l % 3) * 0.16);
@@ -1621,34 +1684,36 @@ export class FjordfallEngine {
     this.nightWindowMats.push(...earlHallBuild.windowMats);
     this.nightLights.push(...earlHallBuild.lanternLights);
 
-    // 6 ARMED GUARD SOLDIERS stationed outside Earl's Compound Gate & Town House Doors
-    const outerGuardPositions: [number, number, number, 'shield' | 'berserker'][] = [
-      [-9.5, -20.5, 0, 'shield'],
-      [9.5, -20.5, 0, 'shield'],
-      [-5.5, -30.5, 0, 'berserker'],
-      [5.5, -30.5, 0, 'berserker'],
-      [-6.5, -47.5, 0, 'shield'],
-      [6.5, -47.5, 0, 'shield'],
+    // 6 UNIFIED TOWN GUARD SOLDIERS stationed outside Earl's Compound Gate & Town House Doors
+    const outerGuardPositions: [number, number, number][] = [
+      [-9.0, -22.2, 0],
+      [9.0, -22.2, 0],
+      [-5.5, -31.5, 0],
+      [5.5, -31.5, 0],
+      [-6.5, -45.5, 0],
+      [6.5, -45.5, 0],
     ];
-    for (const [gx, gz, gyaw, gkind] of outerGuardPositions) {
+    for (const [gx, gz, gyaw] of outerGuardPositions) {
       const gy = islandHeightAt(skagen, gx, gz);
-      const guard = buildStickmanWarrior(this.textures, {
-        faction: 'kingdom',
-        helmet: gkind === 'berserker' ? 'horns' : 'steel',
-        weapon: gkind === 'berserker' ? 'axe' : 'spear',
-        hasShield: gkind !== 'berserker',
-      });
+      const guard = buildStickmanWarrior(this.textures, { ...SKAGEN_GUARD_UNIFORM });
       guard.group.position.set(gx, gy, gz);
       guard.group.rotation.y = gyaw;
       this.skagenTownGroup.add(guard.group);
     }
 
-    // 3B. SKAGEN BARRACKS & DRILLING GARRISON (-46, -24)
+    // 3B. ENLARGED SKAGEN BARRACKS & DRILLING GARRISON INSIDE JOINED EARL COMPOUND (-38, -52)
     const brY = islandHeightAt(skagen, this.barracksPos.x, this.barracksPos.z);
-    this.skagenBarracks = buildBarracks(this.textures, this.save.islands.skagen.owner);
+    this.skagenBarracks = buildBarracks(this.textures, 'kingdom', { enlarged: true, unifiedGuardUniform: true });
     this.skagenBarracks.group.position.set(this.barracksPos.x, brY - 0.1, this.barracksPos.z);
     this.skagenTownGroup.add(this.skagenBarracks.group);
     this.barracksPos.y = brY;
+
+    // Courtyard stone walkway linking Earl's Town House steps directly to the enlarged Barracks parade ground
+    const walkMat = new THREE.MeshStandardMaterial({ color: 0x706c64, roughness: 0.94, metalness: 0.02, map: this.textures.stone });
+    const courtyardWalk = new THREE.Mesh(new THREE.BoxGeometry(26, 0.16, 4.2), walkMat);
+    courtyardWalk.position.set(-16, ehY - 0.02, -45.5);
+    courtyardWalk.receiveShadow = true;
+    this.skagenTownGroup.add(courtyardWalk);
 
     // 4. HARBOR WATCHTOWER overlooking pier & sea (34, 182)
     const wtY = islandHeightAt(skagen, this.watchtowerPos.x, this.watchtowerPos.z);
@@ -1706,23 +1771,59 @@ export class FjordfallEngine {
     addFence(-76, -18, -76, 14);
     addFence(-76, 26, -76, 52);
 
-    // Main Harbor Market Road double fences leading north to Earl's Compound Gate (z = -22)
+    // Main Harbor Market Road double fences leading north to Earl's Compound Gate (z = -24)
     addFence(-7.6, 192, -7.6, 162);
     addFence(-7.6, 142, -7.6, 124);
     addFence(-7.6, 112, -7.6, 104);
     addFence(-7.6, 92, -7.6, 26);
-    addFence(-7.6, 14, -7.6, -22);
+    addFence(-7.6, 14, -7.6, -24);
     addFence(7.6, 192, 7.6, 162);
     addFence(7.6, 142, 7.6, 124);
     addFence(7.6, 112, 7.6, 84);
-    addFence(7.6, 72, 7.6, -22);
+    addFence(7.6, 72, 7.6, -24);
 
-    // Dedicated LARGE ENCLOSED Earl's Town House Compound Fence (x: [-28, 28], z: [-78, -22], South Gate x = -7.2..7.2)
-    addFence(-28, -78, 28, -78);
-    addFence(-28, -78, -28, -22);
-    addFence(28, -78, 28, -22);
-    addFence(-28, -22, -7.6, -22);
-    addFence(7.6, -22, 28, -22);
+    // JOINED FORTIFIED ENCLOSURE: Earl's Town House + Enlarged Barracks in ONE sealed compound
+    // Outer bounds: x = [-56, 28], z = [-74, -24]. ONLY ONE GATE: South Gate at x = -7.6..7.6, z = -24!
+    // Use taller timber palisade walls so the merged compound seals tightly on all sides with zero gaps.
+    const addCompoundWall = (x1: number, z1: number, x2: number, z2: number) => {
+      const dx = x2 - x1;
+      const dz = z2 - z1;
+      const len = Math.hypot(dx, dz);
+      if (len < 1.5) return;
+      const mxW = (x1 + x2) * 0.5;
+      const mzW = (z1 + z2) * 0.5;
+      const pw = buildPalisadeWall(len + 0.6, this.textures);
+      pw.position.set(mxW, islandHeightAt(skagen, mxW, mzW) - 0.12, mzW);
+      pw.rotation.y = -Math.atan2(dz, dx);
+      this.skagenTownGroup.add(pw);
+      const minX = Math.min(x1, x2) - 0.72;
+      const maxX = Math.max(x1, x2) + 0.72;
+      const minZ = Math.min(z1, z2) - 0.72;
+      const maxZ = Math.max(z1, z2) + 0.72;
+      this.solidRects.push({ minX, maxX, minZ, maxZ });
+    };
+    addCompoundWall(-56, -74, 28, -74);    // Continuous North wall behind Barracks & Earl's House
+    addCompoundWall(-56, -74, -56, -24);   // Continuous West wall sealing Barracks flank
+    addCompoundWall(28, -74, 28, -24);     // Continuous East wall sealing Earl's courtyard
+    addCompoundWall(-56, -24, -7.6, -24);  // Sealed South-West wall (NO public entrance to Barracks!)
+    addCompoundWall(7.6, -24, 28, -24);    // Sealed South-East wall
+
+    // Gatehouse flanking posts & crossbeam marking the sole entrance into Earl's Compound
+    const gatePostMat = new THREE.MeshStandardMaterial({ color: 0x3a2617, roughness: 0.9, metalness: 0.02 });
+    const gateBannerMat = new THREE.MeshStandardMaterial({ color: 0x21547c, roughness: 0.82, metalness: 0.04, side: THREE.DoubleSide });
+    const gyGate = islandHeightAt(skagen, 0, -24);
+    for (const gx of [-7.6, 7.6]) {
+      const gp = new THREE.Mesh(new THREE.BoxGeometry(0.9, 5.2, 0.9), gatePostMat);
+      gp.position.set(gx, gyGate + 2.5, -24);
+      gp.castShadow = true;
+      const gb = new THREE.Mesh(new THREE.BoxGeometry(1.1, 2.2, 0.08), gateBannerMat);
+      gb.position.set(gx, gyGate + 3.4, -23.4);
+      this.skagenTownGroup.add(gp, gb);
+    }
+    const gateBeam = new THREE.Mesh(new THREE.BoxGeometry(16.4, 0.55, 0.7), gatePostMat);
+    gateBeam.position.set(0, gyGate + 4.9, -24);
+    gateBeam.castShadow = true;
+    this.skagenTownGroup.add(gateBeam);
 
     // Tavern yard fence (West Mid-Town)
     addFence(-50, 86, -20, 86);
@@ -1743,9 +1844,9 @@ export class FjordfallEngine {
     addFence(-7.6, 192, -52, 186);
     addFence(7.6, 192, 52, 186);
 
-    // 7. OUTER TIMBER PALISADE WALLS along northern forest border (z = -92, gap ONLY at central forest gate x = -10..10!)
+    // 7. OUTER TIMBER PALISADE WALLS pushed north to z = -112 (well back from Earl/Barracks compound!)
     const palSegments: [number, number, number][] = [
-      [-126, -92, 48], [-78, -92, 48], [-34, -92, 48], [34, -92, 48], [78, -92, 48], [126, -92, 48],
+      [-126, -112, 48], [-78, -112, 48], [-34, -112, 48], [34, -112, 48], [78, -112, 48], [126, -112, 48],
     ];
     for (const [px, pz, len] of palSegments) {
       const pw = buildPalisadeWall(len, this.textures);
@@ -1761,8 +1862,10 @@ export class FjordfallEngine {
     addSolidRect(this.tavernPos.x, this.tavernPos.z, 11.6, 8.6);
     addSolidRect(this.stablePos.x, this.stablePos.z, 8.2, 6.0);
     addSolidRect(this.smithPos.x, this.smithPos.z, 7.2, 5.8);
-    addSolidRect(this.earlHallPos.x, this.earlHallPos.z - 0.8, 13.8, 10.2); // Earl's Hall walls (front door porch +6.4 stays open!)
-    addSolidRect(this.barracksPos.x, this.barracksPos.z - 2.4, 13.5, 7.2); // Barracks hall (parade yard stays open!)
+    addSolidRect(this.earlHallPos.x, this.earlHallPos.z - 0.6, 20.5, 11.8); // Earl's Hall walls (front door porch +6.4 stays open!)
+    addSolidRect(this.barracksPos.x, this.barracksPos.z - 6.5, 24.4, 10.4); // Enlarged Barracks hall (parade yard stays open!)
+    addSolidRect(this.barracksPos.x + 11.4, this.barracksPos.z + 4.9, 1.1, 9.2); // Barracks east weapon racks
+    addSolidRect(this.barracksPos.x - 11.2, this.barracksPos.z + 4.0, 1.3, 8.0); // Barracks west training dummies
     addSolidRect(this.watchtowerPos.x, this.watchtowerPos.z, 4.8, 4.8);
     addSolidRect(this.marketPos.x, this.marketPos.z, 3.6, 2.6);
     addSolidRect(36, 154, 3.6, 2.6);
@@ -1770,10 +1873,10 @@ export class FjordfallEngine {
     addSolidRect(this.livestockDisplayPenPos.x, this.livestockDisplayPenPos.z, 10.4, 9.2);
     addSolidRect(this.butcherPos.x, this.butcherPos.z, 4.8, 3.6);
 
-    // 9. MINEABLE IRON ORE & WOODPILES
+    // 9. MINEABLE IRON ORE & WOODPILES (north nodes moved beyond z = -112 palisade!)
     this.oreNodes = [];
     const oreCoords: [number, number][] = [
-      [-32, -108], [26, -106], [62, -118], [-64, -112], [88, -106],
+      [-32, -124], [26, -122], [62, -134], [-64, -128], [88, -124],
     ];
     oreCoords.forEach(([ox, oz], idx) => {
       const oy = islandHeightAt(skagen, ox, oz);
@@ -1786,7 +1889,7 @@ export class FjordfallEngine {
 
     this.woodNodes = [];
     const woodCoords: [number, number][] = [
-      [-88, -4], [18, -102],
+      [-88, -4], [18, -122],
     ];
     woodCoords.forEach(([wx2, wz2], idx) => {
       const wy2 = islandHeightAt(skagen, wx2, wz2);
@@ -1810,8 +1913,8 @@ export class FjordfallEngine {
       { x: this.tavernPos.x, z: this.tavernPos.z, r: 7.2, kind: 'building' },
       { x: this.stablePos.x, z: this.stablePos.z, r: 6.0, kind: 'building' },
       { x: this.smithPos.x, z: this.smithPos.z, r: 5.6, kind: 'building' },
-      { x: this.earlHallPos.x, z: this.earlHallPos.z, r: 8.6, kind: 'building' },
-      { x: this.barracksPos.x, z: this.barracksPos.z - 2, r: 7.8, kind: 'building' },
+      { x: this.earlHallPos.x, z: this.earlHallPos.z - 0.6, r: 7.4, kind: 'building' },
+      { x: this.barracksPos.x, z: this.barracksPos.z - 6.5, r: 6.2, kind: 'building' },
       { x: this.watchtowerPos.x, z: this.watchtowerPos.z, r: 3.4, kind: 'building' },
       { x: this.marketPos.x, z: this.marketPos.z, r: 2.6, kind: 'building' },
       { x: 36, z: 154, r: 2.6, kind: 'building' },
@@ -1917,21 +2020,11 @@ export class FjordfallEngine {
       earlIndoorRig.group.rotation.y = 0;
       this.earlHallInterior.group.add(earlIndoorRig.group);
     }
-    const innerGuardL = buildStickmanWarrior(this.textures, {
-      faction: 'kingdom',
-      helmet: 'steel',
-      weapon: 'spear',
-      hasShield: true,
-    });
+    const innerGuardL = buildStickmanWarrior(this.textures, { ...SKAGEN_GUARD_UNIFORM });
     innerGuardL.group.position.set(-3.1, 0.52, -3.9);
     innerGuardL.group.rotation.y = 0.15;
     this.earlHallInterior.group.add(innerGuardL.group);
-    const innerGuardR = buildStickmanWarrior(this.textures, {
-      faction: 'kingdom',
-      helmet: 'steel',
-      weapon: 'spear',
-      hasShield: true,
-    });
+    const innerGuardR = buildStickmanWarrior(this.textures, { ...SKAGEN_GUARD_UNIFORM });
     innerGuardR.group.position.set(3.1, 0.52, -3.9);
     innerGuardR.group.rotation.y = -0.15;
     this.earlHallInterior.group.add(innerGuardR.group);
@@ -1976,16 +2069,16 @@ export class FjordfallEngine {
 
     addHitProxy(this.wellPos.x, this.wellPos.y, this.wellPos.z, 2.4, 2.3, 2.4, {
       key: 'Tap',
-      label: 'Drink & Fill Water',
-      shortLabel: 'Well',
+      label: 'Drink Water',
+      shortLabel: 'Drink Water',
       action: 'drink_well',
       maxDist: 6.5,
     });
 
     addHitProxy(this.harborWellPos.x, this.harborWellPos.y, this.harborWellPos.z, 2.4, 2.3, 2.4, {
       key: 'Tap',
-      label: 'Drink & Fill Water',
-      shortLabel: 'Well',
+      label: 'Drink Water',
+      shortLabel: 'Drink Water',
       action: 'drink_well',
       maxDist: 6.5,
     });
@@ -2205,17 +2298,17 @@ export class FjordfallEngine {
       m.userData.npcId = npc.id;
     }
 
-    // DEEP NORTHERN HUNTING FOREST — Far from village & safe house (z: -52 to -98!)
-    this.forestCenter.set(0, 0, -72);
+    // DEEP NORTHERN HUNTING FOREST — Pushed well north behind the z = -112 palisade (never enters town or Earl's compound!)
+    this.forestCenter.set(0, 0, -148);
     const spawns: [AnimalKind, number, number][] = [
-      ['deer', -26, -62],
-      ['deer', 22, -68],
-      ['deer', -8, -86],
-      ['boar', -14, -56],
-      ['boar', 18, -58],
-      ['boar', 4, -76],
-      ['wolf', -32, -78],
-      ['wolf', 28, -82],
+      ['deer', -38, -138],
+      ['deer', 34, -142],
+      ['deer', -12, -162],
+      ['boar', -24, -132],
+      ['boar', 22, -134],
+      ['boar', 6, -156],
+      ['wolf', -46, -152],
+      ['wolf', 44, -156],
     ];
     this.animals = [];
     for (const [kind, ax, az] of spawns) {
@@ -2790,6 +2883,11 @@ export class FjordfallEngine {
       this.emitHud();
     } else if (prompt.action === 'well' || prompt.action === 'drink_well') {
       this.drinkWell();
+    } else if (prompt.action === 'fill_water') {
+      this.fillWaterContainer();
+    } else if (prompt.action === 'inspect') {
+      // Read-only crosshair inspection target (do nothing on tap)
+      return;
     } else if (prompt.action === 'open_cooking') {
       this.openCooking();
     } else if (prompt.action === 'pier_fish') {
@@ -3047,24 +3145,32 @@ export class FjordfallEngine {
       const scale = item.stage === 'adult' ? 1.0 + fedBonus : 0.42 + item.ageProgress * 0.58 + fedBonus * 0.5;
       rig.group.scale.setScalar(scale);
       this.scene.add(rig.group);
-      let hitProxy: THREE.Mesh | undefined;
-      if (isDog) {
-        hitProxy = new THREE.Mesh(
-          new THREE.BoxGeometry(1.5, 1.4, 1.9),
-          new THREE.MeshBasicMaterial({ visible: false }),
-        );
-        hitProxy.position.set(ax, ay + 0.7, az);
-        hitProxy.userData.interact = {
-          key: 'Tap',
-          label: 'Feed Meat (Grow Dog)',
-          shortLabel: 'Feed Dog',
-          action: 'feed_dog',
-          targetId: item.id,
-          maxDist: 5.8,
-        };
-        this.scene.add(hitProxy);
-        this.interactables.push(hitProxy);
-      }
+      // Create inspectable hitProxy for ALL livestock (pigs, goats, sheep, cows, and guard dogs)
+      const hitSize = item.species === 'cow' ? [1.7, 1.8, 2.5] : isDog ? [1.5, 1.4, 1.9] : [1.3, 1.3, 1.7];
+      const hitProxy = new THREE.Mesh(
+        new THREE.BoxGeometry(hitSize[0], hitSize[1], hitSize[2]),
+        new THREE.MeshBasicMaterial({ visible: false }),
+      );
+      hitProxy.position.set(ax, ay + hitSize[1] * 0.5, az);
+      hitProxy.userData.interact = isDog
+        ? {
+            key: 'Tap',
+            label: 'Feed Meat (Grow Dog)',
+            shortLabel: 'Feed Dog',
+            action: 'feed_dog',
+            targetId: item.id,
+            maxDist: 6.2,
+          }
+        : {
+            key: 'Inspect',
+            label: LIVESTOCK_DEFS[item.species].name,
+            shortLabel: LIVESTOCK_DEFS[item.species].name,
+            action: 'inspect',
+            targetId: item.id,
+            maxDist: 6.2,
+          };
+      this.scene.add(hitProxy);
+      this.interactables.push(hitProxy);
       this.livestockEntities.push({
         id: item.id,
         species: item.species,
@@ -3746,8 +3852,8 @@ export class FjordfallEngine {
     if (this.insideEarlHall) this.exitEarlHall();
     this.earlChallengeActive = true;
 
-    // Move player to south courtyard facing Earl Hakon's garrison
-    this.playerPos.set(0, islandHeightAt(skagen.def, 0, -2), -2);
+    // Move player into Earl's joined courtyard facing the Earl's Hall steps & garrison
+    this.playerPos.set(0, islandHeightAt(skagen.def, 0, -34), -34);
     this.playerYaw = Math.PI;
 
     // Clear any leftover Skagen enemies
@@ -3757,15 +3863,15 @@ export class FjordfallEngine {
       }
     }
 
-    // Spawn scaled Earl garrison army + Earl Hakon champion in front of the Town House!
+    // Spawn scaled Earl garrison army + Earl Hakon champion inside the courtyard!
     const roster: MercType[] = ['shield', 'shield', 'shield', 'berserker', 'berserker', 'archer', 'archer', 'horseman'];
     roster.forEach((t, idx) => {
       const a = (idx / roster.length) * Math.PI - Math.PI * 0.5;
       const gx = Math.sin(a) * 11;
-      const gz = -16 - Math.cos(a) * 3;
+      const gz = -43 - Math.cos(a) * 2.5;
       this.createUnit('kingdom', t, gx, gz, 'skagen');
     });
-    this.createUnit('kingdom', 'boss', 0, -18, 'skagen');
+    this.createUnit('kingdom', 'boss', 0, -45, 'skagen');
 
     this.audio.playWarHorn();
     this.showBanner('Earl Hakon summons his garrison! Defeat them to claim Skagen!', 'danger', 4.8);
@@ -3922,12 +4028,27 @@ export class FjordfallEngine {
 
   public drinkWell(): void {
     this.save.thirst = 100;
-    this.save.inventory.waterCharges = 6;
     this.audio.playSplash();
     const nearHarbor = this.playerPos.distanceTo(this.harborWellPos) < this.playerPos.distanceTo(this.wellPos);
     const fxPos = (nearHarbor ? this.harborWellPos : this.wellPos).clone().add(new THREE.Vector3(0, 1.3, 0));
     this.spawnParticles(fxPos, 0x62c1ec, 10, 5, 0.75);
-    this.showBanner('Drank fresh well water (Thirst 100%) & filled bucket (6/6)', 'neutral', 2.4);
+    this.showBanner('Drank fresh well water (Thirst 100%)', 'neutral', 2.2);
+    this.persistSave();
+    this.emitHud();
+  }
+
+  public fillWaterContainer(): void {
+    const cur = this.save.inventory.waterCharges ?? 0;
+    if (cur >= 6) {
+      this.showBanner('Water container is already full (6/6)', 'neutral', 1.8);
+      return;
+    }
+    this.save.inventory.waterCharges = 6;
+    this.audio.playSplash();
+    const nearHarbor = this.playerPos.distanceTo(this.harborWellPos) < this.playerPos.distanceTo(this.wellPos);
+    const fxPos = (nearHarbor ? this.harborWellPos : this.wellPos).clone().add(new THREE.Vector3(0, 1.3, 0));
+    this.spawnParticles(fxPos, 0x38bdf8, 12, 5.5, 0.85);
+    this.showBanner('Filled water container (6/6 charges)', 'neutral', 2.2);
     this.persistSave();
     this.emitHud();
   }
@@ -4569,7 +4690,12 @@ export class FjordfallEngine {
     const valid = new Set(this.save.coopBirds.map((b) => b.id));
     for (let i = this.birdEntities.length - 1; i >= 0; i--) {
       if (!valid.has(this.birdEntities[i].id)) {
-        this.scene.remove(this.birdEntities[i].mesh);
+        const rem = this.birdEntities[i];
+        this.scene.remove(rem.mesh);
+        if (rem.hitProxy) {
+          this.scene.remove(rem.hitProxy);
+          this.interactables = this.interactables.filter((o) => o !== rem.hitProxy);
+        }
         this.birdEntities.splice(i, 1);
       }
     }
@@ -4581,6 +4707,21 @@ export class FjordfallEngine {
       const by = islandHeightAt(skagen, bx, bz);
       mesh.position.set(bx, by, bz);
       this.scene.add(mesh);
+      const hitProxy = new THREE.Mesh(
+        new THREE.BoxGeometry(0.95, 0.95, 0.95),
+        new THREE.MeshBasicMaterial({ visible: false }),
+      );
+      hitProxy.position.set(bx, by + 0.5, bz);
+      hitProxy.userData.interact = {
+        key: 'Inspect',
+        label: BIRD_DEFS[b.species].name,
+        shortLabel: BIRD_DEFS[b.species].name,
+        action: 'inspect',
+        targetId: `bird:${b.id}`,
+        maxDist: 6.2,
+      };
+      this.scene.add(hitProxy);
+      this.interactables.push(hitProxy);
       this.birdEntities.push({
         id: b.id,
         species: b.species,
@@ -4589,6 +4730,7 @@ export class FjordfallEngine {
         yaw: Math.random() * Math.PI * 2,
         wanderTimer: 1 + Math.random() * 2,
         wanderAngle: Math.random() * Math.PI * 2,
+        hitProxy,
       });
     }
   }
@@ -5946,7 +6088,11 @@ export class FjordfallEngine {
     if (this.phase !== 'playing') return;
 
     if (e.code === 'KeyE') this.triggerContextAction();
-    else if (e.code === 'KeyF') this.toggleMount();
+    else if (e.code === 'KeyF') {
+      const { secondary } = this.getContextPrompts();
+      if (secondary && secondary.action === 'fill_water') this.triggerContextAction('fill_water');
+      else this.toggleMount();
+    }
     else if (e.code === 'KeyG' && this.mounted) this.toggleHorseGait();
     else if (e.code === 'KeyR') this.dodge();
     else if (e.code === 'Digit1') this.selectWeapon('spear');
@@ -6009,11 +6155,12 @@ export class FjordfallEngine {
     const dy = e.clientY - this.lastPointerY;
     this.lastPointerX = e.clientX;
     this.lastPointerY = e.clientY;
+    const sens = this.settings.touchSensitivity ?? 1.0;
     if (this.cameraMode === 'first' && this.mode === 'land') {
-      this.playerYaw -= dx * 0.0068;
-      this.fpvPitch = THREE.MathUtils.clamp(this.fpvPitch - dy * 0.0045, -0.45, 0.55);
+      this.playerYaw -= dx * 0.0068 * sens;
+      this.fpvPitch = THREE.MathUtils.clamp(this.fpvPitch - dy * 0.0045 * sens, -0.45, 0.55);
     } else {
-      this.camYawOffset -= dx * 0.0065;
+      this.camYawOffset -= dx * 0.0065 * sens;
     }
   }
 
@@ -6350,6 +6497,10 @@ export class FjordfallEngine {
       ent.pos.y = islandHeightAt(skagen, ent.pos.x, ent.pos.z);
       ent.mesh.position.copy(ent.pos);
       ent.mesh.rotation.y = ent.yaw;
+      if (ent.hitProxy) {
+        ent.hitProxy.position.set(ent.pos.x, ent.pos.y + 0.45 * sc, ent.pos.z);
+        ent.hitProxy.visible = this.mode === 'land' && this.activeIslandId === 'skagen' && !this.insideHouse && !this.insideEarlHall && this.save.coopBuilt;
+      }
     }
   }
 
@@ -6482,6 +6633,7 @@ export class FjordfallEngine {
         if (dist > 0.65) {
           ent.pos.x += (dx / dist) * Math.min(dist, 6.2 * dt);
           ent.pos.z += (dz / dist) * Math.min(dist, 6.2 * dt);
+          if (isHome) this.resolveSolidCollision(ent.pos, 0.92);
           ent.yaw += angleDiff(ent.yaw, Math.atan2(dx, dz)) * Math.min(1, dt * 8);
           isMoving = true;
           animSpeed = 9;
@@ -6530,6 +6682,7 @@ export class FjordfallEngine {
         if (Math.hypot(dx, dz) > 0.5) {
           led.pos.x += dx * Math.min(1, dt * 4.0);
           led.pos.z += dz * Math.min(1, dt * 4.0);
+          this.resolveSolidCollision(led.pos, 0.72);
           led.yaw = Math.atan2(dx, dz);
           led.pos.y = islandHeightAt(skagen, led.pos.x, led.pos.z);
           led.rig.group.position.copy(led.pos);
@@ -6582,8 +6735,17 @@ export class FjordfallEngine {
       const dz = v.target.z - v.pos.z;
       const dist = Math.hypot(dx, dz);
       if (dist > 1.4) {
+        const px0 = v.pos.x;
+        const pz0 = v.pos.z;
         v.pos.x += (dx / dist) * 3.8 * dt;
         v.pos.z += (dz / dist) * 3.8 * dt;
+        this.resolveSolidCollision(v.pos, 0.54);
+        // Gentle sidestep if blocked by a fence/building/well
+        if (Math.hypot(v.pos.x - px0, v.pos.z - pz0) < 0.8 * dt) {
+          v.pos.x += (-dz / dist) * 2.2 * dt;
+          v.pos.z += (dx / dist) * 2.2 * dt;
+          this.resolveSolidCollision(v.pos, 0.54);
+        }
         v.rig.group.rotation.y = Math.atan2(dx, dz);
       } else {
         v.timer -= dt;
@@ -6806,22 +6968,14 @@ export class FjordfallEngine {
         moving = true;
       }
 
-      // Guard dog solid obstacle collision + Fish Pond boundary + Pen fence exclusion
+      // Guard dog solid obstacle collision + ALL static buildings/fences/walls/stalls/wells/pond
       if (isDog) {
         const dogR = 0.82 * targetScale;
-        for (const obs of this.homesteadObstacles) {
-          const ox = ent.pos.x - obs.x;
-          const oz = ent.pos.z - obs.z;
-          const od = Math.hypot(ox, oz);
-          const minD = obs.r + dogR + (obs.kind === 'pond' ? 0.55 : 0.1);
-          if (od < minD) {
-            const nx = od > 0.001 ? ox / od : 1;
-            const nz = od > 0.001 ? oz / od : 0;
-            ent.pos.x = obs.x + nx * minD;
-            ent.pos.z = obs.z + nz * minD;
-            // Gently steer tangent around obstacle instead of pressing into it
-            ent.wanderAngle = Math.atan2(nx, nz) + (Math.random() < 0.5 ? 0.9 : -0.9);
-          }
+        const beforeX = ent.pos.x;
+        const beforeZ = ent.pos.z;
+        this.resolveSolidCollision(ent.pos, dogR);
+        if (Math.hypot(ent.pos.x - beforeX, ent.pos.z - beforeZ) > 0.01) {
+          ent.wanderAngle = Math.atan2(ent.pos.x - beforeX, ent.pos.z - beforeZ) + (Math.random() < 0.5 ? 0.85 : -0.85);
         }
         // Keep guard dogs outside the wooden livestock pen rails
         if (this.save.penBuilt) {
@@ -6839,10 +6993,6 @@ export class FjordfallEngine {
             }
           }
         }
-        if (ent.hitProxy) {
-          ent.hitProxy.position.set(ent.pos.x, ent.pos.y + 0.65 * targetScale, ent.pos.z);
-          ent.hitProxy.visible = this.mode === 'land' && this.activeIslandId === 'skagen' && !this.insideHouse;
-        }
       }
 
       // Clamp livestock cleanly inside built wooden pen rails
@@ -6855,6 +7005,11 @@ export class FjordfallEngine {
       }
 
       ent.pos.y = islandHeightAt(skagen, ent.pos.x, ent.pos.z);
+      if (ent.hitProxy) {
+        const yOff = ent.species === 'cow' ? 0.9 : 0.65;
+        ent.hitProxy.position.set(ent.pos.x, ent.pos.y + yOff * targetScale, ent.pos.z);
+        ent.hitProxy.visible = this.mode === 'land' && this.activeIslandId === 'skagen' && !this.insideHouse && !this.insideEarlHall;
+      }
       ent.rig.group.position.copy(ent.pos);
       ent.rig.group.rotation.y = ent.yaw;
       if (moving) ent.walkPhase += dt * (isDog ? 8.5 : 5.2);
@@ -6866,16 +7021,16 @@ export class FjordfallEngine {
       ent.rig.tail.rotation.y = Math.sin(this.elapsed * 4.5 + ent.walkPhase) * 0.28;
     }
 
-    // Occasional wild wolf ventures toward the farm once the player has animals in a built pen (gives guard dogs real work!)
+    // Occasional wild wolf patrols north of the palisade (never spawns inside town or Earl's House!)
     if (this.phase === 'playing' && this.mode === 'land' && this.activeIslandId === 'skagen' && this.save.penBuilt && this.save.livestock.length > 1) {
       this.wolfScoutTimer -= dt;
       if (this.wolfScoutTimer <= 0) {
-        this.wolfScoutTimer = 185;
+        this.wolfScoutTimer = 220;
         const wolf = this.animals.find((a) => !a.dead && a.kind === 'wolf');
         if (wolf) {
-          wolf.pos.set(this.penPos.x + 2, islandHeightAt(skagen, this.penPos.x + 2, this.penPos.z - 22), this.penPos.z - 22);
+          wolf.pos.set(-18 + (Math.random() - 0.5) * 24, islandHeightAt(skagen, -18, -124), -124);
           wolf.aggressive = true;
-          this.showBanner('A wild wolf is prowling near your animal pen!', 'danger', 3.6);
+          this.showBanner('A wild wolf is howling beyond the northern palisade!', 'danger', 3.4);
         }
       }
     }
@@ -7082,9 +7237,12 @@ export class FjordfallEngine {
         if (dist > 0.35) {
           npc.pos.x += (dx / dist) * 2.2 * dt;
           npc.pos.z += (dz / dist) * 2.2 * dt;
+          this.resolveSolidCollision(npc.pos, 0.54);
           npc.pos.y = islandHeightAt(skagen, npc.pos.x, npc.pos.z);
           npc.rig.group.position.copy(npc.pos);
           npc.rig.group.rotation.y = Math.atan2(dx, dz);
+          const proxy = this.interactables.find((o) => o.userData.npcId === npc.id);
+          if (proxy) proxy.position.set(npc.pos.x, npc.pos.y + 1.2, npc.pos.z);
         }
       }
       npc.rig.setHasRequest(npc.id === activeReqNpc);
@@ -7635,10 +7793,16 @@ export class FjordfallEngine {
 
       a.pos.x += a.vel.x * dt;
       a.pos.z += a.vel.z * dt;
-      // Keep wildlife deep north normally, unless a wolf is actively scouting near the farmstead pen
-      const maxZ = a.kind === 'wolf' && a.aggressive ? 42 : -44;
-      a.pos.x = THREE.MathUtils.clamp(a.pos.x, -74, 74);
-      a.pos.z = THREE.MathUtils.clamp(a.pos.z, -104, maxZ);
+      // Keep ALL wildlife strictly inside the pushed-back northern hunting forest (behind palisade z = -112)
+      // so boars, deer, and wolves NEVER wander into town or inside the joined Earl/Barracks compound!
+      const preX = a.pos.x;
+      const preZ = a.pos.z;
+      a.pos.x = THREE.MathUtils.clamp(a.pos.x, -96, 96);
+      a.pos.z = THREE.MathUtils.clamp(a.pos.z, -172, -118);
+      this.resolveSolidCollision(a.pos, a.kind === 'boar' ? 0.72 : 0.65);
+      if (Math.hypot(a.pos.x - preX, a.pos.z - preZ) > 0.02) {
+        a.wanderAngle = Math.atan2(a.homePos.x - a.pos.x, a.homePos.z - a.pos.z) + (Math.random() - 0.5) * 0.9;
+      }
       a.pos.y = islandHeightAt(skagen, a.pos.x, a.pos.z);
 
       a.rig.group.position.copy(a.pos);
@@ -7792,6 +7956,9 @@ export class FjordfallEngine {
         if (dist > maxR && dist > 0.001) {
           u.pos.x = isl.def.x + (dx / dist) * maxR;
           u.pos.z = isl.def.z + (dz / dist) * maxR;
+        }
+        if (isl.def.isHome) {
+          this.resolveSolidCollision(u.pos, u.horseRig ? 0.92 : 0.55);
         }
         u.pos.y = islandHeightAt(isl.def, u.pos.x, u.pos.z);
       }
@@ -8264,13 +8431,53 @@ export class FjordfallEngine {
             if (data.plotIndex !== undefined) {
               const plot = this.save.farmPlots[data.plotIndex];
               const st = plot.stage;
-              const cropName = CROP_DEFS[plot.cropType ?? 'wheat'].name;
+              const cropDef = CROP_DEFS[plot.cropType ?? 'wheat'];
+              const cropName = cropDef.name;
               const activeSeed = this.getActiveSeed();
               const seedDef = CROP_DEFS[activeSeed];
-              if (st === 'empty') primary = { key: 'Tap', label: `Plant ${seedDef.seedName}`, shortLabel: `Plant ${seedDef.name}`, action: 'plant', plotIndex: data.plotIndex };
-              else if (st === 'planted') primary = { key: 'Tap', label: `Water ${cropName}`, shortLabel: 'Water', action: 'water', plotIndex: data.plotIndex };
-              else if (st === 'ready') primary = { key: 'Tap', label: `Harvest ${cropName}`, shortLabel: 'Harvest', action: 'harvest', plotIndex: data.plotIndex };
-              else continue;
+              const pct = Math.round(Math.max(0, Math.min(1, plot.progress ?? 0)) * 100);
+              const daysLeft = Math.max(1, Math.ceil((1 - Math.max(0, Math.min(1, plot.progress ?? 0))) * cropDef.growDays));
+              if (st === 'empty') {
+                primary = { key: 'Tap', label: `Plant ${seedDef.seedName}`, shortLabel: `Plant ${seedDef.name}`, action: 'plant', plotIndex: data.plotIndex };
+              } else if (st === 'planted') {
+                primary = {
+                  key: 'Tap',
+                  label: `Water ${cropName} — ${pct}% · ${daysLeft}d left`,
+                  shortLabel: 'Water',
+                  action: 'water',
+                  plotIndex: data.plotIndex,
+                };
+              } else if (st === 'watered') {
+                primary = {
+                  key: 'Inspect',
+                  label: `${cropName} — ${pct}% · ${daysLeft} day${daysLeft === 1 ? '' : 's'} left`,
+                  shortLabel: `${pct}%`,
+                  action: 'inspect',
+                  plotIndex: data.plotIndex,
+                };
+              } else if (st === 'ready') {
+                primary = {
+                  key: 'Tap',
+                  label: `${cropName} — Ready to Harvest`,
+                  shortLabel: 'Harvest',
+                  action: 'harvest',
+                  plotIndex: data.plotIndex,
+                };
+              }
+            } else if (data.action === 'drink_well') {
+              const water = this.save.inventory.waterCharges ?? 0;
+              primary = {
+                key: 'E',
+                label: `[Tap] Drink Water (Thirst ${Math.round(this.save.thirst ?? 100)}%)`,
+                shortLabel: 'Drink Water',
+                action: 'drink_well',
+              };
+              secondary = {
+                key: 'F',
+                label: `[Tap] Fill Water Container (${water}/6)`,
+                shortLabel: water >= 6 ? 'Full (6/6)' : `Fill (${water}/6)`,
+                action: 'fill_water',
+              };
             } else if (data.action === 'coop_manage' || data.action === 'build_coop') {
               primary = this.save.coopBuilt
                 ? { key: 'Tap', label: `Chicken Coop (${this.save.coopBirds.length}/${MAX_COOP_BIRDS})`, shortLabel: 'Coop', action: 'coop_manage' }
@@ -8294,13 +8501,49 @@ export class FjordfallEngine {
               const horses = this.save.horses ?? [];
               const avgF = horses.length ? Math.round(horses.reduce((s, h) => s + h.feed, 0) / horses.length) : 100;
               primary = { key: 'Tap', label: `Feed Horses (${avgF}%)`, shortLabel: 'Feed Horses', action: 'horse_stable_feed' };
+            } else if (data.action === 'inspect' && data.targetId?.startsWith('bird:')) {
+              const bid = data.targetId.slice(5);
+              const bird = this.save.coopBirds.find((b) => b.id === bid);
+              if (!bird) continue;
+              const bDef = BIRD_DEFS[bird.species];
+              const ageStr = formatAnimalAge(bird.ageDays ?? 0);
+              const remDays = Math.max(0, Math.ceil((1 - Math.max(0, Math.min(1, bird.ageProgress ?? 0))) * bDef.growDays));
+              const matStr = bird.stage === 'adult' ? 'Mature' : `${remDays}d to adult`;
+              const name = bird.stage === 'adult' ? bDef.name : bDef.babyName;
+              primary = {
+                key: 'Inspect',
+                label: `${name} · Age ${ageStr} · ${matStr}`,
+                inspectDetail: `Feed ${Math.round(this.save.coopFeed)}% · Water ${Math.round(this.save.coopWater)}%`,
+                shortLabel: name,
+                action: 'inspect',
+              };
+            } else if (data.action === 'inspect' && data.targetId) {
+              const animal = this.save.livestock.find((a) => a.id === data.targetId);
+              if (!animal) continue;
+              const aDef = LIVESTOCK_DEFS[animal.species];
+              const ageStr = formatAnimalAge(animal.ageDays ?? 0);
+              const remDays = Math.max(0, Math.ceil((1 - Math.max(0, Math.min(1, animal.ageProgress ?? 0))) * aDef.growDays));
+              const matStr = animal.stage === 'adult' ? 'Mature' : `${remDays}d to adult`;
+              const name = animal.stage === 'adult' ? aDef.name : aDef.babyName;
+              primary = {
+                key: 'Inspect',
+                label: `${name} (${animal.sex === 'male' ? 'M' : 'F'}) · Age ${ageStr} · ${matStr}`,
+                inspectDetail: `Feed ${Math.round(this.save.penFeed)}% · Water ${Math.round(this.save.penWater)}%`,
+                shortLabel: name,
+                action: 'inspect',
+              };
             } else if (data.action === 'feed_dog' && data.targetId) {
               const dog = this.save.livestock.find((a) => a.id === data.targetId && a.species === 'dog');
               if (!dog) continue;
+              const dDef = LIVESTOCK_DEFS.dog;
+              const ageStr = formatAnimalAge(dog.ageDays ?? 0);
+              const remDays = Math.max(0, Math.ceil((1 - Math.max(0, Math.min(1, dog.ageProgress ?? 0))) * dDef.growDays));
+              const matStr = dog.stage === 'adult' ? 'Mature' : `${remDays}d to adult`;
               const growthPct = Math.min(100, Math.round((dog.fedPower ?? 0) * 100));
               primary = {
                 key: 'Tap',
-                label: `Feed Guard Dog (1 Meat · ${growthPct}% Fed)`,
+                label: `Guard Dog · Age ${ageStr} · ${matStr}`,
+                inspectDetail: `Fed ${growthPct}% · Water ${Math.round(this.save.penWater)}% · Feed 1 Meat`,
                 shortLabel: 'Feed Dog',
                 action: 'feed_dog',
                 targetId: dog.id,
@@ -8308,11 +8551,16 @@ export class FjordfallEngine {
             } else if (data.action === 'mount_horse' && data.targetId) {
               const horse = this.save.horses.find((h) => h.id === data.targetId);
               if (!horse) continue;
+              const hAgeDays = horse.ageDays ?? HORSE_GROW_DAYS;
+              const hAgeStr = formatAnimalAge(hAgeDays);
+              const hRemDays = Math.max(0, Math.ceil(HORSE_GROW_DAYS - hAgeDays));
+              const hMatStr = hRemDays <= 0 ? 'Mature' : `${hRemDays}d to adult`;
+              const hDetail = `Feed ${Math.round(horse.feed)}% · Water ${Math.round(horse.water)}%`;
               if (this.save.hitchedHorseId === horse.id) {
-                primary = { key: 'Tap', label: `Drive Wagon (${horse.name})`, shortLabel: 'Drive Wagon', action: 'drive_wagon' };
+                primary = { key: 'Tap', label: `Horse (${horse.name}) · Age ${hAgeStr} · ${hMatStr}`, inspectDetail: hDetail, shortLabel: 'Drive Wagon', action: 'drive_wagon' };
                 secondary = { key: 'U', label: `Unhitch ${horse.name}`, shortLabel: 'Unhitch', action: 'unhitch_horse' };
               } else {
-                primary = { key: 'Tap', label: `Mount ${horse.name}`, shortLabel: `Mount ${horse.name}`, action: 'mount_horse', targetId: horse.id };
+                primary = { key: 'Tap', label: `Horse (${horse.name}) · Age ${hAgeStr} · ${hMatStr}`, inspectDetail: hDetail, shortLabel: `Mount ${horse.name}`, action: 'mount_horse', targetId: horse.id };
                 if ((this.save.wagonTier ?? 0) > 0) {
                   const leading = this.save.leadingHorseId === horse.id;
                   secondary = {
@@ -8632,7 +8880,7 @@ export class FjordfallEngine {
           watchtower: { x: this.watchtowerPos.x, z: this.watchtowerPos.z },
           campfire: { x: this.homesteadCampfirePos.x, z: this.homesteadCampfirePos.z },
           harborWell: { x: this.harborWellPos.x, z: this.harborWellPos.z },
-          earlCompound: { x: 0, z: -50 },
+          earlCompound: { x: -14, z: -49 },
           forest: { x: this.forestCenter.x, z: this.forestCenter.z },
           merchant: this.merchantHere ? { x: -16, z: 168 } : null,
         },

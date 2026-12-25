@@ -2118,11 +2118,32 @@ export interface ContextPrompt {
     | 'house_rack'
     | 'pickup_furniture'
     | 'drink_well'
+    | 'fill_water'
+    | 'inspect'
     | 'open_cooking'
     | 'pier_fish';
   targetId?: string;
   plotIndex?: number;
+  inspectDetail?: string;
 }
+
+export type GraphicsQuality = 'low' | 'medium' | 'high';
+
+export interface GameSettings {
+  volume: number; // 0..1
+  muted: boolean;
+  touchSensitivity: number; // 0.4..2.0
+  graphicsQuality: GraphicsQuality;
+}
+
+export const DEFAULT_GAME_SETTINGS: GameSettings = {
+  volume: 0.85,
+  muted: false,
+  touchSensitivity: 1.0,
+  graphicsQuality: 'high',
+};
+
+export const SETTINGS_STORAGE_KEY = 'fjordfall_settings_v1';
 
 export interface EventBanner {
   text: string;

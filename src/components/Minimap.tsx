@@ -153,18 +153,18 @@ export function Minimap({ data }: MinimapProps) {
         ctx.stroke();
         ctx.restore();
 
-        // Earl's Town House fenced compound (x: -28..28, z: -78..-22, South Gate x: -7.6..7.6)
+        // Joined Earl's Town House & enlarged Barracks compound (x: -56..28, z: -74..-24, sole South Gate x: -7.6..7.6)
         ctx.save();
         ctx.strokeStyle = 'rgba(246, 200, 95, 0.88)';
         ctx.lineWidth = 1.15;
         ctx.setLineDash([3, 2]);
         ctx.beginPath();
-        ctx.moveTo(toX(-7.6), toY(-22));
-        ctx.lineTo(toX(-28), toY(-22));
-        ctx.lineTo(toX(-28), toY(-78));
-        ctx.lineTo(toX(28), toY(-78));
-        ctx.lineTo(toX(28), toY(-22));
-        ctx.lineTo(toX(7.6), toY(-22));
+        ctx.moveTo(toX(-7.6), toY(-24));
+        ctx.lineTo(toX(-56), toY(-24));
+        ctx.lineTo(toX(-56), toY(-74));
+        ctx.lineTo(toX(28), toY(-74));
+        ctx.lineTo(toX(28), toY(-24));
+        ctx.lineTo(toX(7.6), toY(-24));
         ctx.stroke();
         ctx.restore();
 

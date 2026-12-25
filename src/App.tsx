@@ -11,6 +11,7 @@ import {
   Map as MapIcon,
   Moon,
   RotateCw,
+  Settings,
   Shield,
   Sprout,
   Sun,
@@ -29,6 +30,7 @@ import { DeathModal } from './components/DeathModal';
 import { Minimap } from './components/Minimap';
 import { NpcDialogModal } from './components/NpcDialogModal';
 import { PierFishingModal } from './components/PierFishingModal';
+import { SettingsModal } from './components/SettingsModal';
 import { VillageModal } from './components/VillageModal';
 import { VirtualJoystick } from './components/VirtualJoystick';
 import { FjordfallEngine } from './game/engine';
@@ -36,6 +38,8 @@ import {
   BattleOrder,
   CROP_DEFS,
   CROP_TYPES_LIST,
+  DEFAULT_GAME_SETTINGS,
+  GameSettings,
   HOUSE_FURNITURE_DEFS,
   HudSnapshot,
   WEAPON_RARITY_DEFS,
@@ -48,17 +52,37 @@ export default function App() {
   const engineRef = useRef<FjordfallEngine | null>(null);
   const [hud, setHud] = useState<HudSnapshot | null>(null);
   const [showMap, setShowMap] = useState(true);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [confirmNewGame, setConfirmNewGame] = useState(false);
+  const [settings, setSettings] = useState<GameSettings>(DEFAULT_GAME_SETTINGS);
 
   useEffect(() => {
     const el = mountRef.current;
     if (!el) return;
     const engine = new FjordfallEngine(el, (snap) => setHud(snap));
     engineRef.current = engine;
+    setSettings(engine.getSettings());
     return () => {
       engine.dispose();
       engineRef.current = null;
     };
   }, []);
+
+  const handleUpdateSettings = (partial: Partial<GameSettings>) => {
+    const next = engineRef.current?.updateSettings(partial);
+    if (next) {
+      setSettings(next);
+    } else {
+      setSettings((prev) => ({ ...prev, ...partial }));
+    }
+  };
+
+  const handleOpenSettings = () => {
+    if (engineRef.current) {
+      setSettings(engineRef.current.getSettings());
+    }
+    setSettingsOpen(true);
+  };
 
   const hpPct = hud ? Math.max(0, Math.min(100, (hud.hp / Math.max(1, hud.maxHp)) * 100)) : 100;
   const staminaPct = hud ? Math.max(0, Math.min(100, (hud.stamina / Math.max(1, hud.maxStamina)) * 100)) : 100;
@@ -76,40 +100,68 @@ export default function App() {
       {/* Dedicated Three.js Canvas Mount */}
       <div ref={mountRef} className="absolute inset-0 w-full h-full" />
 
-      {/* TITLE SCREEN */}
+      {/* START MENU */}
       {hud && hud.phase === 'title' && (
-        <div className="absolute inset-0 z-20 flex flex-col items-center justify-between py-12 px-6 pointer-events-none">
-          <div className="text-center mt-4">
+        <div
+          className="absolute inset-0 z-20 flex flex-col items-center justify-between py-12 px-6"
+          style={{
+            background:
+              'linear-gradient(180deg, rgba(14,22,30,0.45) 0%, rgba(14,22,30,0.28) 45%, rgba(10,16,22,0.72) 100%)',
+          }}
+        >
+          <div className="text-center mt-6">
             <h1
               className="font-display text-5xl sm:text-7xl font-bold tracking-wider text-[#f8f3e8]"
-              style={{ textShadow: '0 4px 24px rgba(10, 18, 26, 0.72)' }}
+              style={{ textShadow: '0 4px 24px rgba(10, 18, 26, 0.8)' }}
             >
               Fjordfall
             </h1>
             <p
               className="mt-3 text-sm sm:text-base text-[#eaf2f7] max-w-md mx-auto"
-              style={{ textShadow: '0 2px 10px rgba(10, 18, 26, 0.75)' }}
+              style={{ textShadow: '0 2px 10px rgba(10, 18, 26, 0.85)' }}
             >
               Start at age 16 with dirt and seeds. Farm, hunt, buy your first ship, and rise to King of the fjord.
             </p>
           </div>
 
-          <div className="flex flex-col items-center gap-3 pointer-events-auto mb-4">
+          <div className="flex flex-col items-center gap-3 w-full max-w-xs mb-6">
             <button
-              onClick={() => engineRef.current?.startGame(hud.hasSave)}
-              className="px-9 py-3.5 rounded-md font-display text-lg font-bold tracking-wide text-stone-950 bg-amber-400 hover:bg-amber-300 transition-transform active:scale-95 shadow-xl cursor-pointer whitespace-nowrap"
+              type="button"
+              onClick={() => {
+                if (hud.hasSave) {
+                  setConfirmNewGame(true);
+                } else {
+                  engineRef.current?.startGame(false);
+                }
+              }}
+              className="w-full py-3.5 px-6 rounded-md font-display text-lg font-bold tracking-wide text-stone-950 bg-amber-400 hover:bg-amber-300 transition-transform active:scale-95 shadow-xl cursor-pointer whitespace-nowrap"
             >
-              {hud.hasSave ? 'Continue Life' : 'Begin at Age 16'}
+              New Game
             </button>
-            {hud.hasSave && (
-              <button
-                onClick={() => engineRef.current?.startGame(false)}
-                className="px-5 py-1.5 text-xs font-medium text-stone-100 hover:text-amber-300 transition-colors cursor-pointer"
-                style={{ textShadow: '0 2px 8px rgba(0,0,0,0.8)' }}
-              >
-                Start Fresh Voyage
-              </button>
-            )}
+
+            <button
+              type="button"
+              disabled={!hud.hasSave}
+              onClick={() => engineRef.current?.startGame(true)}
+              className={`w-full py-3 px-6 rounded-md font-display text-base font-semibold tracking-wide border shadow-lg transition-colors whitespace-nowrap ${
+                hud.hasSave
+                  ? 'text-[#f8f3e8] border-white/25 hover:bg-white/15 cursor-pointer'
+                  : 'text-stone-400/70 border-white/10 cursor-not-allowed opacity-60'
+              }`}
+              style={{ backgroundColor: 'rgba(14, 20, 26, 0.82)' }}
+            >
+              Load Game
+            </button>
+
+            <button
+              type="button"
+              onClick={handleOpenSettings}
+              className="w-full flex items-center justify-center gap-2 py-2.5 px-6 rounded-md text-sm font-semibold text-stone-100 border border-white/20 hover:bg-white/15 transition-colors shadow-lg cursor-pointer whitespace-nowrap"
+              style={{ backgroundColor: 'rgba(14, 20, 26, 0.82)' }}
+            >
+              <Settings className="w-4 h-4 text-amber-300" />
+              <span>Settings</span>
+            </button>
           </div>
         </div>
       )}
@@ -129,10 +181,23 @@ export default function App() {
               />
               {hud.contextPrompt && !hud.placingFurniture && (
                 <div
-                  className="mt-3 px-2.5 py-1 rounded text-[11px] font-medium text-amber-200 border border-amber-400/35 whitespace-nowrap"
-                  style={{ backgroundColor: 'rgba(12, 16, 22, 0.88)' }}
+                  className="mt-3 px-3 py-1.5 rounded text-center border border-amber-400/35 max-w-[82vw]"
+                  style={{ backgroundColor: 'rgba(12, 16, 22, 0.9)' }}
                 >
-                  {hud.contextPrompt.label}
+                  <div className="text-[11px] font-semibold text-amber-200 leading-snug">
+                    {hud.contextPrompt.label}
+                  </div>
+                  {hud.contextPrompt.inspectDetail && (
+                    <div className="mt-0.5 text-[10px] text-stone-200/90 leading-snug">
+                      {hud.contextPrompt.inspectDetail}
+                    </div>
+                  )}
+                  {hud.contextPrompt.action === 'drink_well' &&
+                    hud.secondaryPrompt?.action === 'fill_water' && (
+                      <div className="mt-1 pt-1 border-t border-white/10 text-[10px] text-sky-200 leading-snug">
+                        {hud.secondaryPrompt.label}
+                      </div>
+                    )}
                 </div>
               )}
             </div>
@@ -388,12 +453,20 @@ export default function App() {
                     <MapIcon className="w-4 h-4" />
                   </button>
                   <button
-                    onClick={() => engineRef.current?.setMuted(!hud.muted)}
+                    onClick={() => handleUpdateSettings({ muted: !hud.muted })}
                     className="p-1.5 rounded border border-white/15 text-stone-200 hover:bg-white/15 transition-colors cursor-pointer"
                     style={{ backgroundColor: 'rgba(12, 16, 22, 0.9)' }}
                     aria-label={hud.muted ? 'Unmute audio' : 'Mute audio'}
                   >
                     {hud.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                  </button>
+                  <button
+                    onClick={handleOpenSettings}
+                    className="p-1.5 rounded border border-white/15 text-stone-200 hover:bg-white/15 transition-colors cursor-pointer"
+                    style={{ backgroundColor: 'rgba(12, 16, 22, 0.9)' }}
+                    aria-label="Open settings"
+                  >
+                    <Settings className="w-4 h-4" />
                   </button>
                 </div>
                 {showMap && <Minimap data={hud.minimap} />}
@@ -578,7 +651,7 @@ export default function App() {
 
                 {/* Primary Context Button (Plant / Water / Harvest / Fill / Market / Land / Board / Claim) */}
                 <div className="flex flex-wrap justify-end items-center gap-2">
-                  {hud.contextPrompt && (
+                  {hud.contextPrompt && hud.contextPrompt.action !== 'inspect' && (
                     <button
                       onClick={() => engineRef.current?.triggerContextAction(hud.contextPrompt?.action)}
                       className="flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-amber-400 hover:bg-amber-300 text-stone-950 font-bold text-xs sm:text-sm shadow-lg active:scale-95 transition-transform cursor-pointer whitespace-nowrap"
@@ -824,6 +897,55 @@ export default function App() {
             </div>
           </div>
         </div>
+      )}
+      {/* NEW GAME OVERWRITE CONFIRMATION */}
+      {confirmNewGame && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          style={{ backgroundColor: 'rgba(8, 12, 16, 0.78)' }}
+          onClick={() => setConfirmNewGame(false)}
+        >
+          <div
+            className="w-full max-w-sm rounded-lg border border-amber-400/40 p-6 text-center text-[#f2ede4] shadow-2xl"
+            style={{ backgroundColor: 'rgba(16, 22, 29, 0.98)' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 className="font-display text-xl font-bold text-amber-300">
+              Start a New Game?
+            </h2>
+            <p className="text-sm text-stone-300 mt-2">
+              This will overwrite your current saved game and restart at age 16.
+            </p>
+            <div className="flex gap-2.5 mt-5">
+              <button
+                type="button"
+                onClick={() => setConfirmNewGame(false)}
+                className="flex-1 py-2.5 rounded bg-white/10 hover:bg-white/20 text-stone-200 font-semibold text-sm cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmNewGame(false);
+                  engineRef.current?.startGame(false);
+                }}
+                className="flex-1 py-2.5 rounded bg-amber-400 hover:bg-amber-300 text-stone-950 font-bold text-sm cursor-pointer"
+              >
+                Overwrite &amp; Play
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SETTINGS MODAL */}
+      {settingsOpen && (
+        <SettingsModal
+          settings={settings}
+          onChange={handleUpdateSettings}
+          onClose={() => setSettingsOpen(false)}
+        />
       )}
     </div>
   );
