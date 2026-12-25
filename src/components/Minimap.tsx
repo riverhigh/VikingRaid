@@ -412,6 +412,16 @@ export function Minimap({ data }: MinimapProps) {
           ctx.fillStyle = '#fff5f5';
           ctx.font = 'bold 8px sans-serif';
           ctx.fillText('R', rkx, rky + 0.5);
+          // Captain Olaf standing right in front of the Barracks yard
+          const oxOlaf = toX(data.landmarks.barracks.x);
+          const oyOlaf = toY(data.landmarks.barracks.z + 16.5);
+          ctx.fillStyle = '#ffd24c';
+          ctx.beginPath();
+          ctx.arc(oxOlaf, oyOlaf, 2.6, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#1c1508';
+          ctx.lineWidth = 0.8;
+          ctx.stroke();
         }
       } else {
         // Tiny colored dots on full sea chart

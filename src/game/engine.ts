@@ -2697,14 +2697,23 @@ export class FjordfallEngine {
     for (const npc of this.npcRigs) {
       const def = VILLAGE_NPCS.find((v) => v.id === npc.id);
       if (!def) continue;
-      const m = addHitProxy(npc.pos.x, npc.pos.y, npc.pos.z, 1.4, 2.4, 1.4, {
-        key: 'Tap',
-        label: `Talk to ${def.name}`,
-        shortLabel: def.name,
-        action: 'talk_npc',
-        targetId: npc.id,
-        maxDist: 7.4,
-      });
+      const isCaptain = npc.id === 'captain_olaf';
+      const m = addHitProxy(
+        npc.pos.x,
+        npc.pos.y,
+        npc.pos.z,
+        isCaptain ? 1.9 : 1.4,
+        isCaptain ? 2.9 : 2.4,
+        isCaptain ? 1.9 : 1.4,
+        {
+          key: 'Tap',
+          label: `Talk to ${def.name}`,
+          shortLabel: def.name,
+          action: 'talk_npc',
+          targetId: npc.id,
+          maxDist: isCaptain ? 8.8 : 7.4,
+        },
+      );
       m.userData.npcId = npc.id;
     }
 

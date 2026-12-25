@@ -2652,11 +2652,26 @@ export function buildNpcCharacter(def: NpcDef): NpcRig {
   eyeR.position.x = 0.075;
   body.add(torso, cloak, head, hairCap, eyeL, eyeR);
 
-  if (def.id === 'halvor' || def.id === 'torvald' || def.id === 'orik') {
+  if (def.id === 'halvor' || def.id === 'torvald' || def.id === 'orik' || def.id === 'captain_olaf') {
     const beard = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.28, 7), hairMat);
     beard.rotation.x = Math.PI;
     beard.position.set(0, 1.54, 0.12);
     body.add(beard);
+  }
+  if (def.id === 'captain_olaf') {
+    // Distinct commander helm with gold-trimmed crimson crest so Olaf never blends into guards
+    const helmMat = makeMat(0x9aa4b0, 0.34, 0.82);
+    const goldMat = makeMat(0xdcb44c, 0.32, 0.8);
+    const crestMat = makeMat(0xb82e24, 0.78, 0.08);
+    const helm = new THREE.Mesh(new THREE.SphereGeometry(0.245, 10, 7, 0, Math.PI * 2, 0, Math.PI * 0.56), helmMat);
+    helm.position.set(0, 1.76, 0);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.025, 6, 14), goldMat);
+    rim.rotation.x = Math.PI / 2;
+    rim.position.set(0, 1.76, 0);
+    const crest = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.22, 0.42), crestMat);
+    crest.position.set(0, 2.04, -0.02);
+    body.add(helm, rim, crest);
+    body.scale.setScalar(1.08);
   }
   if (def.isTraveling) {
     // Merchant's tall gold-trimmed traveler hat
@@ -2669,16 +2684,16 @@ export function buildNpcCharacter(def: NpcDef): NpcRig {
 
   // Subtle floor ring marking NPC conversation spot
   const ring = new THREE.Mesh(
-    new THREE.RingGeometry(0.65, 0.78, 20),
+    new THREE.RingGeometry(def.id === 'captain_olaf' ? 0.72 : 0.65, def.id === 'captain_olaf' ? 0.96 : 0.78, 20),
     new THREE.MeshBasicMaterial({
-      color: def.isTraveling ? 0x2ec4b6 : 0xf2d16b,
+      color: def.isTraveling ? 0x2ec4b6 : def.id === 'captain_olaf' ? 0xffd24c : 0xf2d16b,
       side: THREE.DoubleSide,
       transparent: true,
-      opacity: 0.42,
+      opacity: def.id === 'captain_olaf' ? 0.72 : 0.42,
     }),
   );
   ring.rotation.x = -Math.PI / 2;
-  ring.position.y = 0.05;
+  ring.position.y = 0.08;
   group.add(ring);
 
   // Floating golden "!" marker ONLY visible when NPC has an occasional special request
