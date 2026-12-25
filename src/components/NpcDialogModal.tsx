@@ -4,6 +4,7 @@ import { CoinDisplay } from './CoinDisplay';
 import {
   BAKERY_ITEMS,
   BakeryItemId,
+  BlueprintId,
   DAYS_PER_MONTH,
   EARL_CHALLENGE_REPUTATION,
   EARL_RAID_DURATION_MAX_DAYS,
@@ -22,14 +23,19 @@ import {
   EnlistKitId,
   EXOTIC_GOODS,
   ExoticItemId,
+  FORGE_BLUEPRINTS,
   formatMoney,
+  getBlueprintMerchantPrice,
   HudSnapshot,
   MARKET_PRICES,
   MAX_DAILY_TRAINING_TOTAL,
+  MAX_MERCHANT_BLUEPRINTS,
   NpcId,
   REPUTATION_GAIN_MULT,
   SILVER_PER_GOLD,
   VILLAGE_NPCS,
+  WEAPON_RARITY_DEFS,
+  WeaponRarity,
 } from '../game/types';
 
 function getEarlTaskProgressClient(hud: HudSnapshot, task: EarlTaskDef): number {
@@ -69,6 +75,7 @@ interface NpcDialogModalProps {
   onFulfillRequest: () => void;
   onOpenVillageTab: (tab: HudSnapshot['initialTab']) => void;
   onBuyMerchant: (kind: ExoticItemId) => void;
+  onBuyBlueprint?: (blueprintId: BlueprintId) => void;
   onSellMerchant: (kind: 'plunder' | 'exotic_spice') => void;
   onPayTax: () => void;
   onClaimEarlship: () => void;
@@ -92,6 +99,7 @@ export function NpcDialogModal({
   onFulfillRequest,
   onOpenVillageTab,
   onBuyMerchant,
+  onBuyBlueprint,
   onSellMerchant,
   onPayTax,
   onClaimEarlship,
@@ -108,6 +116,7 @@ export function NpcDialogModal({
   onBuyBakeryItem,
 }: NpcDialogModalProps) {
   const [selectedKit, setSelectedKit] = useState<EnlistKitId>('sword');
+  const [bpFilter, setBpFilter] = useState<'All' | Exclude<WeaponRarity, 'Mystical'>>('All');
   const npc = VILLAGE_NPCS.find((n) => n.id === npcId);
   if (!npc) return null;
 
@@ -793,10 +802,9 @@ export function NpcDialogModal({
               </div>
 
               <div className="divide-y divide-white/8 border-t border-b border-white/10">
-                {EXOTIC_GOODS.filter((item) => item.id !== 'relic_saber').map((item) => {
+                {EXOTIC_GOODS.filter((item) => item.id !== 'relic_saber' && item.id !== 'runic_scroll').map((item) => {
                   const cost = exoticPrice(item.baseCost);
                   const ownedUnique =
-                    (item.id === 'runic_scroll' && hud.hasRunicBlueprint) ||
                     (item.id === 'varangian_cloak' && hud.hasVarangianCloak) ||
                     (item.id === 'amber_brazier' && hud.ownedHouseFurniture.includes('amber_brazier'));
                   const canBuy = !ownedUnique && hud.gold >= cost;
@@ -828,6 +836,89 @@ export function NpcDialogModal({
                   );
                 })}
               </div>
+
+              {/* 30 Merchant Weapon Blueprints */}
+              {(() => {
+                const merchantBps = FORGE_BLUEPRINTS.filter((bp) => bp.merchantSold);
+                const ownedIds = hud.ownedBlueprintIds ?? [];
+                const ownedCount = merchantBps.filter((bp) => ownedIds.includes(bp.id) || (bp.id === 'sunblade' && hud.hasRunicBlueprint)).length;
+                const filtered = bpFilter === 'All' ? merchantBps : merchantBps.filter((bp) => bp.blueprintTier === bpFilter);
+                const tiers: ('All' | Exclude<WeaponRarity, 'Mystical'>)[] = ['All', 'Normal', 'Unique', 'Rare', 'Epic', 'Legendary'];
+                return (
+                  <div className="space-y-2 pt-2 border-t border-white/10">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-semibold text-amber-200 flex items-center gap-1.5">
+                        <Swords className="w-3.5 h-3.5" /> Weapon Blueprints
+                      </span>
+                      <span className="text-[11px] text-stone-300 tabular-nums">
+                        Owned: <strong className="text-amber-300">{ownedCount}/{MAX_MERCHANT_BLUEPRINTS}</strong>
+                      </span>
+                    </div>
+                    <p className="text-[10.5px] text-stone-400">
+                      Normal weapon blueprints are <strong className="text-emerald-300">10% off</strong>. Rare, Epic &amp; Legendary designs cost more and unlock stronger forge recipes.
+                    </p>
+                    <div className="flex flex-wrap gap-1">
+                      {tiers.map((t) => (
+                        <button
+                          key={t}
+                          type="button"
+                          onClick={() => setBpFilter(t)}
+                          className={`px-2 py-1 rounded text-[10px] font-semibold cursor-pointer border ${
+                            bpFilter === t
+                              ? 'bg-amber-400 text-stone-950 border-amber-300'
+                              : 'bg-white/5 text-stone-300 border-white/10 hover:bg-white/10'
+                          }`}
+                        >
+                          {t}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="max-h-60 overflow-y-auto pr-1 divide-y divide-white/8 border-t border-b border-white/10">
+                      {filtered.map((bp) => {
+                        const isOwned = ownedIds.includes(bp.id) || (bp.id === 'sunblade' && hud.hasRunicBlueprint);
+                        const cost = getBlueprintMerchantPrice(bp.merchantCost ?? 240, hud.merchantPriceMult);
+                        const canBuy = !isOwned && ownedCount < MAX_MERCHANT_BLUEPRINTS && hud.gold >= cost;
+                        const tier = bp.blueprintTier ?? 'Normal';
+                        const rDef = WEAPON_RARITY_DEFS[tier];
+                        return (
+                          <div key={bp.id} className="flex items-center justify-between gap-2 py-2">
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5 text-[11.5px] font-semibold text-stone-100">
+                                <span className="truncate">{bp.name}</span>
+                                <span className={`px-1.5 py-0.5 rounded border text-[8.5px] font-bold uppercase ${rDef.badgeClass}`}>
+                                  {tier}
+                                </span>
+                                {tier === 'Normal' && (
+                                  <span className="text-[9.5px] text-emerald-300 font-semibold">-10%</span>
+                                )}
+                              </div>
+                              <div className="text-[10px] text-stone-400 mt-0.5 tabular-nums">
+                                {bp.weaponType.toUpperCase()} · Base {bp.baseDamage} DMG · Smith Lv {bp.minSkill} · Sells ~{bp.baseSell}g
+                              </div>
+                            </div>
+                            {isOwned ? (
+                              <span className="text-[10.5px] font-semibold text-emerald-300 shrink-0">Owned</span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => onBuyBlueprint?.(bp.id)}
+                                disabled={!canBuy}
+                                className={`px-2.5 py-1.5 rounded text-[11px] font-semibold tabular-nums whitespace-nowrap shrink-0 cursor-pointer ${
+                                  canBuy
+                                    ? 'bg-amber-400 text-stone-950 hover:bg-amber-300'
+                                    : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                                }`}
+                              >
+                                {cost.toLocaleString()}g
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })()}
 
               <div className="space-y-1">
                 <div className="text-[11px] font-semibold text-stone-400">Sell Exotic Cargo to Orik</div>

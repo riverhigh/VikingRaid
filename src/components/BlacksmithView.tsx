@@ -24,6 +24,7 @@ import {
   MAX_CREW_FORGED_GEAR,
   MAX_EXTRA_LEATHER_BAGS,
   MAX_HORSE_SADDLEBAGS,
+  MAX_MERCHANT_BLUEPRINTS,
   MYSTICAL_SHOP_WEAPONS,
   SADDLEBAG_BONUS_SLOTS,
   SADDLEBAG_BONUS_WEIGHT,
@@ -346,14 +347,14 @@ export function BlacksmithView({
             <button
               type="button"
               onClick={onBuyVarangianSaber}
-              disabled={hud.gold < 384}
+              disabled={hud.gold < 780}
               className={`px-3 py-1.5 rounded text-xs font-semibold tabular-nums whitespace-nowrap shrink-0 cursor-pointer ${
-                hud.gold >= 384
+                hud.gold >= 780
                   ? 'bg-sky-400 text-stone-950 hover:bg-sky-300'
                   : 'bg-white/5 text-stone-500 cursor-not-allowed'
               }`}
             >
-              Buy · 384g
+              Buy · 780g
             </button>
           </div>
 
@@ -651,50 +652,71 @@ export function BlacksmithView({
           )}
 
           {/* Blueprint List */}
-          {FORGE_BLUEPRINTS.map((bp) => {
-            const meetsSkill = hud.smithLevel >= bp.minSkill;
-            const meetsOwner = !bp.requiresOwnership || hud.ownsBlacksmith;
-            const meetsScroll = bp.id !== 'sunblade' || hud.hasRunicBlueprint;
-            const hasMats = ore >= bp.oreCost && wood >= bp.woodCost && hides >= bp.hideCost;
-            const canForge = hud.smithApprenticed && rentalActive && meetsSkill && meetsOwner && meetsScroll && hasMats;
+          {(() => {
+            const ownedIds = hud.ownedBlueprintIds ?? [];
+            const isOwnedBp = (bp: (typeof FORGE_BLUEPRINTS)[number]) =>
+              !bp.merchantSold || ownedIds.includes(bp.id) || (bp.id === 'sunblade' && hud.hasRunicBlueprint);
+            const merchantOwnedCount = FORGE_BLUEPRINTS.filter((bp) => bp.merchantSold && isOwnedBp(bp)).length;
+            const unlockedBps = FORGE_BLUEPRINTS.filter((bp) => isOwnedBp(bp));
+            const lockedCount = FORGE_BLUEPRINTS.length - unlockedBps.length;
             return (
-              <div
-                key={bp.id}
-                className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 p-2.5 px-3 rounded border border-white/10"
-                style={{ backgroundColor: 'rgba(255,255,255,0.03)' }}
-              >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <Hammer className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                    <span className="font-semibold text-sm">{bp.name}</span>
-                    <span className={`text-[10px] tabular-nums ${meetsSkill ? 'text-stone-400' : 'text-red-300'}`}>
-                      {SMITH_RANK_NAMES[bp.minSkill] ?? `Lv ${bp.minSkill}`}
-                    </span>
-                    {bp.requiresOwnership && (
-                      <span className="text-[10px] text-amber-300 font-semibold">Owner</span>
-                    )}
-                    {bp.id === 'sunblade' && !hud.hasRunicBlueprint && (
-                      <span className="text-[10px] text-teal-300 font-semibold">Orik Scroll</span>
-                    )}
-                  </div>
-                  <div className="text-[11px] text-stone-400 mt-0.5 tabular-nums">
-                    {bp.oreCost} Ore · {bp.woodCost} Wood{bp.hideCost > 0 ? ` · ${bp.hideCost} Hide` : ''} · Base {bp.baseDamage} DMG · Sells ~{bp.baseSell}g
-                  </div>
+              <>
+                <div className="flex items-center justify-between px-3 py-1.5 rounded border border-white/10 bg-white/[0.03] text-[11px] text-stone-300 tabular-nums">
+                  <span>Merchant Blueprints Unlocked</span>
+                  <strong className="text-amber-300">
+                    {merchantOwnedCount} / {MAX_MERCHANT_BLUEPRINTS}
+                    {lockedCount > 0 ? ` · Buy more from Orik` : ' · Complete'}
+                  </strong>
                 </div>
-                <button
-                  onClick={() => setActiveBlueprint(bp)}
-                  disabled={!canForge}
-                  className={`px-3.5 py-2 rounded text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer ${
-                    canForge
-                      ? 'bg-amber-400 hover:bg-amber-300 text-stone-950'
-                      : 'bg-white/5 text-stone-500 cursor-not-allowed'
-                  }`}
-                >
-                  Forge Now
-                </button>
-              </div>
+                {unlockedBps.map((bp) => {
+                  const meetsSkill = hud.smithLevel >= bp.minSkill;
+                  const meetsOwner = !bp.requiresOwnership || hud.ownsBlacksmith;
+                  const hasMats = ore >= bp.oreCost && wood >= bp.woodCost && hides >= bp.hideCost;
+                  const canForge = hud.smithApprenticed && rentalActive && meetsSkill && meetsOwner && hasMats;
+                  const rDef = bp.blueprintTier ? WEAPON_RARITY_DEFS[bp.blueprintTier] : null;
+                  return (
+                    <div
+                      key={bp.id}
+                      className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 p-2.5 px-3 rounded border border-white/10"
+                      style={{ backgroundColor: 'rgba(255,255,255,0.03)' }}
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Hammer className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                          <span className="font-semibold text-sm">{bp.name}</span>
+                          {bp.blueprintTier && rDef && (
+                            <span className={`px-1.5 py-0.5 rounded border text-[9px] font-bold uppercase ${rDef.badgeClass}`}>
+                              {bp.blueprintTier}
+                            </span>
+                          )}
+                          <span className={`text-[10px] tabular-nums ${meetsSkill ? 'text-stone-400' : 'text-red-300'}`}>
+                            {SMITH_RANK_NAMES[bp.minSkill] ?? `Lv ${bp.minSkill}`}
+                          </span>
+                          {bp.requiresOwnership && (
+                            <span className="text-[10px] text-amber-300 font-semibold">Owner</span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-stone-400 mt-0.5 tabular-nums">
+                          {bp.oreCost} Ore · {bp.woodCost} Wood{bp.hideCost > 0 ? ` · ${bp.hideCost} Hide` : ''} · Base {bp.baseDamage} DMG · Sells ~{bp.baseSell}g
+                        </div>
+                      </div>
+                      <button
+                        onClick={() => setActiveBlueprint(bp)}
+                        disabled={!canForge}
+                        className={`px-3.5 py-2 rounded text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer ${
+                          canForge
+                            ? 'bg-amber-400 hover:bg-amber-300 text-stone-950'
+                            : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                        }`}
+                      >
+                        Forge Now
+                      </button>
+                    </div>
+                  );
+                })}
+              </>
             );
-          })}
+          })()}
 
           {/* Endgame Sink: Buy Ownership of Blacksmith Compound */}
           {!hud.ownsBlacksmith && (

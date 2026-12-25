@@ -45,7 +45,42 @@ export type WagonTier = 0 | 1 | 2;
 export type ArmorId = 'none' | 'leather' | 'mail' | 'plate';
 export type CraftedQuality = 'Crude' | 'Standard' | 'Masterwork';
 export type WeaponRarity = 'Normal' | 'Unique' | 'Rare' | 'Epic' | 'Legendary' | 'Mystical';
-export type BlueprintId = 'spear' | 'bow' | 'sword' | 'axe' | 'warblade' | 'sunblade';
+export type BlueprintId =
+  | 'spear'
+  | 'bow'
+  | 'sword'
+  | 'axe'
+  | 'warblade'
+  | 'sunblade'
+  | 'bp_ash_pike'
+  | 'bp_pine_shortbow'
+  | 'bp_iron_seax'
+  | 'bp_hatchet_axe'
+  | 'bp_oak_lance'
+  | 'bp_horn_flatbow'
+  | 'bp_raider_cleaver'
+  | 'bp_bone_javelin'
+  | 'bp_yew_longbow'
+  | 'bp_skagen_blade'
+  | 'bp_iron_halberd'
+  | 'bp_recurve_bow'
+  | 'bp_bear_bearded'
+  | 'bp_ulfsark_sword'
+  | 'bp_frost_spear'
+  | 'bp_storm_bow'
+  | 'bp_sea_saber'
+  | 'bp_kraken_axe'
+  | 'bp_amber_lance'
+  | 'bp_raven_bow'
+  | 'bp_ulfberht_blade'
+  | 'bp_skadi_bow'
+  | 'bp_valkyrie_spear'
+  | 'bp_berserk_greataxe'
+  | 'bp_skald_falchion'
+  | 'bp_gungnir_echo'
+  | 'bp_fenrir_bow'
+  | 'bp_jormungandr_axe'
+  | 'bp_skofnung_king';
 export type FishSpecies = 'perch' | 'trout' | 'salmon' | 'char' | 'pike' | 'sturgeon' | 'moonfin';
 export type HorseGait = 'walk' | 'gallop';
 export type CookedFoodId = 'roasted_meat' | 'grilled_fish' | 'carrot_soup' | 'pumpkin_broth' | 'viking_stew' | 'seafood_chowder';
@@ -1530,12 +1565,19 @@ export function computeEquipmentStatBonuses(
   return out;
 }
 
+export const MAX_MERCHANT_BLUEPRINTS = 30;
+
+export const NORMAL_WEAPON_PRICE_MULT = 0.9;
+
 export interface ForgeBlueprintDef {
   id: BlueprintId;
   name: string;
   weaponType: WeaponId;
   minSkill: number;
   requiresOwnership?: boolean;
+  merchantSold?: boolean;
+  merchantCost?: number;
+  blueprintTier?: Exclude<WeaponRarity, 'Mystical'>;
   oreCost: number;
   woodCost: number;
   hideCost: number;
@@ -1545,7 +1587,12 @@ export interface ForgeBlueprintDef {
   description: string;
 }
 
+export function getBlueprintMerchantPrice(baseCost: number, merchantPriceMult: number): number {
+  return Math.max(45, Math.round(baseCost * (1.5 - merchantPriceMult * 0.5)));
+}
+
 export const FORGE_BLUEPRINTS: ForgeBlueprintDef[] = [
+  // Core starter & compound blueprints (5)
   {
     id: 'spear',
     name: 'Iron Spear',
@@ -1555,7 +1602,7 @@ export const FORGE_BLUEPRINTS: ForgeBlueprintDef[] = [
     woodCost: 1,
     hideCost: 0,
     baseDamage: 27,
-    baseSell: 140,
+    baseSell: 126,
     weight: 3,
     description: 'Reach weapon ideal for hunting & mounted charges',
   },
@@ -1568,7 +1615,7 @@ export const FORGE_BLUEPRINTS: ForgeBlueprintDef[] = [
     woodCost: 3,
     hideCost: 1,
     baseDamage: 28,
-    baseSell: 195,
+    baseSell: 176,
     weight: 2,
     description: 'Laminated ash bow with iron nocks and taut cord',
   },
@@ -1581,7 +1628,7 @@ export const FORGE_BLUEPRINTS: ForgeBlueprintDef[] = [
     woodCost: 1,
     hideCost: 1,
     baseDamage: 31,
-    baseSell: 260,
+    baseSell: 234,
     weight: 4,
     description: 'Balanced steel blade paired with oak shield',
   },
@@ -1594,7 +1641,7 @@ export const FORGE_BLUEPRINTS: ForgeBlueprintDef[] = [
     woodCost: 2,
     hideCost: 1,
     baseDamage: 52,
-    baseSell: 385,
+    baseSell: 347,
     weight: 6,
     description: 'Heavy cleaver forged to shatter shields',
   },
@@ -1612,18 +1659,496 @@ export const FORGE_BLUEPRINTS: ForgeBlueprintDef[] = [
     weight: 4,
     description: 'Masterwork lordly blade exclusive to compound owners',
   },
+
+  // 30 Merchant-Purchasable Weapon Blueprints
+  // Normal (7 — reduced 10%)
+  {
+    id: 'bp_ash_pike',
+    name: 'Ashwood Pike',
+    weaponType: 'spear',
+    minSkill: 1,
+    merchantSold: true,
+    merchantCost: 126,
+    blueprintTier: 'Normal',
+    oreCost: 2,
+    woodCost: 2,
+    hideCost: 0,
+    baseDamage: 28,
+    baseSell: 135,
+    weight: 3,
+    description: 'Light militia pike balanced for swift thrusts',
+  },
+  {
+    id: 'bp_pine_shortbow',
+    name: 'Pine Scout Bow',
+    weaponType: 'bow',
+    minSkill: 1,
+    merchantSold: true,
+    merchantCost: 144,
+    blueprintTier: 'Normal',
+    oreCost: 1,
+    woodCost: 2,
+    hideCost: 1,
+    baseDamage: 27,
+    baseSell: 155,
+    weight: 2,
+    description: 'Compact woodland bow built for fast draws',
+  },
+  {
+    id: 'bp_iron_seax',
+    name: 'Iron Seax',
+    weaponType: 'sword',
+    minSkill: 1,
+    merchantSold: true,
+    merchantCost: 162,
+    blueprintTier: 'Normal',
+    oreCost: 2,
+    woodCost: 1,
+    hideCost: 1,
+    baseDamage: 30,
+    baseSell: 175,
+    weight: 3,
+    description: 'Sturdy single-edged Viking utility blade',
+  },
+  {
+    id: 'bp_hatchet_axe',
+    name: 'Skirmish Hatchet',
+    weaponType: 'axe',
+    minSkill: 2,
+    merchantSold: true,
+    merchantCost: 198,
+    blueprintTier: 'Normal',
+    oreCost: 3,
+    woodCost: 2,
+    hideCost: 0,
+    baseDamage: 46,
+    baseSell: 215,
+    weight: 5,
+    description: 'Quick-swinging raiding hatchet for coastal landings',
+  },
+  {
+    id: 'bp_oak_lance',
+    name: 'Oak Boar Spear',
+    weaponType: 'spear',
+    minSkill: 2,
+    merchantSold: true,
+    merchantCost: 216,
+    blueprintTier: 'Normal',
+    oreCost: 3,
+    woodCost: 2,
+    hideCost: 0,
+    baseDamage: 32,
+    baseSell: 230,
+    weight: 3,
+    description: 'Winged hunting spear designed to halt charging beasts',
+  },
+  {
+    id: 'bp_horn_flatbow',
+    name: 'Horn Flatbow',
+    weaponType: 'bow',
+    minSkill: 2,
+    merchantSold: true,
+    merchantCost: 252,
+    blueprintTier: 'Normal',
+    oreCost: 2,
+    woodCost: 3,
+    hideCost: 1,
+    baseDamage: 31,
+    baseSell: 265,
+    weight: 2,
+    description: 'Horn-reinforced limbs add steady snap and range',
+  },
+  {
+    id: 'bp_raider_cleaver',
+    name: 'Raider Broad Cleaver',
+    weaponType: 'axe',
+    minSkill: 2,
+    merchantSold: true,
+    merchantCost: 288,
+    blueprintTier: 'Normal',
+    oreCost: 4,
+    woodCost: 2,
+    hideCost: 1,
+    baseDamage: 52,
+    baseSell: 300,
+    weight: 6,
+    description: 'Wide-bearded raiding axe built for heavy chops',
+  },
+
+  // Unique (7)
+  {
+    id: 'bp_bone_javelin',
+    name: 'Carved Bone Spear',
+    weaponType: 'spear',
+    minSkill: 2,
+    merchantSold: true,
+    merchantCost: 360,
+    blueprintTier: 'Unique',
+    oreCost: 3,
+    woodCost: 2,
+    hideCost: 1,
+    baseDamage: 36,
+    baseSell: 340,
+    weight: 3,
+    description: 'Whale-bone collar reinforces a barbed fjord spearhead',
+  },
+  {
+    id: 'bp_yew_longbow',
+    name: 'Yew Fjord Longbow',
+    weaponType: 'bow',
+    minSkill: 2,
+    merchantSold: true,
+    merchantCost: 390,
+    blueprintTier: 'Unique',
+    oreCost: 2,
+    woodCost: 4,
+    hideCost: 1,
+    baseDamage: 35,
+    baseSell: 375,
+    weight: 2,
+    description: 'Tall seasoned yew bow favored by cliffside sentries',
+  },
+  {
+    id: 'bp_skagen_blade',
+    name: 'Skagen Hearthblade',
+    weaponType: 'sword',
+    minSkill: 2,
+    merchantSold: true,
+    merchantCost: 420,
+    blueprintTier: 'Unique',
+    oreCost: 4,
+    woodCost: 1,
+    hideCost: 1,
+    baseDamage: 38,
+    baseSell: 410,
+    weight: 4,
+    description: 'Pattern-welded blade etched with Skagen knotwork',
+  },
+  {
+    id: 'bp_iron_halberd',
+    name: 'Iron Boarding Spear',
+    weaponType: 'spear',
+    minSkill: 3,
+    merchantSold: true,
+    merchantCost: 460,
+    blueprintTier: 'Unique',
+    oreCost: 4,
+    woodCost: 2,
+    hideCost: 1,
+    baseDamage: 40,
+    baseSell: 455,
+    weight: 4,
+    description: 'Hooked longship polearm made to clear enemy decks',
+  },
+  {
+    id: 'bp_recurve_bow',
+    name: 'Sinew Recurve Bow',
+    weaponType: 'bow',
+    minSkill: 3,
+    merchantSold: true,
+    merchantCost: 490,
+    blueprintTier: 'Unique',
+    oreCost: 2,
+    woodCost: 4,
+    hideCost: 2,
+    baseDamage: 39,
+    baseSell: 485,
+    weight: 2,
+    description: 'Stepped eastern recurve limbs built for horseback shots',
+  },
+  {
+    id: 'bp_bear_bearded',
+    name: 'Bear-Crest Dane Axe',
+    weaponType: 'axe',
+    minSkill: 3,
+    merchantSold: true,
+    merchantCost: 540,
+    blueprintTier: 'Unique',
+    oreCost: 4,
+    woodCost: 2,
+    hideCost: 2,
+    baseDamage: 59,
+    baseSell: 530,
+    weight: 6,
+    description: 'Fur-wrapped ash haft crowned by a broad steel crescent',
+  },
+  {
+    id: 'bp_ulfsark_sword',
+    name: 'Ulfsark War Sword',
+    weaponType: 'sword',
+    minSkill: 3,
+    merchantSold: true,
+    merchantCost: 590,
+    blueprintTier: 'Unique',
+    oreCost: 4,
+    woodCost: 2,
+    hideCost: 2,
+    baseDamage: 42,
+    baseSell: 580,
+    weight: 4,
+    description: 'Wolf-pommeled broadsword carried by champion raiders',
+  },
+
+  // Rare (7 — strictly higher than Normal & Unique)
   {
     id: 'sunblade',
     name: 'Sunfire Runeblade',
     weaponType: 'sword',
     minSkill: 3,
+    merchantSold: true,
+    merchantCost: 720,
+    blueprintTier: 'Rare',
     oreCost: 6,
     woodCost: 2,
     hideCost: 2,
     baseDamage: 56,
     baseSell: 980,
     weight: 4,
-    description: 'Exotic rune-etched blueprint sold only by Orik the Traveling Merchant',
+    description: 'Exotic rune-etched blueprint sold by Orik the Traveling Merchant',
+  },
+  {
+    id: 'bp_frost_spear',
+    name: 'Rime-Tipped Spear',
+    weaponType: 'spear',
+    minSkill: 3,
+    merchantSold: true,
+    merchantCost: 780,
+    blueprintTier: 'Rare',
+    oreCost: 5,
+    woodCost: 2,
+    hideCost: 1,
+    baseDamage: 47,
+    baseSell: 760,
+    weight: 3,
+    description: 'Pale-quenched steel leaf head that cuts through mail',
+  },
+  {
+    id: 'bp_storm_bow',
+    name: 'Galehorn Warbow',
+    weaponType: 'bow',
+    minSkill: 3,
+    merchantSold: true,
+    merchantCost: 840,
+    blueprintTier: 'Rare',
+    oreCost: 3,
+    woodCost: 4,
+    hideCost: 2,
+    baseDamage: 46,
+    baseSell: 820,
+    weight: 2,
+    description: 'Heavy draw bow that drives shafts against sea wind',
+  },
+  {
+    id: 'bp_sea_saber',
+    name: 'Fjord Raider Saber',
+    weaponType: 'sword',
+    minSkill: 3,
+    merchantSold: true,
+    merchantCost: 920,
+    blueprintTier: 'Rare',
+    oreCost: 5,
+    woodCost: 2,
+    hideCost: 2,
+    baseDamage: 49,
+    baseSell: 900,
+    weight: 3,
+    description: 'Curved steel blade modeled after southern trade guards',
+  },
+  {
+    id: 'bp_kraken_axe',
+    name: 'Sea-Reaver Great Axe',
+    weaponType: 'axe',
+    minSkill: 4,
+    merchantSold: true,
+    merchantCost: 1020,
+    blueprintTier: 'Rare',
+    oreCost: 6,
+    woodCost: 3,
+    hideCost: 2,
+    baseDamage: 69,
+    baseSell: 1020,
+    weight: 6,
+    description: 'Long-hafted shipwright axe etched with tentacle bands',
+  },
+  {
+    id: 'bp_amber_lance',
+    name: 'Baltic Amber Lance',
+    weaponType: 'spear',
+    minSkill: 4,
+    merchantSold: true,
+    merchantCost: 1100,
+    blueprintTier: 'Rare',
+    oreCost: 5,
+    woodCost: 3,
+    hideCost: 2,
+    baseDamage: 52,
+    baseSell: 1120,
+    weight: 4,
+    description: 'Cavalry lance inlaid with glowing Baltic amber rings',
+  },
+  {
+    id: 'bp_raven_bow',
+    name: 'Raven-Feather Bow',
+    weaponType: 'bow',
+    minSkill: 4,
+    merchantSold: true,
+    merchantCost: 1220,
+    blueprintTier: 'Rare',
+    oreCost: 3,
+    woodCost: 5,
+    hideCost: 2,
+    baseDamage: 51,
+    baseSell: 1200,
+    weight: 2,
+    description: 'Dark-stained warbow balanced for lethal accuracy',
+  },
+
+  // Epic (5)
+  {
+    id: 'bp_ulfberht_blade',
+    name: 'Ulfberht Frankish Blade',
+    weaponType: 'sword',
+    minSkill: 4,
+    merchantSold: true,
+    merchantCost: 1550,
+    blueprintTier: 'Epic',
+    oreCost: 6,
+    woodCost: 2,
+    hideCost: 2,
+    baseDamage: 61,
+    baseSell: 1540,
+    weight: 4,
+    description: 'Crucible-steel sword bearing the famed northern smith mark',
+  },
+  {
+    id: 'bp_skadi_bow',
+    name: "Skadi's Huntbow",
+    weaponType: 'bow',
+    minSkill: 4,
+    merchantSold: true,
+    merchantCost: 1750,
+    blueprintTier: 'Epic',
+    oreCost: 4,
+    woodCost: 5,
+    hideCost: 3,
+    baseDamage: 59,
+    baseSell: 1720,
+    weight: 2,
+    description: 'Frost-lacquered composite bow prized by mountain hunters',
+  },
+  {
+    id: 'bp_valkyrie_spear',
+    name: 'Valkyrie Winged Spear',
+    weaponType: 'spear',
+    minSkill: 4,
+    merchantSold: true,
+    merchantCost: 1980,
+    blueprintTier: 'Epic',
+    oreCost: 6,
+    woodCost: 3,
+    hideCost: 2,
+    baseDamage: 63,
+    baseSell: 1940,
+    weight: 3,
+    description: 'Wing-guarded spear balanced for sweeping dueling strikes',
+  },
+  {
+    id: 'bp_berserk_greataxe',
+    name: 'Blood-Iron Greataxe',
+    weaponType: 'axe',
+    minSkill: 4,
+    merchantSold: true,
+    merchantCost: 2200,
+    blueprintTier: 'Epic',
+    oreCost: 7,
+    woodCost: 3,
+    hideCost: 2,
+    baseDamage: 82,
+    baseSell: 2180,
+    weight: 7,
+    description: 'Massive iron beard designed to split oak shields in one blow',
+  },
+  {
+    id: 'bp_skald_falchion',
+    name: 'Gilded Varangian Falchion',
+    weaponType: 'sword',
+    minSkill: 5,
+    merchantSold: true,
+    merchantCost: 2450,
+    blueprintTier: 'Epic',
+    oreCost: 6,
+    woodCost: 2,
+    hideCost: 3,
+    baseDamage: 67,
+    baseSell: 2420,
+    weight: 4,
+    description: 'Gold-inlaid saber forged after Miklagard palace patterns',
+  },
+
+  // Legendary (4)
+  {
+    id: 'bp_gungnir_echo',
+    name: 'Sky-Iron Rune Spear',
+    weaponType: 'spear',
+    minSkill: 5,
+    merchantSold: true,
+    merchantCost: 3400,
+    blueprintTier: 'Legendary',
+    oreCost: 8,
+    woodCost: 4,
+    hideCost: 2,
+    baseDamage: 74,
+    baseSell: 3250,
+    weight: 3,
+    description: 'Star-forged spear pattern echoed from ancient hall sagas',
+  },
+  {
+    id: 'bp_fenrir_bow',
+    name: 'Fenrir-Fang Warbow',
+    weaponType: 'bow',
+    minSkill: 5,
+    merchantSold: true,
+    merchantCost: 3900,
+    blueprintTier: 'Legendary',
+    oreCost: 5,
+    woodCost: 6,
+    hideCost: 3,
+    baseDamage: 71,
+    baseSell: 3680,
+    weight: 2,
+    description: 'Ivory-tipped heavy warbow drawn only by seasoned Jarls',
+  },
+  {
+    id: 'bp_jormungandr_axe',
+    name: 'World-Serpent Dane Axe',
+    weaponType: 'axe',
+    minSkill: 5,
+    merchantSold: true,
+    merchantCost: 4600,
+    blueprintTier: 'Legendary',
+    oreCost: 9,
+    woodCost: 4,
+    hideCost: 3,
+    baseDamage: 96,
+    baseSell: 4300,
+    weight: 7,
+    description: 'Colossal rune-bound axe etched with coiled ocean serpents',
+  },
+  {
+    id: 'bp_skofnung_king',
+    name: 'High-King Runeblade',
+    weaponType: 'sword',
+    minSkill: 5,
+    merchantSold: true,
+    merchantCost: 5400,
+    blueprintTier: 'Legendary',
+    oreCost: 9,
+    woodCost: 3,
+    hideCost: 3,
+    baseDamage: 84,
+    baseSell: 5100,
+    weight: 4,
+    description: 'Crowned sovereign blade pattern worthy of the archipelago throne',
   },
 ];
 
@@ -1707,7 +2232,7 @@ export function isRarityRepairable(rarity: WeaponRarity = 'Normal'): boolean {
   return rarity !== 'Normal';
 }
 
-const MYSTICAL_SELL_TABLE: Record<BlueprintId, Record<CraftedQuality, number>> = {
+const MYSTICAL_SELL_TABLE: Partial<Record<BlueprintId, Record<CraftedQuality, number>>> = {
   spear: { Crude: 20000, Standard: 32000, Masterwork: 45000 },
   bow: { Crude: 30000, Standard: 48000, Masterwork: 68000 },
   sword: { Crude: 42000, Standard: 65000, Masterwork: 95000 },
@@ -1717,8 +2242,12 @@ const MYSTICAL_SELL_TABLE: Record<BlueprintId, Record<CraftedQuality, number>> =
 };
 
 export function computeMysticalSellValue(blueprintId: BlueprintId, quality: CraftedQuality): number {
-  const row = MYSTICAL_SELL_TABLE[blueprintId] ?? MYSTICAL_SELL_TABLE.spear;
-  return row[quality] ?? row.Standard;
+  const row = MYSTICAL_SELL_TABLE[blueprintId];
+  if (row) return row[quality] ?? row.Standard;
+  const bp = FORGE_BLUEPRINTS.find((b) => b.id === blueprintId);
+  const base = bp ? bp.baseSell : 300;
+  const qMult = quality === 'Masterwork' ? 1.3 : quality === 'Standard' ? 1.0 : 0.72;
+  return Math.round(Math.min(240000, Math.max(20000, base * 38 * qMult)));
 }
 
 export interface MysticalShopWeaponDef {
@@ -1884,15 +2413,15 @@ export const EXOTIC_GOODS: ExoticGoodDef[] = [
   {
     id: 'relic_saber',
     name: 'Varangian Curved Saber',
-    baseCost: 384,
+    baseCost: 780,
     sellHint: 'Rare/Epic Blade',
     description: 'Exotic foreign steel blade added directly to your crafted armory.',
   },
   {
     id: 'runic_scroll',
     name: 'Sunfire Runeblade Scroll',
-    baseCost: 448,
-    sellHint: 'Blueprint',
+    baseCost: 720,
+    sellHint: 'Rare Blueprint',
     description: 'Unlocks the exotic Sunfire Runeblade blueprint at the Blacksmith forge.',
   },
   {
@@ -2282,8 +2811,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     breaksShield: false,
     canBlock: false,
     horseBonus: 1.75,
-    unlockCost: 180,
-    sellValue: 95,
+    unlockCost: 162,
+    sellValue: 86,
     weight: 3,
     speedLabel: 'Medium',
     blockLabel: 'Low',
@@ -2302,8 +2831,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     breaksShield: false,
     canBlock: false,
     horseBonus: 1.0,
-    unlockCost: 280,
-    sellValue: 145,
+    unlockCost: 252,
+    sellValue: 131,
     weight: 2,
     speedLabel: 'Steady',
     blockLabel: 'None',
@@ -2322,8 +2851,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     breaksShield: false,
     canBlock: true,
     horseBonus: 1.1,
-    unlockCost: 420,
-    sellValue: 220,
+    unlockCost: 378,
+    sellValue: 198,
     weight: 4,
     speedLabel: 'Fast',
     blockLabel: 'High',
@@ -2342,8 +2871,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     breaksShield: true,
     canBlock: false,
     horseBonus: 1.2,
-    unlockCost: 650,
-    sellValue: 340,
+    unlockCost: 585,
+    sellValue: 306,
     weight: 6,
     speedLabel: 'Heavy',
     blockLabel: 'Breaks',
@@ -3160,6 +3689,7 @@ export interface SaveState {
   ownsBlacksmith: boolean;
   smithIncomeBank: number;
   hasRunicBlueprint: boolean;
+  ownedBlueprintIds?: BlueprintId[];
   hasVarangianCloak: boolean;
   exoticIngots: number;
   exoticSpices: number;
@@ -3308,6 +3838,7 @@ export function createInitialSave(): SaveState {
     ownsBlacksmith: false,
     smithIncomeBank: 0,
     hasRunicBlueprint: false,
+    ownedBlueprintIds: [],
     hasVarangianCloak: false,
     exoticIngots: 0,
     exoticSpices: 0,
@@ -3984,6 +4515,7 @@ export interface HudSnapshot {
   ownsBlacksmith: boolean;
   smithIncomeBank: number;
   hasRunicBlueprint: boolean;
+  ownedBlueprintIds: BlueprintId[];
   hasVarangianCloak: boolean;
   exoticIngots: number;
   exoticSpices: number;

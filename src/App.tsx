@@ -1201,6 +1201,7 @@ export default function App() {
           onFulfillRequest={() => engineRef.current?.fulfillNpcRequest()}
           onOpenVillageTab={(tab) => engineRef.current?.openVillage(undefined, tab)}
           onBuyMerchant={(kind) => engineRef.current?.buyFromMerchant(kind)}
+          onBuyBlueprint={(bpId) => engineRef.current?.buyBlueprintFromMerchant(bpId)}
           onSellMerchant={(kind) => engineRef.current?.sellToMerchant(kind)}
           onPayTax={() => engineRef.current?.payMonthlyTax()}
           onClaimEarlship={() => engineRef.current?.claimEarlship()}

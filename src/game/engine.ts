@@ -168,6 +168,7 @@ import {
   GAUNTLETS_DEFS,
   GauntletsId,
   getAnimalMarketPriceSilver,
+  getBlueprintMerchantPrice,
   getCargoUsed,
   getEnlistedMonthlySalary,
   getHouseMaxStorage,
@@ -216,6 +217,7 @@ import {
   MAX_EXTRA_LEATHER_BAGS,
   MAX_HORSE_SADDLEBAGS,
   MAX_MASTERY_LEVEL,
+  MAX_MERCHANT_BLUEPRINTS,
   OffHandItemId,
   SADDLEBAG_BONUS_SLOTS,
   SADDLEBAG_BONUS_WEIGHT,
@@ -1009,6 +1011,13 @@ export class FjordfallEngine {
       if (typeof parsed.ownsBlacksmith !== 'boolean') parsed.ownsBlacksmith = false;
       if (typeof parsed.smithIncomeBank !== 'number') parsed.smithIncomeBank = 0;
       if (typeof parsed.hasRunicBlueprint !== 'boolean') parsed.hasRunicBlueprint = false;
+      if (!Array.isArray(parsed.ownedBlueprintIds)) parsed.ownedBlueprintIds = [];
+      if (parsed.hasRunicBlueprint && !parsed.ownedBlueprintIds.includes('sunblade')) {
+        parsed.ownedBlueprintIds.push('sunblade');
+      }
+      if (parsed.ownedBlueprintIds.includes('sunblade')) {
+        parsed.hasRunicBlueprint = true;
+      }
       if (typeof parsed.hasVarangianCloak !== 'boolean') parsed.hasVarangianCloak = false;
       if (typeof parsed.exoticIngots !== 'number') parsed.exoticIngots = 0;
       if (typeof parsed.exoticSpices !== 'number') parsed.exoticSpices = 0;
@@ -5289,12 +5298,16 @@ export class FjordfallEngine {
     }
 
     if (kind === 'runic_scroll') {
-      if (this.save.hasRunicBlueprint) {
+      if (this.save.hasRunicBlueprint || (this.save.ownedBlueprintIds ?? []).includes('sunblade')) {
         this.showBanner('You already own the Sunfire Runeblade Scroll!', 'neutral', 2.0);
         return false;
       }
       this.save.gold -= cost;
       this.save.hasRunicBlueprint = true;
+      if (!this.save.ownedBlueprintIds) this.save.ownedBlueprintIds = [];
+      if (!this.save.ownedBlueprintIds.includes('sunblade')) {
+        this.save.ownedBlueprintIds.push('sunblade');
+      }
       this.audio.playVictoryFanfare();
       this.showBanner('Unlocked Sunfire Runeblade blueprint at the forge!', 'gold', 3.4);
     } else if (kind === 'varangian_cloak') {
@@ -5347,6 +5360,38 @@ export class FjordfallEngine {
     }
 
     this.addReputation(350, `Exotic trade: ${def.name}`);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public buyBlueprintFromMerchant(blueprintId: BlueprintId): boolean {
+    if (!this.merchantHere) return false;
+    const bp = FORGE_BLUEPRINTS.find((b) => b.id === blueprintId && b.merchantSold);
+    if (!bp) return false;
+    if (!this.save.ownedBlueprintIds) this.save.ownedBlueprintIds = [];
+    if (this.save.ownedBlueprintIds.includes(bp.id) || (bp.id === 'sunblade' && this.save.hasRunicBlueprint)) {
+      this.showBanner(`You already own the ${bp.name} blueprint!`, 'neutral', 2.0);
+      return false;
+    }
+    if (this.save.ownedBlueprintIds.length >= MAX_MERCHANT_BLUEPRINTS) {
+      this.showBanner(`Blueprint archive full (${MAX_MERCHANT_BLUEPRINTS}/${MAX_MERCHANT_BLUEPRINTS})!`, 'neutral', 2.2);
+      return false;
+    }
+    const cost = getBlueprintMerchantPrice(bp.merchantCost ?? 240, this.merchantPriceMult);
+    if (this.save.gold < cost) {
+      this.showBanner(`Need ${cost.toLocaleString()}g for ${bp.name} blueprint`, 'danger', 2.4);
+      return false;
+    }
+    this.save.gold -= cost;
+    this.save.ownedBlueprintIds.push(bp.id);
+    if (bp.id === 'sunblade') this.save.hasRunicBlueprint = true;
+    this.audio.playVictoryFanfare();
+    this.showBanner(
+      `Bought ${bp.name} blueprint (${this.save.ownedBlueprintIds.length}/${MAX_MERCHANT_BLUEPRINTS})!`,
+      'gold',
+      3.2,
+    );
     this.persistSave();
     this.emitHud();
     return true;
@@ -7914,7 +7959,7 @@ export class FjordfallEngine {
   }
 
   public buyVarangianSaber(): boolean {
-    const cost = 384;
+    const cost = 780;
     if (this.save.gold < cost) {
       this.showBanner(`Need ${cost}g for the Varangian Curved Saber`, 'danger', 2.4);
       return false;
@@ -8220,8 +8265,9 @@ export class FjordfallEngine {
     }
     const bp = FORGE_BLUEPRINTS.find((b) => b.id === blueprintId);
     if (!bp) return null;
-    if (bp.id === 'sunblade' && !this.save.hasRunicBlueprint) {
-      this.showBanner('Buy the Sunfire Runeblade Scroll from Orik first!', 'danger', 2.6);
+    const ownsBp = !bp.merchantSold || (this.save.ownedBlueprintIds ?? []).includes(bp.id) || (bp.id === 'sunblade' && this.save.hasRunicBlueprint);
+    if (!ownsBp) {
+      this.showBanner(`Buy the ${bp.name} blueprint from Orik first!`, 'danger', 2.6);
       return null;
     }
     if (this.save.smithLevel < bp.minSkill) return null;
@@ -13046,6 +13092,7 @@ export class FjordfallEngine {
       ownsBlacksmith: Boolean(this.save.ownsBlacksmith),
       smithIncomeBank: Math.floor(this.save.smithIncomeBank ?? 0),
       hasRunicBlueprint: Boolean(this.save.hasRunicBlueprint),
+      ownedBlueprintIds: [...(this.save.ownedBlueprintIds ?? [])],
       hasVarangianCloak: Boolean(this.save.hasVarangianCloak),
       exoticIngots: this.save.exoticIngots ?? 0,
       exoticSpices: this.save.exoticSpices ?? 0,
