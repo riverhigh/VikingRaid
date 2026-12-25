@@ -10,6 +10,8 @@ export interface StickmanRig {
   armL: THREE.Group;
   legR: THREE.Group;
   legL: THREE.Group;
+  shinR: THREE.Group;
+  shinL: THREE.Group;
   cape: THREE.Mesh;
   shieldMesh: THREE.Mesh;
   weaponMeshes: Partial<Record<WeaponId, THREE.Group>>;
@@ -19,6 +21,7 @@ export interface StickmanRig {
   setWeapon: (w: WeaponId | 'none') => void;
   setShieldVisible: (v: boolean) => void;
   setHitFlash: (active: boolean) => void;
+  setMountedPose: (mounted: boolean, anchorOffset?: boolean) => void;
 }
 
 export interface HorseRig {
@@ -368,22 +371,38 @@ export function buildStickmanWarrior(
 
   const legR = new THREE.Group();
   legR.position.set(0.14, 0.02, 0);
-  const legRMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.055, 0.92, 6), stickMat);
-  legRMesh.position.y = -0.46;
-  legRMesh.castShadow = true;
+  const thighRMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.062, 0.48, 7), stickMat);
+  thighRMesh.position.y = -0.24;
+  thighRMesh.castShadow = true;
+  const kneeR = new THREE.Mesh(new THREE.SphereGeometry(0.062, 6, 6), stickMat);
+  kneeR.position.y = -0.48;
+  const shinR = new THREE.Group();
+  shinR.position.set(0, -0.48, 0);
+  const shinRMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.052, 0.44, 7), stickMat);
+  shinRMesh.position.y = -0.22;
+  shinRMesh.castShadow = true;
   const bootR = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.24), leatherMat);
-  bootR.position.set(0, -0.92, 0.05);
-  legR.add(legRMesh, bootR);
+  bootR.position.set(0, -0.44, 0.05);
+  shinR.add(shinRMesh, bootR);
+  legR.add(thighRMesh, kneeR, shinR);
   body.add(legR);
 
   const legL = new THREE.Group();
   legL.position.set(-0.14, 0.02, 0);
-  const legLMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.055, 0.92, 6), stickMat);
-  legLMesh.position.y = -0.46;
-  legLMesh.castShadow = true;
+  const thighLMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.062, 0.48, 7), stickMat);
+  thighLMesh.position.y = -0.24;
+  thighLMesh.castShadow = true;
+  const kneeL = new THREE.Mesh(new THREE.SphereGeometry(0.062, 6, 6), stickMat);
+  kneeL.position.y = -0.48;
+  const shinL = new THREE.Group();
+  shinL.position.set(0, -0.48, 0);
+  const shinLMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.052, 0.44, 7), stickMat);
+  shinLMesh.position.y = -0.22;
+  shinLMesh.castShadow = true;
   const bootL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.24), leatherMat);
-  bootL.position.set(0, -0.92, 0.05);
-  legL.add(legLMesh, bootL);
+  bootL.position.set(0, -0.44, 0.05);
+  shinL.add(shinLMesh, bootL);
+  legL.add(thighLMesh, kneeL, shinL);
   body.add(legL);
 
   const baseTunicColor = new THREE.Color(tunicOverride ?? fCol.tunic);
@@ -397,6 +416,8 @@ export function buildStickmanWarrior(
     armL,
     legR,
     legL,
+    shinR,
+    shinL,
     cape,
     shieldMesh,
     weaponMeshes,
@@ -418,6 +439,33 @@ export function buildStickmanWarrior(
       headMat.emissive.copy(active ? baseTunicColor : new THREE.Color(0x000000));
       headMat.emissiveIntensity = active ? 0.4 : 0;
     },
+    setMountedPose(mounted, anchorOffset = true) {
+      shadow.visible = !mounted;
+      if (mounted) {
+        // Seat the pelvis directly inside the saddle pocket with straddling thighs & bent knees in stirrups
+        if (anchorOffset) group.position.set(0, -0.98 * scale, -0.02);
+        body.position.y = 1.05;
+        body.rotation.x = 0.07;
+        legR.position.set(0.22, 0.02, 0.04);
+        legR.rotation.set(-0.68, 0, 0.72);
+        shinR.rotation.set(0.84, 0, -0.58);
+        legL.position.set(-0.22, 0.02, 0.04);
+        legL.rotation.set(-0.68, 0, -0.72);
+        shinL.rotation.set(0.84, 0, 0.58);
+        armL.rotation.set(-0.72, 0, 0.1);
+        armR.rotation.set(-0.28, 0, 0);
+        cape.rotation.x = 0.34;
+      } else {
+        body.position.y = 1.05;
+        body.rotation.x = 0;
+        legR.position.set(0.14, 0.02, 0);
+        legR.rotation.set(0, 0, 0);
+        shinR.rotation.set(0, 0, 0);
+        legL.position.set(-0.14, 0.02, 0);
+        legL.rotation.set(0, 0, 0);
+        shinL.rotation.set(0, 0, 0);
+      }
+    },
   };
 }
 
@@ -425,95 +473,316 @@ export function buildHorse(textures: GameTextures, coatColor = 0x5f432c): HorseR
   const group = new THREE.Group();
 
   const shadow = new THREE.Mesh(
-    new THREE.PlaneGeometry(2.6, 1.8),
+    new THREE.PlaneGeometry(2.8, 1.8),
     new THREE.MeshBasicMaterial({
       map: textures.contactShadow,
       transparent: true,
       depthWrite: false,
-      opacity: 0.52,
+      opacity: 0.48,
     }),
   );
   shadow.rotation.x = -Math.PI / 2;
   shadow.position.y = 0.04;
   group.add(shadow);
 
-  const coat = makeMat(coatColor, 0.82, 0.02);
-  const mane = makeMat(0x281e18, 0.9, 0);
-  const saddleMat = makeMat(0x7c3424, 0.72, 0.08);
-  const gold = makeMat(0xd4a238, 0.3, 0.85);
+  const baseCol = new THREE.Color(coatColor);
+  const darkerCol = baseCol.clone().multiplyScalar(0.72);
+  const bellyCol = baseCol.clone().lerp(new THREE.Color(0xcfb594), 0.2);
+
+  const coat = makeMat(coatColor, 0.78, 0.03);
+  const coatDark = makeMat(darkerCol.getHex(), 0.82, 0.02);
+  const coatBelly = makeMat(bellyCol.getHex(), 0.86, 0.0);
+  const muzzleMat = makeMat(0x2d241f, 0.68, 0.05);
+  const mane = makeMat(coatColor === 0x7c8085 ? 0x3b3d42 : 0x221812, 0.88, 0.0);
+  const hoofMat = makeMat(0x1f1a16, 0.52, 0.1);
+  const eyeMat = makeMat(0x141212, 0.18, 0.25);
+  const leatherMat = makeMat(0x5c2f1b, 0.68, 0.08);
+  const saddleClothMat = makeMat(0xa83226, 0.84, 0.0);
+  const gold = makeMat(0xd4a238, 0.28, 0.86);
+  const iron = makeMat(0x88919a, 0.34, 0.82);
 
   const body = new THREE.Group();
-  body.position.y = 1.25;
+  body.position.y = 1.24;
   group.add(body);
 
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.74, 1.9), coat);
-  torso.castShadow = true;
-  const saddle = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.18, 0.82), saddleMat);
-  saddle.position.set(0, 0.4, -0.04);
-  const blanket = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.28, 0.96), makeMat(0xb83227, 0.85, 0));
-  blanket.position.set(0, 0.24, -0.04);
-  const brass = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.06, 0.14), gold);
-  brass.position.set(0, 0.36, 0.7);
-  body.add(torso, saddle, blanket, brass);
+  // Sculpted rounded barrel torso (zero boxy cubes!)
+  const barrel = new THREE.Mesh(new THREE.CapsuleGeometry(0.39, 0.94, 8, 12), coat);
+  barrel.rotation.x = Math.PI / 2;
+  barrel.scale.set(0.95, 1.0, 1.06);
+  barrel.castShadow = true;
+  barrel.receiveShadow = true;
+  body.add(barrel);
 
+  // Slightly lighter contoured belly
+  const belly = new THREE.Mesh(new THREE.CapsuleGeometry(0.3, 0.78, 6, 10), coatBelly);
+  belly.rotation.x = Math.PI / 2;
+  belly.position.set(0, -0.14, 0);
+  body.add(belly);
+
+  // Muscular chest & shoulders
+  const chest = new THREE.Mesh(new THREE.SphereGeometry(0.41, 12, 10), coat);
+  chest.position.set(0, 0.05, 0.52);
+  chest.scale.set(0.95, 1.06, 1.08);
+  chest.castShadow = true;
+  body.add(chest);
+
+  // Rounded muscular hindquarters / rump
+  const rump = new THREE.Mesh(new THREE.SphereGeometry(0.42, 12, 10), coat);
+  rump.position.set(0, 0.07, -0.56);
+  rump.scale.set(0.96, 1.04, 1.12);
+  rump.castShadow = true;
+  body.add(rump);
+
+  // Withers (shoulder ridge leading smoothly into the neck)
+  const withers = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 8), coat);
+  withers.position.set(0, 0.28, 0.42);
+  withers.scale.set(0.92, 0.85, 1.25);
+  body.add(withers);
+
+  // Curved saddle cloth / blanket draped smoothly over top & both flanks
+  const blanketMat = makeMat(0xa83226, 0.84, 0.0, { side: THREE.DoubleSide });
+  const blanket = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.422, 0.432, 0.88, 14, 1, true, -Math.PI * 0.56, Math.PI * 1.12),
+    blanketMat,
+  );
+  // Rotate -90° around X so cylinder axis aligns with Z spine and +Z arc center points UP (+Y)
+  blanket.rotation.x = -Math.PI / 2;
+  blanket.position.set(0, 0.08, -0.04);
+  blanket.scale.set(0.97, 1.0, 1.02);
+  blanket.castShadow = true;
+  body.add(blanket);
+
+  // Trim gold bands along saddle cloth edges
+  const trimFront = new THREE.Mesh(
+    new THREE.TorusGeometry(0.428, 0.02, 6, 14, Math.PI * 1.08),
+    gold,
+  );
+  trimFront.position.set(0, 0.08, 0.4);
+  trimFront.rotation.z = -Math.PI * 0.04;
+  trimFront.scale.set(0.97, 1.02, 1.0);
+  const trimBack = trimFront.clone();
+  trimBack.position.z = -0.48;
+  body.add(trimFront, trimBack);
+
+  // Sculpted leather saddle seat with pommel & cantle
+  const saddleSeat = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.34, 6, 10), leatherMat);
+  saddleSeat.rotation.x = Math.PI / 2;
+  saddleSeat.scale.set(1.45, 1.0, 0.52);
+  saddleSeat.position.set(0, 0.43, -0.05);
+  saddleSeat.castShadow = true;
+  const pommel = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 6), leatherMat);
+  pommel.scale.set(1.75, 0.95, 0.62);
+  pommel.position.set(0, 0.5, 0.25);
+  const cantle = new THREE.Mesh(new THREE.SphereGeometry(0.15, 8, 6), leatherMat);
+  cantle.scale.set(1.82, 1.05, 0.58);
+  cantle.position.set(0, 0.53, -0.34);
+  body.add(saddleSeat, pommel, cantle);
+
+  // Leather girth strap wrapping around the barrel
+  const girth = new THREE.Mesh(new THREE.TorusGeometry(0.405, 0.028, 6, 18), leatherMat);
+  girth.position.set(0, 0.01, 0.14);
+  girth.scale.set(0.95, 1.0, 1.0);
+  body.add(girth);
+
+  // Stirrup leathers & iron stirrup loops hanging along both sides
+  for (const s of [-1, 1]) {
+    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.52, 0.055), leatherMat);
+    strap.position.set(s * 0.43, 0.12, -0.02);
+    strap.rotation.z = s * -0.06;
+    const stirrup = new THREE.Mesh(new THREE.TorusGeometry(0.068, 0.016, 5, 10), iron);
+    stirrup.position.set(s * 0.45, -0.14, -0.02);
+    stirrup.rotation.y = Math.PI / 2;
+    body.add(strap, stirrup);
+  }
+
+  // Ornate brass breastplate wrapping around front (+Z) chest
+  const breastStrap = new THREE.Mesh(new THREE.TorusGeometry(0.425, 0.024, 6, 14, Math.PI * 1.0), leatherMat);
+  breastStrap.position.set(0, 0.08, 0.52);
+  breastStrap.rotation.x = Math.PI / 2;
+  const breastBoss = new THREE.Mesh(new THREE.SphereGeometry(0.055, 7, 6), gold);
+  breastBoss.position.set(0, 0.08, 0.94);
+  body.add(breastStrap, breastBoss);
+
+  // Sculpted arched neck pivot (resting rotation.x = 0 so animations stay natural!)
   const neck = new THREE.Group();
-  neck.position.set(0, 0.28, 0.78);
-  neck.rotation.x = 0.48;
-  const neckMesh = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.9, 0.48), coat);
-  neckMesh.position.y = 0.35;
-  neckMesh.castShadow = true;
-  const headMesh = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.38, 0.74), coat);
-  headMesh.position.set(0, 0.76, 0.26);
-  headMesh.rotation.x = 0.55;
-  headMesh.castShadow = true;
-  const maneMesh = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.82, 0.16), mane);
-  maneMesh.position.set(0, 0.42, -0.25);
-  const earGeo = new THREE.ConeGeometry(0.06, 0.22, 4);
-  const earL = new THREE.Mesh(earGeo, coat);
-  earL.position.set(-0.12, 0.99, 0.04);
-  earL.rotation.x = -0.25;
-  const earR = new THREE.Mesh(earGeo, coat);
-  earR.position.set(0.12, 0.99, 0.04);
-  earR.rotation.x = -0.25;
-  const bridle = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.08, 0.12), saddleMat);
-  bridle.position.set(0, 0.68, 0.46);
-  const reinL = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.03, 0.92), mane);
-  reinL.position.set(-0.22, 0.48, 0.02);
-  reinL.rotation.x = 0.25;
-  const reinR = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.03, 0.92), mane);
-  reinR.position.set(0.22, 0.48, 0.02);
-  reinR.rotation.x = 0.25;
-  neck.add(neckMesh, headMesh, maneMesh, earL, earR, bridle, reinL, reinR);
+  neck.position.set(0, 0.24, 0.72);
   body.add(neck);
 
-  const tail = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.78, 5), mane);
-  tail.position.set(0, -0.08, -1.04);
-  tail.rotation.x = -0.35;
-  body.add(tail);
+  // Inner angled neck assembly
+  const neckInner = new THREE.Group();
+  neckInner.rotation.x = 0.48;
+  neck.add(neckInner);
 
-  const makeLeg = (x: number, z: number) => {
+  const neckLower = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.32, 0.88, 10), coat);
+  neckLower.position.set(0, 0.38, 0.0);
+  neckLower.scale.set(0.84, 1.0, 1.15);
+  neckLower.castShadow = true;
+  neckInner.add(neckLower);
+
+  const neckCrest = new THREE.Mesh(new THREE.CapsuleGeometry(0.14, 0.56, 5, 8), coat);
+  neckCrest.position.set(0, 0.36, -0.13);
+  neckCrest.scale.set(0.75, 1.0, 1.0);
+  neckInner.add(neckCrest);
+
+  // Flowing sculpted mane tufts along the neck crest
+  for (let i = 0; i < 5; i++) {
+    const t = i / 4;
+    const tuft = new THREE.Mesh(new THREE.CapsuleGeometry(0.07 - t * 0.015, 0.16, 4, 6), mane);
+    tuft.position.set((i % 2 === 0 ? 0.03 : -0.02), 0.14 + t * 0.62, -0.24 - (1 - t) * 0.04);
+    tuft.rotation.x = -0.28 + t * 0.12;
+    tuft.rotation.z = (i % 2 === 0 ? 0.14 : -0.1);
+    tuft.scale.set(0.65, 1.0, 1.15);
+    neckInner.add(tuft);
+  }
+
+  // Sculpted equine head group at the tip of the neck
+  const headGroup = new THREE.Group();
+  headGroup.position.set(0, 0.84, 0.08);
+  headGroup.rotation.x = 0.68; // bends naturally downward from neck line
+  neckInner.add(headGroup);
+
+  const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.21, 10, 8), coat);
+  cranium.scale.set(0.82, 0.9, 1.15);
+  cranium.castShadow = true;
+  headGroup.add(cranium);
+
+  const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.17, 8, 7), coat);
+  cheek.position.set(0, -0.05, 0.04);
+  cheek.scale.set(0.92, 0.92, 1.05);
+  headGroup.add(cheek);
+
+  const snout = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.17, 0.5, 9), coat);
+  snout.rotation.x = Math.PI * 0.52;
+  snout.position.set(0, -0.02, 0.32);
+  snout.scale.set(0.88, 1.0, 0.92);
+  snout.castShadow = true;
+  headGroup.add(snout);
+
+  const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.115, 8, 7), muzzleMat);
+  muzzle.position.set(0, -0.03, 0.56);
+  muzzle.scale.set(0.92, 0.88, 1.0);
+  headGroup.add(muzzle);
+
+  // Subtle nostrils, glossy dark eyes & alert curved ears
+  for (const s of [-1, 1]) {
+    const nostril = new THREE.Mesh(new THREE.SphereGeometry(0.026, 5, 5), eyeMat);
+    nostril.position.set(s * 0.055, -0.015, 0.65);
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.033, 6, 6), eyeMat);
+    eye.position.set(s * 0.155, 0.06, 0.12);
+    const earOuter = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.24, 6), coat);
+    earOuter.position.set(s * 0.11, 0.23, -0.06);
+    earOuter.rotation.set(-0.32, 0, s * -0.18);
+    const earTip = new THREE.Mesh(new THREE.ConeGeometry(0.032, 0.12, 5), coatDark);
+    earTip.position.set(s * 0.122, 0.28, -0.08);
+    earTip.rotation.set(-0.32, 0, s * -0.18);
+    headGroup.add(nostril, eye, earOuter, earTip);
+  }
+
+  // Forelock tuft between ears
+  const forelock = new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.24, 6), mane);
+  forelock.position.set(0, 0.16, 0.16);
+  forelock.rotation.x = 0.88;
+  headGroup.add(forelock);
+
+  // Fitted leather bridle (noseband, browband, cheek straps, brass bit rings)
+  const noseband = new THREE.Mesh(new THREE.TorusGeometry(0.132, 0.018, 6, 12), leatherMat);
+  noseband.position.set(0, -0.025, 0.42);
+  noseband.scale.set(0.92, 0.96, 1.0);
+  const headstall = new THREE.Mesh(new THREE.TorusGeometry(0.195, 0.016, 5, 12), leatherMat);
+  headstall.position.set(0, 0.02, -0.02);
+  headstall.scale.set(0.9, 1.04, 1.0);
+  headGroup.add(noseband, headstall);
+  for (const s of [-1, 1]) {
+    const bit = new THREE.Mesh(new THREE.TorusGeometry(0.036, 0.01, 5, 10), gold);
+    bit.position.set(s * 0.13, -0.04, 0.48);
+    bit.rotation.y = Math.PI / 2;
+    const cheekStrap = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.028, 0.46), leatherMat);
+    cheekStrap.position.set(s * 0.148, -0.005, 0.22);
+    headGroup.add(bit, cheekStrap);
+  }
+
+  // Draped leather reins curving from neck sides smoothly back to rider hands
+  for (const s of [-1, 1]) {
+    const reinCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(s * 0.14, 0.44, 0.44),
+      new THREE.Vector3(s * 0.24, 0.22, 0.12),
+      new THREE.Vector3(s * 0.16, 0.18, -0.22),
+    ]);
+    const rein = new THREE.Mesh(new THREE.TubeGeometry(reinCurve, 8, 0.014, 4, false), leatherMat);
+    neckInner.add(rein);
+  }
+
+  // Sculpted graceful flowing tail (CatmullRomCurve3 cascade)
+  const tailGroup = new THREE.Mesh(new THREE.SphereGeometry(0.09, 7, 6), mane);
+  tailGroup.position.set(0, 0.28, -0.94);
+  const tailCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 0.0, 0.0),
+    new THREE.Vector3(0, -0.14, -0.2),
+    new THREE.Vector3(0, -0.48, -0.26),
+    new THREE.Vector3(0, -0.84, -0.19),
+  ]);
+  const tailStrand = new THREE.Mesh(new THREE.TubeGeometry(tailCurve, 10, 0.088, 7, false), mane);
+  tailStrand.castShadow = true;
+  const tailTip = new THREE.Mesh(new THREE.ConeGeometry(0.092, 0.28, 7), mane);
+  tailTip.position.set(0, -0.94, -0.17);
+  tailTip.rotation.x = Math.PI + 0.16;
+  tailGroup.add(tailStrand, tailTip);
+  body.add(tailGroup);
+
+  // Articulated tapered equine legs with shoulder/thigh bulbs, joints, fetlocks & hooves
+  const makeLeg = (x: number, z: number, isBack: boolean) => {
     const leg = new THREE.Group();
-    leg.position.set(x, -0.28, z);
-    const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.085, 0.98, 6), coat);
-    upper.position.y = -0.49;
+    leg.position.set(x, -0.16, z);
+
+    const muscle = new THREE.Mesh(
+      new THREE.SphereGeometry(isBack ? 0.165 : 0.145, 9, 8),
+      coat,
+    );
+    muscle.scale.set(0.78, 1.32, isBack ? 1.18 : 1.0);
+    muscle.position.set(0, -0.06, isBack ? -0.03 : 0.02);
+    muscle.castShadow = true;
+
+    const upper = new THREE.Mesh(
+      new THREE.CylinderGeometry(isBack ? 0.115 : 0.1, 0.072, 0.52, 8),
+      coat,
+    );
+    upper.position.set(0, -0.28, isBack ? -0.02 : 0.0);
+    upper.rotation.x = isBack ? 0.12 : -0.04;
     upper.castShadow = true;
-    const hoof = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.095, 0.14, 6), mane);
-    hoof.position.y = -0.96;
-    leg.add(upper, hoof);
+
+    const joint = new THREE.Mesh(new THREE.SphereGeometry(0.074, 7, 6), coatDark);
+    joint.position.set(0, -0.54, isBack ? -0.05 : 0.01);
+
+    const cannon = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.066, 0.052, 0.48, 8),
+      coatDark,
+    );
+    cannon.position.set(0, -0.78, isBack ? -0.03 : 0.02);
+    cannon.rotation.x = isBack ? -0.08 : 0.04;
+    cannon.castShadow = true;
+
+    const fetlock = new THREE.Mesh(new THREE.SphereGeometry(0.056, 6, 5), mane);
+    fetlock.position.set(0, -0.99, isBack ? -0.01 : 0.03);
+
+    const hoof = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.078, 0.11, 8), hoofMat);
+    hoof.position.set(0, -1.03, isBack ? 0.0 : 0.04);
+    hoof.castShadow = true;
+
+    leg.add(muscle, upper, joint, cannon, fetlock, hoof);
     body.add(leg);
     return leg;
   };
 
-  const legFL = makeLeg(-0.24, 0.68);
-  const legFR = makeLeg(0.24, 0.68);
-  const legBL = makeLeg(-0.24, -0.68);
-  const legBR = makeLeg(0.24, -0.68);
+  const legFL = makeLeg(-0.24, 0.62, false);
+  const legFR = makeLeg(0.24, 0.62, false);
+  const legBL = makeLeg(-0.25, -0.62, true);
+  const legBR = makeLeg(0.25, -0.62, true);
 
   const riderAnchor = new THREE.Object3D();
-  riderAnchor.position.set(0, 0.42, -0.05);
+  riderAnchor.position.set(0, 0.44, -0.06);
   body.add(riderAnchor);
 
-  return { group, body, neck, legFL, legFR, legBL, legBR, tail, riderAnchor };
+  return { group, body, neck, legFL, legFR, legBL, legBR, tail: tailGroup, riderAnchor };
 }
 
 export function buildLongship(
@@ -5271,217 +5540,3 @@ export function buildTavernInterior(textures: GameTextures): TavernInteriorRig {
     roomSigns,
   };
 }
-
-
-export interface TavernInteriorRig {
-  group: THREE.Group;
-  exitDoorHit: THREE.Mesh;
-  barLedgerHit: THREE.Mesh;
-  barkeepAnchor: THREE.Vector3;
-  innFloorGroup: THREE.Group;
-  roomHits: THREE.Mesh[];
-  roomSigns: THREE.Mesh[];
-}
-
-export function buildTavernInterior(textures: GameTextures): TavernInteriorRig {
-  const group = new THREE.Group();
-  const floorMat = makeMat(0x4d3420, 0.9, 0.02, { map: textures.wood });
-  const wallMat = makeMat(0x442f1e, 0.92, 0.02, { map: textures.wood });
-  const darkWood = makeMat(0x2f1e11, 0.88, 0.04, { map: textures.wood });
-  const stoneMat = makeMat(0x63676a, 0.94, 0.02, { map: textures.stone });
-  const goldMat = makeMat(0xd4a442, 0.35, 0.8);
-  const rugMat = makeMat(0x7c2d1e, 0.9, 0.02);
-
-  // Ground floor
-  const floor = new THREE.Mesh(new THREE.BoxGeometry(16, 0.4, 14), floorMat);
-  floor.position.y = -0.2;
-  floor.receiveShadow = true;
-  group.add(floor);
-
-  // High timber roof/ceiling accommodating 2nd floor Inn
-  const ceiling = new THREE.Mesh(new THREE.BoxGeometry(16.6, 0.4, 14.6), darkWood);
-  ceiling.position.y = 8.4;
-  group.add(ceiling);
-
-  // Outer perimeter walls (tall enough for 2 stories)
-  for (const [wx, wz, sx, sz] of [
-    [0, -7, 16.4, 0.4],
-    [0, 7, 16.4, 0.4],
-    [-8, 0, 0.4, 14.4],
-    [8, 0, 0.4, 14.4],
-  ]) {
-    const w = new THREE.Mesh(new THREE.BoxGeometry(sx, 8.6, sz), wallMat);
-    w.position.set(wx, 4.1, wz);
-    group.add(w);
-  }
-
-  // Timber vertical support pillars
-  for (const [px, pz] of [[-7.4, -6.4], [7.4, -6.4], [-7.4, 6.4], [7.4, 6.4]]) {
-    const p = new THREE.Mesh(new THREE.BoxGeometry(0.45, 8.4, 0.45), darkWood);
-    p.position.set(px, 4.2, pz);
-    group.add(p);
-  }
-
-  // Cozy central runner rug on ground floor
-  const runner = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.05, 8.2), rugMat);
-  runner.position.set(0, 0.025, 1.8);
-  group.add(runner);
-
-  // Heavy oak Bar Counter along back-left (-Z)
-  const barTop = new THREE.Mesh(new THREE.BoxGeometry(8.6, 0.18, 1.3), makeMat(0x6b4527, 0.72, 0.06, { map: textures.wood }));
-  barTop.position.set(-2.2, 1.15, -3.5);
-  const barBase = new THREE.Mesh(new THREE.BoxGeometry(8.3, 1.1, 1.0), darkWood);
-  barBase.position.set(-2.2, 0.55, -3.5);
-  group.add(barTop, barBase);
-
-  // Ale kegs & shelves behind the bar
-  const kegMat = makeMat(0x5c3c22, 0.85, 0.05);
-  const hoopMat = makeMat(0x3a3d42, 0.5, 0.7);
-  for (let i = 0; i < 4; i++) {
-    const kx = -5.0 + i * 1.8;
-    const keg = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.48, 1.05, 10), kegMat);
-    keg.rotation.x = Math.PI * 0.5;
-    keg.position.set(kx, 1.35, -6.05);
-    const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.48, 0.04, 6, 12), hoopMat);
-    hoop.position.set(kx, 1.35, -5.7);
-    group.add(keg, hoop);
-  }
-  const backShelf = new THREE.Mesh(new THREE.BoxGeometry(8.4, 0.16, 0.9), darkWood);
-  backShelf.position.set(-2.0, 0.82, -6.1);
-  group.add(backShelf);
-
-  // Ledger scroll on the right end of the bar
-  const ledgerBook = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.1, 0.56), makeMat(0xe8d9b5, 0.88, 0));
-  ledgerBook.position.set(1.25, 1.29, -3.5);
-  const tankard = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.24, 8), goldMat);
-  tankard.position.set(-0.6, 1.36, -3.4);
-  group.add(ledgerBook, tankard);
-
-  // Warm bar hanging lantern
-  const barLight = new THREE.PointLight(0xffb85c, 28, 18, 1.3);
-  barLight.position.set(-1.6, 3.2, -3.0);
-  group.add(barLight);
-
-  // Dining tables & benches
-  for (const [tx, tz] of [[-4.0, 1.6], [1.4, 2.0]]) {
-    const tTop = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.14, 1.3), makeMat(0x5b3b20, 0.86, 0.04, { map: textures.wood }));
-    tTop.position.set(tx, 0.86, tz);
-    group.add(tTop);
-    for (const [lx, lz] of [[-1.1, -0.45], [1.1, -0.45], [-1.1, 0.45], [1.1, 0.45]]) {
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.84, 0.14), darkWood);
-      leg.position.set(tx + lx, 0.42, tz + lz);
-      group.add(leg);
-    }
-    for (const bz of [-1.02, 1.02]) {
-      const bench = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.1, 0.42), darkWood);
-      bench.position.set(tx, 0.46, tz + bz);
-      group.add(bench);
-    }
-    const candle = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.22, 6), makeMat(0xfff1c9, 0.6, 0));
-    candle.position.set(tx, 1.04, tz);
-    group.add(candle);
-  }
-
-  // Stone hearth on west wall
-  const hearth = new THREE.Mesh(new THREE.BoxGeometry(1.4, 2.6, 2.4), stoneMat);
-  hearth.position.set(-7.1, 1.3, 1.8);
-  const fire = new THREE.Mesh(new THREE.ConeGeometry(0.45, 0.9, 7), new THREE.MeshBasicMaterial({ color: 0xff9a2e }));
-  fire.position.set(-6.75, 0.68, 1.8);
-  const fireLight = new THREE.PointLight(0xffa43d, 26, 15, 1.3);
-  fireLight.position.set(-6.0, 1.7, 1.8);
-  group.add(hearth, fire, fireLight);
-
-  // Exit door at +Z
-  const door = new THREE.Mesh(new THREE.BoxGeometry(2.2, 3.0, 0.24), darkWood);
-  door.position.set(0, 1.5, 6.72);
-  group.add(door);
-
-  const exitDoorHit = new THREE.Mesh(new THREE.BoxGeometry(2.8, 3.4, 1.2), new THREE.MeshBasicMaterial({ visible: false }));
-  exitDoorHit.position.set(0, 1.7, 6.2);
-  const barLedgerHit = new THREE.Mesh(new THREE.BoxGeometry(4.0, 2.0, 2.2), new THREE.MeshBasicMaterial({ visible: false }));
-  barLedgerHit.position.set(0.0, 1.4, -3.5);
-  group.add(exitDoorHit, barLedgerHit);
-
-  // Soft ambient light inside tavern
-  const amb = new THREE.PointLight(0xffdfa8, 18, 24, 1.2);
-  amb.position.set(0, 6.5, 1.0);
-  group.add(amb);
-
-  // ---- 2ND FLOOR INN EXPANSION (visible when save.tavernInnBuilt === true) ----
-  const innFloorGroup = new THREE.Group();
-  innFloorGroup.visible = false;
-
-  // Mezzanine balcony landing spanning north half (-Z: -6.8..-1.8) + east stair landing
-  const balcony = new THREE.Mesh(new THREE.BoxGeometry(15.6, 0.34, 5.2), floorMat);
-  balcony.position.set(0, 3.8, -4.2);
-  innFloorGroup.add(balcony);
-
-  // Balcony safety railing facing the ground floor (with gap for staircase on east side)
-  const railTop = new THREE.Mesh(new THREE.BoxGeometry(12.2, 0.14, 0.16), darkWood);
-  railTop.position.set(-1.6, 4.88, -1.72);
-  innFloorGroup.add(railTop);
-  for (let i = 0; i <= 7; i++) {
-    const px = -7.6 + i * 1.98;
-    const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.05, 0.14), darkWood);
-    post.position.set(px, 4.4, -1.72);
-    innFloorGroup.add(post);
-  }
-
-  // Wooden staircase along east wall (z: 3.4 -> -1.8, rising y: 0 -> 3.8)
-  const steps = 11;
-  for (let i = 0; i < steps; i++) {
-    const t = (i + 0.5) / steps;
-    const step = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.24, 0.56), darkWood);
-    step.position.set(6.2, t * 3.8, 3.4 - t * 5.1);
-    innFloorGroup.add(step);
-  }
-  const stairRail = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.14, 5.8), darkWood);
-  stairRail.position.set(5.1, 2.75, 0.85);
-  stairRail.rotation.x = Math.atan2(3.8, 5.1);
-  innFloorGroup.add(stairRail);
-
-  // 4 Upstairs Guest Room doors along north wall (-Z)
-  const roomHits: THREE.Mesh[] = [];
-  const roomSigns: THREE.Mesh[] = [];
-  const roomXs = [-5.4, -1.8, 1.8, 5.4];
-  for (let i = 0; i < 4; i++) {
-    const rx = roomXs[i];
-    const rDoor = new THREE.Mesh(new THREE.BoxGeometry(1.65, 2.6, 0.2), makeMat(0x5b3b20, 0.85, 0.04));
-    rDoor.position.set(rx, 5.25, -6.7);
-    const frame = new THREE.Mesh(new THREE.BoxGeometry(1.9, 2.8, 0.14), darkWood);
-    frame.position.set(rx, 5.25, -6.78);
-    // Brass room plaque / status indicator (emerald when occupied, warm gold when vacant)
-    const sign = new THREE.Mesh(
-      new THREE.BoxGeometry(0.55, 0.28, 0.08),
-      new THREE.MeshBasicMaterial({ color: 0xe6b85c }),
-    );
-    sign.position.set(rx, 6.85, -6.68);
-    innFloorGroup.add(frame, rDoor, sign);
-    roomSigns.push(sign);
-
-    const hit = new THREE.Mesh(new THREE.BoxGeometry(2.1, 3.0, 1.6), new THREE.MeshBasicMaterial({ visible: false }));
-    hit.position.set(rx, 5.3, -6.0);
-    innFloorGroup.add(hit);
-    roomHits.push(hit);
-  }
-
-  // Upstairs hallway warm lantern
-  const hallLight = new THREE.PointLight(0xffcb78, 22, 18, 1.2);
-  hallLight.position.set(0, 6.8, -4.0);
-  innFloorGroup.add(hallLight);
-
-  group.add(innFloorGroup);
-
-  return {
-    group,
-    exitDoorHit,
-    barLedgerHit,
-    barkeepAnchor: new THREE.Vector3(-2.0, 0, -4.95),
-    innFloorGroup,
-    roomHits,
-    roomSigns,
-  };
-}
-
-
-

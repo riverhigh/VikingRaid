@@ -2337,12 +2337,6 @@ export interface SaveState {
   employees: HiredEmployeeSave[];
   wagesOwed: number;
   lastPayrollMonth: number;
-  tavernInnBuilt: boolean;
-  tavernStorageTier: number;
-  innRooms: InnRoomSave[];
-  employees: HiredEmployeeSave[];
-  wagesOwed: number;
-  lastPayrollMonth: number;
   activeRequest: NpcRequest | null;
   nextRequestCooldown: number;
   houseGoldVault: number;

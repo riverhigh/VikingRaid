@@ -965,12 +965,6 @@ export default function App() {
           onHireEmployee={(role) => engineRef.current?.hireEmployee(role)}
           onFireEmployee={(id) => engineRef.current?.fireEmployee(id)}
           onPayEmployeeWages={() => engineRef.current?.payEmployeeWages()}
-          onUpgradeTavernStorage={() => engineRef.current?.upgradeTavernStorage()}
-          onBuildTavernInn={() => engineRef.current?.buildTavernInn()}
-          onFurnishInnRoom={(roomId, patch) => engineRef.current?.furnishInnRoom(roomId, patch)}
-          onHireEmployee={(role) => engineRef.current?.hireEmployee(role)}
-          onFireEmployee={(id) => engineRef.current?.fireEmployee(id)}
-          onPayEmployeeWages={() => engineRef.current?.payEmployeeWages()}
           onSellWeapon={(w) => engineRef.current?.sellWeapon(w)}
           onBuyArmor={(a) => engineRef.current?.buyArmor(a)}
           onSellArmor={(a) => engineRef.current?.sellArmor(a)}

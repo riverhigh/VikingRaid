@@ -780,7 +780,7 @@ export class FjordfallEngine {
     }
     this.renderer.shadowMap.needsUpdate = true;
     if (this.scene?.fog instanceof THREE.FogExp2) {
-      this.scene.fog.density = q === 'low' ? 0.0034 : q === 'medium' ? 0.0029 : 0.0026;
+      this.scene.fog.density = q === 'low' ? 0.0027 : q === 'medium' ? 0.0023 : 0.0020;
     }
   }
 
@@ -1042,7 +1042,7 @@ export class FjordfallEngine {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 0.94;
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -1056,12 +1056,14 @@ export class FjordfallEngine {
     this.container.appendChild(canvas);
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0xbad6e6);
-    // Horizon fog tuned so rival islands vanish cleanly past open sea from Skagen shore
-    this.scene.fog = new THREE.FogExp2(0xc3dbe8, 0.0026);
+    this.scene.background = new THREE.Color(0x7cb0d4);
+    // Horizon fog tuned so rival islands vanish cleanly past open sea without washing out Skagen
+    this.scene.fog = new THREE.FogExp2(0x88b8d8, 0.0020);
 
     const pmremGenerator = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+    // Keep IBL subtle so diffuse terrain, roads, and characters never wash out to white
+    this.scene.environmentIntensity = 0.22;
     pmremGenerator.dispose();
 
     const w = this.container.clientWidth || window.innerWidth;
@@ -1070,10 +1072,10 @@ export class FjordfallEngine {
     this.camera.position.set(-48, 22, 68);
     this.scene.add(this.camera);
 
-    this.hemiLight = new THREE.HemisphereLight(0xdcedff, 0x4c6240, 0.96);
+    this.hemiLight = new THREE.HemisphereLight(0xd2e7ff, 0x3b4e30, 0.62);
     this.scene.add(this.hemiLight);
 
-    this.keyLight = new THREE.DirectionalLight(0xffe9c2, 2.0);
+    this.keyLight = new THREE.DirectionalLight(0xffe7bd, 1.65);
     this.keyLight.position.set(55, 78, 42);
     this.keyLight.castShadow = !this.isSoftwareGl;
     this.keyLight.shadow.mapSize.width = 2048;
@@ -1090,7 +1092,7 @@ export class FjordfallEngine {
     this.scene.add(this.keyLight);
     this.scene.add(this.keyLight.target);
 
-    this.rimLight = new THREE.DirectionalLight(0x88b4d8, 0.65);
+    this.rimLight = new THREE.DirectionalLight(0x7ca8ce, 0.38);
     this.rimLight.position.set(-60, 35, -70);
     this.scene.add(this.rimLight);
 
@@ -1260,21 +1262,28 @@ export class FjordfallEngine {
   }
 
   private buildClouds(): void {
-    const cloudMat = new THREE.MeshStandardMaterial({ color: 0xf4f7fa, roughness: 0.96, metalness: 0 });
+    const cloudMat = new THREE.MeshStandardMaterial({
+      color: 0xeef3f7,
+      roughness: 0.98,
+      metalness: 0,
+      transparent: true,
+      opacity: 0.86,
+      fog: true,
+    });
     const spots = [
-      [-240, 88, -280],
-      [90, 94, -360],
-      [310, 85, -140],
-      [-320, 90, 40],
-      [210, 86, 210],
-      [-120, 92, 260],
+      [-260, 128, -320],
+      [110, 136, -390],
+      [340, 122, -160],
+      [-360, 130, 50],
+      [240, 126, 250],
+      [-150, 134, 310],
     ];
     for (const [x, y, z] of spots) {
       const c = new THREE.Group();
       for (let i = 0; i < 4; i++) {
-        const puff = new THREE.Mesh(new THREE.DodecahedronGeometry(12 + (i % 2) * 5, 0), cloudMat);
-        puff.scale.set(1.4, 0.58, 1.0);
-        puff.position.set((i - 1.5) * 11, (i % 2) * 3, (i % 3) * 3.5);
+        const puff = new THREE.Mesh(new THREE.IcosahedronGeometry(11 + (i % 2) * 5, 1), cloudMat);
+        puff.scale.set(1.55, 0.48, 1.05);
+        puff.position.set((i - 1.5) * 12, (i % 2) * 2.5, (i % 3) * 3.5);
         c.add(puff);
       }
       c.position.set(x, y, z);
@@ -1310,9 +1319,9 @@ export class FjordfallEngine {
   }
 
   private buildIslands(): void {
-    const sandColor = new THREE.Color(0xdec99b);
-    const dirtColor = new THREE.Color(0xb69568);
-    const cliffColor = new THREE.Color(0x6c7378);
+    const sandColor = new THREE.Color(0xc2a878);
+    const dirtColor = new THREE.Color(0x8d6f49);
+    const cliffColor = new THREE.Color(0x5c6469);
 
     for (const def of ISLAND_DEFS) {
       const saveIsland = this.save.islands[def.id];
@@ -1944,7 +1953,7 @@ export class FjordfallEngine {
       const sy = islandHeightAt(skagen, startX, startZ);
       const horse = buildHorse(this.textures, def.coat);
       const rider = buildStickmanWarrior(this.textures, { ...SKAGEN_GUARD_UNIFORM, scale: 0.96 });
-      rider.group.position.set(0, -0.05, 0);
+      rider.setMountedPose(true);
       horse.riderAnchor.add(rider.group);
       horse.group.position.set(startX, sy, startZ);
       this.skagenTownGroup.add(horse.group);
@@ -2818,8 +2827,8 @@ export class FjordfallEngine {
     let horseRig: HorseRig | undefined;
     if (type === 'horseman') {
       horseRig = buildHorse(this.textures, faction === 'player' ? 0x6b4b32 : 0x3b3836);
+      rig.setMountedPose(true);
       horseRig.riderAnchor.add(rig.group);
-      rig.shadow.visible = false;
       this.scene.add(horseRig.group);
     } else {
       this.scene.add(rig.group);
@@ -8007,11 +8016,12 @@ export class FjordfallEngine {
       }
     }
 
-    // Smooth sky & fog color transitions: Night -> Dawn -> Midday -> Sunset -> Dusk -> Night
+    // Smooth sky & fog color transitions: Night -> Dawn -> Midday -> Golden -> Sunset -> Dusk -> Night
     const colNight = new THREE.Color(0x14223b);
-    const colDawn = new THREE.Color(0xd99e78);
-    const colDay = new THREE.Color(0x8dbcd9);
-    const colSunset = new THREE.Color(0xd17648);
+    const colDawn = new THREE.Color(0xc98b63);
+    const colDay = new THREE.Color(0x6fa8d1);
+    const colGolden = new THREE.Color(0xc9a074);
+    const colSunset = new THREE.Color(0xc96e40);
     const colDusk = new THREE.Color(0x2c2b54);
 
     const skyCol = new THREE.Color();
@@ -8030,14 +8040,18 @@ export class FjordfallEngine {
     } else if (t < 0.68) {
       skyCol.copy(colDay);
       nightFactor = 0.0;
+    } else if (t < 0.725) {
+      const k = (t - 0.68) / 0.045;
+      skyCol.lerpColors(colDay, colGolden, k);
+      nightFactor = k * 0.16;
     } else if (t < 0.77) {
-      const k = (t - 0.68) / 0.09;
-      skyCol.lerpColors(colDay, colSunset, k);
-      nightFactor = k * 0.35;
+      const k = (t - 0.725) / 0.045;
+      skyCol.lerpColors(colGolden, colSunset, k);
+      nightFactor = 0.16 + k * 0.2;
     } else if (t < 0.84) {
       const k = (t - 0.77) / 0.07;
       skyCol.lerpColors(colSunset, colDusk, k);
-      nightFactor = 0.35 + k * 0.45;
+      nightFactor = 0.36 + k * 0.44;
     } else {
       const k = (t - 0.84) / 0.06;
       skyCol.lerpColors(colDusk, colNight, k);
@@ -8049,24 +8063,24 @@ export class FjordfallEngine {
       if (this.scene.fog) (this.scene.fog as THREE.FogExp2).color.copy(skyCol);
     }
 
-    // Lighting — mobile-friendly cool moonlight keeps night readable!
+    // Lighting — balanced so terrain stays rich and night remains readable
     if (this.keyLight) {
       if (sunY >= -0.05) {
         this.keyLight.position.set(sunX * 72 + this.playerPos.x * 0.2, Math.max(22, sunY * 95), 42);
-        this.keyLight.color.setHex(nightFactor > 0.25 ? 0xffb370 : 0xffe9c2);
-        this.keyLight.intensity = THREE.MathUtils.lerp(2.05, 0.85, nightFactor);
+        this.keyLight.color.setHex(nightFactor > 0.22 ? 0xffb370 : 0xffe7bd);
+        this.keyLight.intensity = THREE.MathUtils.lerp(1.65, 0.72, nightFactor);
       } else {
         this.keyLight.position.set(-sunX * 68, Math.max(28, -sunY * 78), 32);
         this.keyLight.color.setHex(0x8cb4e6);
-        this.keyLight.intensity = 0.78; // comfortable cool moonlight for mobile
+        this.keyLight.intensity = 0.62; // comfortable cool moonlight for mobiles
       }
     }
     if (this.hemiLight) {
-      this.hemiLight.intensity = THREE.MathUtils.lerp(0.96, 0.56, nightFactor);
-      this.hemiLight.color.setHex(nightFactor > 0.5 ? 0x5c7ca8 : 0xdcedff);
+      this.hemiLight.intensity = THREE.MathUtils.lerp(0.62, 0.38, nightFactor);
+      this.hemiLight.color.setHex(nightFactor > 0.5 ? 0x5c7ca8 : 0xd2e7ff);
     }
     if (this.rimLight) {
-      this.rimLight.intensity = THREE.MathUtils.lerp(0.65, 0.42, nightFactor);
+      this.rimLight.intensity = THREE.MathUtils.lerp(0.38, 0.26, nightFactor);
     }
 
     // Twinkling starfield fades in at dusk/night
@@ -8936,7 +8950,9 @@ export class FjordfallEngine {
           p.horse.legBR.rotation.x = sw;
           p.horse.legFR.rotation.x = -sw;
           p.horse.legBL.rotation.x = -sw;
-          p.horse.body.position.y = 1.05 + Math.abs(Math.cos(this.elapsed * 7.8 + p.speed)) * 0.05;
+          p.horse.neck.rotation.x = Math.sin(this.elapsed * 7.8 + p.speed) * 0.055;
+          p.horse.tail.rotation.z = Math.sin(this.elapsed * 4.4 + p.speed) * 0.14;
+          p.horse.body.position.y = 1.24 + Math.abs(Math.cos(this.elapsed * 7.8 + p.speed)) * 0.05;
         }
       }
     }
@@ -9427,11 +9443,17 @@ export class FjordfallEngine {
     const blocking =
       this.weapon === 'sword' && (this.blockHeld || this.mouseDownRight || this.keys.has('KeyQ'));
     const legSwing = !this.mounted && moving ? Math.sin(this.playerWalkPhase) * 0.72 : 0;
-    this.playerRig.legR.rotation.x = this.mounted ? -0.55 : legSwing;
-    this.playerRig.legL.rotation.x = this.mounted ? -0.55 : -legSwing;
-    this.playerRig.body.position.y = this.mounted
-      ? 1.0
-      : 1.05 + (moving ? Math.abs(Math.sin(this.playerWalkPhase * 2)) * 0.08 : 0);
+    if (this.mounted) {
+      this.playerRig.setMountedPose(true, false);
+    } else {
+      this.playerRig.setMountedPose(false);
+      this.playerRig.legR.rotation.x = legSwing;
+      this.playerRig.legL.rotation.x = -legSwing;
+      this.playerRig.shinR.rotation.x = Math.max(0, legSwing * 0.45);
+      this.playerRig.shinL.rotation.x = Math.max(0, -legSwing * 0.45);
+      this.playerRig.body.position.y =
+        1.05 + (moving ? Math.abs(Math.sin(this.playerWalkPhase * 2)) * 0.08 : 0);
+    }
     this.playerRig.cape.rotation.x = 0.2 + (moving ? 0.35 + Math.sin(this.elapsed * 9) * 0.12 : 0.05);
 
     if (this.playerSwingAnim > 0) {
@@ -9713,12 +9735,14 @@ export class FjordfallEngine {
         u.horseRig.legBR.rotation.x = legSwing;
         u.horseRig.legFR.rotation.x = -legSwing;
         u.horseRig.legBL.rotation.x = -legSwing;
-        u.rig.legR.rotation.x = -0.5;
-        u.rig.legL.rotation.x = -0.5;
-        u.rig.group.position.set(0, -0.5, 0);
+        u.horseRig.neck.rotation.x = moving ? Math.sin(u.walkPhase) * 0.06 : Math.sin(this.elapsed * 1.4 + u.id) * 0.03;
+        u.horseRig.tail.rotation.z = Math.sin(this.elapsed * 3.8 + u.id) * 0.15;
+        u.rig.setMountedPose(true);
       } else {
         u.rig.legR.rotation.x = legSwing;
         u.rig.legL.rotation.x = -legSwing;
+        u.rig.shinR.rotation.x = Math.max(0, legSwing * 0.45);
+        u.rig.shinL.rotation.x = Math.max(0, -legSwing * 0.45);
       }
       u.rig.armR.rotation.x = u.swingAnim > 0 ? -2.1 + (1 - u.swingAnim) * 2.9 : -0.2;
     }
