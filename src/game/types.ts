@@ -40,7 +40,8 @@ export type NpcId =
   | 'maren'
   | 'soren'
   | 'eira'
-  | 'earl_hakon';
+  | 'earl_hakon'
+  | 'captain_olaf';
 export type FishingState = 'idle' | 'casting' | 'bite';
 export type HouseFurnitureType =
   | 'chest'
@@ -224,6 +225,19 @@ export const VILLAGE_NPCS: NpcDef[] = [
     cloakColor: 0xd99b26,
     greeting: 'No turnips or fish on my cart—only sky-iron, Eastern spices, rare relics, and Varangian steel from beyond the fjord!',
     isTraveling: true,
+  },
+  {
+    id: 'captain_olaf',
+    name: 'Captain Olaf',
+    role: 'Barracks Commander',
+    x: -38,
+    z: -42,
+    homeX: -38,
+    homeZ: -42,
+    rotY: 0.0,
+    tunicColor: 0x235278,
+    cloakColor: 0xd4a442,
+    greeting: 'Enlist in the Skagen Garrison and use the yard stations daily. Rest in your bed each night, and once you hit 18 with proven grit, Earl Hakon will march you north on a month-long raid.',
   },
 ];
 
@@ -788,6 +802,186 @@ export const ARMOR_DEFS: Record<ArmorId, ArmorDef> = {
     description: 'Layered steel scales deflecting 48% of damage',
   },
 };
+
+// ---- 4-STAT RPG COMBAT PROGRESSION & TRAINING ----
+export type CombatStatKey = 'str' | 'def' | 'spd' | 'dex';
+export interface CombatStats {
+  str: number;
+  def: number;
+  spd: number;
+  dex: number;
+}
+
+export const STAT_KEYS: CombatStatKey[] = ['str', 'def', 'spd', 'dex'];
+
+export const STAT_META: Record<CombatStatKey, { label: string; short: string; desc: string; barColor: string }> = {
+  str: {
+    label: 'Strength',
+    short: 'STR',
+    desc: 'Melee damage, carry capacity & timber/ore power',
+    barColor: '#ef4444',
+  },
+  def: {
+    label: 'Defense',
+    short: 'DEF',
+    desc: 'Damage reduction, max HP toughness & block mitigation',
+    barColor: '#38bdf8',
+  },
+  spd: {
+    label: 'Speed',
+    short: 'SPD',
+    desc: 'Movement speed & faster weapon recovery',
+    barColor: '#34d399',
+  },
+  dex: {
+    label: 'Dexterity',
+    short: 'DEX',
+    desc: 'Critical hits, evasion, dodge cost & bow precision',
+    barColor: '#fbbf24',
+  },
+};
+
+export const INITIAL_COMBAT_STATS: CombatStats = { str: 10, def: 10, spd: 10, dex: 10 };
+export const MAX_STAT_LEVEL = 99;
+
+export function statXpForNext(level: number): number {
+  return Math.round(55 + level * 4.5 + Math.pow(Math.max(0, level - 8), 1.35) * 2.2);
+}
+
+// Anti-spam Barracks training limits & survival costs
+export const MAX_DAILY_TRAINING_TOTAL = 3;
+export const MAX_DAILY_TRAINING_PER_STAT = 1;
+export const TRAINING_HOURS_COST = 2.5;
+export const TRAINING_STAMINA_COST = 52;
+export const TRAINING_HUNGER_COST = 22;
+export const TRAINING_THIRST_COST = 26;
+export const TRAINING_MIN_NEED_PCT = 30;
+
+// Earl's Raiding Party gate (Age 18 + Enlisted + Combat Stats)
+export const EARL_RAID_MIN_AGE = 18;
+export const EARL_RAID_REQ_STATS: CombatStats = { str: 20, def: 18, spd: 16, dex: 16 };
+export const EARL_RAID_DURATION_MIN_DAYS = 26;
+export const EARL_RAID_DURATION_MAX_DAYS = 32; // ~1 month voyage
+export const EARL_RAID_COOLDOWN_DAYS = 14;
+
+export interface EarlRaidReport {
+  targetName: string;
+  daysTaken: number;
+  gold: number;
+  plunder: number;
+  ore: number;
+  hides: number;
+  reputation: number;
+  exoticFound: string | null;
+  statXp: CombatStats;
+}
+
+// Wearable gear slots with flat +Stat bonuses
+export type HelmetId = 'none' | 'leather_cap' | 'iron_helm' | 'gjermundbu';
+export type BootsId = 'none' | 'wool_wraps' | 'leather_boots' | 'iron_greaves';
+export type GauntletsId = 'none' | 'cloth_wraps' | 'hide_bracers' | 'steel_gauntlets';
+
+export interface GearBonusDef {
+  id: string;
+  name: string;
+  cost: number;
+  bonuses: Partial<CombatStats>;
+  description: string;
+}
+
+export const ARMOR_STAT_BONUSES: Record<ArmorId, Partial<CombatStats>> = {
+  none: {},
+  leather: { def: 3, spd: 1 },
+  mail: { def: 6, str: 1 },
+  plate: { def: 10, str: 2 },
+};
+
+export const WEAPON_STAT_BONUSES: Record<WeaponId, Partial<CombatStats>> = {
+  unarmed: {},
+  spear: { str: 2, dex: 2 },
+  bow: { dex: 4, spd: 1 },
+  sword: { str: 3, def: 2 },
+  axe: { str: 5, def: 1 },
+};
+
+export const RARITY_STAT_BONUS: Record<WeaponRarity, number> = {
+  Normal: 0,
+  Rare: 1,
+  Epic: 2,
+  Legendary: 4,
+  Mystical: 6,
+};
+
+export const HELMET_DEFS: Record<HelmetId, GearBonusDef> = {
+  none: { id: 'none', name: 'Bare Head', cost: 0, bonuses: {}, description: 'No headgear equipped' },
+  leather_cap: { id: 'leather_cap', name: 'Leather Cap', cost: 75, bonuses: { def: 2, dex: 1 }, description: 'Light stitched cap for scouts' },
+  iron_helm: { id: 'iron_helm', name: 'Iron Nasal Helm', cost: 220, bonuses: { def: 4, str: 1 }, description: 'Riveted iron helm worn by town guards' },
+  gjermundbu: { id: 'gjermundbu', name: 'Gjermundbu Spectacle Helm', cost: 540, bonuses: { def: 7, str: 2, dex: 1 }, description: 'Lordly Viking steel helm' },
+};
+
+export const BOOTS_DEFS: Record<BootsId, GearBonusDef> = {
+  none: { id: 'none', name: 'Simple Sandals', cost: 0, bonuses: {}, description: 'Basic worn footwear' },
+  wool_wraps: { id: 'wool_wraps', name: 'Wool Leg-Wraps', cost: 65, bonuses: { spd: 2 }, description: 'Warm tight bindings for nimble footing' },
+  leather_boots: { id: 'leather_boots', name: 'Ranger Leather Boots', cost: 185, bonuses: { spd: 4, dex: 1 }, description: 'Tough soles built for long marches' },
+  iron_greaves: { id: 'iron_greaves', name: 'Iron-Shod Greaves', cost: 430, bonuses: { def: 4, spd: 3 }, description: 'Balanced war-boots protecting shins' },
+};
+
+export const GAUNTLETS_DEFS: Record<GauntletsId, GearBonusDef> = {
+  none: { id: 'none', name: 'Bare Hands', cost: 0, bonuses: {}, description: 'No hand protection equipped' },
+  cloth_wraps: { id: 'cloth_wraps', name: 'Linen Grip Wraps', cost: 70, bonuses: { dex: 2 }, description: 'Steady grip for bows and blades' },
+  hide_bracers: { id: 'hide_bracers', name: 'Studded Hide Bracers', cost: 195, bonuses: { str: 2, def: 2, dex: 1 }, description: 'Reinforced cuffs for melee brawls' },
+  steel_gauntlets: { id: 'steel_gauntlets', name: 'Steel War Gauntlets', cost: 480, bonuses: { str: 4, def: 3, dex: 2 }, description: 'Heavy plate gloves forged for war' },
+};
+
+export function formatStatBonusSummary(bonuses: Partial<CombatStats>): string {
+  const parts: string[] = [];
+  for (const k of STAT_KEYS) {
+    const v = bonuses[k] ?? 0;
+    if (v > 0) parts.push(`+${v} ${STAT_META[k].short}`);
+  }
+  return parts.length > 0 ? parts.join(' · ') : 'No stat bonus';
+}
+
+export function computeEquipmentStatBonuses(
+  save: Pick<
+    SaveState,
+    'armor' | 'helmet' | 'boots' | 'gauntlets' | 'hasVarangianCloak' | 'craftedWeapons' | 'equippedCraftedId'
+  >,
+  activeWeapon: WeaponId = 'unarmed',
+): CombatStats {
+  const out: CombatStats = { str: 0, def: 0, spd: 0, dex: 0 };
+  const add = (b?: Partial<CombatStats>) => {
+    if (!b) return;
+    out.str += b.str ?? 0;
+    out.def += b.def ?? 0;
+    out.spd += b.spd ?? 0;
+    out.dex += b.dex ?? 0;
+  };
+  add(ARMOR_STAT_BONUSES[save.armor ?? 'none']);
+  add(HELMET_DEFS[save.helmet ?? 'none']?.bonuses);
+  add(BOOTS_DEFS[save.boots ?? 'none']?.bonuses);
+  add(GAUNTLETS_DEFS[save.gauntlets ?? 'none']?.bonuses);
+  if (save.hasVarangianCloak) {
+    add({ def: 3, spd: 2, dex: 2 });
+  }
+  add(WEAPON_STAT_BONUSES[activeWeapon]);
+  if (save.equippedCraftedId) {
+    const crafted = (save.craftedWeapons ?? []).find(
+      (c) => c.id === save.equippedCraftedId && c.weaponType === activeWeapon,
+    );
+    if (crafted) {
+      const rBonus = RARITY_STAT_BONUS[crafted.rarity ?? 'Normal'] ?? 0;
+      if (rBonus > 0) {
+        out.str += rBonus;
+        if (activeWeapon === 'bow') out.dex += rBonus;
+        else if (activeWeapon === 'sword') out.def += Math.max(1, Math.floor(rBonus * 0.75));
+        else if (activeWeapon === 'spear') out.dex += Math.max(1, Math.floor(rBonus * 0.75));
+        else if (activeWeapon === 'axe') out.str += Math.max(1, Math.floor(rBonus * 0.5));
+      }
+    }
+  }
+  return out;
+}
 
 export interface ForgeBlueprintDef {
   id: BlueprintId;
@@ -1811,6 +2005,23 @@ export interface SaveState {
   thirst: number;
   cookedFoods: Record<CookedFoodId, number>;
   vigorTimer: number;
+  enlisted: boolean;
+  stats: CombatStats;
+  statXp: CombatStats;
+  trainingSessionsToday: number;
+  trainedStatsToday: CombatStatKey[];
+  lastTrainedStat: CombatStatKey | null;
+  consecutiveSameStatDays: number;
+  trainedYesterdayStat: CombatStatKey | null;
+  helmet: HelmetId;
+  ownedHelmets: HelmetId[];
+  boots: BootsId;
+  ownedBoots: BootsId[];
+  gauntlets: GauntletsId;
+  ownedGauntlets: GauntletsId[];
+  joinedEarlParty: boolean;
+  earlRaidCooldownDays: number;
+  earlRaidsCompleted: number;
 }
 
 export const SAVE_STORAGE_KEY = 'fjordfall_save_v4';
@@ -1969,6 +2180,23 @@ export function createInitialSave(): SaveState {
       seafood_chowder: 0,
     },
     vigorTimer: 0,
+    enlisted: false,
+    stats: { ...INITIAL_COMBAT_STATS },
+    statXp: { str: 0, def: 0, spd: 0, dex: 0 },
+    trainingSessionsToday: 0,
+    trainedStatsToday: [],
+    lastTrainedStat: null,
+    consecutiveSameStatDays: 0,
+    trainedYesterdayStat: null,
+    helmet: 'none',
+    ownedHelmets: ['none'],
+    boots: 'none',
+    ownedBoots: ['none'],
+    gauntlets: 'none',
+    ownedGauntlets: ['none'],
+    joinedEarlParty: false,
+    earlRaidCooldownDays: 0,
+    earlRaidsCompleted: 0,
   };
 }
 
@@ -2121,7 +2349,11 @@ export interface ContextPrompt {
     | 'fill_water'
     | 'inspect'
     | 'open_cooking'
-    | 'pier_fish';
+    | 'pier_fish'
+    | 'train_str'
+    | 'train_def'
+    | 'train_spd'
+    | 'train_dex';
   targetId?: string;
   plotIndex?: number;
   inspectDetail?: string;
@@ -2294,4 +2526,22 @@ export interface HudSnapshot {
   ransomCost: number;
   raidsWon: number;
   huntsWon: number;
+  enlisted: boolean;
+  stats: CombatStats;
+  statXp: CombatStats;
+  statBonuses: CombatStats;
+  trainingSessionsToday: number;
+  trainedStatsToday: CombatStatKey[];
+  lastTrainedStat: CombatStatKey | null;
+  consecutiveSameStatDays: number;
+  helmet: HelmetId;
+  ownedHelmets: HelmetId[];
+  boots: BootsId;
+  ownedBoots: BootsId[];
+  gauntlets: GauntletsId;
+  ownedGauntlets: GauntletsId[];
+  joinedEarlParty: boolean;
+  earlRaidCooldownDays: number;
+  earlRaidsCompleted: number;
+  lastEarlRaidReport: EarlRaidReport | null;
 }

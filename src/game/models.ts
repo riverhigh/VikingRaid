@@ -4560,6 +4560,101 @@ export function buildBarracks(
     addTarget(-11.2, 10.6);
     addTarget(-8.6, 10.6);
     addTarget(11.4, -0.8);
+
+    // 1) STR Station: Weighted timber logs rack at (-9.0, 8.6)
+    const logRack = new THREE.Group();
+    logRack.position.set(-9.0, 0.24, 8.6);
+    const logStandL = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.8, 1.8), darkWood);
+    logStandL.position.set(-1.1, 0.4, 0);
+    const logStandR = logStandL.clone();
+    logStandR.position.x = 1.1;
+    const bigLog = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.34, 2.8, 8), timberMat);
+    bigLog.rotation.z = Math.PI / 2;
+    bigLog.position.set(0, 0.86, 0);
+    bigLog.castShadow = true;
+    const ironStrapMat = ironMat;
+    for (const sx of [-0.95, 0.95]) {
+      const strap = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.14, 8), ironStrapMat);
+      strap.rotation.z = Math.PI / 2;
+      strap.position.set(sx, 0.86, 0);
+      logRack.add(strap);
+    }
+    const barRed = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.38, 0.08), makeMat(0xc93b32, 0.7, 0.1));
+    barRed.position.set(0, 1.5, 0.45);
+    const signPostS = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.5, 5), darkWood);
+    signPostS.position.set(0, 0.75, 0.45);
+    logRack.add(logStandL, logStandR, bigLog, barRed, signPostS);
+    group.add(logRack);
+
+    // 2) DEF Station: Shield Wall & Sparring Ring at (-5.6, 10.8)
+    const defStation = new THREE.Group();
+    defStation.position.set(-5.6, 0.24, 10.8);
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(1.7, 2.0, 20),
+      makeMat(0x5299c7, 0.85, 0.05, { side: THREE.DoubleSide }),
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.03;
+    defStation.add(ring);
+    const wallBeam = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.22, 0.22), darkWood);
+    wallBeam.position.set(0, 0.95, -1.25);
+    defStation.add(wallBeam);
+    const shieldMat = makeMat(0x235278, 0.75, 0.12);
+    for (const sx of [-0.95, 0, 0.95]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.1, 1.5, 6), darkWood);
+      post.position.set(sx, 0.75, -1.25);
+      const sh = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.56, 0.12, 12), shieldMat);
+      sh.rotation.x = Math.PI / 2;
+      sh.position.set(sx, 1.05, -1.12);
+      sh.castShadow = true;
+      const boss = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 6), goldMat);
+      boss.position.set(sx, 1.05, -1.04);
+      defStation.add(post, sh, boss);
+    }
+    group.add(defStation);
+
+    // 3) SPD Station: Agility Posts & Running Track at (2.8, 10.8)
+    const spdStation = new THREE.Group();
+    spdStation.position.set(2.8, 0.24, 10.8);
+    const lane = new THREE.Mesh(
+      new THREE.BoxGeometry(7.2, 0.06, 2.2),
+      makeMat(0x8d7250, 0.95, 0),
+    );
+    lane.position.y = 0.03;
+    spdStation.add(lane);
+    const flagGreen = makeMat(0x34b882, 0.75, 0.05, { side: THREE.DoubleSide });
+    const postOffsets: [number, number][] = [[-2.7, -0.55], [-0.9, 0.55], [0.9, -0.55], [2.7, 0.55]];
+    for (const [px, pz] of postOffsets) {
+      const p = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 1.85, 6), timberMat);
+      p.position.set(px, 0.92, pz);
+      p.castShadow = true;
+      const f = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.34, 0.05), flagGreen);
+      f.position.set(px + 0.26, 1.65, pz);
+      spdStation.add(p, f);
+    }
+    group.add(spdStation);
+
+    // 4) DEX Station: Practice Target Rings & Rack at (10.2, 8.4)
+    const dexStation = new THREE.Group();
+    dexStation.position.set(10.2, 0.24, 8.4);
+    const frameL = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.2, 0.16), darkWood);
+    frameL.position.set(-0.95, 1.1, 0);
+    const frameR = frameL.clone();
+    frameR.position.x = 0.95;
+    const crossBar = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.16, 0.16), darkWood);
+    crossBar.position.set(0, 2.15, 0);
+    const outerRing = new THREE.Mesh(new THREE.TorusGeometry(0.52, 0.07, 8, 16), goldMat);
+    outerRing.position.set(-0.32, 1.48, 0);
+    const innerRing = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.055, 8, 14), makeMat(0xe05246, 0.75, 0.1));
+    innerRing.position.set(-0.32, 1.48, 0);
+    const bullDisc = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.12, 12), makeMat(0xebe3cd, 0.85, 0));
+    bullDisc.rotation.x = Math.PI / 2;
+    bullDisc.position.set(0.48, 1.45, 0);
+    const bullCenter = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.15, 10), makeMat(0xb82e24, 0.8, 0));
+    bullCenter.rotation.x = Math.PI / 2;
+    bullCenter.position.set(0.48, 1.45, 0.01);
+    dexStation.add(frameL, frameR, crossBar, outerRing, innerRing, bullDisc, bullCenter);
+    group.add(dexStation);
   } else {
     addDummy(-6.2, 2.8);
     addTarget(-6.2, 6.2);

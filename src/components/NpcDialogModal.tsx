@@ -1,13 +1,18 @@
-import { Coins, Crown, Landmark, Sparkles, Store, Swords, X } from 'lucide-react';
+import { Anchor, Coins, Crown, Landmark, Shield, Sparkles, Store, Swords, X } from 'lucide-react';
 import {
   DAYS_PER_MONTH,
   EARL_CHALLENGE_REPUTATION,
+  EARL_RAID_DURATION_MAX_DAYS,
+  EARL_RAID_DURATION_MIN_DAYS,
+  EARL_RAID_MIN_AGE,
+  EARL_RAID_REQ_STATS,
   EARLSHIP_GOLD_COST,
   EARLSHIP_RENOWN_REQ,
   EXOTIC_GOODS,
   ExoticItemId,
   HudSnapshot,
   MARKET_PRICES,
+  MAX_DAILY_TRAINING_TOTAL,
   NpcId,
   REPUTATION_GAIN_MULT,
   VILLAGE_NPCS,
@@ -24,6 +29,10 @@ interface NpcDialogModalProps {
   onPayTax: () => void;
   onClaimEarlship: () => void;
   onChallengeEarl: () => void;
+  onEnlist?: () => void;
+  onJoinEarlParty?: () => void;
+  onDepartEarlRaid?: () => void;
+  onOpenCharacter?: () => void;
 }
 
 export function NpcDialogModal({
@@ -37,11 +46,32 @@ export function NpcDialogModal({
   onPayTax,
   onClaimEarlship,
   onChallengeEarl,
+  onEnlist,
+  onJoinEarlParty,
+  onDepartEarlRaid,
+  onOpenCharacter,
 }: NpcDialogModalProps) {
   const npc = VILLAGE_NPCS.find((n) => n.id === npcId);
   if (!npc) return null;
 
   const isEarl = npcId === 'earl_hakon';
+  const isCaptain = npcId === 'captain_olaf';
+  const totalStats = {
+    str: hud.stats.str + hud.statBonuses.str,
+    def: hud.stats.def + hud.statBonuses.def,
+    spd: hud.stats.spd + hud.statBonuses.spd,
+    dex: hud.stats.dex + hud.statBonuses.dex,
+  };
+  const raidChecks = [
+    { label: 'Enlisted', ok: hud.enlisted, text: hud.enlisted ? 'Yes' : 'No' },
+    { label: 'Age', ok: hud.age >= EARL_RAID_MIN_AGE, text: `${hud.age}/${EARL_RAID_MIN_AGE}` },
+    { label: 'STR', ok: totalStats.str >= EARL_RAID_REQ_STATS.str, text: `${totalStats.str}/${EARL_RAID_REQ_STATS.str}` },
+    { label: 'DEF', ok: totalStats.def >= EARL_RAID_REQ_STATS.def, text: `${totalStats.def}/${EARL_RAID_REQ_STATS.def}` },
+    { label: 'SPD', ok: totalStats.spd >= EARL_RAID_REQ_STATS.spd, text: `${totalStats.spd}/${EARL_RAID_REQ_STATS.spd}` },
+    { label: 'DEX', ok: totalStats.dex >= EARL_RAID_REQ_STATS.dex, text: `${totalStats.dex}/${EARL_RAID_REQ_STATS.dex}` },
+  ];
+  const raidEligible = raidChecks.every((c) => c.ok);
+  const canDepartRaid = raidEligible && hud.joinedEarlParty && hud.earlRaidCooldownDays <= 0;
   const req = hud.activeRequest?.npcId === npcId ? hud.activeRequest : null;
   const reqCount = req
     ? req.kind === 'hides'
@@ -146,6 +176,121 @@ export function NpcDialogModal({
               >
                 {reqReady ? 'Turn In Request' : 'In Progress'}
               </button>
+            </div>
+          )}
+
+          {/* CAPTAIN OLAF: Barracks Enlistment & Training Yard Briefing */}
+          {isCaptain && (
+            <div className="space-y-3 pt-3 border-t border-white/10">
+              <div className="p-3 rounded border border-sky-400/35 bg-sky-500/10 space-y-2 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-sky-200 flex items-center gap-1.5">
+                    <Shield className="w-3.5 h-3.5" /> Garrison Status
+                  </span>
+                  <span className={hud.enlisted ? 'text-emerald-300 font-bold' : 'text-amber-300 font-semibold'}>
+                    {hud.enlisted ? 'Enlisted Recruit' : 'Civilian'}
+                  </span>
+                </div>
+                <p className="text-[11px] text-stone-300 leading-relaxed">
+                  Daily limit: 1 drill per stat ({MAX_DAILY_TRAINING_TOTAL} total/day). Each drill takes 2.5h and drains stamina, hunger &amp; thirst — sleep in your bed to recover.
+                </p>
+                <div className="flex gap-2">
+                  {!hud.enlisted ? (
+                    <button
+                      type="button"
+                      onClick={() => onEnlist?.()}
+                      className="flex-1 py-2.5 rounded bg-amber-400 hover:bg-amber-300 text-stone-950 font-bold text-xs cursor-pointer"
+                    >
+                      Enlist in Barracks
+                    </button>
+                  ) : (
+                    <span className="flex-1 py-2 rounded text-center bg-emerald-500/15 border border-emerald-400/35 text-emerald-200 font-semibold text-xs">
+                      Drilled Today: {hud.trainingSessionsToday}/{MAX_DAILY_TRAINING_TOTAL}
+                    </span>
+                  )}
+                  {onOpenCharacter && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenCharacter();
+                      }}
+                      className="px-3 py-2 rounded bg-white/10 hover:bg-white/20 text-stone-100 font-semibold text-xs cursor-pointer whitespace-nowrap"
+                    >
+                      Stats &amp; Gear
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* EARL'S RAIDING PARTY (shown for both Earl Hakon & Captain Olaf) */}
+          {(isEarl || isCaptain) && (
+            <div className="space-y-2.5 pt-3 border-t border-white/10">
+              <div
+                className="p-3.5 rounded border space-y-2.5"
+                style={{
+                  borderColor: raidEligible ? 'rgba(52, 211, 153, 0.45)' : 'rgba(245, 158, 11, 0.35)',
+                  backgroundColor: raidEligible ? 'rgba(18, 72, 54, 0.16)' : 'rgba(110, 68, 18, 0.12)',
+                }}
+              >
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-display font-bold text-sm text-amber-200 flex items-center gap-1.5">
+                    <Anchor className="w-4 h-4 text-sky-300" />
+                    <span>Earl&apos;s Raiding Party</span>
+                  </span>
+                  <span className="text-[10.5px] text-stone-300 tabular-nums">
+                    ~{EARL_RAID_DURATION_MIN_DAYS}–{EARL_RAID_DURATION_MAX_DAYS}d voyage
+                  </span>
+                </div>
+                <p className="text-[11px] text-stone-300 leading-relaxed">
+                  Sail north with the Earl&apos;s warband on a month-long coastal raid for heavy gold, loot, exotic items, Reputation, and major combat XP.
+                </p>
+                <div className="grid grid-cols-3 gap-1.5 text-[10.5px] tabular-nums">
+                  {raidChecks.map((c) => (
+                    <div
+                      key={c.label}
+                      className={`px-2 py-1 rounded border text-center ${
+                        c.ok
+                          ? 'border-emerald-400/35 text-emerald-200 bg-emerald-500/10'
+                          : 'border-white/10 text-stone-300 bg-black/25'
+                      }`}
+                    >
+                      {c.label}: <strong>{c.text}</strong>
+                    </div>
+                  ))}
+                </div>
+                {!hud.joinedEarlParty ? (
+                  <button
+                    type="button"
+                    disabled={!raidEligible}
+                    onClick={() => onJoinEarlParty?.()}
+                    className={`w-full py-2.5 rounded text-xs font-bold cursor-pointer ${
+                      raidEligible
+                        ? 'bg-emerald-400 hover:bg-emerald-300 text-stone-950'
+                        : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                    }`}
+                  >
+                    {raidEligible ? "Join Earl's Raiding Party" : 'Requirements Not Met'}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={!canDepartRaid}
+                    onClick={() => onDepartEarlRaid?.()}
+                    className={`w-full py-2.5 rounded text-xs font-bold tabular-nums cursor-pointer ${
+                      canDepartRaid
+                        ? 'bg-amber-400 hover:bg-amber-300 text-stone-950'
+                        : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                    }`}
+                  >
+                    {hud.earlRaidCooldownDays > 0
+                      ? `Warband Refitting (${hud.earlRaidCooldownDays}d left)`
+                      : 'Depart on ~1 Month Raid'}
+                  </button>
+                )}
+              </div>
             </div>
           )}
 

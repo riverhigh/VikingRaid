@@ -90,8 +90,13 @@ import {
   BirdSpecies,
   BLACKSMITH_OWN_COST,
   BlueprintId,
+  BOOTS_DEFS,
+  BootsId,
   CameraMode,
   CARGO_WEIGHTS,
+  CombatStatKey,
+  CombatStats,
+  computeEquipmentStatBonuses,
   computeTier,
   ContextPrompt,
   ControlMode,
@@ -107,6 +112,12 @@ import {
   DAYS_PER_MONTH,
   DEFAULT_GAME_SETTINGS,
   EARL_CHALLENGE_REPUTATION,
+  EARL_RAID_COOLDOWN_DAYS,
+  EARL_RAID_DURATION_MAX_DAYS,
+  EARL_RAID_DURATION_MIN_DAYS,
+  EARL_RAID_MIN_AGE,
+  EARL_RAID_REQ_STATS,
+  EarlRaidReport,
   EARLSHIP_GOLD_COST,
   EARLSHIP_RENOWN_REQ,
   EventBanner,
@@ -126,12 +137,16 @@ import {
   formatCalendarDate,
   GamePhase,
   GameSettings,
+  GAUNTLETS_DEFS,
+  GauntletsId,
   getCargoUsed,
   getHouseMaxStorage,
   getMaxCargo,
   getMaxCrew,
   GraphicsQuality,
   HeirOption,
+  HELMET_DEFS,
+  HelmetId,
   HORSE_COATS,
   HORSE_GROW_DAYS,
   HORSE_NAMES,
@@ -142,6 +157,7 @@ import {
   HOUSE_FURNITURE_DEFS,
   HouseFurnitureType,
   HudSnapshot,
+  INITIAL_COMBAT_STATS,
   ISLAND_DEFS,
   IslandDef,
   LIVESTOCK_DEFS,
@@ -151,10 +167,13 @@ import {
   MAX_COOP_BIRDS,
   MAX_COOP_EGGS,
   MAX_CREW_FORGED_GEAR,
+  MAX_DAILY_TRAINING_PER_STAT,
+  MAX_DAILY_TRAINING_TOTAL,
   MAX_GUARD_DOGS,
   MAX_PEN_ANIMALS,
   MAX_POND_FISH,
   MAX_STABLE_HORSES,
+  MAX_STAT_LEVEL,
   MERC_DEFS,
   MercType,
   NpcId,
@@ -176,9 +195,17 @@ import {
   SMITH_RANK_XP_THRESHOLDS,
   SMITH_TRAIN_COSTS,
   SMITH_XP_PER_LEVEL,
+  STAT_KEYS,
+  STAT_META,
+  statXpForNext,
   StashState,
   TAVERN_BUY_COST,
   TAVERN_PRICES,
+  TRAINING_HOURS_COST,
+  TRAINING_HUNGER_COST,
+  TRAINING_MIN_NEED_PCT,
+  TRAINING_STAMINA_COST,
+  TRAINING_THIRST_COST,
   VILLAGE_NPCS,
   WAGON_TIERS,
   WEAPON_RARITY_DEFS,
@@ -558,6 +585,11 @@ export class FjordfallEngine {
   private merchantTimer = 140;
   private merchantPriceMult = 1.0;
   private talkingNpcId: NpcId | null = null;
+  private lastEarlRaidReport: EarlRaidReport | null = null;
+  private combatMeleeHits = 0;
+  private combatBlocks = 0;
+  private combatHitsTaken = 0;
+  private combatDodges = 0;
   private activeIslandId: string | null = 'skagen';
   private initialTab: HudSnapshot['initialTab'] = 'market';
   private save: SaveState;
@@ -870,6 +902,33 @@ export class FjordfallEngine {
         }
       }
       parsed.farmPlots = parsed.farmPlots.map((fp) => ({ ...fp, cropType: fp.cropType ?? 'wheat' }));
+      if (typeof parsed.enlisted !== 'boolean') parsed.enlisted = false;
+      if (!parsed.stats) parsed.stats = { ...INITIAL_COMBAT_STATS };
+      else {
+        for (const k of STAT_KEYS) {
+          if (typeof parsed.stats[k] !== 'number') parsed.stats[k] = INITIAL_COMBAT_STATS[k];
+        }
+      }
+      if (!parsed.statXp) parsed.statXp = { str: 0, def: 0, spd: 0, dex: 0 };
+      else {
+        for (const k of STAT_KEYS) {
+          if (typeof parsed.statXp[k] !== 'number') parsed.statXp[k] = 0;
+        }
+      }
+      if (typeof parsed.trainingSessionsToday !== 'number') parsed.trainingSessionsToday = 0;
+      if (!Array.isArray(parsed.trainedStatsToday)) parsed.trainedStatsToday = [];
+      if (typeof parsed.lastTrainedStat !== 'string') parsed.lastTrainedStat = null;
+      if (typeof parsed.consecutiveSameStatDays !== 'number') parsed.consecutiveSameStatDays = 0;
+      if (typeof parsed.trainedYesterdayStat !== 'string') parsed.trainedYesterdayStat = null;
+      if (typeof parsed.helmet !== 'string') parsed.helmet = 'none';
+      if (!Array.isArray(parsed.ownedHelmets)) parsed.ownedHelmets = ['none'];
+      if (typeof parsed.boots !== 'string') parsed.boots = 'none';
+      if (!Array.isArray(parsed.ownedBoots)) parsed.ownedBoots = ['none'];
+      if (typeof parsed.gauntlets !== 'string') parsed.gauntlets = 'none';
+      if (!Array.isArray(parsed.ownedGauntlets)) parsed.ownedGauntlets = ['none'];
+      if (typeof parsed.joinedEarlParty !== 'boolean') parsed.joinedEarlParty = false;
+      if (typeof parsed.earlRaidCooldownDays !== 'number') parsed.earlRaidCooldownDays = 0;
+      if (typeof parsed.earlRaidsCompleted !== 'number') parsed.earlRaidsCompleted = 0;
       return parsed;
     } catch {
       return null;
@@ -2298,6 +2357,24 @@ export class FjordfallEngine {
       m.userData.npcId = npc.id;
     }
 
+    // Barracks Training Yard interactive stations (crosshair raycast inside enlarged Barracks)
+    const trainY = this.barracksPos.y;
+    addHitProxy(this.barracksPos.x - 9.0, trainY, this.barracksPos.z + 8.6, 3.6, 2.8, 2.8, {
+      key: 'Tap', label: 'Train Strength (Weighted Logs)', shortLabel: 'Train STR', action: 'train_str', maxDist: 7.5,
+    });
+    addHitProxy(this.barracksPos.x - 11.2, trainY, this.barracksPos.z + 4.0, 2.6, 2.8, 7.2, {
+      key: 'Tap', label: 'Train Strength (Dummies)', shortLabel: 'Train STR', action: 'train_str', maxDist: 7.2,
+    });
+    addHitProxy(this.barracksPos.x - 5.6, trainY, this.barracksPos.z + 10.8, 4.0, 2.6, 3.6, {
+      key: 'Tap', label: 'Train Defense (Shield Wall)', shortLabel: 'Train DEF', action: 'train_def', maxDist: 7.5,
+    });
+    addHitProxy(this.barracksPos.x + 2.8, trainY, this.barracksPos.z + 10.8, 7.4, 2.6, 2.8, {
+      key: 'Tap', label: 'Train Speed (Agility Track)', shortLabel: 'Train SPD', action: 'train_spd', maxDist: 8.5,
+    });
+    addHitProxy(this.barracksPos.x + 10.2, trainY, this.barracksPos.z + 8.4, 3.2, 2.8, 2.6, {
+      key: 'Tap', label: 'Train Dexterity (Target Rings)', shortLabel: 'Train DEX', action: 'train_dex', maxDist: 7.5,
+    });
+
     // DEEP NORTHERN HUNTING FOREST — Pushed well north behind the z = -112 palisade (never enters town or Earl's compound!)
     this.forestCenter.set(0, 0, -148);
     const spawns: [AnimalKind, number, number][] = [
@@ -2384,12 +2461,40 @@ export class FjordfallEngine {
     return c.shield + c.berserker + c.archer + c.horseman;
   }
 
+  private getEffectiveStats(): { base: CombatStats; bonus: CombatStats; total: CombatStats } {
+    const base: CombatStats = {
+      str: this.save.stats?.str ?? INITIAL_COMBAT_STATS.str,
+      def: this.save.stats?.def ?? INITIAL_COMBAT_STATS.def,
+      spd: this.save.stats?.spd ?? INITIAL_COMBAT_STATS.spd,
+      dex: this.save.stats?.dex ?? INITIAL_COMBAT_STATS.dex,
+    };
+    const bonus = computeEquipmentStatBonuses(this.save, this.weapon);
+    return {
+      base,
+      bonus,
+      total: {
+        str: base.str + bonus.str,
+        def: base.def + bonus.def,
+        spd: base.spd + bonus.spd,
+        dex: base.dex + bonus.dex,
+      },
+    };
+  }
+
+  private getEffectiveMaxCargo(): number {
+    const { total } = this.getEffectiveStats();
+    const strBonus = Math.max(0, total.str - 10) * 2;
+    return getMaxCargo(this.save) + strBonus;
+  }
+
   private recomputePlayerStats(): void {
     const tier = computeTier(this.save);
     const tierHp =
       tier === 'King' ? 85 : tier === 'Jarl' ? 55 : tier === 'Captain' ? 30 : tier === 'Sailor' ? 15 : 0;
     const cloakHp = this.save.hasVarangianCloak ? 20 : 0;
-    this.playerMaxHp = 100 + tierHp + this.save.hpBonus + cloakHp;
+    const { total } = this.getEffectiveStats();
+    const defHp = Math.max(0, total.def - 10) * 2;
+    this.playerMaxHp = 100 + tierHp + this.save.hpBonus + cloakHp + defHp;
     this.playerShipMaxHp = this.save.hasShip ? SHIP_TIERS[this.save.shipLevel - 1].maxHp : 140;
     if (this.playerShip) {
       this.playerShip.updateShieldCount(Math.min(12, Math.max(0, this.getTotalCrew())));
@@ -2666,7 +2771,9 @@ export class FjordfallEngine {
 
   public dodge(): void {
     if (this.phase !== 'playing' || this.mode !== 'land' || this.dodgeCooldown > 0 || this.dodgeTimer > 0) return;
-    if (this.playerStamina < 32) {
+    const { total } = this.getEffectiveStats();
+    const stamCost = Math.max(18, 32 - Math.floor(Math.max(0, total.dex - 10) / 4));
+    if (this.playerStamina < stamCost) {
       this.showBanner('Low stamina — wait a moment', 'neutral', 1.4);
       return;
     }
@@ -2697,8 +2804,9 @@ export class FjordfallEngine {
     this.dodgeDirZ = _vecC.z;
     this.dodgeDuration = 0.28;
     this.dodgeTimer = this.dodgeDuration;
-    this.dodgeCooldown = 0.62;
-    this.playerStamina = Math.max(0, this.playerStamina - 32);
+    this.dodgeCooldown = Math.max(0.42, 0.62 - Math.min(0.18, Math.max(0, total.spd - 10) * 0.004));
+    this.playerStamina = Math.max(0, this.playerStamina - stamCost);
+    this.combatDodges++;
     this.audio.playSwordSwing(false);
     this.spawnParticles(this.playerPos.clone().add(new THREE.Vector3(0, 0.25, 0)), 0xc7bc9c, 6, 3.8, 0.65);
   }
@@ -2892,6 +3000,14 @@ export class FjordfallEngine {
       this.openCooking();
     } else if (prompt.action === 'pier_fish') {
       this.openPierFishing();
+    } else if (prompt.action === 'train_str') {
+      this.trainStat('str');
+    } else if (prompt.action === 'train_def') {
+      this.trainStat('def');
+    } else if (prompt.action === 'train_spd') {
+      this.trainStat('spd');
+    } else if (prompt.action === 'train_dex') {
+      this.trainStat('dex');
     } else if (prompt.action === 'market') {
       this.openVillage('skagen', 'market');
     } else if (prompt.action === 'livestock') {
@@ -4007,9 +4123,316 @@ export class FjordfallEngine {
     this.save.timeOfDay = 0.27; // crisp sunrise (06:30)
     this.advanceInGameDay();
     this.audio.playVictoryFanfare();
-    this.showBanner('Rested until morning — Full HP, Stamina & new day!', 'gold', 3.0);
+    this.showBanner('Rested until morning — Full HP, Stamina & training recovered!', 'gold', 3.2);
     this.persistSave();
     this.emitHud();
+  }
+
+  public enlistBarracks(): void {
+    if (this.save.enlisted) {
+      this.showBanner('You are already enlisted in the Skagen Garrison.', 'neutral', 2.2);
+      return;
+    }
+    this.save.enlisted = true;
+    this.save.renown += 10;
+    this.audio.playVictoryFanfare();
+    this.showBanner('Enlisted in the Skagen Garrison! Use the yard training stations.', 'gold', 3.6);
+    this.persistSave();
+    this.emitHud();
+  }
+
+  private getTrainingBlockReason(stat: CombatStatKey): string | null {
+    if (!this.save.enlisted) return 'Enlist with Captain Olaf to train';
+    if ((this.save.trainingSessionsToday ?? 0) >= MAX_DAILY_TRAINING_TOTAL) {
+      return 'Muscles exhausted — rest until tomorrow to train again.';
+    }
+    if ((this.save.trainedStatsToday ?? []).includes(stat)) {
+      return `Already trained ${STAT_META[stat].short} today — try another stat or rest.`;
+    }
+    if ((this.save.hunger ?? 100) < TRAINING_MIN_NEED_PCT || (this.save.thirst ?? 100) < TRAINING_MIN_NEED_PCT) {
+      return 'Too hungry/thirsty to train — eat cooked food and drink water first.';
+    }
+    if (this.playerStamina < 25) {
+      return 'Too winded to train — catch your breath first.';
+    }
+    return null;
+  }
+
+  private grantStatXp(stat: CombatStatKey, rawAmount: number): { xpGained: number; levelsGained: number } {
+    if (!this.save.stats) this.save.stats = { ...INITIAL_COMBAT_STATS };
+    if (!this.save.statXp) this.save.statXp = { str: 0, def: 0, spd: 0, dex: 0 };
+    const xpGained = Math.max(0, Math.round(rawAmount));
+    if (xpGained <= 0) return { xpGained: 0, levelsGained: 0 };
+    if (this.save.stats[stat] >= MAX_STAT_LEVEL) return { xpGained: 0, levelsGained: 0 };
+
+    this.save.statXp[stat] += xpGained;
+    let levelsGained = 0;
+    while (this.save.stats[stat] < MAX_STAT_LEVEL) {
+      const need = statXpForNext(this.save.stats[stat]);
+      if (this.save.statXp[stat] < need) break;
+      this.save.statXp[stat] -= need;
+      this.save.stats[stat]++;
+      levelsGained++;
+    }
+    if (levelsGained > 0) {
+      this.recomputePlayerStats();
+    }
+    return { xpGained, levelsGained };
+  }
+
+  public trainStat(stat: CombatStatKey): void {
+    const blocked = this.getTrainingBlockReason(stat);
+    if (blocked) {
+      this.showBanner(blocked, 'danger', 2.8);
+      return;
+    }
+
+    // Consecutive-day diminishing returns on the exact same stat
+    let repeatMult = 1.0;
+    if (this.save.lastTrainedStat === stat && (this.save.consecutiveSameStatDays ?? 0) >= 1) {
+      repeatMult = this.save.consecutiveSameStatDays === 1 ? 0.8 : 0.65;
+    }
+    const baseXp = 30 + Math.floor(Math.random() * 7);
+    const xpAmount = Math.max(12, Math.round(baseXp * repeatMult));
+    const res = this.grantStatXp(stat, xpAmount);
+
+    // Track daily cap & fatigue streak
+    this.save.trainingSessionsToday = (this.save.trainingSessionsToday ?? 0) + 1;
+    this.save.trainedStatsToday = [...(this.save.trainedStatsToday ?? []), stat];
+    if (this.save.trainedYesterdayStat === stat || this.save.lastTrainedStat === stat) {
+      this.save.consecutiveSameStatDays = (this.save.consecutiveSameStatDays ?? 0) + 1;
+    } else {
+      this.save.consecutiveSameStatDays = 1;
+    }
+    this.save.lastTrainedStat = stat;
+
+    // Real survival & time cost (2.5 hours, stamina, hunger, thirst)
+    this.playerStamina = Math.max(0, this.playerStamina - TRAINING_STAMINA_COST);
+    this.save.hunger = Math.max(0, (this.save.hunger ?? 100) - TRAINING_HUNGER_COST);
+    this.save.thirst = Math.max(0, (this.save.thirst ?? 100) - TRAINING_THIRST_COST);
+
+    const prevTod = this.save.timeOfDay ?? 0.34;
+    const nextTod = (prevTod + TRAINING_HOURS_COST / 24) % 1;
+    this.save.timeOfDay = nextTod;
+    if (nextTod < prevTod) {
+      this.advanceInGameDay();
+    }
+
+    this.audio.playSwordSwing(stat === 'str');
+    this.spawnParticles(this.playerPos.clone().add(new THREE.Vector3(0, 1.3, 0)), 0xf2c14e, 10, 5.5, 0.8);
+    const meta = STAT_META[stat];
+    const streakNote = repeatMult < 1 ? ' (repeat penalty)' : '';
+    const lvlNote = res.levelsGained > 0 ? ` · ${meta.short} rose to ${this.save.stats[stat]}!` : '';
+    this.showBanner(
+      `${meta.label} Drill: +${res.xpGained} ${meta.short} XP${streakNote}${lvlNote} (${this.save.trainingSessionsToday}/${MAX_DAILY_TRAINING_TOTAL} today)`,
+      res.levelsGained > 0 ? 'gold' : 'neutral',
+      3.8,
+    );
+    this.persistSave();
+    this.emitHud();
+  }
+
+  private awardBattleXp(enemyRating: number, label: string): void {
+    const base = this.save.stats ?? INITIAL_COMBAT_STATS;
+    const avgStat = (base.str + base.def + base.spd + base.dex) / 4;
+    const scale = Math.max(0.12, Math.min(1.4, enemyRating / Math.max(8, avgStat)));
+
+    const totalStyle = this.combatMeleeHits + this.combatBlocks + this.combatHitsTaken + this.combatDodges;
+    const meleeW = totalStyle > 0 ? 0.4 + 0.6 * (this.combatMeleeHits / totalStyle) : 0.7;
+    const defW = totalStyle > 0 ? 0.3 + 0.9 * ((this.combatBlocks + this.combatHitsTaken) / totalStyle) : 0.5;
+    const agiW = totalStyle > 0 ? 0.3 + 0.9 * (this.combatDodges / totalStyle) : 0.45;
+
+    const strXp = Math.max(1, Math.round(enemyRating * 0.55 * scale * meleeW));
+    const defXp = Math.max(1, Math.round(enemyRating * 0.42 * scale * defW));
+    const spdXp = Math.max(0, Math.round(enemyRating * 0.28 * scale * agiW));
+    const dexXp = Math.max(0, Math.round(enemyRating * 0.32 * scale * agiW));
+
+    this.combatMeleeHits = 0;
+    this.combatBlocks = 0;
+    this.combatHitsTaken = 0;
+    this.combatDodges = 0;
+
+    const rStr = this.grantStatXp('str', strXp);
+    const rDef = this.grantStatXp('def', defXp);
+    const rSpd = this.grantStatXp('spd', spdXp);
+    const rDex = this.grantStatXp('dex', dexXp);
+
+    const parts: string[] = [];
+    if (rStr.xpGained > 0) parts.push(`+${rStr.xpGained} STR`);
+    if (rDef.xpGained > 0) parts.push(`+${rDef.xpGained} DEF`);
+    if (rSpd.xpGained > 0) parts.push(`+${rSpd.xpGained} SPD`);
+    if (rDex.xpGained > 0) parts.push(`+${rDex.xpGained} DEX`);
+    const leveled =
+      rStr.levelsGained > 0 || rDef.levelsGained > 0 || rSpd.levelsGained > 0 || rDex.levelsGained > 0;
+    if (parts.length > 0) {
+      this.showBanner(
+        `${label}! ${parts.join(' · ')} XP${leveled ? ' — LEVEL UP!' : ''}`,
+        'gold',
+        3.6,
+      );
+    }
+  }
+
+  public isEligibleForEarlRaid(): boolean {
+    const { total } = this.getEffectiveStats();
+    return (
+      Boolean(this.save.enlisted) &&
+      (this.save.age ?? 16) >= EARL_RAID_MIN_AGE &&
+      total.str >= EARL_RAID_REQ_STATS.str &&
+      total.def >= EARL_RAID_REQ_STATS.def &&
+      total.spd >= EARL_RAID_REQ_STATS.spd &&
+      total.dex >= EARL_RAID_REQ_STATS.dex
+    );
+  }
+
+  public joinEarlRaidingParty(): void {
+    if (!this.isEligibleForEarlRaid()) {
+      this.showBanner('Meet enlistment, Age 18, and combat stat requirements first!', 'danger', 3.0);
+      return;
+    }
+    this.save.joinedEarlParty = true;
+    this.save.renown += 25;
+    this.audio.playVictoryFanfare();
+    this.showBanner("Sworn into Earl Hakon's Raiding Party! Sail when ready.", 'gold', 3.8);
+    this.persistSave();
+    this.emitHud();
+  }
+
+  public departEarlRaid(): void {
+    if (!this.save.joinedEarlParty) {
+      if (!this.isEligibleForEarlRaid()) {
+        this.showBanner('You do not meet the requirements to join the raiding party.', 'danger', 2.8);
+        return;
+      }
+      this.save.joinedEarlParty = true;
+    }
+    if ((this.save.earlRaidCooldownDays ?? 0) > 0) {
+      this.showBanner(`Raiding party is refitting — ready in ${this.save.earlRaidCooldownDays}d`, 'neutral', 2.8);
+      return;
+    }
+    if ((this.save.hunger ?? 100) < 30 || (this.save.thirst ?? 100) < 30) {
+      this.showBanner('Eat cooked food and drink water before departing on a month-long raid!', 'danger', 3.0);
+      return;
+    }
+
+    const targets = ['Linden Coast', 'Ironfjord Outpost', 'Birka Sound', 'Ravenrock Sea-Fort', 'Eastern Valgard Cove'];
+    const raidCount = this.save.earlRaidsCompleted ?? 0;
+    const targetName = targets[raidCount % targets.length];
+    const daysTaken =
+      EARL_RAID_DURATION_MIN_DAYS +
+      Math.floor(Math.random() * (EARL_RAID_DURATION_MAX_DAYS - EARL_RAID_DURATION_MIN_DAYS + 1));
+
+    // Advance ~1 month on the 13-month calendar (including aging, crops, livestock, taxes)
+    this.advanceMultipleDays(daysTaken);
+
+    const tierScale = 1 + Math.min(1.2, raidCount * 0.16);
+    const gold = Math.round((460 + Math.random() * 240) * tierScale);
+    const plunder = Math.round((55 + Math.random() * 45) * tierScale);
+    const ore = 3 + Math.floor(Math.random() * 4);
+    const hides = 3 + Math.floor(Math.random() * 3);
+    const repGain = Math.round((7500 + Math.random() * 4500) * tierScale);
+
+    this.save.gold += gold;
+    this.save.inventory.plunder += plunder;
+    this.save.inventory.ore = (this.save.inventory.ore ?? 0) + ore;
+    this.save.inventory.hides = (this.save.inventory.hides ?? 0) + hides;
+    this.save.renown += 45;
+    this.save.raidsWon++;
+    this.save.earlRaidsCompleted = raidCount + 1;
+    this.save.earlRaidCooldownDays = EARL_RAID_COOLDOWN_DAYS;
+    this.addReputation(repGain, `Earl's Raid: ${targetName}`);
+
+    let exoticFound: string | null = null;
+    if (Math.random() < 0.55) {
+      this.save.exoticIngots = (this.save.exoticIngots ?? 0) + 1;
+      exoticFound = '1 Sky-Iron Ingot';
+    } else {
+      this.save.exoticSpices = (this.save.exoticSpices ?? 0) + 1;
+      exoticFound = '1 Saffron & Silk Dyes';
+    }
+
+    // Large combat XP burst from surviving a real month-long raid
+    const strXp = Math.round(58 + Math.random() * 26);
+    const defXp = Math.round(48 + Math.random() * 22);
+    const spdXp = Math.round(34 + Math.random() * 16);
+    const dexXp = Math.round(38 + Math.random() * 18);
+    this.grantStatXp('str', strXp);
+    this.grantStatXp('def', defXp);
+    this.grantStatXp('spd', spdXp);
+    this.grantStatXp('dex', dexXp);
+
+    // Return refreshed from voyage rations
+    this.playerHp = this.playerMaxHp;
+    this.playerStamina = this.playerMaxStamina;
+    this.save.hunger = 78;
+    this.save.thirst = 78;
+    this.save.timeOfDay = 0.32;
+    this.talkingNpcId = null;
+
+    this.lastEarlRaidReport = {
+      targetName,
+      daysTaken,
+      gold,
+      plunder,
+      ore,
+      hides,
+      reputation: repGain,
+      exoticFound,
+      statXp: { str: strXp, def: defXp, spd: spdXp, dex: dexXp },
+    };
+    this.audio.playVictoryFanfare();
+    this.showBanner(`Returned from ${targetName} (${daysTaken}d voyage)! +${gold}g & heavy combat XP`, 'gold', 5.0);
+    this.persistSave();
+    this.emitHud();
+  }
+
+  public clearEarlRaidReport(): void {
+    this.lastEarlRaidReport = null;
+    this.emitHud();
+  }
+
+  public buyOrEquipGear(slot: 'helmet' | 'boots' | 'gauntlets', id: string): boolean {
+    if (slot === 'helmet') {
+      const hId = id as HelmetId;
+      const def = HELMET_DEFS[hId];
+      if (!def) return false;
+      if (!this.save.ownedHelmets.includes(hId)) {
+        if (this.save.gold < def.cost) return false;
+        this.save.gold -= def.cost;
+        this.save.ownedHelmets.push(hId);
+        this.audio.playCoin();
+        this.showBanner(`Purchased & equipped ${def.name}`, 'gold', 2.4);
+      }
+      this.save.helmet = hId;
+    } else if (slot === 'boots') {
+      const bId = id as BootsId;
+      const def = BOOTS_DEFS[bId];
+      if (!def) return false;
+      if (!this.save.ownedBoots.includes(bId)) {
+        if (this.save.gold < def.cost) return false;
+        this.save.gold -= def.cost;
+        this.save.ownedBoots.push(bId);
+        this.audio.playCoin();
+        this.showBanner(`Purchased & equipped ${def.name}`, 'gold', 2.4);
+      }
+      this.save.boots = bId;
+    } else {
+      const gId = id as GauntletsId;
+      const def = GAUNTLETS_DEFS[gId];
+      if (!def) return false;
+      if (!this.save.ownedGauntlets.includes(gId)) {
+        if (this.save.gold < def.cost) return false;
+        this.save.gold -= def.cost;
+        this.save.ownedGauntlets.push(gId);
+        this.audio.playCoin();
+        this.showBanner(`Purchased & equipped ${def.name}`, 'gold', 2.4);
+      }
+      this.save.gauntlets = gId;
+    }
+    this.recomputePlayerStats();
+    this.persistSave();
+    this.emitHud();
+    return true;
   }
 
   public cookAtHearth(): void {
@@ -4821,9 +5244,23 @@ export class FjordfallEngine {
     this.emitHud();
   }
 
-  private advanceInGameDay(): void {
+  private advanceInGameDay(silent = false): void {
     this.save.totalDaysPassed = (this.save.totalDaysPassed ?? 1) + 1;
     this.save.dayProgress = (this.save.dayProgress + 1 / 364) % 1;
+
+    // Reset daily Barracks training cap & update consecutive-stat streak
+    if ((this.save.trainedStatsToday ?? []).length > 0) {
+      this.save.trainedYesterdayStat = this.save.lastTrainedStat ?? null;
+    } else {
+      // Resting a full day resets diminishing-return streak!
+      this.save.trainedYesterdayStat = null;
+      this.save.consecutiveSameStatDays = 0;
+    }
+    this.save.trainingSessionsToday = 0;
+    this.save.trainedStatsToday = [];
+    if ((this.save.earlRaidCooldownDays ?? 0) > 0) {
+      this.save.earlRaidCooldownDays = Math.max(0, this.save.earlRaidCooldownDays - 1);
+    }
 
     // 13-month calendar crop growth (14 days wheat -> 84 days pumpkin)
     this.save.farmPlots.forEach((plot, idx) => {
@@ -4877,14 +5314,16 @@ export class FjordfallEngine {
     }
     if (paidOutTotal > 0) {
       if (paidOutTotal >= 200) this.addReputation(150, `Major trade payout (${paidOutTotal}g)`);
-      this.audio.playVictoryFanfare();
-      this.showBanner(`Consignment sold! +${paidOutTotal.toLocaleString()}g (${paidLabels.join(', ')})`, 'gold', 4.5);
+      if (!silent) {
+        this.audio.playVictoryFanfare();
+        this.showBanner(`Consignment sold! +${paidOutTotal.toLocaleString()}g (${paidLabels.join(', ')})`, 'gold', 4.5);
+      }
     }
 
     // Monthly Skagen Town Tax cycle (every 28 days / 13 months per year)
     if (this.save.taxDueDays > 0 && this.save.taxOwed > 0) {
       this.save.taxDueDays = Math.max(0, this.save.taxDueDays - 1);
-      if (this.save.taxDueDays === 0) {
+      if (this.save.taxDueDays === 0 && !silent) {
         this.showBanner(`Taxes overdue! Visit Earl Hakon (${this.save.taxOwed}g due)`, 'danger', 4.2);
       }
     }
@@ -4893,12 +5332,28 @@ export class FjordfallEngine {
       if (this.save.ownsSkagenTitle) {
         const tribute = 260;
         this.save.gold += tribute;
-        this.showBanner(`Month ${this.save.taxMonth}: Skagen town tribute +${tribute}g!`, 'gold', 4.2);
+        if (!silent) {
+          this.showBanner(`Month ${this.save.taxMonth}: Skagen town tribute +${tribute}g!`, 'gold', 4.2);
+        }
       } else {
         const rate = this.getMonthlyTaxRate();
         this.save.taxOwed = (this.save.taxOwed ?? 0) + rate;
         this.save.taxDueDays = 7;
-        this.showBanner(`Month ${this.save.taxMonth} Tax Due: ${this.save.taxOwed}g at Earl's Town House`, 'danger', 4.5);
+        if (!silent) {
+          this.showBanner(`Month ${this.save.taxMonth} Tax Due: ${this.save.taxOwed}g at Earl's Town House`, 'danger', 4.5);
+        }
+      }
+    }
+  }
+
+  private advanceMultipleDays(days: number): void {
+    const count = Math.max(1, Math.floor(days));
+    for (let i = 0; i < count; i++) {
+      this.advanceInGameDay(true);
+      this.save.ageProgress = (this.save.ageProgress ?? 0) + 1 / 364;
+      while (this.save.ageProgress >= 1) {
+        this.save.ageProgress -= 1;
+        this.save.age++;
       }
     }
   }
@@ -4932,12 +5387,15 @@ export class FjordfallEngine {
   private mineOreNode(nodeId: string): void {
     const node = this.oreNodes.find((n) => n.id === nodeId);
     if (!node || node.respawnTimer > 0) return;
-    if (getCargoUsed(this.save.inventory) + CARGO_WEIGHTS.ore > getMaxCargo(this.save)) {
+    const cap = this.getEffectiveMaxCargo();
+    if (getCargoUsed(this.save.inventory) + CARGO_WEIGHTS.ore > cap) {
       this.showBanner('Bag full! Store ore at your Safe House or sell goods', 'danger', 2.4);
       return;
     }
-    const maxFit = Math.floor((getMaxCargo(this.save) - getCargoUsed(this.save.inventory)) / CARGO_WEIGHTS.ore);
-    const gained = Math.min(2, Math.max(1, maxFit));
+    const { total } = this.getEffectiveStats();
+    const bonus = total.str >= 22 && Math.random() < 0.35 ? 1 : 0;
+    const maxFit = Math.floor((cap - getCargoUsed(this.save.inventory)) / CARGO_WEIGHTS.ore);
+    const gained = Math.min(2 + bonus, Math.max(1, maxFit));
     this.save.inventory.ore = (this.save.inventory.ore ?? 0) + gained;
     node.respawnTimer = 60;
     node.mesh.scale.setScalar(0.55);
@@ -4951,12 +5409,15 @@ export class FjordfallEngine {
   private chopWoodNode(nodeId: string): void {
     const node = this.woodNodes.find((n) => n.id === nodeId);
     if (!node || node.respawnTimer > 0) return;
-    if (getCargoUsed(this.save.inventory) + CARGO_WEIGHTS.wood > getMaxCargo(this.save)) {
+    const cap = this.getEffectiveMaxCargo();
+    if (getCargoUsed(this.save.inventory) + CARGO_WEIGHTS.wood > cap) {
       this.showBanner('Bag full! Store wood or sell goods', 'danger', 2.4);
       return;
     }
-    const maxFit = Math.floor((getMaxCargo(this.save) - getCargoUsed(this.save.inventory)) / CARGO_WEIGHTS.wood);
-    const gained = Math.min(3, Math.max(1, maxFit));
+    const { total } = this.getEffectiveStats();
+    const bonus = total.str >= 18 && Math.random() < 0.45 ? 1 : 0;
+    const maxFit = Math.floor((cap - getCargoUsed(this.save.inventory)) / CARGO_WEIGHTS.wood);
+    const gained = Math.min(3 + bonus, Math.max(1, maxFit));
     this.save.inventory.wood = (this.save.inventory.wood ?? 0) + gained;
     node.respawnTimer = 40;
     node.mesh.scale.setScalar(0.6);
@@ -4989,6 +5450,7 @@ export class FjordfallEngine {
     const def = ARMOR_DEFS[a];
     if (this.save.ownedArmors.includes(a)) {
       this.save.armor = a;
+      this.recomputePlayerStats();
       this.audio.playHit(false);
       this.persistSave();
       this.emitHud();
@@ -4998,6 +5460,7 @@ export class FjordfallEngine {
     this.save.gold -= def.cost;
     this.save.ownedArmors.push(a);
     this.save.armor = a;
+    this.recomputePlayerStats();
     this.audio.playCoin();
     this.showBanner(`Equipped ${def.name} (-${Math.round(def.defensePct * 100)}% dmg)`, 'gold', 2.6);
     this.persistSave();
@@ -5748,6 +6211,7 @@ export class FjordfallEngine {
     this.save.gold += bonusGold;
     this.save.renown += bonusRenown;
     this.addReputation(12000 * isl.def.tier, `Captured ${isl.def.name}`);
+    this.awardBattleXp(24 + isl.def.tier * 10, `${isl.def.name} Captured`);
     isl.banner.setOwner('player');
     this.spawnParticles(isl.bannerPos.clone().add(new THREE.Vector3(0, 6, 0)), 0xf2c14e, 18, 9, 1.3);
     this.audio.playVictoryFanfare();
@@ -5772,8 +6236,16 @@ export class FjordfallEngine {
   private playerAttack(): void {
     if (this.playerAttackTimer > 0) return;
     const def = WEAPONS[this.weapon];
-    this.playerAttackTimer = def.cooldown;
+    const { total } = this.getEffectiveStats();
+    const spdRecovery = Math.max(0.72, 1 - Math.max(0, total.spd - 10) * 0.008);
+    this.playerAttackTimer = def.cooldown * spdRecovery;
     this.playerSwingAnim = 1.0;
+
+    const strDmgMult = 1 + Math.max(0, total.str - 10) * 0.022;
+    const dexDmgMult = 1 + Math.max(0, total.dex - 10) * 0.015;
+    const critChance = Math.min(0.32, 0.05 + Math.max(0, total.dex - 10) * 0.008);
+    const isCrit = Math.random() < critChance;
+    const critMult = isCrit ? 1.45 : 1.0;
 
     const equippedCrafted = this.save.equippedCraftedId
       ? this.save.craftedWeapons.find((c) => c.id === this.save.equippedCraftedId && c.weaponType === this.weapon)
@@ -5817,13 +6289,17 @@ export class FjordfallEngine {
         this.playerPos.clone().add(new THREE.Vector3(0, this.mounted ? 2.5 : 1.7, 0)),
         dir.multiplyScalar(32),
         'player',
-        Math.round(baseDmg * (1 + (this.save.weaponLevel - 1) * 0.22 + this.save.damageBonus)),
+        Math.round(baseDmg * (1 + (this.save.weaponLevel - 1) * 0.22 + this.save.damageBonus) * dexDmgMult * critMult),
       );
       return;
     }
 
     this.audio.playSwordSwing(this.weapon === 'axe');
-    const dmgScale = (1 + (this.save.weaponLevel - 1) * 0.24 + this.save.damageBonus) * (this.mounted ? def.horseBonus : 1);
+    const dmgScale =
+      (1 + (this.save.weaponLevel - 1) * 0.24 + this.save.damageBonus) *
+      strDmgMult *
+      critMult *
+      (this.mounted ? def.horseBonus : 1);
     const dmg = Math.round(baseDmg * dmgScale);
     const fwdX = Math.sin(this.playerYaw);
     const fwdZ = Math.cos(this.playerYaw);
@@ -5838,6 +6314,7 @@ export class FjordfallEngine {
       const dot = (dx * fwdX + dz * fwdZ) / Math.max(0.001, dist);
       if (dot < Math.cos(def.arc)) continue;
       hitAny = true;
+      this.combatMeleeHits++;
       this.damageUnit(u, dmg, new THREE.Vector3(dx, 0.3, dz).normalize(), def.knockback, def.breaksShield);
     }
 
@@ -5850,6 +6327,7 @@ export class FjordfallEngine {
       const dot = (dx * fwdX + dz * fwdZ) / Math.max(0.001, dist);
       if (dot < Math.cos(def.arc + 0.2)) continue;
       hitAny = true;
+      this.combatMeleeHits++;
       this.damageAnimal(a, dmg, new THREE.Vector3(dx, 0.15, dz).normalize());
     }
 
@@ -5896,6 +6374,8 @@ export class FjordfallEngine {
         }
       }
       this.save.renown += a.kind === 'wolf' ? 12 : 6;
+      const animalRating = a.kind === 'wolf' ? 18 : a.kind === 'boar' ? 14 : 9;
+      this.awardBattleXp(animalRating, `Hunted ${a.kind}`);
       if (a.kind === 'wolf' && this.save.activeRequest && this.save.activeRequest.kind === 'wolves') {
         this.save.activeRequest.progress = Math.min(
           this.save.activeRequest.target,
@@ -5906,9 +6386,7 @@ export class FjordfallEngine {
       this.audio.playCoin();
       if (a.kind === 'wolf' && this.save.activeRequest?.kind === 'wolves' && this.save.activeRequest.progress >= this.save.activeRequest.target) {
         this.showBanner(`Request ready! Return to ${this.save.activeRequest.npcName}`, 'gold', 3.4);
-      } else if (gainedMeat > 0 || gainedHide > 0) {
-        this.showBanner(`Hunted ${a.kind}! +${gainedMeat} Meat, +${gainedHide} Hide`, 'gold', 2.8);
-      } else {
+      } else if (gainedMeat === 0 && gainedHide === 0) {
         this.showBanner(`Bag full! Sell meat & hides at the Market`, 'danger', 2.8);
       }
       this.persistSave();
@@ -5997,6 +6475,13 @@ export class FjordfallEngine {
         const loot = target.type === 'boss' ? 120 : 24;
         this.save.gold += loot;
         this.save.renown += target.type === 'boss' ? 35 : 8;
+        const enemyRating =
+          target.type === 'boss'
+            ? 42
+            : target.type === 'horseman' || target.type === 'berserker'
+              ? 24
+              : 18;
+        this.awardBattleXp(enemyRating, target.type === 'boss' ? 'Defeated Jarl' : 'Victory');
         this.spawnParticles(target.pos.clone().add(new THREE.Vector3(0, 1.2, 0)), 0xf2c14e, 6, 6, 0.7);
 
         if (target.islandId) {
@@ -6008,6 +6493,7 @@ export class FjordfallEngine {
             this.save.taxDueDays = 0;
             this.save.gold += 5000;
             this.addReputation(25000, 'Overthrew Earl Hakon');
+            this.awardBattleXp(55, 'Overthrew Earl Hakon');
             this.audio.playVictoryFanfare();
             this.showBanner('Victory! Earl Hakon yields — You are now Earl of Skagen (+5,000g)!', 'gold', 5.5);
             this.persistSave();
@@ -6025,22 +6511,36 @@ export class FjordfallEngine {
 
   private damagePlayer(amount: number, source: string): void {
     if (this.phase !== 'playing' || this.playerHp <= 0 || this.dodgeTimer > 0) return;
+    const { total } = this.getEffectiveStats();
+    const evadeChance = Math.min(0.18, Math.max(0, total.dex - 10) * 0.005);
+    if (this.mode === 'land' && Math.random() < evadeChance) {
+      this.combatDodges++;
+      this.spawnParticles(this.playerPos.clone().add(new THREE.Vector3(0, 1.4, 0)), 0xbae6fd, 5, 5, 0.6);
+      return;
+    }
     const blocking =
       this.mode === 'land' &&
       this.weapon === 'sword' &&
       (this.blockHeld || this.mouseDownRight || this.keys.has('KeyQ'));
     if (blocking) {
-      amount = Math.max(2, Math.round(amount * 0.25));
+      this.combatBlocks++;
+      const blockFactor = Math.max(0.14, 0.25 - Math.max(0, total.dex - 10) * 0.004);
+      amount = Math.max(1, Math.round(amount * blockFactor));
       this.fpvBlockRecoil = 1.0;
       this.audio.playShieldBlock();
       this.spawnParticles(this.playerPos.clone().add(new THREE.Vector3(0, 1.6, 0)), 0xf7d788, 6, 6, 0.7);
     } else {
+      this.combatHitsTaken++;
       this.audio.playHit(false);
       this.addShake(0.28, 0.14);
     }
     const armorDef = ARMOR_DEFS[this.save.armor ?? 'none'] ?? ARMOR_DEFS.none;
     if (armorDef.defensePct > 0) {
       amount = Math.max(1, Math.round(amount * (1 - armorDef.defensePct)));
+    }
+    const defMitigation = Math.min(0.35, Math.max(0, total.def - 10) * 0.012);
+    if (defMitigation > 0) {
+      amount = Math.max(1, Math.round(amount * (1 - defMitigation)));
     }
     this.playerHp = Math.max(0, this.playerHp - amount);
     this.playerHitFlash = 0.18;
@@ -7224,8 +7724,8 @@ export class FjordfallEngine {
       const visible = !npc.isTraveling || this.merchantHere;
       npc.rig.group.visible = visible;
       if (!visible) continue;
-      // Subtle evening movement toward tavern or cottage porch (shop keepers stay accessible)
-      if (skagen && !npc.isTraveling && npc.id !== 'astrid' && npc.id !== 'torvald' && npc.id !== 'bjorn' && npc.id !== 'gunnar' && npc.id !== 'earl_hakon') {
+      // Subtle evening movement toward tavern or cottage porch (shop keepers & captain stay accessible)
+      if (skagen && !npc.isTraveling && npc.id !== 'astrid' && npc.id !== 'torvald' && npc.id !== 'bjorn' && npc.id !== 'gunnar' && npc.id !== 'earl_hakon' && npc.id !== 'captain_olaf') {
         const dest = isEvening
           ? (npc.id === 'halvor' || npc.id === 'soren'
             ? _vecC.set(this.tavernPos.x + (npc.id === 'halvor' ? -2.8 : 2.8), this.tavernPos.y, this.tavernPos.z - 6.2)
@@ -7571,7 +8071,9 @@ export class FjordfallEngine {
         } else {
           baseSpeed = sprinting ? 10.6 : 8.4;
         }
-        const speed = baseSpeed * (1 + this.save.speedBonus) * (moving ? Math.max(0.35, mag) : 0);
+        const { total: effStats } = this.getEffectiveStats();
+        const spdStatBonus = Math.min(0.25, Math.max(0, effStats.spd - 10) * 0.009);
+        const speed = baseSpeed * (1 + this.save.speedBonus + spdStatBonus) * (moving ? Math.max(0.35, mag) : 0);
         this.playerVel.x = THREE.MathUtils.damp(this.playerVel.x, _vecC.x * speed, 10, dt);
         this.playerVel.z = THREE.MathUtils.damp(this.playerVel.z, _vecC.z * speed, 10, dt);
       }
@@ -8491,6 +8993,23 @@ export class FjordfallEngine {
             } else if (data.action === 'coop_feed') {
               if (!this.save.coopBuilt) continue;
               primary = { key: 'Tap', label: `Fill Coop Feed (${Math.round(this.save.coopFeed)}%)`, shortLabel: 'Coop Feed', action: 'coop_feed' };
+            } else if (
+              data.action === 'train_str' ||
+              data.action === 'train_def' ||
+              data.action === 'train_spd' ||
+              data.action === 'train_dex'
+            ) {
+              const statKey = data.action.slice(6) as CombatStatKey;
+              const blockReason = this.getTrainingBlockReason(statKey);
+              const meta = STAT_META[statKey];
+              const used = this.save.trainingSessionsToday ?? 0;
+              primary = {
+                key: 'Tap',
+                label: data.label,
+                shortLabel: blockReason ? (used >= MAX_DAILY_TRAINING_TOTAL ? 'Exhausted' : meta.short) : `Train ${meta.short}`,
+                inspectDetail: blockReason ?? `${meta.label} ${this.save.stats?.[statKey] ?? 10} · ${used}/${MAX_DAILY_TRAINING_TOTAL} sessions today · -${TRAINING_HOURS_COST}h`,
+                action: data.action,
+              };
             } else if (data.action === 'horse_stable_water') {
               if (!this.save.horseStableBuilt) continue;
               const horses = this.save.horses ?? [];
@@ -8732,7 +9251,7 @@ export class FjordfallEngine {
       shipName: shipDef ? shipDef.name : 'No Ship',
       shipLevel: this.save.shipLevel,
       cargoUsed: getCargoUsed(this.save.inventory),
-      cargoMax: getMaxCargo(this.save),
+      cargoMax: this.getEffectiveMaxCargo(),
       safeHouseUsed: getCargoUsed(this.save.safeHouse),
       safeHouseMax: getHouseMaxStorage(this.save),
       safeHouse: { ...this.save.safeHouse },
@@ -8843,6 +9362,24 @@ export class FjordfallEngine {
       ransomCost: this.getRansomCost(),
       raidsWon: this.save.raidsWon,
       huntsWon: this.save.huntsWon,
+      enlisted: Boolean(this.save.enlisted),
+      stats: { ...(this.save.stats ?? INITIAL_COMBAT_STATS) },
+      statXp: { ...(this.save.statXp ?? { str: 0, def: 0, spd: 0, dex: 0 }) },
+      statBonuses: computeEquipmentStatBonuses(this.save, this.weapon),
+      trainingSessionsToday: this.save.trainingSessionsToday ?? 0,
+      trainedStatsToday: [...(this.save.trainedStatsToday ?? [])],
+      lastTrainedStat: this.save.lastTrainedStat ?? null,
+      consecutiveSameStatDays: this.save.consecutiveSameStatDays ?? 0,
+      helmet: this.save.helmet ?? 'none',
+      ownedHelmets: [...(this.save.ownedHelmets ?? ['none'])],
+      boots: this.save.boots ?? 'none',
+      ownedBoots: [...(this.save.ownedBoots ?? ['none'])],
+      gauntlets: this.save.gauntlets ?? 'none',
+      ownedGauntlets: [...(this.save.ownedGauntlets ?? ['none'])],
+      joinedEarlParty: Boolean(this.save.joinedEarlParty),
+      earlRaidCooldownDays: this.save.earlRaidCooldownDays ?? 0,
+      earlRaidsCompleted: this.save.earlRaidsCompleted ?? 0,
+      lastEarlRaidReport: this.lastEarlRaidReport ? { ...this.lastEarlRaidReport } : null,
       minimap: {
         playerX: this.playerPos.x,
         playerZ: this.playerPos.z,

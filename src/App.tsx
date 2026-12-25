@@ -25,6 +25,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import { CharacterModal } from './components/CharacterModal';
 import { CookingModal } from './components/CookingModal';
 import { DeathModal } from './components/DeathModal';
 import { Minimap } from './components/Minimap';
@@ -53,6 +54,7 @@ export default function App() {
   const [hud, setHud] = useState<HudSnapshot | null>(null);
   const [showMap, setShowMap] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [characterOpen, setCharacterOpen] = useState(false);
   const [confirmNewGame, setConfirmNewGame] = useState(false);
   const [settings, setSettings] = useState<GameSettings>(DEFAULT_GAME_SETTINGS);
 
@@ -461,6 +463,15 @@ export default function App() {
                     {hud.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
                   </button>
                   <button
+                    onClick={() => setCharacterOpen(true)}
+                    className="p-1.5 rounded border border-amber-400/35 text-amber-200 hover:bg-amber-500/20 transition-colors cursor-pointer"
+                    style={{ backgroundColor: 'rgba(12, 16, 22, 0.9)' }}
+                    aria-label="Character stats and gear"
+                    title="Stats & Gear"
+                  >
+                    <Shield className="w-4 h-4" />
+                  </button>
+                  <button
                     onClick={handleOpenSettings}
                     className="p-1.5 rounded border border-white/15 text-stone-200 hover:bg-white/15 transition-colors cursor-pointer"
                     style={{ backgroundColor: 'rgba(12, 16, 22, 0.9)' }}
@@ -853,6 +864,10 @@ export default function App() {
           onPayTax={() => engineRef.current?.payMonthlyTax()}
           onClaimEarlship={() => engineRef.current?.claimEarlship()}
           onChallengeEarl={() => engineRef.current?.challengeEarl()}
+          onEnlist={() => engineRef.current?.enlistBarracks()}
+          onJoinEarlParty={() => engineRef.current?.joinEarlRaidingParty()}
+          onDepartEarlRaid={() => engineRef.current?.departEarlRaid()}
+          onOpenCharacter={() => setCharacterOpen(true)}
         />
       )}
 
@@ -935,6 +950,69 @@ export default function App() {
                 Overwrite &amp; Play
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* CHARACTER STATS & GEAR MODAL */}
+      {hud && characterOpen && (
+        <CharacterModal
+          hud={hud}
+          onBuyOrEquipGear={(slot, id) => engineRef.current?.buyOrEquipGear(slot, id)}
+          onClose={() => setCharacterOpen(false)}
+        />
+      )}
+
+      {/* EARL'S RAIDING PARTY RETURN REPORT */}
+      {hud && hud.lastEarlRaidReport && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          style={{ backgroundColor: 'rgba(8, 12, 16, 0.8)' }}
+          onClick={() => engineRef.current?.clearEarlRaidReport()}
+        >
+          <div
+            className="w-full max-w-md rounded-lg border border-amber-400/50 p-6 text-[#f2ede4] shadow-2xl space-y-4"
+            style={{ backgroundColor: 'rgba(16, 22, 29, 0.98)' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="text-center">
+              <h2 className="font-display text-2xl font-bold text-amber-300">
+                Raid Return: {hud.lastEarlRaidReport.targetName}
+              </h2>
+              <p className="text-xs text-stone-400 mt-1 tabular-nums">
+                {hud.lastEarlRaidReport.daysTaken} days at sea &amp; on shore (~1 month)
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-2 text-xs tabular-nums">
+              <div className="p-2.5 rounded border border-white/10 bg-white/[0.03]">
+                <span className="text-stone-400 block text-[10px]">Gold Spoils</span>
+                <strong className="text-amber-300">+{hud.lastEarlRaidReport.gold.toLocaleString()}g</strong>
+              </div>
+              <div className="p-2.5 rounded border border-white/10 bg-white/[0.03]">
+                <span className="text-stone-400 block text-[10px]">Reputation</span>
+                <strong className="text-rose-300">+{hud.lastEarlRaidReport.reputation.toLocaleString()}</strong>
+              </div>
+              <div className="p-2.5 rounded border border-white/10 bg-white/[0.03]">
+                <span className="text-stone-400 block text-[10px]">Loot</span>
+                <strong className="text-stone-100">
+                  {hud.lastEarlRaidReport.plunder} Plunder · {hud.lastEarlRaidReport.ore} Ore · {hud.lastEarlRaidReport.hides} Hides
+                </strong>
+              </div>
+              <div className="p-2.5 rounded border border-white/10 bg-white/[0.03]">
+                <span className="text-stone-400 block text-[10px]">Exotic Find</span>
+                <strong className="text-teal-300">{hud.lastEarlRaidReport.exoticFound ?? 'None'}</strong>
+              </div>
+            </div>
+            <div className="p-3 rounded border border-emerald-400/35 bg-emerald-500/10 text-center text-xs tabular-nums text-emerald-200 font-semibold">
+              +{hud.lastEarlRaidReport.statXp.str} STR XP · +{hud.lastEarlRaidReport.statXp.def} DEF XP · +{hud.lastEarlRaidReport.statXp.spd} SPD XP · +{hud.lastEarlRaidReport.statXp.dex} DEX XP
+            </div>
+            <button
+              type="button"
+              onClick={() => engineRef.current?.clearEarlRaidReport()}
+              className="w-full py-2.5 rounded bg-amber-400 hover:bg-amber-300 text-stone-950 font-bold text-sm cursor-pointer"
+            >
+              Return to Skagen
+            </button>
           </div>
         </div>
       )}

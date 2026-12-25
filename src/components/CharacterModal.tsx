@@ -1,0 +1,304 @@
+import { Coins, Shield, Swords, X } from 'lucide-react';
+import {
+  ARMOR_DEFS,
+  ARMOR_STAT_BONUSES,
+  BOOTS_DEFS,
+  BootsId,
+  EARL_RAID_MIN_AGE,
+  EARL_RAID_REQ_STATS,
+  formatStatBonusSummary,
+  GAUNTLETS_DEFS,
+  GauntletsId,
+  HELMET_DEFS,
+  HelmetId,
+  HudSnapshot,
+  MAX_DAILY_TRAINING_TOTAL,
+  STAT_KEYS,
+  STAT_META,
+  statXpForNext,
+  WEAPON_RARITY_DEFS,
+  WEAPON_STAT_BONUSES,
+  WEAPONS,
+} from '../game/types';
+
+interface CharacterModalProps {
+  hud: HudSnapshot;
+  onBuyOrEquipGear: (slot: 'helmet' | 'boots' | 'gauntlets', id: string) => void;
+  onClose: () => void;
+}
+
+export function CharacterModal({ hud, onBuyOrEquipGear, onClose }: CharacterModalProps) {
+  const totalStats = {
+    str: hud.stats.str + hud.statBonuses.str,
+    def: hud.stats.def + hud.statBonuses.def,
+    spd: hud.stats.spd + hud.statBonuses.spd,
+    dex: hud.stats.dex + hud.statBonuses.dex,
+  };
+
+  const equippedCrafted = hud.equippedCraftedId
+    ? hud.craftedWeapons.find((c) => c.id === hud.equippedCraftedId && c.weaponType === hud.weapon) ?? null
+    : null;
+  const rarityLabel = equippedCrafted ? WEAPON_RARITY_DEFS[equippedCrafted.rarity ?? 'Normal'].label : null;
+
+  const requirements = [
+    { label: 'Enlisted at Barracks', ok: hud.enlisted, text: hud.enlisted ? 'Yes' : 'No' },
+    { label: 'Age', ok: hud.age >= EARL_RAID_MIN_AGE, text: `${hud.age}/${EARL_RAID_MIN_AGE}` },
+    { label: 'STR', ok: totalStats.str >= EARL_RAID_REQ_STATS.str, text: `${totalStats.str}/${EARL_RAID_REQ_STATS.str}` },
+    { label: 'DEF', ok: totalStats.def >= EARL_RAID_REQ_STATS.def, text: `${totalStats.def}/${EARL_RAID_REQ_STATS.def}` },
+    { label: 'SPD', ok: totalStats.spd >= EARL_RAID_REQ_STATS.spd, text: `${totalStats.spd}/${EARL_RAID_REQ_STATS.spd}` },
+    { label: 'DEX', ok: totalStats.dex >= EARL_RAID_REQ_STATS.dex, text: `${totalStats.dex}/${EARL_RAID_REQ_STATS.dex}` },
+  ];
+  const allMet = requirements.every((r) => r.ok);
+
+  const slots: {
+    slot: 'helmet' | 'boots' | 'gauntlets';
+    title: string;
+    currentId: string;
+    ownedIds: string[];
+    defs: Record<string, { id: string; name: string; cost: number; bonuses: Record<string, number | undefined>; description: string }>;
+  }[] = [
+    {
+      slot: 'helmet',
+      title: 'Helmet',
+      currentId: hud.helmet,
+      ownedIds: hud.ownedHelmets,
+      defs: HELMET_DEFS as unknown as Record<string, { id: string; name: string; cost: number; bonuses: Record<string, number | undefined>; description: string }>,
+    },
+    {
+      slot: 'boots',
+      title: 'Boots',
+      currentId: hud.boots,
+      ownedIds: hud.ownedBoots,
+      defs: BOOTS_DEFS as unknown as Record<string, { id: string; name: string; cost: number; bonuses: Record<string, number | undefined>; description: string }>,
+    },
+    {
+      slot: 'gauntlets',
+      title: 'Gauntlets',
+      currentId: hud.gauntlets,
+      ownedIds: hud.ownedGauntlets,
+      defs: GAUNTLETS_DEFS as unknown as Record<string, { id: string; name: string; cost: number; bonuses: Record<string, number | undefined>; description: string }>,
+    },
+  ];
+
+  return (
+    <div
+      className="fixed inset-0 z-40 flex items-center justify-center p-4"
+      style={{ backgroundColor: 'rgba(8, 12, 16, 0.78)' }}
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-lg rounded-lg border border-white/15 text-[#f2ede4] overflow-hidden shadow-2xl"
+        style={{ backgroundColor: 'rgba(16, 22, 29, 0.98)' }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between px-5 py-4 border-b border-white/10">
+          <div>
+            <h2 className="font-display text-xl text-amber-300 tracking-wide flex items-center gap-2">
+              <Shield className="w-5 h-5" />
+              <span>Character &amp; Combat Stats</span>
+            </h2>
+            <p className="text-xs text-stone-400 mt-0.5 tabular-nums">
+              {hud.leaderName} · Age {hud.age} · {hud.enlisted ? 'Skagen Garrison Recruit' : 'Civilian'}
+            </p>
+          </div>
+          <div className="flex items-center gap-3">
+            <span className="flex items-center gap-1 text-xs font-semibold text-amber-300 tabular-nums">
+              <Coins className="w-3.5 h-3.5" />
+              {hud.gold.toLocaleString()}g
+            </span>
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1.5 rounded hover:bg-white/10 text-stone-300 cursor-pointer"
+              aria-label="Close character panel"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+        </div>
+
+        <div className="p-5 space-y-5 max-h-[75vh] overflow-y-auto viking-scroll">
+          {/* 4 Core Combat Stats */}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold text-stone-200 uppercase tracking-wide">Core Combat Stats</span>
+              <span className="text-stone-400 tabular-nums">
+                Training today: <strong className="text-amber-300">{hud.trainingSessionsToday}/{MAX_DAILY_TRAINING_TOTAL}</strong>
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {STAT_KEYS.map((key) => {
+                const meta = STAT_META[key];
+                const base = hud.stats[key];
+                const bonus = hud.statBonuses[key];
+                const xp = hud.statXp[key];
+                const need = statXpForNext(base);
+                const pct = Math.max(0, Math.min(100, (xp / Math.max(1, need)) * 100));
+                const trainedToday = hud.trainedStatsToday.includes(key);
+                return (
+                  <div
+                    key={key}
+                    className="p-3 rounded border border-white/10 bg-white/[0.03] space-y-1.5"
+                  >
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="text-xs font-bold tracking-wide text-stone-100">
+                        {meta.label}{' '}
+                        {trainedToday && (
+                          <span className="ml-1 text-[9.5px] font-semibold text-emerald-300">· Drilled</span>
+                        )}
+                      </span>
+                      <span className="text-sm font-bold tabular-nums text-white">
+                        {base}
+                        {bonus > 0 && (
+                          <span className="ml-1 text-xs font-semibold text-amber-300">(+{bonus})</span>
+                        )}
+                      </span>
+                    </div>
+                    <div className="h-1.5 rounded-sm bg-black/60 overflow-hidden">
+                      <div
+                        className="h-full transition-all duration-200"
+                        style={{ width: `${pct}%`, backgroundColor: meta.barColor }}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between text-[10px] text-stone-400 tabular-nums">
+                      <span className="truncate pr-1">{meta.desc}</span>
+                      <span className="shrink-0">{xp}/{need} XP</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {hud.lastTrainedStat && hud.consecutiveSameStatDays >= 2 && (
+              <p className="text-[11px] text-amber-200/85">
+                Fatigue notice: repeating {STAT_META[hud.lastTrainedStat].short} daily gives reduced XP — rotate stats or rest a full day to reset.
+              </p>
+            )}
+          </div>
+
+          {/* Current Weapon & Armor Bonus Summary */}
+          <div className="p-3 rounded border border-white/10 bg-white/[0.03] space-y-1.5 text-xs">
+            <div className="flex items-center justify-between">
+              <span className="flex items-center gap-1.5 text-stone-300">
+                <Swords className="w-3.5 h-3.5 text-amber-300" />
+                <span>Weapon: <strong className="text-white">{equippedCrafted ? equippedCrafted.name : WEAPONS[hud.weapon].name}</strong>{rarityLabel ? ` (${rarityLabel})` : ''}</span>
+              </span>
+              <span className="text-amber-300 font-semibold tabular-nums">
+                {formatStatBonusSummary(WEAPON_STAT_BONUSES[hud.weapon])}
+              </span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="flex items-center gap-1.5 text-stone-300">
+                <Shield className="w-3.5 h-3.5 text-sky-300" />
+                <span>Armor: <strong className="text-white">{ARMOR_DEFS[hud.armor].name}</strong></span>
+              </span>
+              <span className="text-sky-300 font-semibold tabular-nums">
+                {formatStatBonusSummary(ARMOR_STAT_BONUSES[hud.armor])}
+              </span>
+            </div>
+          </div>
+
+          {/* Earl's Raiding Party Gate */}
+          <div
+            className="p-3 rounded border space-y-2"
+            style={{
+              borderColor: allMet ? 'rgba(52, 211, 153, 0.4)' : 'rgba(245, 158, 11, 0.35)',
+              backgroundColor: allMet ? 'rgba(16, 68, 52, 0.16)' : 'rgba(120, 74, 18, 0.12)',
+            }}
+          >
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold text-amber-200">Earl&apos;s Raiding Party Eligibility</span>
+              <span className={`font-semibold ${allMet ? 'text-emerald-300' : 'text-amber-300'}`}>
+                {hud.joinedEarlParty ? `Member (${hud.earlRaidsCompleted} raids)` : allMet ? 'Ready to Join' : 'Locked'}
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-1.5 text-[10.5px] tabular-nums">
+              {requirements.map((req) => (
+                <div
+                  key={req.label}
+                  className={`px-2 py-1 rounded border text-center ${
+                    req.ok
+                      ? 'border-emerald-400/35 text-emerald-200 bg-emerald-500/10'
+                      : 'border-white/10 text-stone-300 bg-black/25'
+                  }`}
+                >
+                  {req.label}: <strong>{req.text}</strong>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Wearable Gear: Helmet, Boots, Gauntlets */}
+          <div className="space-y-3 pt-2 border-t border-white/10">
+            <div className="text-xs font-semibold text-stone-200 uppercase tracking-wide">
+              War Gear (+Stat Bonuses)
+            </div>
+            {slots.map(({ slot, title, currentId, ownedIds, defs }) => (
+              <div key={slot} className="space-y-1.5">
+                <div className="text-[11px] font-semibold text-stone-400">{title}</div>
+                <div className="divide-y divide-white/8 border border-white/10 rounded bg-white/[0.02]">
+                  {Object.values(defs)
+                    .filter((item) => item.id !== 'none')
+                    .map((item) => {
+                      const owned = ownedIds.includes(item.id);
+                      const equipped = currentId === item.id;
+                      const canBuy = hud.gold >= item.cost;
+                      return (
+                        <div key={item.id} className="flex items-center justify-between gap-2 px-3 py-2">
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-stone-100 truncate">
+                              {item.name}
+                            </div>
+                            <div className="text-[10.5px] text-amber-300 tabular-nums">
+                              {formatStatBonusSummary(item.bonuses)}
+                            </div>
+                          </div>
+                          {equipped ? (
+                            <span className="px-2.5 py-1 rounded text-[10.5px] font-bold bg-emerald-500/20 text-emerald-200 border border-emerald-400/35 shrink-0">
+                              Equipped
+                            </span>
+                          ) : owned ? (
+                            <button
+                              type="button"
+                              onClick={() => onBuyOrEquipGear(slot, item.id as HelmetId & BootsId & GauntletsId)}
+                              className="px-3 py-1 rounded text-[11px] font-semibold bg-white/15 hover:bg-white/25 text-white cursor-pointer shrink-0"
+                            >
+                              Equip
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={!canBuy}
+                              onClick={() => onBuyOrEquipGear(slot, item.id as HelmetId & BootsId & GauntletsId)}
+                              className={`px-3 py-1 rounded text-[11px] font-bold tabular-nums shrink-0 ${
+                                canBuy
+                                  ? 'bg-amber-400 hover:bg-amber-300 text-stone-950 cursor-pointer'
+                                  : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                              }`}
+                            >
+                              {item.cost}g
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="px-5 py-3 border-t border-white/10 flex justify-end">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-5 py-2 rounded bg-white/10 hover:bg-white/20 text-xs font-semibold text-stone-100 cursor-pointer"
+          >
+            Close
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
