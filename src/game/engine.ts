@@ -246,6 +246,12 @@ import {
   TRAINING_MIN_NEED_PCT,
   TRAINING_STAMINA_COST,
   TRAINING_THIRST_COST,
+  formatMoney,
+  getConsignmentSilver,
+  getTotalSilver as calcTotalSilver,
+  isEverydaySilverFish,
+  normalizeWallet,
+  SILVER_PER_GOLD,
   VILLAGE_NPCS,
   WAGON_TIERS,
   WEAPON_RARITY_DEFS,
@@ -910,6 +916,8 @@ export class FjordfallEngine {
       if (typeof parsed.coopFeed !== 'number') parsed.coopFeed = 50;
       if (typeof parsed.coopEggs !== 'number') parsed.coopEggs = 0;
       if (typeof parsed.coopHatchTimer !== 'number') parsed.coopHatchTimer = 0;
+      if (typeof parsed.silver !== 'number' || !Number.isFinite(parsed.silver)) parsed.silver = 0;
+      normalizeWallet(parsed);
       if (!Array.isArray(parsed.consignments)) parsed.consignments = [];
       if (typeof parsed.ownsTavern !== 'boolean') parsed.ownsTavern = false;
       if (typeof parsed.tavernAle !== 'number') parsed.tavernAle = 0;
@@ -3502,12 +3510,12 @@ export class FjordfallEngine {
     const stageMult = item.stage === 'adult' ? 1 : 0.4;
     const meatGain = Math.max(1, Math.round(def.butcherMeat * stageMult));
     const hideGain = Math.max(1, Math.round(def.butcherHides * stageMult));
-    const fee = 6;
-    if (this.save.gold < fee) {
-      this.showBanner(`Need ${fee}g butchering fee`, 'danger', 2.2);
+    const fee = 6; // 6 Silver
+    if (this.getTotalSilver() < fee) {
+      this.showBanner(`Need ${formatMoney(fee)} butchering fee`, 'danger', 2.2);
       return false;
     }
-    this.save.gold -= fee;
+    this.spendSilver(fee);
     this.save.livestock.splice(idx, 1);
     if (this.save.leadingAnimalId === id) this.save.leadingAnimalId = null;
     this.save.wagonAnimalIds = this.save.wagonAnimalIds.filter((wid) => wid !== id);
@@ -3524,16 +3532,16 @@ export class FjordfallEngine {
   public sellButcherGoods(): number {
     const meat = this.save.inventory.meat;
     const hides = this.save.inventory.hides;
-    const earn = meat * MARKET_PRICES.meatSell + hides * MARKET_PRICES.hideSell;
-    if (earn <= 0) return 0;
+    const earnSilver = meat * MARKET_PRICES.meatSell + hides * MARKET_PRICES.hideSell;
+    if (earnSilver <= 0) return 0;
     this.save.inventory.meat = 0;
     this.save.inventory.hides = 0;
-    this.save.gold += earn;
+    this.addSilver(earnSilver);
     this.audio.playCoin();
-    this.showBanner(`Sold meat & hides to Bjorn for +${earn}g`, 'gold', 2.4);
+    this.showBanner(`Sold meat & hides to Bjorn for +${formatMoney(earnSilver)}`, 'gold', 2.4);
     this.persistSave();
     this.emitHud();
-    return earn;
+    return earnSilver;
   }
 
   private syncLivestockMeshes(): void {
@@ -4346,17 +4354,42 @@ export class FjordfallEngine {
   }
 
   // ---- MANUAL ANIMAL CARE, FISH POND, SEA FISHING, NPCS, HOUSE & FURNITURE ----
+  private getTotalSilver(): number {
+    return calcTotalSilver(this.save);
+  }
+
+  private addSilver(amount: number): void {
+    const add = Math.max(0, Math.round(amount));
+    if (add <= 0) return;
+    this.save.silver = (this.save.silver ?? 0) + add;
+    normalizeWallet(this.save);
+  }
+
+  private spendSilver(amount: number): boolean {
+    const cost = Math.max(0, Math.round(amount));
+    const total = this.getTotalSilver();
+    if (total < cost) return false;
+    const remaining = total - cost;
+    this.save.gold = Math.floor(remaining / SILVER_PER_GOLD);
+    this.save.silver = remaining % SILVER_PER_GOLD;
+    return true;
+  }
+
   public buyMarketExtra(kind: 'feed' | 'fingerlings', qty = 3): boolean {
-    const price = (kind === 'feed' ? MARKET_PRICES.feedBuy : MARKET_PRICES.fingerlingBuy) * qty;
+    const priceSilver = (kind === 'feed' ? MARKET_PRICES.feedBuy : MARKET_PRICES.fingerlingBuy) * qty;
     const wt = kind === 'feed' ? CARGO_WEIGHTS.feed * qty : 0;
-    if (this.save.gold < price) return false;
+    if (this.getTotalSilver() < priceSilver) {
+      this.showBanner(`Need ${formatMoney(priceSilver)} for ${qty} ${kind}`, 'danger', 2.2);
+      return false;
+    }
     if (wt > 0 && getCargoUsed(this.save.inventory) + wt > getMaxCargo(this.save)) {
       this.showBanner('Bag full! Free cargo space before buying feed', 'danger', 2.4);
       return false;
     }
-    this.save.gold -= price;
+    this.spendSilver(priceSilver);
     this.save.inventory[kind] = (this.save.inventory[kind] ?? 0) + qty;
     this.audio.playCoin();
+    this.showBanner(`Bought ${qty} ${kind === 'feed' ? 'Animal Feed' : 'Fingerlings'} (${formatMoney(priceSilver)})`, 'gold', 2.0);
     this.persistSave();
     this.emitHud();
     return true;
@@ -4364,16 +4397,16 @@ export class FjordfallEngine {
 
   public buyFingerling(species: FishSpecies, qty = 2): boolean {
     const def = FISH_DEFS[species];
-    const cost = def.fingerlingCost * qty;
-    if (this.save.gold < cost) {
-      this.showBanner(`Need ${cost}g for ${qty} ${def.fingerlingName}s`, 'danger', 2.2);
+    const costSilver = def.fingerlingCost * qty;
+    if (this.getTotalSilver() < costSilver) {
+      this.showBanner(`Need ${formatMoney(costSilver)} for ${qty} ${def.fingerlingName}s`, 'danger', 2.2);
       return false;
     }
-    this.save.gold -= cost;
+    this.spendSilver(costSilver);
     this.save.inventory.fingerlingsBySpecies[species] = (this.save.inventory.fingerlingsBySpecies[species] ?? 0) + qty;
     this.syncFishTotals();
     this.audio.playCoin();
-    this.showBanner(`Bought ${qty} ${def.fingerlingName}s for ${cost}g`, 'gold', 2.2);
+    this.showBanner(`Bought ${qty} ${def.fingerlingName}s for ${formatMoney(costSilver)}`, 'gold', 2.2);
     this.persistSave();
     this.emitHud();
     return true;
@@ -4394,36 +4427,42 @@ export class FjordfallEngine {
     const count = this.save.inventory.fishBySpecies[species] ?? 0;
     if (count <= 0) return 0;
     const def = FISH_DEFS[species];
-    const unit = Math.round(def.sellPrice * (this.merchantHere ? this.merchantPriceMult : 1));
-    const earn = count * unit;
+    const mult = this.merchantHere ? this.merchantPriceMult : 1;
+    const unitSilver = isEverydaySilverFish(species)
+      ? Math.round(def.sellPrice * mult)
+      : Math.round(def.sellPrice * mult) * SILVER_PER_GOLD;
+    const earnSilver = count * unitSilver;
     this.save.inventory.fishBySpecies[species] = 0;
     this.syncFishTotals();
-    this.save.gold += earn;
+    this.addSilver(earnSilver);
     this.audio.playCoin();
-    this.showBanner(`Sold ${count} ${def.name} for +${earn}g`, 'gold', 2.2);
+    this.showBanner(`Sold ${count} ${def.name} for +${formatMoney(earnSilver)}`, 'gold', 2.2);
     this.persistSave();
     this.emitHud();
-    return earn;
+    return earnSilver;
   }
 
   public sellFish(): number {
-    let earn = 0;
+    let earnSilver = 0;
     const mult = this.merchantHere ? this.merchantPriceMult : 1;
     for (const sp of FISH_SPECIES_LIST) {
       const cnt = this.save.inventory.fishBySpecies[sp] ?? 0;
       if (cnt > 0) {
-        earn += cnt * Math.round(FISH_DEFS[sp].sellPrice * mult);
+        const unitSilver = isEverydaySilverFish(sp)
+          ? Math.round(FISH_DEFS[sp].sellPrice * mult)
+          : Math.round(FISH_DEFS[sp].sellPrice * mult) * SILVER_PER_GOLD;
+        earnSilver += cnt * unitSilver;
         this.save.inventory.fishBySpecies[sp] = 0;
       }
     }
-    if (earn <= 0) return 0;
+    if (earnSilver <= 0) return 0;
     this.syncFishTotals();
-    this.save.gold += earn;
+    this.addSilver(earnSilver);
     this.audio.playCoin();
-    this.showBanner(`Sold fresh catch for +${earn}g`, 'gold', 2.2);
+    this.showBanner(`Sold fresh catch for +${formatMoney(earnSilver)}`, 'gold', 2.2);
     this.persistSave();
     this.emitHud();
-    return earn;
+    return earnSilver;
   }
 
   public eatFishSpecies(species: FishSpecies): boolean {
@@ -5642,50 +5681,54 @@ export class FjordfallEngine {
 
   public buyCropSeeds(crop: CropType, count = 3): boolean {
     const def = CROP_DEFS[crop];
-    const cost = count * def.seedCost;
-    if (this.save.gold < cost) return false;
-    this.save.gold -= cost;
+    const costSilver = count * def.seedCost;
+    if (this.getTotalSilver() < costSilver) {
+      this.showBanner(`Need ${formatMoney(costSilver)} for ${count} ${def.seedName}`, 'danger', 2.2);
+      return false;
+    }
+    this.spendSilver(costSilver);
     this.save.inventory.seedsByCrop[crop] = (this.save.inventory.seedsByCrop[crop] ?? 0) + count;
     this.save.selectedSeed = crop;
     this.syncSeedTotals();
     this.audio.playCoin();
-    this.showBanner(`Bought ${count} ${def.seedName}`, 'gold', 2.0);
+    this.showBanner(`Bought ${count} ${def.seedName} (${formatMoney(costSilver)})`, 'gold', 2.0);
     this.persistSave();
     this.emitHud();
     return true;
   }
 
-  private createConsignment(store: 'market' | 'butcher', label: string, fullValue: number): void {
+  private createConsignment(store: 'market' | 'butcher', label: string, fullValueSilver: number): void {
     const days = 5 + Math.floor(Math.random() * 10); // 5..14 in-game days
     this.save.consignments.push({
       id: `cons_${Date.now()}_${Math.floor(Math.random() * 999)}`,
       store,
       label,
-      fullValue,
+      fullValue: Math.round(fullValueSilver / SILVER_PER_GOLD),
+      fullValueSilver: Math.round(fullValueSilver),
       daysLeft: days,
       totalDays: days,
       createdDay: this.save.totalDaysPassed ?? 1,
     });
-    this.showBanner(`Consigned ${label} for ${fullValue}g — pays out in ${days} days`, 'gold', 3.4);
+    this.showBanner(`Consigned ${label} for ${formatMoney(fullValueSilver)} — pays out in ${days} days`, 'gold', 3.4);
   }
 
   public sellAllGoods(consign = false): number {
     const inv = this.save.inventory;
-    let cropVal = 0;
+    let cropSilver = 0;
     const parts: string[] = [];
     for (const ct of CROP_TYPES_LIST) {
       const q = inv.cropsByType?.[ct] ?? 0;
       if (q > 0) {
-        cropVal += q * CROP_DEFS[ct].sellPrice;
+        cropSilver += q * CROP_DEFS[ct].sellPrice;
         parts.push(`${q} ${CROP_DEFS[ct].name}`);
       }
     }
-    const eggsVal = (inv.eggs ?? 0) * MARKET_PRICES.eggSell;
+    const eggsSilver = (inv.eggs ?? 0) * MARKET_PRICES.eggSell;
     if ((inv.eggs ?? 0) > 0) parts.push(`${inv.eggs} Eggs`);
-    const plunderVal = inv.plunder * MARKET_PRICES.plunderSell;
+    const plunderSilver = inv.plunder * MARKET_PRICES.plunderSell * SILVER_PER_GOLD;
     if (inv.plunder > 0) parts.push(`Plunder`);
-    const fullVal = cropVal + eggsVal + plunderVal;
-    if (fullVal <= 0) return 0;
+    const fullSilver = cropSilver + eggsSilver + plunderSilver;
+    if (fullSilver <= 0) return 0;
 
     for (const ct of CROP_TYPES_LIST) inv.cropsByType[ct] = 0;
     inv.crops = 0;
@@ -5693,52 +5736,55 @@ export class FjordfallEngine {
     inv.plunder = 0;
 
     if (consign) {
-      this.createConsignment('market', parts.join(', '), fullVal);
+      this.createConsignment('market', parts.join(', '), fullSilver);
     } else {
-      const instant = Math.max(1, Math.round(fullVal * 0.8));
-      this.save.gold += instant;
-      this.showBanner(`Instant sale (-20%): +${instant}g (full value ${fullVal}g)`, 'gold', 2.8);
+      const instantSilver = Math.max(1, Math.round(fullSilver * 0.8));
+      this.addSilver(instantSilver);
+      this.showBanner(`Instant sale (-20%): +${formatMoney(instantSilver)} (full ${formatMoney(fullSilver)})`, 'gold', 2.8);
     }
     this.audio.playCoin();
     this.persistSave();
     this.emitHud();
-    return consign ? fullVal : Math.round(fullVal * 0.8);
+    return consign ? fullSilver : Math.max(1, Math.round(fullSilver * 0.8));
   }
 
   public sellButcherGoodsMode(consign = false): number {
     const meat = this.save.inventory.meat;
     const hides = this.save.inventory.hides;
-    const fullVal = meat * MARKET_PRICES.meatSell + hides * MARKET_PRICES.hideSell;
-    if (fullVal <= 0) return 0;
+    const fullSilver = meat * MARKET_PRICES.meatSell + hides * MARKET_PRICES.hideSell;
+    if (fullSilver <= 0) return 0;
     const label = [meat > 0 ? `${meat} Meat` : '', hides > 0 ? `${hides} Hides` : ''].filter(Boolean).join(', ');
     this.save.inventory.meat = 0;
     this.save.inventory.hides = 0;
     if (consign) {
-      this.createConsignment('butcher', label, fullVal);
+      this.createConsignment('butcher', label, fullSilver);
     } else {
-      const instant = Math.max(1, Math.round(fullVal * 0.8));
-      this.save.gold += instant;
-      this.showBanner(`Instant butcher sale (-20%): +${instant}g`, 'gold', 2.6);
+      const instantSilver = Math.max(1, Math.round(fullSilver * 0.8));
+      this.addSilver(instantSilver);
+      this.showBanner(`Instant butcher sale (-20%): +${formatMoney(instantSilver)}`, 'gold', 2.6);
     }
     this.audio.playCoin();
     this.persistSave();
     this.emitHud();
-    return fullVal;
+    return fullSilver;
   }
 
   public buyButcherItem(kind: 'meat' | 'hide'): boolean {
-    const cost = kind === 'meat' ? MARKET_PRICES.meatBuy : MARKET_PRICES.hideBuy;
+    const costSilver = kind === 'meat' ? MARKET_PRICES.meatBuy : MARKET_PRICES.hideBuy;
     const wt = kind === 'meat' ? CARGO_WEIGHTS.meat : CARGO_WEIGHTS.hides;
-    if (this.save.gold < cost) return false;
+    if (this.getTotalSilver() < costSilver) {
+      this.showBanner(`Need ${formatMoney(costSilver)}`, 'danger', 2.0);
+      return false;
+    }
     if (getCargoUsed(this.save.inventory) + wt > getMaxCargo(this.save)) {
       this.showBanner('Bag/Wagon full! Store goods or upgrade your wagon', 'danger', 2.2);
       return false;
     }
-    this.save.gold -= cost;
+    this.spendSilver(costSilver);
     if (kind === 'meat') this.save.inventory.meat++;
     else this.save.inventory.hides++;
     this.audio.playCoin();
-    this.showBanner(`Bought 1 ${kind === 'meat' ? 'Raw Meat Cut' : 'Animal Hide'}`, 'gold', 2.0);
+    this.showBanner(`Bought 1 ${kind === 'meat' ? 'Raw Meat Cut' : 'Animal Hide'} (${formatMoney(costSilver)})`, 'gold', 2.0);
     this.persistSave();
     this.emitHud();
     return true;
@@ -5755,17 +5801,18 @@ export class FjordfallEngine {
     }
     const item = this.save.livestock[idx];
     const def = LIVESTOCK_DEFS[item.species];
-    const fullVal = item.stage === 'adult' ? def.sellAdult : def.sellBaby;
+    const fullGold = item.stage === 'adult' ? def.sellAdult : def.sellBaby;
+    const fullSilver = fullGold * SILVER_PER_GOLD;
     const label = `${item.stage === 'adult' ? def.name : def.babyName}`;
     this.save.livestock.splice(idx, 1);
     this.save.wagonAnimalIds = (this.save.wagonAnimalIds ?? []).filter((aid) => aid !== id);
     if (this.save.leadingAnimalId === id) this.save.leadingAnimalId = null;
     if (consign) {
-      this.createConsignment('butcher', label, fullVal);
+      this.createConsignment('butcher', label, fullSilver);
     } else {
-      const instant = Math.max(1, Math.round(fullVal * 0.8));
-      this.save.gold += instant;
-      this.showBanner(`Sold ${label} instant (-20%): +${instant}g`, 'gold', 2.4);
+      const instantSilver = Math.max(1, Math.round(fullSilver * 0.8));
+      this.addSilver(instantSilver);
+      this.showBanner(`Sold ${label} instant (-20%): +${formatMoney(instantSilver)}`, 'gold', 2.4);
     }
     this.syncLivestockMeshes();
     this.audio.playCoin();
@@ -6011,11 +6058,14 @@ export class FjordfallEngine {
   public stockTavern(kind: 'ale' | 'food', qty = 4): boolean {
     if (!this.save.ownsTavern) return false;
     const maxStock = getTavernMaxStock(this.save);
-    const cost = qty * (kind === 'ale' ? TAVERN_PRICES.aleBuy : TAVERN_PRICES.foodBuy);
-    if (this.save.gold < cost) return false;
+    const costSilver = qty * (kind === 'ale' ? TAVERN_PRICES.aleBuy : TAVERN_PRICES.foodBuy);
+    if (this.getTotalSilver() < costSilver) {
+      this.showBanner(`Need ${formatMoney(costSilver)} to stock ${kind}`, 'danger', 2.0);
+      return false;
+    }
     if (kind === 'ale' && this.save.tavernAle >= maxStock) return false;
     if (kind === 'food' && this.save.tavernFood >= maxStock) return false;
-    this.save.gold -= cost;
+    this.spendSilver(costSilver);
     if (kind === 'ale') this.save.tavernAle = Math.min(maxStock, this.save.tavernAle + qty);
     else this.save.tavernFood = Math.min(maxStock, this.save.tavernFood + qty);
     this.audio.playCoin();
@@ -6069,12 +6119,12 @@ export class FjordfallEngine {
   }
 
   public collectTavernGold(): void {
-    const amt = Math.floor(this.save.tavernGoldBank ?? 0);
-    if (amt <= 0) return;
-    this.save.tavernGoldBank -= amt;
-    this.save.gold += amt;
+    const totalSilver = Math.round((this.save.tavernGoldBank ?? 0) * SILVER_PER_GOLD);
+    if (totalSilver <= 0) return;
+    this.save.tavernGoldBank = 0;
+    this.addSilver(totalSilver);
     this.audio.playCoin();
-    this.showBanner(`Collected +${amt.toLocaleString()}g from the Tavern till!`, 'gold', 2.8);
+    this.showBanner(`Collected +${formatMoney(totalSilver)} from the Tavern till!`, 'gold', 2.8);
     this.persistSave();
     this.emitHud();
   }
@@ -6459,23 +6509,26 @@ export class FjordfallEngine {
     }
 
     // Process 5-14 day consignment ledger payouts!
-    let paidOutTotal = 0;
+    let paidOutSilver = 0;
     const paidLabels: string[] = [];
     for (let i = this.save.consignments.length - 1; i >= 0; i--) {
       const c = this.save.consignments[i];
       c.daysLeft--;
       if (c.daysLeft <= 0) {
-        this.save.gold += c.fullValue;
-        paidOutTotal += c.fullValue;
+        const valSilver = getConsignmentSilver(c);
+        this.addSilver(valSilver);
+        paidOutSilver += valSilver;
         paidLabels.push(c.label);
         this.save.consignments.splice(i, 1);
       }
     }
-    if (paidOutTotal > 0) {
-      if (paidOutTotal >= 200) this.addReputation(150, `Major trade payout (${paidOutTotal}g)`);
+    if (paidOutSilver > 0) {
+      if (paidOutSilver >= 200 * SILVER_PER_GOLD) {
+        this.addReputation(150, `Major trade payout (${formatMoney(paidOutSilver)})`);
+      }
       if (!silent) {
         this.audio.playVictoryFanfare();
-        this.showBanner(`Consignment sold! +${paidOutTotal.toLocaleString()}g (${paidLabels.join(', ')})`, 'gold', 4.5);
+        this.showBanner(`Consignment sold! +${formatMoney(paidOutSilver)} (${paidLabels.join(', ')})`, 'gold', 4.5);
       }
     }
 
@@ -6711,14 +6764,17 @@ export class FjordfallEngine {
   }
 
   public buyMaterial(kind: 'ore' | 'wood', qty = 1): boolean {
-    const price = (kind === 'ore' ? MARKET_PRICES.oreBuy : MARKET_PRICES.woodBuy) * qty;
+    const priceSilver = (kind === 'ore' ? MARKET_PRICES.oreBuy : MARKET_PRICES.woodBuy) * qty;
     const wt = CARGO_WEIGHTS[kind] * qty;
-    if (this.save.gold < price) return false;
+    if (this.getTotalSilver() < priceSilver) {
+      this.showBanner(`Need ${formatMoney(priceSilver)} for ${qty} ${kind}`, 'danger', 2.0);
+      return false;
+    }
     if (getCargoUsed(this.save.inventory) + wt > getMaxCargo(this.save)) {
       this.showBanner('Bag full! Free space before buying materials', 'danger', 2.4);
       return false;
     }
-    this.save.gold -= price;
+    this.spendSilver(priceSilver);
     this.save.inventory[kind] = (this.save.inventory[kind] ?? 0) + qty;
     this.audio.playCoin();
     this.persistSave();
@@ -6729,9 +6785,9 @@ export class FjordfallEngine {
   public sellMaterial(kind: 'ore' | 'wood', qty = 1): boolean {
     const have = this.save.inventory[kind] ?? 0;
     if (have < qty) return false;
-    const earnings = (kind === 'ore' ? MARKET_PRICES.oreSell : MARKET_PRICES.woodSell) * qty;
+    const earnSilver = (kind === 'ore' ? MARKET_PRICES.oreSell : MARKET_PRICES.woodSell) * qty;
     this.save.inventory[kind] = have - qty;
-    this.save.gold += earnings;
+    this.addSilver(earnSilver);
     this.audio.playCoin();
     this.persistSave();
     this.emitHud();
@@ -7000,12 +7056,16 @@ export class FjordfallEngine {
   public repairShip(): boolean {
     const missing = Math.ceil(this.playerShipMaxHp - this.playerShipHp);
     if (missing <= 0) return false;
-    const cost = Math.max(15, Math.round(missing * 0.35));
-    if (this.save.gold < cost) return false;
-    this.save.gold -= cost;
+    const costSilver = Math.max(15, Math.round(missing * 0.35));
+    if (this.getTotalSilver() < costSilver) {
+      this.showBanner(`Need ${formatMoney(costSilver)} to repair hull`, 'danger', 2.2);
+      return false;
+    }
+    this.spendSilver(costSilver);
     this.playerShipHp = this.playerShipMaxHp;
     this.playerHp = this.playerMaxHp;
     this.audio.playCoin();
+    this.showBanner(`Hull repaired for ${formatMoney(costSilver)}`, 'gold', 2.2);
     this.persistSave();
     this.emitHud();
     return true;
@@ -8576,7 +8636,8 @@ export class FjordfallEngine {
       earned += TAVERN_PRICES.foodSell;
     }
     if (earned > 0) {
-      this.save.tavernGoldBank = (this.save.tavernGoldBank ?? 0) + earned;
+      // Ale & food sales earn Silver seamlessly rolled into the tavern till (100s = 1g)
+      this.save.tavernGoldBank = Math.round(((this.save.tavernGoldBank ?? 0) * SILVER_PER_GOLD) + earned) / SILVER_PER_GOLD;
       this.save.tavernTotalServed = (this.save.tavernTotalServed ?? 0) + 1;
     }
   }
@@ -10616,6 +10677,7 @@ export class FjordfallEngine {
       phaseOfDay,
       tier: computeTier(this.save),
       gold: this.save.gold,
+      silver: this.save.silver ?? 0,
       renown: this.save.renown,
       reputation: this.save.reputation ?? 0,
       reputationLog: (this.save.reputationLog ?? []).map((e) => ({ ...e })),
@@ -10667,7 +10729,7 @@ export class FjordfallEngine {
       ownsTavern: Boolean(this.save.ownsTavern),
       tavernAle: this.save.tavernAle ?? 0,
       tavernFood: this.save.tavernFood ?? 0,
-      tavernGoldBank: Math.floor(this.save.tavernGoldBank ?? 0),
+      tavernGoldBank: Number((this.save.tavernGoldBank ?? 0).toFixed(2)),
       tavernTotalServed: this.save.tavernTotalServed ?? 0,
       tavernPatrons: this.visitorNpcs.length,
       tavernMaxStock: getTavernMaxStock(this.save),

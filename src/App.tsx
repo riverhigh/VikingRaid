@@ -48,6 +48,7 @@ import {
   CROP_DEFS,
   CROP_TYPES_LIST,
   DEFAULT_GAME_SETTINGS,
+  formatWallet,
   GameSettings,
   HOUSE_FURNITURE_DEFS,
   HudSnapshot,
@@ -308,7 +309,7 @@ export default function App() {
                     <div className="flex items-center justify-between text-[10.5px] tabular-nums">
                       <span className="flex items-center gap-1 text-amber-300 font-semibold">
                         <Coins className="w-3 h-3 shrink-0" />
-                        {hud.gold.toLocaleString()}
+                        {formatWallet(hud.gold, hud.silver)}
                       </span>
                       <span className="text-stone-300">
                         {hud.mode === 'sail' ? `${hud.shipHp}/${hud.shipMaxHp}` : `${hud.hp}/${hud.maxHp}`} HP
@@ -363,7 +364,7 @@ export default function App() {
                     <div className="flex items-center justify-between mt-1.5 text-xs tabular-nums">
                       <span className="flex items-center gap-1 text-amber-300 font-semibold">
                         <Coins className="w-3.5 h-3.5 shrink-0" />
-                        {hud.gold.toLocaleString()}
+                        {formatWallet(hud.gold, hud.silver)}
                       </span>
                       <span className="text-stone-300 text-[10.5px]">
                         Cargo {hud.cargoUsed}/{hud.cargoMax}

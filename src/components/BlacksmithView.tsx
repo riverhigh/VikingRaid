@@ -12,6 +12,8 @@ import {
   FORGE_CRAFTS_PER_RENTAL,
   FORGE_RENTAL_COST,
   ForgeBlueprintDef,
+  formatMoney,
+  getTotalSilver,
   HudSnapshot,
   LEATHER_BAG_BONUS_SLOTS,
   LEATHER_BAG_BONUS_WEIGHT,
@@ -394,14 +396,14 @@ export function BlacksmithView({
                 <div className="flex gap-1">
                   <button
                     onClick={() => onBuyMaterial(kind, 1)}
-                    disabled={hud.gold < buyP || hud.cargoUsed + wt > hud.cargoMax}
+                    disabled={getTotalSilver(hud) < buyP || hud.cargoUsed + wt > hud.cargoMax}
                     className={`px-2 py-1 rounded text-[11px] font-semibold tabular-nums cursor-pointer ${
-                      hud.gold >= buyP && hud.cargoUsed + wt <= hud.cargoMax
+                      getTotalSilver(hud) >= buyP && hud.cargoUsed + wt <= hud.cargoMax
                         ? 'bg-emerald-500 text-stone-950 hover:bg-emerald-400'
                         : 'bg-white/5 text-stone-500 cursor-not-allowed'
                     }`}
                   >
-                    +{buyP}g
+                    +{formatMoney(buyP)}
                   </button>
                   <button
                     onClick={() => onSellMaterial(kind, 1)}
@@ -412,7 +414,7 @@ export function BlacksmithView({
                         : 'bg-white/5 text-stone-500 cursor-not-allowed'
                     }`}
                   >
-                    Sell {sellP}g
+                    Sell {formatMoney(sellP)}
                   </button>
                 </div>
               </div>

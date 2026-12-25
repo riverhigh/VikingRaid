@@ -1,5 +1,5 @@
 import { Award, CheckCircle2, Coins, Compass, ScrollText, X } from 'lucide-react';
-import { HudSnapshot, TASK_BOARD_POOL, TaskBoardEntry } from '../game/types';
+import { formatWallet, HudSnapshot, TASK_BOARD_POOL, TaskBoardEntry } from '../game/types';
 
 interface TaskBoardModalProps {
   hud: HudSnapshot;
@@ -161,7 +161,7 @@ export function TaskBoardModal({ hud, onCompleteTask, onClose }: TaskBoardModalP
         </div>
 
         <div className="flex items-center justify-between px-4 py-2.5 border-t border-white/10 bg-black/30 text-[11px] text-stone-400">
-          <span>Gold: <strong className="text-amber-300 tabular-nums">{hud.gold}g</strong></span>
+          <span>Purse: <strong className="text-amber-300 tabular-nums">{formatWallet(hud.gold, hud.silver)}</strong></span>
           <button
             type="button"
             onClick={onClose}

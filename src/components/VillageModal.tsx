@@ -37,6 +37,12 @@ import {
   FISH_SPECIES_LIST,
   FishSpecies,
   formatAnimalAge,
+  formatMoney,
+  formatWallet,
+  getConsignmentSilver,
+  getTotalSilver,
+  isEverydaySilverFish,
+  SILVER_PER_GOLD,
   HOUSE_FURNITURE_DEFS,
   HouseFurnitureType,
   HudSnapshot,
@@ -218,17 +224,18 @@ export function VillageModal(props: VillageModalProps) {
   const HeaderIcon = headerMeta.Icon;
 
   const crewTotal = hud.crew.shield + hud.crew.berserker + hud.crew.archer + hud.crew.horseman;
-  const cropSellValue =
+  const totalPurseSilver = getTotalSilver(hud);
+  const cropSellSilver =
     CROP_TYPES_LIST.reduce((sum, ct) => sum + (hud.inventory.cropsByType?.[ct] ?? 0) * CROP_DEFS[ct].sellPrice, 0) +
     (hud.inventory.eggs ?? 0) * MARKET_PRICES.eggSell +
-    hud.inventory.plunder * MARKET_PRICES.plunderSell;
+    hud.inventory.plunder * MARKET_PRICES.plunderSell * SILVER_PER_GOLD;
   const marketConsignments = (hud.consignments ?? []).filter((c) => c.store === 'market');
   const butcherConsignments = (hud.consignments ?? []).filter((c) => c.store === 'butcher');
   const wagonSlots = WAGON_TIERS[hud.wagonTier ?? 0]?.animalSlots ?? 0;
-  const butcherGoodsValue =
+  const butcherGoodsSilver =
     hud.inventory.meat * MARKET_PRICES.meatSell + hud.inventory.hides * MARKET_PRICES.hideSell;
   const missingHp = Math.ceil(hud.shipMaxHp - hud.shipHp);
-  const repairCost = missingHp > 0 ? Math.max(15, Math.round(missingHp * 0.35)) : 0;
+  const repairCostSilver = missingHp > 0 ? Math.max(15, Math.round(missingHp * 0.35)) : 0;
   const nextShip = !hud.hasShip
     ? SHIP_TIERS[0]
     : hud.shipLevel < SHIP_TIERS.length
@@ -271,7 +278,7 @@ export function VillageModal(props: VillageModalProps) {
             <div className="text-right tabular-nums">
               <div className="flex items-center justify-end gap-1 text-amber-300 font-semibold text-sm">
                 <Coins className="w-4 h-4" />
-                <span>{hud.gold.toLocaleString()}</span>
+                <span>{formatWallet(hud.gold, hud.silver)}</span>
               </div>
               <div className="text-[11px] text-stone-400">
                 Bag {hud.cargoUsed}/{hud.cargoMax}
@@ -343,27 +350,27 @@ export function VillageModal(props: VillageModalProps) {
                   <div>
                     <div className="font-semibold text-sm text-[#f4ede1]">Sell Hauled Crops, Eggs &amp; Plunder</div>
                     <p className="text-xs text-stone-400 mt-0.5 tabular-nums">
-                      Full Value: <strong className="text-amber-300">{cropSellValue}g</strong> · Crops {hud.inventory.crops} · Eggs {hud.inventory.eggs ?? 0} · Plunder {hud.inventory.plunder}
+                      Full Value: <strong className="text-amber-300">{formatMoney(cropSellSilver)}</strong> · Crops {hud.inventory.crops} · Eggs {hud.inventory.eggs ?? 0} · Plunder {hud.inventory.plunder}
                     </p>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <button
                       onClick={() => props.onSellAll(false)}
-                      disabled={cropSellValue <= 0}
+                      disabled={cropSellSilver <= 0}
                       className={`px-3.5 py-2 rounded text-xs font-semibold tabular-nums whitespace-nowrap cursor-pointer ${
-                        cropSellValue > 0 ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                        cropSellSilver > 0 ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
                       }`}
                     >
-                      Instant · {Math.round(cropSellValue * 0.8)}g (-20%)
+                      Instant · {formatMoney(Math.max(0, Math.round(cropSellSilver * 0.8)))} (-20%)
                     </button>
                     <button
                       onClick={() => props.onSellAll(true)}
-                      disabled={cropSellValue <= 0}
+                      disabled={cropSellSilver <= 0}
                       className={`px-3.5 py-2 rounded text-xs font-semibold tabular-nums whitespace-nowrap cursor-pointer ${
-                        cropSellValue > 0 ? 'bg-emerald-500 text-stone-950 hover:bg-emerald-400' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                        cropSellSilver > 0 ? 'bg-emerald-500 text-stone-950 hover:bg-emerald-400' : 'bg-white/5 text-stone-500 cursor-not-allowed'
                       }`}
                     >
-                      Consign · {cropSellValue}g (5–14d)
+                      Consign · {formatMoney(cropSellSilver)} (5–14d)
                     </button>
                   </div>
                 </div>
@@ -373,7 +380,7 @@ export function VillageModal(props: VillageModalProps) {
                     {marketConsignments.map((c) => (
                       <div key={c.id} className="flex justify-between text-xs text-stone-300 tabular-nums">
                         <span className="truncate pr-2">{c.label}</span>
-                        <span className="shrink-0 text-amber-200">{c.fullValue}g · {c.daysLeft}d left</span>
+                        <span className="shrink-0 text-amber-200">{formatMoney(getConsignmentSilver(c))} · {c.daysLeft}d left</span>
                       </div>
                     ))}
                   </div>
@@ -403,17 +410,17 @@ export function VillageModal(props: VillageModalProps) {
                             <span className="text-xs text-stone-400 tabular-nums">· Owned {owned}{active ? ' · Equipped' : ''}</span>
                           </div>
                           <p className="text-xs text-stone-400 mt-0.5 tabular-nums">
-                            {def.description} · Sells {def.sellPrice}g · Wt {def.weight} · {def.growDays}d ({(def.growDays / 28).toFixed(def.growDays % 28 === 0 ? 0 : 1)} mo)
+                            {def.description} · Sells {formatMoney(def.sellPrice)} · Wt {def.weight} · {def.growDays}d ({(def.growDays / 28).toFixed(def.growDays % 28 === 0 ? 0 : 1)} mo)
                           </p>
                         </button>
                         <button
                           onClick={() => props.onBuyCropSeeds(ct, 3)}
-                          disabled={hud.gold < cost}
+                          disabled={totalPurseSilver < cost}
                           className={`px-3.5 py-2 rounded text-xs font-semibold tabular-nums whitespace-nowrap shrink-0 cursor-pointer ${
-                            hud.gold >= cost ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                            totalPurseSilver >= cost ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
                           }`}
                         >
-                          Buy · {cost}g
+                          Buy · {formatMoney(cost)}
                         </button>
                       </div>
                     );
@@ -425,12 +432,12 @@ export function VillageModal(props: VillageModalProps) {
                     </div>
                     <button
                       onClick={() => props.onBuyMarketExtra('feed', 3)}
-                      disabled={hud.gold < MARKET_PRICES.feedBuy * 3}
+                      disabled={totalPurseSilver < MARKET_PRICES.feedBuy * 3}
                       className={`px-3.5 py-2 rounded text-xs font-semibold tabular-nums whitespace-nowrap cursor-pointer ${
-                        hud.gold >= MARKET_PRICES.feedBuy * 3 ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                        totalPurseSilver >= MARKET_PRICES.feedBuy * 3 ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
                       }`}
                     >
-                      Buy · {MARKET_PRICES.feedBuy * 3}g
+                      Buy · {formatMoney(MARKET_PRICES.feedBuy * 3)}
                     </button>
                   </div>
                 </div>
@@ -462,17 +469,17 @@ export function VillageModal(props: VillageModalProps) {
                             <span className="text-xs text-stone-400 tabular-nums">· Owned {owned}</span>
                           </div>
                           <p className="text-xs text-stone-400 mt-0.5 tabular-nums">
-                            {def.description} · Grows in ~{Math.round(def.growSeconds / 60)} min · Sells {def.sellPrice}g
+                            {def.description} · Grows in ~{Math.round(def.growSeconds / 60)} min · Sells {formatMoney(isEverydaySilverFish(sp) ? def.sellPrice : def.sellPrice * SILVER_PER_GOLD)}
                           </p>
                         </div>
                         <button
                           onClick={() => props.onBuyFingerling(sp, 2)}
-                          disabled={hud.gold < cost}
+                          disabled={totalPurseSilver < cost}
                           className={`px-3.5 py-2 rounded text-xs font-semibold tabular-nums whitespace-nowrap shrink-0 cursor-pointer ${
-                            hud.gold >= cost ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                            totalPurseSilver >= cost ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
                           }`}
                         >
-                          Buy · {cost}g
+                          Buy · {formatMoney(cost)}
                         </button>
                       </div>
                     );
@@ -486,7 +493,10 @@ export function VillageModal(props: VillageModalProps) {
                   {FISH_SPECIES_LIST.map((sp) => {
                     const def = FISH_DEFS[sp];
                     const qty = hud.inventory.fishBySpecies?.[sp] ?? 0;
-                    const price = Math.round(def.sellPrice * (hud.merchantHere ? hud.merchantPriceMult : 1));
+                    const mult = hud.merchantHere ? hud.merchantPriceMult : 1;
+                    const unitSilver = isEverydaySilverFish(sp)
+                      ? Math.round(def.sellPrice * mult)
+                      : Math.round(def.sellPrice * mult) * SILVER_PER_GOLD;
                     return (
                       <div key={sp} className="flex items-center justify-between py-2.5 gap-3">
                         <div className="min-w-0 text-sm">
@@ -499,7 +509,7 @@ export function VillageModal(props: VillageModalProps) {
                             {def.fishingZone === 'ocean' ? 'Rare Ocean' : 'Pier / Pond'}
                           </span>
                           <span className="text-xs text-stone-400 ml-2 tabular-nums">
-                            {qty} in bag · {price}g each
+                            {qty} in bag · {formatMoney(unitSilver)} each
                           </span>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
@@ -513,7 +523,7 @@ export function VillageModal(props: VillageModalProps) {
                               qty > 0 ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
                             }`}
                           >
-                            Sell {qty > 0 ? `${qty * price}g` : ''}
+                            Sell {qty > 0 ? formatMoney(qty * unitSilver) : ''}
                           </button>
                         </div>
                       </div>
@@ -703,7 +713,7 @@ export function VillageModal(props: VillageModalProps) {
                   <div>
                     <div className="font-semibold text-sm text-[#f4ede1]">Sell Raw Meat &amp; Animal Hides</div>
                     <p className="text-xs text-stone-400 mt-0.5 tabular-nums">
-                      Meat {hud.inventory.meat} ({MARKET_PRICES.meatSell}g ea) · Hides {hud.inventory.hides} ({MARKET_PRICES.hideSell}g ea)
+                      Meat {hud.inventory.meat} ({formatMoney(MARKET_PRICES.meatSell)} ea) · Hides {hud.inventory.hides} ({formatMoney(MARKET_PRICES.hideSell)} ea)
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5 shrink-0">
@@ -712,21 +722,21 @@ export function VillageModal(props: VillageModalProps) {
                     </span>
                     <button
                       onClick={() => props.onSellButcherGoods(false)}
-                      disabled={butcherGoodsValue <= 0}
+                      disabled={butcherGoodsSilver <= 0}
                       className={`px-3 py-2 rounded text-xs font-semibold tabular-nums whitespace-nowrap cursor-pointer ${
-                        butcherGoodsValue > 0 ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                        butcherGoodsSilver > 0 ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
                       }`}
                     >
-                      Instant · {Math.round(butcherGoodsValue * 0.8)}g
+                      Instant · {formatMoney(Math.max(0, Math.round(butcherGoodsSilver * 0.8)))}
                     </button>
                     <button
                       onClick={() => props.onSellButcherGoods(true)}
-                      disabled={butcherGoodsValue <= 0}
+                      disabled={butcherGoodsSilver <= 0}
                       className={`px-3 py-2 rounded text-xs font-semibold tabular-nums whitespace-nowrap cursor-pointer ${
-                        butcherGoodsValue > 0 ? 'bg-emerald-500 text-stone-950 hover:bg-emerald-400' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                        butcherGoodsSilver > 0 ? 'bg-emerald-500 text-stone-950 hover:bg-emerald-400' : 'bg-white/5 text-stone-500 cursor-not-allowed'
                       }`}
                     >
-                      Consign · {butcherGoodsValue}g
+                      Consign · {formatMoney(butcherGoodsSilver)}
                     </button>
                   </div>
                 </div>
@@ -736,7 +746,7 @@ export function VillageModal(props: VillageModalProps) {
                     {butcherConsignments.map((c) => (
                       <div key={c.id} className="flex justify-between text-xs text-stone-300 tabular-nums">
                         <span className="truncate pr-2">{c.label}</span>
-                        <span className="shrink-0 text-amber-200">{c.fullValue}g · {c.daysLeft}d left</span>
+                        <span className="shrink-0 text-amber-200">{formatMoney(getConsignmentSilver(c))} · {c.daysLeft}d left</span>
                       </div>
                     ))}
                   </div>
@@ -748,21 +758,21 @@ export function VillageModal(props: VillageModalProps) {
                 <div className="flex items-center gap-2">
                   <button
                     onClick={() => props.onBuyButcherItem('meat')}
-                    disabled={hud.gold < MARKET_PRICES.meatBuy}
+                    disabled={totalPurseSilver < MARKET_PRICES.meatBuy}
                     className={`px-3 py-1.5 rounded text-xs font-semibold tabular-nums cursor-pointer ${
-                      hud.gold >= MARKET_PRICES.meatBuy ? 'bg-white/12 text-stone-100 hover:bg-white/20' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                      totalPurseSilver >= MARKET_PRICES.meatBuy ? 'bg-white/12 text-stone-100 hover:bg-white/20' : 'bg-white/5 text-stone-500 cursor-not-allowed'
                     }`}
                   >
-                    Buy Meat · {MARKET_PRICES.meatBuy}g
+                    Buy Meat · {formatMoney(MARKET_PRICES.meatBuy)}
                   </button>
                   <button
                     onClick={() => props.onBuyButcherItem('hide')}
-                    disabled={hud.gold < MARKET_PRICES.hideBuy}
+                    disabled={totalPurseSilver < MARKET_PRICES.hideBuy}
                     className={`px-3 py-1.5 rounded text-xs font-semibold tabular-nums cursor-pointer ${
-                      hud.gold >= MARKET_PRICES.hideBuy ? 'bg-white/12 text-stone-100 hover:bg-white/20' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                      totalPurseSilver >= MARKET_PRICES.hideBuy ? 'bg-white/12 text-stone-100 hover:bg-white/20' : 'bg-white/5 text-stone-500 cursor-not-allowed'
                     }`}
                   >
-                    Buy Hide · {MARKET_PRICES.hideBuy}g
+                    Buy Hide · {formatMoney(MARKET_PRICES.hideBuy)}
                   </button>
                 </div>
               </div>
@@ -784,7 +794,7 @@ export function VillageModal(props: VillageModalProps) {
                       const inWagon = hud.wagonAnimalIds.includes(item.id);
                       const isLed = hud.leadingAnimalId === item.id;
                       const broughtHere = inWagon || isLed;
-                      const canButcher = broughtHere && def.butcherMeat > 0 && hud.gold >= 6;
+                      const canButcher = broughtHere && def.butcherMeat > 0 && totalPurseSilver >= 6;
                       return (
                         <div key={item.id} className="flex flex-wrap sm:flex-nowrap items-center justify-between py-3 gap-3">
                           <div className="min-w-0">
@@ -826,20 +836,20 @@ export function VillageModal(props: VillageModalProps) {
                                       canButcher ? 'bg-red-500/85 text-white hover:bg-red-500' : 'bg-white/5 text-stone-500 cursor-not-allowed'
                                     }`}
                                   >
-                                    Butcher (6g)
+                                    Butcher (6s)
                                   </button>
                                 )}
                                 <button
                                   onClick={() => props.onSellLivestock(item.id, false)}
                                   className="px-2.5 py-1.5 rounded bg-amber-400 hover:bg-amber-300 text-stone-950 text-xs font-semibold tabular-nums cursor-pointer"
                                 >
-                                  {Math.round(sellPrice * 0.8)}g
+                                  {formatMoney(Math.round(sellPrice * SILVER_PER_GOLD * 0.8))}
                                 </button>
                                 <button
                                   onClick={() => props.onSellLivestock(item.id, true)}
                                   className="px-2.5 py-1.5 rounded bg-emerald-500 hover:bg-emerald-400 text-stone-950 text-xs font-semibold tabular-nums cursor-pointer"
                                 >
-                                  Consign {sellPrice}g
+                                  Consign {formatMoney(sellPrice * SILVER_PER_GOLD)}
                                 </button>
                               </>
                             )}
@@ -1192,7 +1202,7 @@ export function VillageModal(props: VillageModalProps) {
                       <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-white/10">
                         <div className="text-xs space-y-0.5 tabular-nums">
                           <div className="text-stone-400">Tavern &amp; Inn Till Ready</div>
-                          <div className="text-lg font-bold text-amber-300">{hud.tavernGoldBank.toLocaleString()}g</div>
+                          <div className="text-lg font-bold text-amber-300">{formatMoney(Math.round(hud.tavernGoldBank * SILVER_PER_GOLD))}</div>
                           <div className="text-stone-400">
                             {hud.tavernTotalServed} guests served · {hud.visitorBoatHere ? 'Boat visitors in town!' : 'Regular village trade'}
                           </div>
@@ -1204,7 +1214,7 @@ export function VillageModal(props: VillageModalProps) {
                             hud.tavernGoldBank > 0 ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
                           }`}
                         >
-                          Collect Gold
+                          Collect Till
                         </button>
                       </div>
 
@@ -1212,7 +1222,7 @@ export function VillageModal(props: VillageModalProps) {
                         <div className="flex flex-wrap items-center justify-between py-3 gap-3">
                           <div>
                             <div className="text-sm font-medium tabular-nums">Ale Kegs · {hud.tavernAle}/{hud.tavernMaxStock}</div>
-                            <p className="text-xs text-stone-400">Sells for {TAVERN_PRICES.aleSell}g per mug</p>
+                            <p className="text-xs text-stone-400">Sells for {formatMoney(TAVERN_PRICES.aleSell)} per mug</p>
                           </div>
                           <div className="flex gap-2">
                             <button
@@ -1223,14 +1233,14 @@ export function VillageModal(props: VillageModalProps) {
                             </button>
                             <button
                               onClick={() => props.onStockTavern('ale', 4)}
-                              disabled={hud.gold < TAVERN_PRICES.aleBuy * 4 || hud.tavernAle >= hud.tavernMaxStock}
+                              disabled={totalPurseSilver < TAVERN_PRICES.aleBuy * 4 || hud.tavernAle >= hud.tavernMaxStock}
                               className={`px-3 py-1.5 rounded text-xs font-semibold tabular-nums cursor-pointer ${
-                                hud.gold >= TAVERN_PRICES.aleBuy * 4 && hud.tavernAle < hud.tavernMaxStock
+                                totalPurseSilver >= TAVERN_PRICES.aleBuy * 4 && hud.tavernAle < hud.tavernMaxStock
                                   ? 'bg-amber-400 text-stone-950 hover:bg-amber-300'
                                   : 'bg-white/5 text-stone-500 cursor-not-allowed'
                               }`}
                             >
-                              Buy ×4 · {TAVERN_PRICES.aleBuy * 4}g
+                              Buy ×4 · {formatMoney(TAVERN_PRICES.aleBuy * 4)}
                             </button>
                           </div>
                         </div>
@@ -1238,7 +1248,7 @@ export function VillageModal(props: VillageModalProps) {
                         <div className="flex flex-wrap items-center justify-between py-3 gap-3">
                           <div>
                             <div className="text-sm font-medium tabular-nums">Warm Meals · {hud.tavernFood}/{hud.tavernMaxStock}</div>
-                            <p className="text-xs text-stone-400">Sells for {TAVERN_PRICES.foodSell}g per plate</p>
+                            <p className="text-xs text-stone-400">Sells for {formatMoney(TAVERN_PRICES.foodSell)} per plate</p>
                           </div>
                           <div className="flex gap-2">
                             <button
@@ -1249,14 +1259,14 @@ export function VillageModal(props: VillageModalProps) {
                             </button>
                             <button
                               onClick={() => props.onStockTavern('food', 4)}
-                              disabled={hud.gold < TAVERN_PRICES.foodBuy * 4 || hud.tavernFood >= hud.tavernMaxStock}
+                              disabled={totalPurseSilver < TAVERN_PRICES.foodBuy * 4 || hud.tavernFood >= hud.tavernMaxStock}
                               className={`px-3 py-1.5 rounded text-xs font-semibold tabular-nums cursor-pointer ${
-                                hud.gold >= TAVERN_PRICES.foodBuy * 4 && hud.tavernFood < hud.tavernMaxStock
+                                totalPurseSilver >= TAVERN_PRICES.foodBuy * 4 && hud.tavernFood < hud.tavernMaxStock
                                   ? 'bg-amber-400 text-stone-950 hover:bg-amber-300'
                                   : 'bg-white/5 text-stone-500 cursor-not-allowed'
                               }`}
                             >
-                              Buy ×4 · {TAVERN_PRICES.foodBuy * 4}g
+                              Buy ×4 · {formatMoney(TAVERN_PRICES.foodBuy * 4)}
                             </button>
                           </div>
                         </div>
@@ -1536,7 +1546,7 @@ export function VillageModal(props: VillageModalProps) {
                   <strong className="text-amber-300">{hud.houseGoldVault.toLocaleString()}g</strong>
                   <span className="text-stone-500 mx-2">·</span>
                   <span className="text-stone-400">Pocket:</span>{' '}
-                  <strong className="text-stone-100">{hud.gold.toLocaleString()}g</strong>
+                  <strong className="text-stone-100">{formatWallet(hud.gold, hud.silver)}</strong>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   <button
@@ -1754,12 +1764,12 @@ export function VillageModal(props: VillageModalProps) {
                     </div>
                     <button
                       onClick={props.onRepairShip}
-                      disabled={hud.gold < repairCost}
+                      disabled={totalPurseSilver < repairCostSilver}
                       className={`px-3.5 py-2 rounded text-xs font-semibold tabular-nums cursor-pointer ${
-                        hud.gold >= repairCost ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                        totalPurseSilver >= repairCostSilver ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
                       }`}
                     >
-                      Repair · {repairCost}g
+                      Repair · {formatMoney(repairCostSilver)}
                     </button>
                   </div>
                 )}

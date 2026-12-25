@@ -7,6 +7,7 @@ import {
   EARL_RAID_MIN_AGE,
   EARL_RAID_REQ_STATS,
   formatStatBonusSummary,
+  formatWallet,
   GAUNTLETS_DEFS,
   GauntletsId,
   HELMET_DEFS,
@@ -104,7 +105,7 @@ export function CharacterModal({ hud, onBuyOrEquipGear, onClose }: CharacterModa
           <div className="flex items-center gap-3">
             <span className="flex items-center gap-1 text-xs font-semibold text-amber-300 tabular-nums">
               <Coins className="w-3.5 h-3.5" />
-              {hud.gold.toLocaleString()}g
+              {formatWallet(hud.gold, hud.silver)}
             </span>
             <button
               type="button"

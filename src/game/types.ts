@@ -418,14 +418,53 @@ export const WAGON_TIERS: WagonTierDef[] = [
   },
 ];
 
+export const SILVER_PER_GOLD = 100;
+
+export function getTotalSilver(wallet: { gold: number; silver?: number }): number {
+  return Math.max(0, Math.round(wallet.gold) * SILVER_PER_GOLD + Math.round(wallet.silver ?? 0));
+}
+
+export function normalizeWallet(wallet: { gold: number; silver: number }): void {
+  const total = Math.max(0, Math.round(wallet.gold) * SILVER_PER_GOLD + Math.round(wallet.silver ?? 0));
+  wallet.gold = Math.floor(total / SILVER_PER_GOLD);
+  wallet.silver = total % SILVER_PER_GOLD;
+}
+
+export function formatMoney(totalSilver: number): string {
+  const neg = totalSilver < 0;
+  const abs = Math.abs(Math.round(totalSilver));
+  const g = Math.floor(abs / SILVER_PER_GOLD);
+  const s = abs % SILVER_PER_GOLD;
+  const prefix = neg ? '-' : '';
+  if (g > 0 && s > 0) return `${prefix}${g.toLocaleString()}g ${s}s`;
+  if (g > 0) return `${prefix}${g.toLocaleString()}g`;
+  return `${prefix}${s}s`;
+}
+
+export function formatWallet(gold: number, silver = 0): string {
+  return formatMoney(Math.round(gold) * SILVER_PER_GOLD + Math.round(silver));
+}
+
+export function isEverydaySilverFish(species: FishSpecies): boolean {
+  return species === 'perch' || species === 'trout' || species === 'salmon';
+}
+
 export interface ConsignmentEntry {
   id: string;
   store: 'market' | 'butcher';
   label: string;
-  fullValue: number;
+  fullValue: number; // legacy whole-gold fallback
+  fullValueSilver?: number; // exact value in Silver (1 Gold = 100 Silver)
   daysLeft: number; // 5..14 in-game days
   totalDays: number;
   createdDay: number;
+}
+
+export function getConsignmentSilver(c: ConsignmentEntry): number {
+  if (typeof c.fullValueSilver === 'number' && Number.isFinite(c.fullValueSilver)) {
+    return Math.max(0, Math.round(c.fullValueSilver));
+  }
+  return Math.max(0, Math.round(c.fullValue * SILVER_PER_GOLD));
 }
 
 export const TAVERN_BUY_COST = 30000;
@@ -2268,6 +2307,7 @@ export interface SaveState {
   age: number;
   ageProgress: number; // 0..1 per year
   gold: number;
+  silver: number; // 0..99 remainder; 100 Silver = 1 Gold
   renown: number;
   reputation: number;
   reputationLog: ReputationLogEntry[];
@@ -2401,6 +2441,7 @@ export function createInitialSave(): SaveState {
     age: 16,
     ageProgress: 0,
     gold: 28,
+    silver: 0,
     renown: 0,
     reputation: 0,
     reputationLog: [],
@@ -2825,6 +2866,7 @@ export interface HudSnapshot {
   phaseOfDay: 'Dawn' | 'Day' | 'Sunset' | 'Dusk' | 'Night';
   tier: RankTier;
   gold: number;
+  silver: number;
   renown: number;
   reputation: number;
   reputationLog: ReputationLogEntry[];
