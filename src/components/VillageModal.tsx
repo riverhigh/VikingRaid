@@ -57,8 +57,18 @@ import {
   POND_BUILD_COST,
   SHIP_TIERS,
   StashState,
+  computeInnRoomRate,
+  EMPLOYEE_DEFS,
+  EMPLOYEE_UNLOCK_REPUTATION,
+  EmployeeRole,
+  INN_BED_DEFS,
+  INN_DECOR_DEFS,
+  InnBedTier,
+  InnDecorKey,
   TAVERN_BUY_COST,
+  TAVERN_INN_UPGRADE_COST,
   TAVERN_PRICES,
+  TAVERN_STORAGE_TIERS,
   WAGON_TIERS,
   WeaponId,
 } from '../game/types';
@@ -108,6 +118,12 @@ interface VillageModalProps {
   onBrewTavernAle: () => void;
   onCookTavernFood: () => void;
   onCollectTavernGold: () => void;
+  onUpgradeTavernStorage: () => void;
+  onBuildTavernInn: () => void;
+  onFurnishInnRoom: (roomId: string, patch: { bed?: InnBedTier; decor?: InnDecorKey }) => void;
+  onHireEmployee: (role: EmployeeRole) => void;
+  onFireEmployee: (id: string) => void;
+  onPayEmployeeWages: () => void;
   onSellWeapon: (w: WeaponId) => void;
   onBuyArmor: (a: ArmorId) => void;
   onSellArmor: (a: ArmorId) => void;
@@ -163,6 +179,7 @@ export function VillageModal(props: VillageModalProps) {
   const [houseSection, setHouseSection] = useState<'storage' | 'furniture'>(
     store === 'stash' ? 'storage' : 'furniture',
   );
+  const [tavernSection, setTavernSection] = useState<'bar' | 'inn' | 'staff'>('bar');
 
   useEffect(() => {
     if (store === 'crew' || store === 'realm' || store === 'shipyard') setHarborTab(store);
@@ -1123,7 +1140,7 @@ export function VillageModal(props: VillageModalProps) {
             </>
           )}
 
-          {/* 4D. OWNABLE 30,000g MEAD HALL TAVERN ONLY */}
+          {/* 4D. OWNABLE 30,000g MEAD HALL TAVERN, UPSTAIRS INN & STAFF */}
           {isTavern && (
             <>
               {!hud.ownsTavern ? (
@@ -1145,74 +1162,344 @@ export function VillageModal(props: VillageModalProps) {
                   </button>
                 </div>
               ) : (
-                <>
-                  <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-white/10">
-                    <div className="text-xs space-y-0.5 tabular-nums">
-                      <div className="text-stone-400">Tavern Till Ready</div>
-                      <div className="text-lg font-bold text-amber-300">{hud.tavernGoldBank.toLocaleString()}g</div>
-                      <div className="text-stone-400">{hud.tavernTotalServed} guests served · {hud.visitorBoatHere ? 'Boat visitors in town!' : 'Regular village trade'}</div>
-                    </div>
-                    <button
-                      onClick={props.onCollectTavernGold}
-                      disabled={hud.tavernGoldBank <= 0}
-                      className={`px-4 py-2.5 rounded text-xs font-bold cursor-pointer ${
-                        hud.tavernGoldBank > 0 ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
-                      }`}
-                    >
-                      Collect Gold
-                    </button>
+                <div className="space-y-4">
+                  {/* Tavern Sub-Tabs */}
+                  <div className="flex gap-1.5 pb-2 border-b border-white/10">
+                    {(
+                      [
+                        ['bar', 'Bar & Storage'],
+                        ['inn', `Upstairs Inn${hud.tavernInnBuilt ? ' (4)' : ''}`],
+                        ['staff', `Staff & Payroll${hud.employees.length > 0 ? ` (${hud.employees.length})` : ''}`],
+                      ] as const
+                    ).map(([id, label]) => (
+                      <button
+                        key={id}
+                        onClick={() => setTavernSection(id)}
+                        className={`px-3 py-1.5 rounded text-xs font-semibold cursor-pointer whitespace-nowrap ${
+                          tavernSection === id
+                            ? 'bg-amber-400 text-stone-950'
+                            : 'bg-white/5 text-stone-300 hover:bg-white/10'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
                   </div>
 
-                  <div className="divide-y divide-white/8 border-b border-white/10">
-                    <div className="flex flex-wrap items-center justify-between py-3 gap-3">
-                      <div>
-                        <div className="text-sm font-medium tabular-nums">Ale Kegs · {hud.tavernAle}/{TAVERN_PRICES.maxStock}</div>
-                        <p className="text-xs text-stone-400">Sells for {TAVERN_PRICES.aleSell}g per mug</p>
-                      </div>
-                      <div className="flex gap-2">
+                  {/* SUB-TAB 1: BAR & UPGRADABLE STORAGE */}
+                  {tavernSection === 'bar' && (
+                    <>
+                      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-white/10">
+                        <div className="text-xs space-y-0.5 tabular-nums">
+                          <div className="text-stone-400">Tavern &amp; Inn Till Ready</div>
+                          <div className="text-lg font-bold text-amber-300">{hud.tavernGoldBank.toLocaleString()}g</div>
+                          <div className="text-stone-400">
+                            {hud.tavernTotalServed} guests served · {hud.visitorBoatHere ? 'Boat visitors in town!' : 'Regular village trade'}
+                          </div>
+                        </div>
                         <button
-                          onClick={props.onBrewTavernAle}
-                          className="px-3 py-1.5 rounded bg-emerald-500 hover:bg-emerald-400 text-stone-950 text-xs font-semibold cursor-pointer"
-                        >
-                          Brew (+3 · 2 Grain)
-                        </button>
-                        <button
-                          onClick={() => props.onStockTavern('ale', 4)}
-                          disabled={hud.gold < TAVERN_PRICES.aleBuy * 4}
-                          className={`px-3 py-1.5 rounded text-xs font-semibold tabular-nums cursor-pointer ${
-                            hud.gold >= TAVERN_PRICES.aleBuy * 4 ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                          onClick={props.onCollectTavernGold}
+                          disabled={hud.tavernGoldBank <= 0}
+                          className={`px-4 py-2.5 rounded text-xs font-bold cursor-pointer ${
+                            hud.tavernGoldBank > 0 ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
                           }`}
                         >
-                          Buy ×4 · {TAVERN_PRICES.aleBuy * 4}g
+                          Collect Gold
                         </button>
                       </div>
-                    </div>
 
-                    <div className="flex flex-wrap items-center justify-between py-3 gap-3">
-                      <div>
-                        <div className="text-sm font-medium tabular-nums">Warm Meals · {hud.tavernFood}/{TAVERN_PRICES.maxStock}</div>
-                        <p className="text-xs text-stone-400">Sells for {TAVERN_PRICES.foodSell}g per plate</p>
+                      <div className="divide-y divide-white/8 border-b border-white/10">
+                        <div className="flex flex-wrap items-center justify-between py-3 gap-3">
+                          <div>
+                            <div className="text-sm font-medium tabular-nums">Ale Kegs · {hud.tavernAle}/{hud.tavernMaxStock}</div>
+                            <p className="text-xs text-stone-400">Sells for {TAVERN_PRICES.aleSell}g per mug</p>
+                          </div>
+                          <div className="flex gap-2">
+                            <button
+                              onClick={props.onBrewTavernAle}
+                              className="px-3 py-1.5 rounded bg-emerald-500 hover:bg-emerald-400 text-stone-950 text-xs font-semibold cursor-pointer"
+                            >
+                              Brew (+3 · 2 Grain)
+                            </button>
+                            <button
+                              onClick={() => props.onStockTavern('ale', 4)}
+                              disabled={hud.gold < TAVERN_PRICES.aleBuy * 4 || hud.tavernAle >= hud.tavernMaxStock}
+                              className={`px-3 py-1.5 rounded text-xs font-semibold tabular-nums cursor-pointer ${
+                                hud.gold >= TAVERN_PRICES.aleBuy * 4 && hud.tavernAle < hud.tavernMaxStock
+                                  ? 'bg-amber-400 text-stone-950 hover:bg-amber-300'
+                                  : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                              }`}
+                            >
+                              Buy ×4 · {TAVERN_PRICES.aleBuy * 4}g
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between py-3 gap-3">
+                          <div>
+                            <div className="text-sm font-medium tabular-nums">Warm Meals · {hud.tavernFood}/{hud.tavernMaxStock}</div>
+                            <p className="text-xs text-stone-400">Sells for {TAVERN_PRICES.foodSell}g per plate</p>
+                          </div>
+                          <div className="flex gap-2">
+                            <button
+                              onClick={props.onCookTavernFood}
+                              className="px-3 py-1.5 rounded bg-emerald-500 hover:bg-emerald-400 text-stone-950 text-xs font-semibold cursor-pointer"
+                            >
+                              Cook (+3 · Meat/Fish/Eggs)
+                            </button>
+                            <button
+                              onClick={() => props.onStockTavern('food', 4)}
+                              disabled={hud.gold < TAVERN_PRICES.foodBuy * 4 || hud.tavernFood >= hud.tavernMaxStock}
+                              className={`px-3 py-1.5 rounded text-xs font-semibold tabular-nums cursor-pointer ${
+                                hud.gold >= TAVERN_PRICES.foodBuy * 4 && hud.tavernFood < hud.tavernMaxStock
+                                  ? 'bg-amber-400 text-stone-950 hover:bg-amber-300'
+                                  : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                              }`}
+                            >
+                              Buy ×4 · {TAVERN_PRICES.foodBuy * 4}g
+                            </button>
+                          </div>
+                        </div>
                       </div>
-                      <div className="flex gap-2">
+
+                      {/* Tiered Storage Upgrade (100 -> 250 -> 500 -> 1,000) */}
+                      {(() => {
+                        const cur = TAVERN_STORAGE_TIERS[Math.min(TAVERN_STORAGE_TIERS.length - 1, hud.tavernStorageTier ?? 0)];
+                        const next = TAVERN_STORAGE_TIERS[(hud.tavernStorageTier ?? 0) + 1];
+                        const canAfford = next ? hud.gold >= next.costGold && (hud.inventory.wood ?? 0) >= next.costWood : false;
+                        return (
+                          <div className="p-3 rounded border border-white/10 bg-white/[0.03] flex flex-wrap items-center justify-between gap-3">
+                            <div className="text-xs">
+                              <div className="font-semibold text-stone-100">
+                                Cellar Storage: {cur.label} ({cur.maxStock} Food &amp; {cur.maxStock} Ale)
+                              </div>
+                              <div className="text-stone-400 mt-0.5 tabular-nums">
+                                {next
+                                  ? `Next: ${next.label} (${next.maxStock} ea) · ${next.costGold.toLocaleString()}g + ${next.costWood} Timber (have ${hud.inventory.wood ?? 0})`
+                                  : 'Maximum storage capacity unlocked'}
+                              </div>
+                            </div>
+                            {next && (
+                              <button
+                                onClick={props.onUpgradeTavernStorage}
+                                disabled={!canAfford}
+                                className={`px-3 py-1.5 rounded text-xs font-bold cursor-pointer whitespace-nowrap ${
+                                  canAfford ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                                }`}
+                              >
+                                Upgrade
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })()}
+                    </>
+                  )}
+
+                  {/* SUB-TAB 2: UPSTAIRS INN (30,000g EXPANSION & 4 FURNISHABLE ROOMS) */}
+                  {tavernSection === 'inn' && (
+                    <>
+                      {!hud.tavernInnBuilt ? (
+                        <div className="space-y-3 py-3">
+                          <h4 className="font-display text-base text-amber-300">Build the 2nd-Floor Inn</h4>
+                          <p className="text-xs text-stone-300 leading-relaxed">
+                            Add a staircase and 4 guest rooms above the Tavern. Visiting travelers and boat guests check in for 1–56 days (up to 2 months) and pay nightly rent automatically into your till. Customize beds and furnishings to raise each room&apos;s rate.
+                          </p>
+                          <button
+                            onClick={props.onBuildTavernInn}
+                            disabled={hud.gold < TAVERN_INN_UPGRADE_COST}
+                            className={`w-full py-2.5 rounded text-xs font-bold tabular-nums cursor-pointer ${
+                              hud.gold >= TAVERN_INN_UPGRADE_COST
+                                ? 'bg-amber-400 text-stone-950 hover:bg-amber-300'
+                                : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                            }`}
+                          >
+                            Construct Upstairs Inn · {TAVERN_INN_UPGRADE_COST.toLocaleString()}g
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="space-y-3">
+                          <p className="text-[11px] text-stone-400">
+                            Higher quality beds and furnishings raise each room&apos;s nightly rent. Hire a Barkeep in Staff &amp; Payroll to boost automatic check-ins.
+                          </p>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            {(hud.innRooms ?? []).map((room) => {
+                              const rate = computeInnRoomRate(room);
+                              return (
+                                <div key={room.id} className="p-3 rounded border border-white/10 bg-white/[0.03] space-y-2.5 text-xs">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="font-semibold text-stone-100">{room.name}</span>
+                                    <span className="text-amber-300 font-bold tabular-nums">{rate}g / night</span>
+                                  </div>
+                                  <div className={`px-2 py-1 rounded text-[11px] tabular-nums ${room.guest ? 'bg-emerald-500/15 text-emerald-200 border border-emerald-400/25' : 'bg-white/5 text-stone-400'}`}>
+                                    {room.guest
+                                      ? `${room.guest.guestName} · ${room.guest.daysLeft}/${room.guest.totalDays}d left (${room.guest.source})`
+                                      : 'Vacant · Waiting for guest'}
+                                  </div>
+                                  <div className="space-y-1">
+                                    <div className="text-[10px] text-stone-400 uppercase tracking-wide">Bed Quality</div>
+                                    <div className="grid grid-cols-2 gap-1">
+                                      {(['straw', 'timber', 'crafted', 'exotic'] as InnBedTier[]).map((bt) => {
+                                        const def = INN_BED_DEFS[bt];
+                                        const active = room.bed === bt;
+                                        return (
+                                          <button
+                                            key={bt}
+                                            onClick={() => props.onFurnishInnRoom(room.id, { bed: bt })}
+                                            disabled={active || hud.gold < def.cost}
+                                            className={`px-1.5 py-1 rounded text-[10px] font-semibold cursor-pointer tabular-nums ${
+                                              active
+                                                ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/35 cursor-default'
+                                                : hud.gold >= def.cost
+                                                  ? 'bg-white/10 hover:bg-amber-400/90 hover:text-stone-950 text-stone-200'
+                                                  : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                                            }`}
+                                          >
+                                            {active ? `${def.label}` : `${def.label} · ${def.cost}g`}
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+                                  </div>
+                                  <div className="space-y-1">
+                                    <div className="text-[10px] text-stone-400 uppercase tracking-wide">Room Furnishings</div>
+                                    <div className="flex flex-wrap gap-1">
+                                      {(Object.keys(INN_DECOR_DEFS) as InnDecorKey[]).map((dk) => {
+                                        const def = INN_DECOR_DEFS[dk];
+                                        const owned = room[dk];
+                                        return (
+                                          <button
+                                            key={dk}
+                                            onClick={() => props.onFurnishInnRoom(room.id, { decor: dk })}
+                                            disabled={owned || hud.gold < def.cost}
+                                            className={`px-1.5 py-1 rounded text-[10px] font-semibold cursor-pointer tabular-nums ${
+                                              owned
+                                                ? 'bg-amber-400/20 text-amber-200 border border-amber-400/30 cursor-default'
+                                                : hud.gold >= def.cost
+                                                  ? 'bg-white/10 hover:bg-white/20 text-stone-200'
+                                                  : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                                            }`}
+                                          >
+                                            {owned ? `✓ ${def.label}` : `+ ${def.label} (${def.cost}g)`}
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  )}
+
+                  {/* SUB-TAB 3: EMPLOYEE MANAGEMENT & MONTHLY PAYROLL */}
+                  {tavernSection === 'staff' && (
+                    <div className="space-y-3 text-xs">
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                        <div className="p-2.5 rounded border border-white/10 bg-white/[0.03] tabular-nums">
+                          <div className="text-[10px] text-stone-400">Monthly Payroll</div>
+                          <div className="font-bold text-amber-300">{hud.monthlyPayroll.toLocaleString()}g / mo</div>
+                        </div>
+                        <div className="p-2.5 rounded border border-white/10 bg-white/[0.03] tabular-nums">
+                          <div className="text-[10px] text-stone-400">Earl Taxes</div>
+                          <div className="font-bold text-stone-200">{hud.ownsSkagenTitle ? '0g' : `${hud.monthlyTaxRate}g / mo`}</div>
+                        </div>
+                        <div className="p-2.5 rounded border border-white/10 bg-white/[0.03] tabular-nums col-span-2 sm:col-span-1">
+                          <div className="text-[10px] text-stone-400">Wages Owed</div>
+                          <div className={`font-bold ${hud.wagesOwed > 0 ? 'text-red-300' : 'text-emerald-300'}`}>
+                            {hud.wagesOwed > 0 ? `${hud.wagesOwed.toLocaleString()}g` : 'Paid in Full'}
+                          </div>
+                        </div>
+                      </div>
+
+                      {hud.wagesOwed > 0 && (
                         <button
-                          onClick={props.onCookTavernFood}
-                          className="px-3 py-1.5 rounded bg-emerald-500 hover:bg-emerald-400 text-stone-950 text-xs font-semibold cursor-pointer"
-                        >
-                          Cook (+3 · Meat/Fish/Eggs)
-                        </button>
-                        <button
-                          onClick={() => props.onStockTavern('food', 4)}
-                          disabled={hud.gold < TAVERN_PRICES.foodBuy * 4}
-                          className={`px-3 py-1.5 rounded text-xs font-semibold tabular-nums cursor-pointer ${
-                            hud.gold >= TAVERN_PRICES.foodBuy * 4 ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                          onClick={props.onPayEmployeeWages}
+                          disabled={hud.gold < hud.wagesOwed}
+                          className={`w-full py-2 rounded text-xs font-bold cursor-pointer tabular-nums ${
+                            hud.gold >= hud.wagesOwed ? 'bg-emerald-500 hover:bg-emerald-400 text-stone-950' : 'bg-white/5 text-stone-500 cursor-not-allowed'
                           }`}
                         >
-                          Buy ×4 · {TAVERN_PRICES.foodBuy * 4}g
+                          Pay Overdue Wages · {hud.wagesOwed.toLocaleString()}g
                         </button>
-                      </div>
+                      )}
+
+                      {hud.reputation < EMPLOYEE_UNLOCK_REPUTATION ? (
+                        <div className="p-3 rounded border border-amber-400/30 bg-amber-500/10 space-y-1.5">
+                          <div className="font-semibold text-amber-200">
+                            Hiring Unlocks at {EMPLOYEE_UNLOCK_REPUTATION.toLocaleString()} Reputation
+                          </div>
+                          <div className="text-[11px] text-stone-300 tabular-nums">
+                            Current Reputation: {hud.reputation.toLocaleString()} / {EMPLOYEE_UNLOCK_REPUTATION.toLocaleString()}
+                          </div>
+                          <div className="h-1.5 rounded-sm bg-black/50 overflow-hidden">
+                            <div
+                              className="h-full bg-amber-400 transition-all"
+                              style={{ width: `${Math.min(100, (hud.reputation / EMPLOYEE_UNLOCK_REPUTATION) * 100)}%` }}
+                            />
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="divide-y divide-white/8 border-y border-white/10">
+                          {(['farmhand', 'tender', 'barkeep'] as EmployeeRole[]).map((role) => {
+                            const def = EMPLOYEE_DEFS[role];
+                            const max = role === 'barkeep' ? 1 : 2;
+                            const count = (hud.employees ?? []).filter((e) => e.role === role).length;
+                            const blocked = count >= max || hud.gold < def.signFee;
+                            return (
+                              <div key={role} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                                <div>
+                                  <div className="font-semibold text-stone-100">
+                                    {def.name} <span className="text-stone-400 font-normal">({count}/{max})</span>
+                                  </div>
+                                  <p className="text-[11px] text-stone-400">{def.description}</p>
+                                  <div className="text-[10.5px] text-amber-300 tabular-nums mt-0.5">
+                                    Sign Fee: {def.signFee}g · Salary: {def.monthlySalary}g/month
+                                  </div>
+                                </div>
+                                <button
+                                  onClick={() => props.onHireEmployee(role)}
+                                  disabled={blocked}
+                                  className={`px-3 py-1.5 rounded text-xs font-bold cursor-pointer whitespace-nowrap ${
+                                    !blocked ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                                  }`}
+                                >
+                                  {count >= max ? 'Max Hired' : `Hire · ${def.signFee}g`}
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {(hud.employees ?? []).length > 0 && (
+                        <div className="space-y-1.5">
+                          <div className="text-[10.5px] uppercase tracking-wide text-stone-400 font-semibold">Current Staff</div>
+                          {(hud.employees ?? []).map((emp) => (
+                            <div key={emp.id} className="flex items-center justify-between gap-2 px-2.5 py-2 rounded bg-white/[0.03] border border-white/8">
+                              <div>
+                                <span className="font-semibold text-stone-100">{emp.name}</span>
+                                <span className="text-stone-400 ml-1.5">· {EMPLOYEE_DEFS[emp.role].name}</span>
+                                <span className={`ml-2 text-[10px] font-semibold ${emp.active ? 'text-emerald-300' : 'text-red-300'}`}>
+                                  {emp.active ? 'Working' : 'Stopped (Unpaid)'}
+                                </span>
+                              </div>
+                              <button
+                                onClick={() => props.onFireEmployee(emp.id)}
+                                className="px-2 py-1 rounded bg-white/10 hover:bg-red-500/80 text-[10px] font-semibold text-stone-200 hover:text-white cursor-pointer"
+                              >
+                                Dismiss
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
-                  </div>
-                </>
+                  )}
+                </div>
               )}
             </>
           )}

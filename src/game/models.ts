@@ -5062,4 +5062,215 @@ export function buildEarlStable(textures: GameTextures): { group: THREE.Group; h
   return { group, horses };
 }
 
+export interface TavernInteriorRig {
+  group: THREE.Group;
+  exitDoorHit: THREE.Mesh;
+  barLedgerHit: THREE.Mesh;
+  barkeepAnchor: THREE.Vector3;
+  innFloorGroup: THREE.Group;
+  roomHits: THREE.Mesh[];
+  roomSigns: THREE.Mesh[];
+}
+
+export function buildTavernInterior(textures: GameTextures): TavernInteriorRig {
+  const group = new THREE.Group();
+  const floorMat = makeMat(0x4d3420, 0.9, 0.02, { map: textures.wood });
+  const wallMat = makeMat(0x442f1e, 0.92, 0.02, { map: textures.wood });
+  const darkWood = makeMat(0x2f1e11, 0.88, 0.04, { map: textures.wood });
+  const stoneMat = makeMat(0x63676a, 0.94, 0.02, { map: textures.stone });
+  const goldMat = makeMat(0xd4a442, 0.35, 0.8);
+  const rugMat = makeMat(0x7c2d1e, 0.9, 0.02);
+
+  // Ground floor
+  const floor = new THREE.Mesh(new THREE.BoxGeometry(16, 0.4, 14), floorMat);
+  floor.position.y = -0.2;
+  floor.receiveShadow = true;
+  group.add(floor);
+
+  // High timber roof/ceiling accommodating 2nd floor Inn
+  const ceiling = new THREE.Mesh(new THREE.BoxGeometry(16.6, 0.4, 14.6), darkWood);
+  ceiling.position.y = 8.4;
+  group.add(ceiling);
+
+  // Outer perimeter walls (tall enough for 2 stories)
+  for (const [wx, wz, sx, sz] of [
+    [0, -7, 16.4, 0.4],
+    [0, 7, 16.4, 0.4],
+    [-8, 0, 0.4, 14.4],
+    [8, 0, 0.4, 14.4],
+  ]) {
+    const w = new THREE.Mesh(new THREE.BoxGeometry(sx, 8.6, sz), wallMat);
+    w.position.set(wx, 4.1, wz);
+    group.add(w);
+  }
+
+  // Timber vertical support pillars
+  for (const [px, pz] of [[-7.4, -6.4], [7.4, -6.4], [-7.4, 6.4], [7.4, 6.4]]) {
+    const p = new THREE.Mesh(new THREE.BoxGeometry(0.45, 8.4, 0.45), darkWood);
+    p.position.set(px, 4.2, pz);
+    group.add(p);
+  }
+
+  // Cozy central runner rug on ground floor
+  const runner = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.05, 8.2), rugMat);
+  runner.position.set(0, 0.025, 1.8);
+  group.add(runner);
+
+  // Heavy oak Bar Counter along back-left (-Z)
+  const barTop = new THREE.Mesh(new THREE.BoxGeometry(8.6, 0.18, 1.3), makeMat(0x6b4527, 0.72, 0.06, { map: textures.wood }));
+  barTop.position.set(-2.2, 1.15, -3.5);
+  const barBase = new THREE.Mesh(new THREE.BoxGeometry(8.3, 1.1, 1.0), darkWood);
+  barBase.position.set(-2.2, 0.55, -3.5);
+  group.add(barTop, barBase);
+
+  // Ale kegs & shelves behind the bar
+  const kegMat = makeMat(0x5c3c22, 0.85, 0.05);
+  const hoopMat = makeMat(0x3a3d42, 0.5, 0.7);
+  for (let i = 0; i < 4; i++) {
+    const kx = -5.0 + i * 1.8;
+    const keg = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.48, 1.05, 10), kegMat);
+    keg.rotation.x = Math.PI * 0.5;
+    keg.position.set(kx, 1.35, -6.05);
+    const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.48, 0.04, 6, 12), hoopMat);
+    hoop.position.set(kx, 1.35, -5.7);
+    group.add(keg, hoop);
+  }
+  const backShelf = new THREE.Mesh(new THREE.BoxGeometry(8.4, 0.16, 0.9), darkWood);
+  backShelf.position.set(-2.0, 0.82, -6.1);
+  group.add(backShelf);
+
+  // Ledger scroll on the right end of the bar
+  const ledgerBook = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.1, 0.56), makeMat(0xe8d9b5, 0.88, 0));
+  ledgerBook.position.set(1.25, 1.29, -3.5);
+  const tankard = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.24, 8), goldMat);
+  tankard.position.set(-0.6, 1.36, -3.4);
+  group.add(ledgerBook, tankard);
+
+  // Warm bar hanging lantern
+  const barLight = new THREE.PointLight(0xffb85c, 28, 18, 1.3);
+  barLight.position.set(-1.6, 3.2, -3.0);
+  group.add(barLight);
+
+  // Dining tables & benches
+  for (const [tx, tz] of [[-4.0, 1.6], [1.4, 2.0]]) {
+    const tTop = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.14, 1.3), makeMat(0x5b3b20, 0.86, 0.04, { map: textures.wood }));
+    tTop.position.set(tx, 0.86, tz);
+    group.add(tTop);
+    for (const [lx, lz] of [[-1.1, -0.45], [1.1, -0.45], [-1.1, 0.45], [1.1, 0.45]]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.84, 0.14), darkWood);
+      leg.position.set(tx + lx, 0.42, tz + lz);
+      group.add(leg);
+    }
+    for (const bz of [-1.02, 1.02]) {
+      const bench = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.1, 0.42), darkWood);
+      bench.position.set(tx, 0.46, tz + bz);
+      group.add(bench);
+    }
+    const candle = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.22, 6), makeMat(0xfff1c9, 0.6, 0));
+    candle.position.set(tx, 1.04, tz);
+    group.add(candle);
+  }
+
+  // Stone hearth on west wall
+  const hearth = new THREE.Mesh(new THREE.BoxGeometry(1.4, 2.6, 2.4), stoneMat);
+  hearth.position.set(-7.1, 1.3, 1.8);
+  const fire = new THREE.Mesh(new THREE.ConeGeometry(0.45, 0.9, 7), new THREE.MeshBasicMaterial({ color: 0xff9a2e }));
+  fire.position.set(-6.75, 0.68, 1.8);
+  const fireLight = new THREE.PointLight(0xffa43d, 26, 15, 1.3);
+  fireLight.position.set(-6.0, 1.7, 1.8);
+  group.add(hearth, fire, fireLight);
+
+  // Exit door at +Z
+  const door = new THREE.Mesh(new THREE.BoxGeometry(2.2, 3.0, 0.24), darkWood);
+  door.position.set(0, 1.5, 6.72);
+  group.add(door);
+
+  const exitDoorHit = new THREE.Mesh(new THREE.BoxGeometry(2.8, 3.4, 1.2), new THREE.MeshBasicMaterial({ visible: false }));
+  exitDoorHit.position.set(0, 1.7, 6.2);
+  const barLedgerHit = new THREE.Mesh(new THREE.BoxGeometry(4.0, 2.0, 2.2), new THREE.MeshBasicMaterial({ visible: false }));
+  barLedgerHit.position.set(0.0, 1.4, -3.5);
+  group.add(exitDoorHit, barLedgerHit);
+
+  // Soft ambient light inside tavern
+  const amb = new THREE.PointLight(0xffdfa8, 18, 24, 1.2);
+  amb.position.set(0, 6.5, 1.0);
+  group.add(amb);
+
+  // ---- 2ND FLOOR INN EXPANSION (visible when save.tavernInnBuilt === true) ----
+  const innFloorGroup = new THREE.Group();
+  innFloorGroup.visible = false;
+
+  // Mezzanine balcony landing spanning north half (-Z: -6.8..-1.8) + east stair landing
+  const balcony = new THREE.Mesh(new THREE.BoxGeometry(15.6, 0.34, 5.2), floorMat);
+  balcony.position.set(0, 3.8, -4.2);
+  innFloorGroup.add(balcony);
+
+  // Balcony safety railing facing the ground floor (with gap for staircase on east side)
+  const railTop = new THREE.Mesh(new THREE.BoxGeometry(12.2, 0.14, 0.16), darkWood);
+  railTop.position.set(-1.6, 4.88, -1.72);
+  innFloorGroup.add(railTop);
+  for (let i = 0; i <= 7; i++) {
+    const px = -7.6 + i * 1.98;
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.05, 0.14), darkWood);
+    post.position.set(px, 4.4, -1.72);
+    innFloorGroup.add(post);
+  }
+
+  // Wooden staircase along east wall (z: 3.4 -> -1.8, rising y: 0 -> 3.8)
+  const steps = 11;
+  for (let i = 0; i < steps; i++) {
+    const t = (i + 0.5) / steps;
+    const step = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.24, 0.56), darkWood);
+    step.position.set(6.2, t * 3.8, 3.4 - t * 5.1);
+    innFloorGroup.add(step);
+  }
+  const stairRail = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.14, 5.8), darkWood);
+  stairRail.position.set(5.1, 2.75, 0.85);
+  stairRail.rotation.x = Math.atan2(3.8, 5.1);
+  innFloorGroup.add(stairRail);
+
+  // 4 Upstairs Guest Room doors along north wall (-Z)
+  const roomHits: THREE.Mesh[] = [];
+  const roomSigns: THREE.Mesh[] = [];
+  const roomXs = [-5.4, -1.8, 1.8, 5.4];
+  for (let i = 0; i < 4; i++) {
+    const rx = roomXs[i];
+    const rDoor = new THREE.Mesh(new THREE.BoxGeometry(1.65, 2.6, 0.2), makeMat(0x5b3b20, 0.85, 0.04));
+    rDoor.position.set(rx, 5.25, -6.7);
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(1.9, 2.8, 0.14), darkWood);
+    frame.position.set(rx, 5.25, -6.78);
+    // Brass room plaque / status indicator (emerald when occupied, warm gold when vacant)
+    const sign = new THREE.Mesh(
+      new THREE.BoxGeometry(0.55, 0.28, 0.08),
+      new THREE.MeshBasicMaterial({ color: 0xe6b85c }),
+    );
+    sign.position.set(rx, 6.85, -6.68);
+    innFloorGroup.add(frame, rDoor, sign);
+    roomSigns.push(sign);
+
+    const hit = new THREE.Mesh(new THREE.BoxGeometry(2.1, 3.0, 1.6), new THREE.MeshBasicMaterial({ visible: false }));
+    hit.position.set(rx, 5.3, -6.0);
+    innFloorGroup.add(hit);
+    roomHits.push(hit);
+  }
+
+  // Upstairs hallway warm lantern
+  const hallLight = new THREE.PointLight(0xffcb78, 22, 18, 1.2);
+  hallLight.position.set(0, 6.8, -4.0);
+  innFloorGroup.add(hallLight);
+
+  group.add(innFloorGroup);
+
+  return {
+    group,
+    exitDoorHit,
+    barLedgerHit,
+    barkeepAnchor: new THREE.Vector3(-2.0, 0, -4.95),
+    innFloorGroup,
+    roomHits,
+    roomSigns,
+  };
+}
+
+
 

@@ -429,13 +429,160 @@ export interface ConsignmentEntry {
 }
 
 export const TAVERN_BUY_COST = 30000;
+export const TAVERN_INN_UPGRADE_COST = 30000;
 export const TAVERN_PRICES = {
   aleBuy: 20,
   foodBuy: 18,
   aleSell: 48,
   foodSell: 52,
-  maxStock: 60,
+  maxStock: 100, // default base storage (upgrades to 250 / 500 / 1,000)
 };
+
+export interface TavernStorageTierDef {
+  tier: number;
+  label: string;
+  maxStock: number;
+  costGold: number;
+  costWood: number;
+}
+
+export const TAVERN_STORAGE_TIERS: TavernStorageTierDef[] = [
+  { tier: 0, label: 'Base Cellar', maxStock: 100, costGold: 0, costWood: 0 },
+  { tier: 1, label: 'Expanded Pantry', maxStock: 250, costGold: 450, costWood: 20 },
+  { tier: 2, label: 'Vaulted Storeroom', maxStock: 500, costGold: 1200, costWood: 45 },
+  { tier: 3, label: 'Grand Merchant Cellar', maxStock: 1000, costGold: 2800, costWood: 90 },
+];
+
+export function getTavernMaxStock(save: Pick<SaveState, 'tavernStorageTier'>): number {
+  const tier = Math.max(0, Math.min(TAVERN_STORAGE_TIERS.length - 1, save.tavernStorageTier ?? 0));
+  return TAVERN_STORAGE_TIERS[tier].maxStock;
+}
+
+// ---- EMPLOYEE MANAGEMENT (Unlocks at 2,000 Reputation) ----
+export const EMPLOYEE_UNLOCK_REPUTATION = 2000;
+export type EmployeeRole = 'farmhand' | 'tender' | 'barkeep';
+
+export interface EmployeeRoleDef {
+  role: EmployeeRole;
+  name: string;
+  signFee: number;
+  monthlySalary: number;
+  tunicColor: number;
+  cloakColor: number;
+  description: string;
+}
+
+export const EMPLOYEE_DEFS: Record<EmployeeRole, EmployeeRoleDef> = {
+  farmhand: {
+    role: 'farmhand',
+    name: 'Farmhand',
+    signFee: 250,
+    monthlySalary: 140,
+    tunicColor: 0x4d7c43,
+    cloakColor: 0x705436,
+    description: 'Automatically waters & harvests crops on your homestead.',
+  },
+  tender: {
+    role: 'tender',
+    name: 'Livestock Tender',
+    signFee: 280,
+    monthlySalary: 160,
+    tunicColor: 0x8a5e32,
+    cloakColor: 0x4a3b2a,
+    description: 'Automatically feeds & waters pen animals, coop birds, and horses.',
+  },
+  barkeep: {
+    role: 'barkeep',
+    name: 'Barkeep',
+    signFee: 450,
+    monthlySalary: 260,
+    tunicColor: 0x7c2d2d,
+    cloakColor: 0xd4a442,
+    description: 'Serves ale & meals behind the Tavern bar and manages Inn check-ins.',
+  },
+};
+
+export interface HiredEmployeeSave {
+  id: string;
+  name: string;
+  role: EmployeeRole;
+  hiredDay: number;
+  active: boolean;
+  unpaidMonths: number;
+}
+
+export const EMPLOYEE_NAMES = [
+  'Bram', 'Tova', 'Leif', 'Klara', 'Sten', 'Ingrid', 'Oskar', 'Nora', 'Rolf', 'Helga',
+];
+
+// ---- UPSTAIRS INN ROOMS & DYNAMIC PRICING ----
+export type InnBedTier = 'straw' | 'timber' | 'crafted' | 'exotic';
+
+export const INN_BED_DEFS: Record<InnBedTier, { label: string; cost: number; bonus: number }> = {
+  straw: { label: 'Straw Bed', cost: 0, bonus: 10 },
+  timber: { label: 'Timber Bed', cost: 160, bonus: 30 },
+  crafted: { label: 'Crafted Oak Bed', cost: 480, bonus: 70 },
+  exotic: { label: 'Exotic Silk Bed', cost: 1200, bonus: 130 },
+};
+
+export const INN_DECOR_DEFS = {
+  chest: { label: 'Guest Chest', cost: 120, bonus: 18 },
+  chair: { label: 'Carved Chair', cost: 85, bonus: 12 },
+  table: { label: 'Oak Table', cost: 150, bonus: 22 },
+  rug: { label: 'Woven Rug', cost: 240, bonus: 32 },
+  lamp: { label: 'Brass Lantern', cost: 210, bonus: 28 },
+} as const;
+
+export type InnDecorKey = keyof typeof INN_DECOR_DEFS;
+
+export interface InnGuestSave {
+  guestName: string;
+  daysLeft: number; // 1..56
+  totalDays: number;
+  nightlyRate: number;
+  paidTotal: number;
+  source: 'traveler' | 'visitor';
+}
+
+export interface InnRoomSave {
+  id: string;
+  name: string;
+  bed: InnBedTier;
+  chest: boolean;
+  chair: boolean;
+  table: boolean;
+  rug: boolean;
+  lamp: boolean;
+  guest: InnGuestSave | null;
+}
+
+export function computeInnRoomRate(room: InnRoomSave): number {
+  let rate = 12 + (INN_BED_DEFS[room.bed]?.bonus ?? 10);
+  if (room.chest) rate += INN_DECOR_DEFS.chest.bonus;
+  if (room.chair) rate += INN_DECOR_DEFS.chair.bonus;
+  if (room.table) rate += INN_DECOR_DEFS.table.bonus;
+  if (room.rug) rate += INN_DECOR_DEFS.rug.bonus;
+  if (room.lamp) rate += INN_DECOR_DEFS.lamp.bonus;
+  return rate;
+}
+
+export function createInitialInnRooms(): InnRoomSave[] {
+  return [1, 2, 3, 4].map((n) => ({
+    id: `room_${n}`,
+    name: `Room ${n}`,
+    bed: 'straw',
+    chest: false,
+    chair: false,
+    table: false,
+    rug: false,
+    lamp: false,
+    guest: null,
+  }));
+}
+
+export const INN_GUEST_NAMES = [
+  'Merchant Jorik', 'Trader Astrid', 'Skald Finn', 'Voyager Lyra', 'Scribe Hakon', 'Peddler Maren', 'Captain Tor', 'Traveler Freya',
+];
 
 export interface FishSpeciesDef {
   species: FishSpecies;
@@ -2184,6 +2331,12 @@ export interface SaveState {
   tavernFood: number;
   tavernGoldBank: number;
   tavernTotalServed: number;
+  tavernInnBuilt: boolean;
+  tavernStorageTier: number;
+  innRooms: InnRoomSave[];
+  employees: HiredEmployeeSave[];
+  wagesOwed: number;
+  lastPayrollMonth: number;
   activeRequest: NpcRequest | null;
   nextRequestCooldown: number;
   houseGoldVault: number;
@@ -2359,6 +2512,12 @@ export function createInitialSave(): SaveState {
     tavernFood: 0,
     tavernGoldBank: 0,
     tavernTotalServed: 0,
+    tavernInnBuilt: false,
+    tavernStorageTier: 0,
+    innRooms: createInitialInnRooms(),
+    employees: [],
+    wagesOwed: 0,
+    lastPayrollMonth: 1,
     activeRequest: null,
     nextRequestCooldown: 35,
     houseGoldVault: 0,
@@ -2616,7 +2775,9 @@ export interface ContextPrompt {
     | 'train_dex'
     | 'wagon_storage'
     | 'pickup_bundle'
-    | 'task_board';
+    | 'task_board'
+    | 'enter_tavern'
+    | 'exit_tavern';
   targetId?: string;
   plotIndex?: number;
   inspectDetail?: string;
@@ -2707,9 +2868,17 @@ export interface HudSnapshot {
   ownsTavern: boolean;
   tavernAle: number;
   tavernFood: number;
+  tavernMaxStock: number;
+  tavernStorageTier: number;
+  tavernInnBuilt: boolean;
+  innRooms: InnRoomSave[];
   tavernGoldBank: number;
   tavernTotalServed: number;
   tavernPatrons: number;
+  insideTavern: boolean;
+  employees: HiredEmployeeSave[];
+  wagesOwed: number;
+  monthlyPayroll: number;
   pondBuilt: boolean;
   pondFeed: number;
   pondFish: PondFishSave[];

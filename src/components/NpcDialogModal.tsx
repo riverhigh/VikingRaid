@@ -8,6 +8,9 @@ import {
   EARL_RAID_REQ_STATS,
   EARLSHIP_GOLD_COST,
   EARLSHIP_RENOWN_REQ,
+  EMPLOYEE_DEFS,
+  EMPLOYEE_UNLOCK_REPUTATION,
+  EmployeeRole,
   EXOTIC_GOODS,
   ExoticItemId,
   HudSnapshot,
@@ -33,6 +36,8 @@ interface NpcDialogModalProps {
   onJoinEarlParty?: () => void;
   onDepartEarlRaid?: () => void;
   onOpenCharacter?: () => void;
+  onHireEmployee?: (role: EmployeeRole, preferredName?: string) => void;
+  onPayEmployeeWages?: () => void;
 }
 
 export function NpcDialogModal({
@@ -50,6 +55,8 @@ export function NpcDialogModal({
   onJoinEarlParty,
   onDepartEarlRaid,
   onOpenCharacter,
+  onHireEmployee,
+  onPayEmployeeWages,
 }: NpcDialogModalProps) {
   const npc = VILLAGE_NPCS.find((n) => n.id === npcId);
   if (!npc) return null;
@@ -322,6 +329,25 @@ export function NpcDialogModal({
                     {hud.renown} Renown · {hud.taxPaidMonths} mo paid
                   </div>
                 </div>
+                <div className="p-2.5 rounded border border-white/10 bg-white/[0.03] col-span-2 flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-[10.5px] text-stone-400">Employee Payroll ({hud.employees.length} staff)</div>
+                    <div className={`font-semibold mt-0.5 tabular-nums ${hud.wagesOwed > 0 ? 'text-red-300' : 'text-stone-200'}`}>
+                      {hud.monthlyPayroll}g / month · {hud.wagesOwed > 0 ? `${hud.wagesOwed}g overdue` : 'Paid in Full'}
+                    </div>
+                  </div>
+                  {hud.wagesOwed > 0 && onPayEmployeeWages && (
+                    <button
+                      onClick={onPayEmployeeWages}
+                      disabled={hud.gold < hud.wagesOwed}
+                      className={`px-3 py-1.5 rounded text-xs font-bold cursor-pointer ${
+                        hud.gold >= hud.wagesOwed ? 'bg-emerald-500 text-stone-950 hover:bg-emerald-400' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                      }`}
+                    >
+                      Pay Wages
+                    </button>
+                  )}
+                </div>
               </div>
 
               {/* Reputation Progress & Source Log (1,000,000 Rep gates Earl Challenge) */}
@@ -554,6 +580,34 @@ export function NpcDialogModal({
               <p className="text-[10.5px] text-stone-500">
                 Regular fish, feed, timber, and ore are traded at Skagen&apos;s village stalls.
               </p>
+            </div>
+          )}
+
+          {/* QUICK EMPLOYEE HIRING WHEN TALKING TO ELIGIBLE VILLAGERS AT 2,000+ REPUTATION */}
+          {!isEarl && !isCaptain && npcId !== 'orik' && onHireEmployee && hud.reputation >= EMPLOYEE_UNLOCK_REPUTATION && (
+            <div className="mt-3 p-3 rounded border border-emerald-400/25 bg-emerald-500/10 space-y-2 text-xs">
+              <div className="font-semibold text-emerald-200">
+                Hire Staff (Unlocked at {EMPLOYEE_UNLOCK_REPUTATION.toLocaleString()} Reputation)
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {(['farmhand', 'tender'] as EmployeeRole[]).map((role) => {
+                  const def = EMPLOYEE_DEFS[role];
+                  const count = hud.employees.filter((e) => e.role === role).length;
+                  const disabled = count >= 2 || hud.gold < def.signFee;
+                  return (
+                    <button
+                      key={role}
+                      onClick={() => onHireEmployee(role, npc.name.split(' ')[0])}
+                      disabled={disabled}
+                      className={`px-2.5 py-1.5 rounded text-[11px] font-semibold cursor-pointer tabular-nums ${
+                        !disabled ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                      }`}
+                    >
+                      {count >= 2 ? `${def.name} Max` : `Hire as ${def.name} · ${def.signFee}g`}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           )}
         </div>

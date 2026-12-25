@@ -959,6 +959,12 @@ export default function App() {
           onBrewTavernAle={() => engineRef.current?.brewTavernAle()}
           onCookTavernFood={() => engineRef.current?.cookTavernFood()}
           onCollectTavernGold={() => engineRef.current?.collectTavernGold()}
+          onUpgradeTavernStorage={() => engineRef.current?.upgradeTavernStorage()}
+          onBuildTavernInn={() => engineRef.current?.buildTavernInn()}
+          onFurnishInnRoom={(roomId, patch) => engineRef.current?.furnishInnRoom(roomId, patch)}
+          onHireEmployee={(role) => engineRef.current?.hireEmployee(role)}
+          onFireEmployee={(id) => engineRef.current?.fireEmployee(id)}
+          onPayEmployeeWages={() => engineRef.current?.payEmployeeWages()}
           onSellWeapon={(w) => engineRef.current?.sellWeapon(w)}
           onBuyArmor={(a) => engineRef.current?.buyArmor(a)}
           onSellArmor={(a) => engineRef.current?.sellArmor(a)}
@@ -1024,6 +1030,8 @@ export default function App() {
           onJoinEarlParty={() => engineRef.current?.joinEarlRaidingParty()}
           onDepartEarlRaid={() => engineRef.current?.departEarlRaid()}
           onOpenCharacter={() => setCharacterOpen(true)}
+          onHireEmployee={(role, name) => engineRef.current?.hireEmployee(role, name)}
+          onPayEmployeeWages={() => engineRef.current?.payEmployeeWages()}
         />
       )}
 

@@ -53,6 +53,7 @@ import {
   buildStreetTorch,
   buildTaskBoard,
   buildTavernBuilding,
+  buildTavernInterior,
   buildTravelingMerchantCart,
   buildTreasureChest,
   buildTreeStump,
@@ -79,6 +80,7 @@ import {
   PlayerHorseStableRig,
   SKAGEN_GUARD_UNIFORM,
   StickmanRig,
+  TavernInteriorRig,
   WagonRig,
 } from './models';
 import { createGameTextures, GameTextures } from './textures';
@@ -219,8 +221,24 @@ import {
   STAT_META,
   statXpForNext,
   StashState,
+  computeInnRoomRate,
+  createInitialInnRooms,
+  EMPLOYEE_DEFS,
+  EMPLOYEE_NAMES,
+  EMPLOYEE_UNLOCK_REPUTATION,
+  EmployeeRole,
+  getTavernMaxStock,
+  HiredEmployeeSave,
+  INN_BED_DEFS,
+  INN_DECOR_DEFS,
+  INN_GUEST_NAMES,
+  InnBedTier,
+  InnDecorKey,
+  InnRoomSave,
   TAVERN_BUY_COST,
+  TAVERN_INN_UPGRADE_COST,
   TAVERN_PRICES,
+  TAVERN_STORAGE_TIERS,
   TRAINING_HOURS_COST,
   TRAINING_HUNGER_COST,
   TRAINING_MIN_NEED_PCT,
@@ -530,6 +548,12 @@ export class FjordfallEngine {
   private earlHallInterior!: EarlHallInteriorRig;
   private earlHallOriginY = 120;
   private earlHallInteractables: THREE.Object3D[] = [];
+  private tavernInterior!: TavernInteriorRig;
+  private tavernOriginY = 160;
+  private tavernInteractables: THREE.Object3D[] = [];
+  private barkeepRig: NpcRig | null = null;
+  private employeeNpcs: { id: string; role: EmployeeRole; rig: NpcRig; pos: THREE.Vector3; target: THREE.Vector3; timer: number }[] = [];
+  private employeeWorkTimer = 4;
   private interactables: THREE.Object3D[] = [];
   private raycaster = new THREE.Raycaster();
   private centerNdc = new THREE.Vector2(0, 0);
@@ -606,6 +630,7 @@ export class FjordfallEngine {
   private cameraMode: CameraMode = 'first';
   private insideHouse = false;
   private insideEarlHall = false;
+  private insideTavern = false;
   private savedOutsidePos = new THREE.Vector3(-85, 4, 18);
   private savedOutsideYaw = 0;
   private placingFurniture: HouseFurnitureType | null = null;
@@ -874,6 +899,16 @@ export class FjordfallEngine {
       if (typeof parsed.tavernFood !== 'number') parsed.tavernFood = 0;
       if (typeof parsed.tavernGoldBank !== 'number') parsed.tavernGoldBank = 0;
       if (typeof parsed.tavernTotalServed !== 'number') parsed.tavernTotalServed = 0;
+      if (typeof parsed.tavernInnBuilt !== 'boolean') parsed.tavernInnBuilt = false;
+      if (typeof parsed.tavernStorageTier !== 'number') parsed.tavernStorageTier = 0;
+      if (!Array.isArray(parsed.innRooms) || parsed.innRooms.length !== 4) {
+        parsed.innRooms = createInitialInnRooms();
+      }
+      if (!Array.isArray(parsed.employees)) parsed.employees = [];
+      if (typeof parsed.wagesOwed !== 'number') parsed.wagesOwed = 0;
+      if (typeof parsed.lastPayrollMonth !== 'number') {
+        parsed.lastPayrollMonth = Math.max(1, parsed.taxMonth ?? 1);
+      }
       if (typeof parsed.timeOfDay !== 'number') parsed.timeOfDay = 0.34;
       if (typeof parsed.totalDaysPassed !== 'number') parsed.totalDaysPassed = 1;
       if (typeof parsed.horseStableBuilt !== 'boolean') parsed.horseStableBuilt = false;
@@ -1209,8 +1244,10 @@ export class FjordfallEngine {
     this.activeIslandId = 'skagen';
     this.insideHouse = false;
     this.insideEarlHall = false;
+    this.insideTavern = false;
     if (this.houseInterior) this.houseInterior.group.visible = false;
     if (this.earlHallInterior) this.earlHallInterior.group.visible = false;
+    if (this.tavernInterior) this.tavernInterior.group.visible = false;
     this.streamIslandTown('skagen');
     this.playerPos.set(-69, islandHeightAt(skagen.def, -69, 14), 14);
     this.playerYaw = Math.PI * 0.5;
@@ -2242,6 +2279,31 @@ export class FjordfallEngine {
     innerGuardR.group.rotation.y = -0.15;
     this.earlHallInterior.group.add(innerGuardR.group);
 
+    // ENTERABLE 2-STORY TAVERN & UPSTAIRS INN INTERIOR (isolated at y: 160 — HIDDEN when outside!)
+    this.tavernInterior = buildTavernInterior(this.textures);
+    this.tavernInterior.group.position.set(0, this.tavernOriginY, 0);
+    this.tavernInterior.group.visible = false;
+    this.tavernInterior.innFloorGroup.visible = Boolean(this.save.tavernInnBuilt);
+    this.scene.add(this.tavernInterior.group);
+    this.tavernInterior.exitDoorHit.userData.interact = {
+      key: 'Tap', label: 'Exit Tavern', shortLabel: 'Exit', action: 'exit_tavern', maxDist: 6.0,
+    };
+    this.tavernInterior.barLedgerHit.userData.interact = {
+      key: 'Tap', label: 'Tavern Ledger, Inn & Staff', shortLabel: 'Tavern Ledger', action: 'tavern', maxDist: 6.5,
+    };
+    this.tavernInterior.roomHits.forEach((hit, idx) => {
+      hit.userData.interact = {
+        key: 'Tap', label: `Manage Guest Room ${idx + 1}`, shortLabel: `Room ${idx + 1}`, action: 'tavern', maxDist: 5.5,
+      };
+    });
+    this.tavernInteractables = [
+      this.tavernInterior.exitDoorHit,
+      this.tavernInterior.barLedgerHit,
+      ...this.tavernInterior.roomHits,
+    ];
+    this.syncEmployeeEntities();
+    this.syncInnRoomSigns();
+
     this.scene.add(this.ghostGroup);
     this.ghostGroup.visible = false;
     this.rebuildHouseFurniture();
@@ -3047,9 +3109,11 @@ export class FjordfallEngine {
     this.drivingWagon = false;
     this.insideHouse = false;
     this.insideEarlHall = false;
+    this.insideTavern = false;
     this.earlChallengeActive = false;
     if (this.houseInterior) this.houseInterior.group.visible = false;
     if (this.earlHallInterior) this.earlHallInterior.group.visible = false;
+    if (this.tavernInterior) this.tavernInterior.group.visible = false;
     this.streamIslandTown('skagen');
     this.placingFurniture = null;
     this.talkingNpcId = null;
@@ -3259,6 +3323,10 @@ export class FjordfallEngine {
       this.enterEarlHall();
     } else if (prompt.action === 'exit_earl_hall') {
       this.exitEarlHall();
+    } else if (prompt.action === 'enter_tavern') {
+      this.enterTavern();
+    } else if (prompt.action === 'exit_tavern') {
+      this.exitTavern();
     } else if (prompt.action === 'sleep_bed') {
       this.sleepInBed();
     } else if (prompt.action === 'cook_hearth') {
@@ -4012,6 +4080,7 @@ export class FjordfallEngine {
       const onPier =
         !this.insideHouse &&
         !this.insideEarlHall &&
+        !this.insideTavern &&
         this.activeIslandId === 'skagen' &&
         Math.abs(this.playerPos.x) <= 8.5 &&
         this.playerPos.z >= 194 &&
@@ -4666,8 +4735,10 @@ export class FjordfallEngine {
     this.savedOutsideYaw = this.playerYaw;
     this.insideHouse = true;
     this.insideEarlHall = false;
+    this.insideTavern = false;
     if (this.houseInterior) this.houseInterior.group.visible = true;
     if (this.earlHallInterior) this.earlHallInterior.group.visible = false;
+    if (this.tavernInterior) this.tavernInterior.group.visible = false;
     this.mounted = false;
     this.cameraMode = 'first';
     this.playerPos.set(0, this.houseOriginY, 3.0);
@@ -4697,7 +4768,9 @@ export class FjordfallEngine {
     this.savedOutsideYaw = this.playerYaw;
     this.insideHouse = false;
     this.insideEarlHall = true;
+    this.insideTavern = false;
     if (this.houseInterior) this.houseInterior.group.visible = false;
+    if (this.tavernInterior) this.tavernInterior.group.visible = false;
     if (this.earlHallInterior) this.earlHallInterior.group.visible = true;
     this.mounted = false;
     this.drivingWagon = false;
@@ -4715,6 +4788,42 @@ export class FjordfallEngine {
     this.insideEarlHall = false;
     if (this.earlHallInterior) this.earlHallInterior.group.visible = false;
     this.talkingNpcId = null;
+    this.playerPos.copy(this.savedOutsidePos);
+    this.playerYaw = this.savedOutsideYaw;
+    this.fpvPitch = 0;
+    this.audio.playHit(false);
+    this.emitHud();
+  }
+
+  public enterTavern(): void {
+    if (this.insideTavern) return;
+    this.savedOutsidePos.copy(this.playerPos);
+    this.savedOutsideYaw = this.playerYaw;
+    this.insideHouse = false;
+    this.insideEarlHall = false;
+    this.insideTavern = true;
+    if (this.houseInterior) this.houseInterior.group.visible = false;
+    if (this.earlHallInterior) this.earlHallInterior.group.visible = false;
+    if (this.tavernInterior) {
+      this.tavernInterior.group.visible = true;
+      this.tavernInterior.innFloorGroup.visible = Boolean(this.save.tavernInnBuilt);
+    }
+    this.syncInnRoomSigns();
+    this.mounted = false;
+    this.drivingWagon = false;
+    this.cameraMode = 'first';
+    this.playerPos.set(0, this.tavernOriginY, 5.1);
+    this.playerYaw = Math.PI;
+    this.fpvPitch = -0.04;
+    this.audio.playHit(false);
+    this.showBanner(this.save.tavernInnBuilt ? 'Entered Your Tavern & Upstairs Inn' : 'Entered the Mead Hall Tavern', 'neutral', 2.2);
+    this.emitHud();
+  }
+
+  public exitTavern(): void {
+    if (!this.insideTavern) return;
+    this.insideTavern = false;
+    if (this.tavernInterior) this.tavernInterior.group.visible = false;
     this.playerPos.copy(this.savedOutsidePos);
     this.playerYaw = this.savedOutsideYaw;
     this.fpvPitch = 0;
@@ -5843,13 +5952,14 @@ export class FjordfallEngine {
 
   public stockTavern(kind: 'ale' | 'food', qty = 4): boolean {
     if (!this.save.ownsTavern) return false;
+    const maxStock = getTavernMaxStock(this.save);
     const cost = qty * (kind === 'ale' ? TAVERN_PRICES.aleBuy : TAVERN_PRICES.foodBuy);
     if (this.save.gold < cost) return false;
-    if (kind === 'ale' && this.save.tavernAle >= TAVERN_PRICES.maxStock) return false;
-    if (kind === 'food' && this.save.tavernFood >= TAVERN_PRICES.maxStock) return false;
+    if (kind === 'ale' && this.save.tavernAle >= maxStock) return false;
+    if (kind === 'food' && this.save.tavernFood >= maxStock) return false;
     this.save.gold -= cost;
-    if (kind === 'ale') this.save.tavernAle = Math.min(TAVERN_PRICES.maxStock, this.save.tavernAle + qty);
-    else this.save.tavernFood = Math.min(TAVERN_PRICES.maxStock, this.save.tavernFood + qty);
+    if (kind === 'ale') this.save.tavernAle = Math.min(maxStock, this.save.tavernAle + qty);
+    else this.save.tavernFood = Math.min(maxStock, this.save.tavernFood + qty);
     this.audio.playCoin();
     this.persistSave();
     this.emitHud();
@@ -5858,6 +5968,7 @@ export class FjordfallEngine {
 
   public brewTavernAle(): boolean {
     if (!this.save.ownsTavern) return false;
+    const maxStock = getTavernMaxStock(this.save);
     const grain: 'barley' | 'wheat' | null =
       (this.save.inventory.cropsByType?.barley ?? 0) >= 2
         ? 'barley'
@@ -5870,7 +5981,7 @@ export class FjordfallEngine {
     }
     this.save.inventory.cropsByType[grain] -= 2;
     this.syncCropTotals();
-    this.save.tavernAle = Math.min(TAVERN_PRICES.maxStock, this.save.tavernAle + 3);
+    this.save.tavernAle = Math.min(maxStock, this.save.tavernAle + 3);
     this.audio.playSplash();
     this.showBanner(`Brewed +3 Ale from 2 ${CROP_DEFS[grain].name}!`, 'gold', 2.4);
     this.persistSave();
@@ -5880,6 +5991,7 @@ export class FjordfallEngine {
 
   public cookTavernFood(): boolean {
     if (!this.save.ownsTavern) return false;
+    const maxStock = getTavernMaxStock(this.save);
     if (this.save.inventory.meat >= 1) {
       this.save.inventory.meat--;
     } else if ((this.save.inventory.eggs ?? 0) >= 2) {
@@ -5890,7 +6002,7 @@ export class FjordfallEngine {
       this.showBanner('Need 1 Meat, 1 Fish, or 2 Eggs to cook Tavern meals', 'danger', 2.4);
       return false;
     }
-    this.save.tavernFood = Math.min(TAVERN_PRICES.maxStock, this.save.tavernFood + 3);
+    this.save.tavernFood = Math.min(maxStock, this.save.tavernFood + 3);
     this.audio.playSplash();
     this.showBanner('Cooked +3 hearty Tavern Meals!', 'gold', 2.4);
     this.persistSave();
@@ -5907,6 +6019,330 @@ export class FjordfallEngine {
     this.showBanner(`Collected +${amt.toLocaleString()}g from the Tavern till!`, 'gold', 2.8);
     this.persistSave();
     this.emitHud();
+  }
+
+  public upgradeTavernStorage(): boolean {
+    if (!this.save.ownsTavern) return false;
+    const curTier = this.save.tavernStorageTier ?? 0;
+    const next = TAVERN_STORAGE_TIERS[curTier + 1];
+    if (!next) {
+      this.showBanner('Tavern storage is already at maximum capacity', 'neutral', 2.2);
+      return false;
+    }
+    if (this.save.gold < next.costGold || (this.save.inventory.wood ?? 0) < next.costWood) {
+      this.showBanner(`Need ${next.costGold.toLocaleString()}g and ${next.costWood} Timber to upgrade storage`, 'danger', 2.8);
+      return false;
+    }
+    this.save.gold -= next.costGold;
+    this.save.inventory.wood -= next.costWood;
+    this.save.tavernStorageTier = next.tier;
+    this.audio.playVictoryFanfare();
+    this.showBanner(`Upgraded Tavern Storage to ${next.maxStock} Food & ${next.maxStock} Ale!`, 'gold', 3.4);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public buildTavernInn(): boolean {
+    if (!this.save.ownsTavern || this.save.tavernInnBuilt) return false;
+    if (this.save.gold < TAVERN_INN_UPGRADE_COST) {
+      this.showBanner(`Need ${TAVERN_INN_UPGRADE_COST.toLocaleString()}g to construct the Upstairs Inn`, 'danger', 3.0);
+      return false;
+    }
+    this.save.gold -= TAVERN_INN_UPGRADE_COST;
+    this.save.tavernInnBuilt = true;
+    if (!Array.isArray(this.save.innRooms) || this.save.innRooms.length !== 4) {
+      this.save.innRooms = createInitialInnRooms();
+    }
+    if (this.tavernInterior) {
+      this.tavernInterior.innFloorGroup.visible = true;
+    }
+    this.syncInnRoomSigns();
+    this.audio.playVictoryFanfare();
+    this.showBanner('Built the 2nd-floor Inn! 4 guest rooms are now open upstairs.', 'gold', 4.2);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public furnishInnRoom(roomId: string, patch: { bed?: InnBedTier; decor?: InnDecorKey }): boolean {
+    if (!this.save.ownsTavern || !this.save.tavernInnBuilt) return false;
+    const room = (this.save.innRooms ?? []).find((r) => r.id === roomId);
+    if (!room) return false;
+    let cost = 0;
+    let label = '';
+    if (patch.bed) {
+      if (room.bed === patch.bed) return false;
+      const bedDef = INN_BED_DEFS[patch.bed];
+      if (!bedDef) return false;
+      cost = bedDef.cost;
+      label = bedDef.label;
+      if (this.save.gold < cost) {
+        this.showBanner(`Need ${cost}g for ${label}`, 'danger', 2.4);
+        return false;
+      }
+      this.save.gold -= cost;
+      room.bed = patch.bed;
+    } else if (patch.decor) {
+      if (room[patch.decor]) return false;
+      const dDef = INN_DECOR_DEFS[patch.decor];
+      cost = dDef.cost;
+      label = dDef.label;
+      if (this.save.gold < cost) {
+        this.showBanner(`Need ${cost}g for ${label}`, 'danger', 2.4);
+        return false;
+      }
+      this.save.gold -= cost;
+      room[patch.decor] = true;
+    } else {
+      return false;
+    }
+    const newRate = computeInnRoomRate(room);
+    if (room.guest) {
+      room.guest.nightlyRate = newRate;
+    }
+    this.audio.playCoin();
+    this.showBanner(`Added ${label} to ${room.name} (${newRate}g/night)`, 'gold', 2.8);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public getMonthlyPayroll(): number {
+    return (this.save.employees ?? []).reduce(
+      (sum, e) => sum + (EMPLOYEE_DEFS[e.role]?.monthlySalary ?? 0),
+      0,
+    );
+  }
+
+  public hireEmployee(role: EmployeeRole, preferredName?: string): boolean {
+    if ((this.save.reputation ?? 0) < EMPLOYEE_UNLOCK_REPUTATION) {
+      this.showBanner(`Need ${EMPLOYEE_UNLOCK_REPUTATION.toLocaleString()} Reputation to hire employees`, 'danger', 2.8);
+      return false;
+    }
+    if (role === 'barkeep' && !this.save.ownsTavern) {
+      this.showBanner('Buy the Mead Hall Tavern before hiring a Barkeep', 'danger', 2.6);
+      return false;
+    }
+    const maxByRole: Record<EmployeeRole, number> = { farmhand: 2, tender: 2, barkeep: 1 };
+    const existing = (this.save.employees ?? []).filter((e) => e.role === role).length;
+    if (existing >= maxByRole[role]) {
+      this.showBanner(`Already hired maximum ${EMPLOYEE_DEFS[role].name}s (${maxByRole[role]})`, 'neutral', 2.4);
+      return false;
+    }
+    const def = EMPLOYEE_DEFS[role];
+    if (this.save.gold < def.signFee) {
+      this.showBanner(`Need ${def.signFee}g signing fee to hire a ${def.name}`, 'danger', 2.6);
+      return false;
+    }
+    this.save.gold -= def.signFee;
+    const usedNames = new Set((this.save.employees ?? []).map((e) => e.name));
+    const chosenName =
+      preferredName && !usedNames.has(preferredName)
+        ? preferredName
+        : EMPLOYEE_NAMES.find((n) => !usedNames.has(n)) ?? `${def.name} ${existing + 1}`;
+    if (!Array.isArray(this.save.employees)) this.save.employees = [];
+    this.save.employees.push({
+      id: `emp_${Date.now()}_${Math.floor(Math.random() * 999)}`,
+      name: chosenName,
+      role,
+      hiredDay: this.save.totalDaysPassed ?? 1,
+      active: true,
+      unpaidMonths: 0,
+    });
+    this.syncEmployeeEntities();
+    this.audio.playVictoryFanfare();
+    this.showBanner(`Hired ${chosenName} as ${def.name} (${def.monthlySalary}g/month)`, 'gold', 3.4);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public fireEmployee(id: string): boolean {
+    const idx = (this.save.employees ?? []).findIndex((e) => e.id === id);
+    if (idx < 0) return false;
+    const [removed] = this.save.employees.splice(idx, 1);
+    this.syncEmployeeEntities();
+    this.showBanner(`Dismissed ${removed.name} (${EMPLOYEE_DEFS[removed.role].name})`, 'neutral', 2.4);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public payEmployeeWages(): boolean {
+    const owed = Math.max(0, Math.round(this.save.wagesOwed ?? 0));
+    if (owed <= 0) {
+      this.showBanner('All employee wages are paid in full', 'neutral', 2.0);
+      return false;
+    }
+    if (this.save.gold < owed) {
+      this.showBanner(`Need ${owed.toLocaleString()}g to pay back wages`, 'danger', 2.6);
+      return false;
+    }
+    this.save.gold -= owed;
+    this.save.wagesOwed = 0;
+    for (const e of this.save.employees ?? []) {
+      e.active = true;
+      e.unpaidMonths = 0;
+    }
+    this.syncEmployeeEntities();
+    this.audio.playCoin();
+    this.showBanner(`Paid ${owed.toLocaleString()}g in employee wages — staff back on duty!`, 'gold', 3.0);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  private syncInnRoomSigns(): void {
+    if (!this.tavernInterior) return;
+    (this.save.innRooms ?? []).forEach((room, i) => {
+      const sign = this.tavernInterior.roomSigns[i];
+      if (!sign) return;
+      const mat = sign.material as THREE.MeshBasicMaterial;
+      mat.color.setHex(room.guest ? 0x34d399 : 0xe6b85c);
+    });
+  }
+
+  private syncEmployeeEntities(): void {
+    // Clear old farmhand/tender meshes
+    for (const e of this.employeeNpcs) {
+      this.scene.remove(e.rig.group);
+    }
+    this.employeeNpcs = [];
+    if (this.barkeepRig && this.tavernInterior) {
+      this.tavernInterior.group.remove(this.barkeepRig.group);
+      this.barkeepRig = null;
+    }
+    const skagen = this.islands[0]?.def;
+    for (const emp of this.save.employees ?? []) {
+      if (!emp.active) continue;
+      const def = EMPLOYEE_DEFS[emp.role];
+      const rig = buildNpcCharacter({
+        id: 'orik',
+        name: emp.name,
+        role: def.name,
+        x: 0,
+        z: 0,
+        rotY: 0,
+        tunicColor: def.tunicColor,
+        cloakColor: def.cloakColor,
+        greeting: '',
+      });
+      if (emp.role === 'barkeep' && this.tavernInterior) {
+        rig.group.position.copy(this.tavernInterior.barkeepAnchor);
+        rig.group.rotation.y = 0;
+        this.tavernInterior.group.add(rig.group);
+        this.barkeepRig = rig;
+      } else if (skagen) {
+        const startX = emp.role === 'farmhand' ? -67 + (Math.random() - 0.5) * 8 : this.penPos.x + (Math.random() - 0.5) * 6;
+        const startZ = emp.role === 'farmhand' ? 40 + (Math.random() - 0.5) * 8 : this.penPos.z + 4;
+        const sy = islandHeightAt(skagen, startX, startZ);
+        rig.group.position.set(startX, sy, startZ);
+        this.scene.add(rig.group);
+        this.employeeNpcs.push({
+          id: emp.id,
+          role: emp.role,
+          rig,
+          pos: new THREE.Vector3(startX, sy, startZ),
+          target: new THREE.Vector3(startX, sy, startZ),
+          timer: 1,
+        });
+      }
+    }
+  }
+
+  private hasActiveBarkeep(): boolean {
+    return (this.save.employees ?? []).some((e) => e.role === 'barkeep' && e.active);
+  }
+
+  private updateEmployees(dt: number): void {
+    const skagen = this.islands[0]?.def;
+    if (!skagen || this.phase !== 'playing') return;
+
+    // Gentle idle animation on Barkeep inside Tavern
+    if (this.barkeepRig && this.insideTavern) {
+      this.barkeepRig.group.position.y =
+        this.tavernInterior.barkeepAnchor.y + Math.sin(this.elapsed * 2.4) * 0.03;
+    }
+
+    // Move visible farmhands and livestock tenders around the homestead
+    for (const ent of this.employeeNpcs) {
+      ent.timer -= dt;
+      const dx = ent.target.x - ent.pos.x;
+      const dz = ent.target.z - ent.pos.z;
+      const d = Math.hypot(dx, dz);
+      if (d > 0.65) {
+        const step = Math.min(d, 2.3 * dt);
+        ent.pos.x += (dx / d) * step;
+        ent.pos.z += (dz / d) * step;
+        ent.rig.group.rotation.y = Math.atan2(dx, dz);
+      } else if (ent.timer <= 0) {
+        ent.timer = 4.5 + Math.random() * 4.5;
+        if (ent.role === 'farmhand' && this.farmPlots.length > 0) {
+          const plot = this.farmPlots[Math.floor(Math.random() * this.farmPlots.length)];
+          ent.target.set(plot.pos.x + (Math.random() - 0.5) * 1.4, 0, plot.pos.z + (Math.random() - 0.5) * 1.4);
+        } else {
+          const stops: [number, number][] = [
+            [this.penPos.x, this.penPos.z + 4.2],
+            [this.coopPos.x, this.coopPos.z + 3.2],
+            [this.playerHorseStablePos.x, this.playerHorseStablePos.z + 4.0],
+          ];
+          const s = stops[Math.floor(Math.random() * stops.length)];
+          ent.target.set(s[0] + (Math.random() - 0.5) * 2.2, 0, s[1] + (Math.random() - 0.5) * 1.6);
+        }
+      }
+      ent.pos.y = islandHeightAt(skagen, ent.pos.x, ent.pos.z);
+      ent.rig.group.position.copy(ent.pos);
+    }
+
+    // Periodic automatic chores by active employees
+    this.employeeWorkTimer -= dt;
+    if (this.employeeWorkTimer <= 0) {
+      this.employeeWorkTimer = 6.0;
+      const hasFarmhand = (this.save.employees ?? []).some((e) => e.role === 'farmhand' && e.active);
+      const hasTender = (this.save.employees ?? []).some((e) => e.role === 'tender' && e.active);
+      let changed = false;
+
+      if (hasFarmhand) {
+        this.save.farmPlots.forEach((plot, idx) => {
+          if (plot.stage === 'ready') {
+            const ct = plot.cropType ?? 'wheat';
+            this.save.inventory.cropsByType[ct] = (this.save.inventory.cropsByType[ct] ?? 0) + 2;
+            this.syncCropTotals();
+            plot.stage = 'empty';
+            plot.progress = 0;
+            this.farmPlots[idx]?.rig.setStage('empty', 0, ct);
+            changed = true;
+          } else if (plot.stage === 'planted') {
+            plot.stage = 'watered';
+            this.farmPlots[idx]?.rig.setStage('watered', plot.progress, plot.cropType ?? 'wheat');
+            changed = true;
+          }
+        });
+      }
+
+      if (hasTender) {
+        if (this.save.penBuilt) {
+          if (this.save.penWater < 85) { this.save.penWater = 100; changed = true; }
+          if (this.save.penFeed < 85) { this.save.penFeed = 100; changed = true; }
+        }
+        if (this.save.coopBuilt) {
+          if (this.save.coopWater < 85) { this.save.coopWater = 100; changed = true; }
+          if (this.save.coopFeed < 85) { this.save.coopFeed = 100; changed = true; }
+        }
+        if (this.save.horseStableBuilt) {
+          for (const h of this.save.horses ?? []) {
+            if (h.water < 85) { h.water = 100; changed = true; }
+            if (h.feed < 85) { h.feed = 100; changed = true; }
+          }
+        }
+      }
+
+      if (changed) {
+        this.persistSave();
+        this.emitHud();
+      }
+    }
   }
 
   private advanceInGameDay(silent = false): void {
@@ -5985,7 +6421,44 @@ export class FjordfallEngine {
       }
     }
 
-    // Monthly Skagen Town Tax cycle (every 28 days / 13 months per year)
+    // Process Upstairs Inn room stays (1..56 days) & automatic check-ins
+    if (this.save.ownsTavern && this.save.tavernInnBuilt) {
+      const hasBarkeep = this.hasActiveBarkeep();
+      let innIncome = 0;
+      for (const room of this.save.innRooms ?? []) {
+        if (room.guest) {
+          const rate = computeInnRoomRate(room);
+          room.guest.nightlyRate = rate;
+          room.guest.paidTotal += rate;
+          room.guest.daysLeft -= 1;
+          innIncome += rate;
+          if (room.guest.daysLeft <= 0) {
+            room.guest = null;
+          }
+        } else {
+          // Higher check-in chance with Barkeep or docked visitor boat
+          const chance = (hasBarkeep ? 0.55 : 0.28) + (this.visitorBoatState === 'docked' ? 0.25 : 0);
+          if (Math.random() < chance) {
+            const stayDays = 1 + Math.floor(Math.random() * 56);
+            const gName = INN_GUEST_NAMES[Math.floor(Math.random() * INN_GUEST_NAMES.length)];
+            room.guest = {
+              guestName: gName,
+              daysLeft: stayDays,
+              totalDays: stayDays,
+              nightlyRate: computeInnRoomRate(room),
+              paidTotal: 0,
+              source: this.visitorBoatState === 'docked' ? 'visitor' : 'traveler',
+            };
+          }
+        }
+      }
+      if (innIncome > 0) {
+        this.save.tavernGoldBank = (this.save.tavernGoldBank ?? 0) + innIncome;
+      }
+      this.syncInnRoomSigns();
+    }
+
+    // Monthly Skagen Town Tax & Employee Payroll cycle (every 28 days / 13 months per year)
     if (this.save.taxDueDays > 0 && this.save.taxOwed > 0) {
       this.save.taxDueDays = Math.max(0, this.save.taxDueDays - 1);
       if (this.save.taxDueDays === 0 && !silent) {
@@ -5993,19 +6466,50 @@ export class FjordfallEngine {
       }
     }
     if (this.save.totalDaysPassed > 1 && (this.save.totalDaysPassed - 1) % DAYS_PER_MONTH === 0) {
-      this.save.taxMonth = (this.save.taxMonth ?? 1) + 1;
-      if (this.save.ownsSkagenTitle) {
-        const tribute = 260;
-        this.save.gold += tribute;
-        if (!silent) {
-          this.showBanner(`Month ${this.save.taxMonth}: Skagen town tribute +${tribute}g!`, 'gold', 4.2);
+      const nextMonth = (this.save.taxMonth ?? 1) + 1;
+      if (nextMonth > (this.save.lastPayrollMonth ?? 1)) {
+        this.save.taxMonth = nextMonth;
+        this.save.lastPayrollMonth = nextMonth;
+
+        // 1) Earl Taxes / Skagen Tribute
+        if (this.save.ownsSkagenTitle) {
+          const tribute = 260;
+          this.save.gold += tribute;
+          if (!silent) {
+            this.showBanner(`Month ${nextMonth}: Skagen town tribute +${tribute}g!`, 'gold', 4.2);
+          }
+        } else {
+          const rate = this.getMonthlyTaxRate();
+          this.save.taxOwed = (this.save.taxOwed ?? 0) + rate;
+          this.save.taxDueDays = 7;
+          if (!silent) {
+            this.showBanner(`Month ${nextMonth} Tax Due: ${this.save.taxOwed}g at Earl's Town House`, 'danger', 4.5);
+          }
         }
-      } else {
-        const rate = this.getMonthlyTaxRate();
-        this.save.taxOwed = (this.save.taxOwed ?? 0) + rate;
-        this.save.taxDueDays = 7;
-        if (!silent) {
-          this.showBanner(`Month ${this.save.taxMonth} Tax Due: ${this.save.taxOwed}g at Earl's Town House`, 'danger', 4.5);
+
+        // 2) Monthly Employee Payroll (single charge guarded by lastPayrollMonth)
+        const payroll = this.getMonthlyPayroll();
+        if (payroll > 0) {
+          if (this.save.gold >= payroll) {
+            this.save.gold -= payroll;
+            for (const e of this.save.employees ?? []) {
+              e.active = true;
+              e.unpaidMonths = 0;
+            }
+            if (!silent) {
+              this.showBanner(`Month ${nextMonth} Payroll: Paid ${payroll.toLocaleString()}g to staff`, 'neutral', 3.2);
+            }
+          } else {
+            this.save.wagesOwed = (this.save.wagesOwed ?? 0) + payroll;
+            for (const e of this.save.employees ?? []) {
+              e.active = false;
+              e.unpaidMonths = (e.unpaidMonths ?? 0) + 1;
+            }
+            this.syncEmployeeEntities();
+            if (!silent) {
+              this.showBanner(`Payroll unpaid (${this.save.wagesOwed}g owed)! Staff stopped working.`, 'danger', 4.5);
+            }
+          }
         }
       }
     }
@@ -6628,8 +7132,10 @@ export class FjordfallEngine {
     this.fishingTimer = 0;
     this.insideHouse = false;
     this.insideEarlHall = false;
+    this.insideTavern = false;
     if (this.houseInterior) this.houseInterior.group.visible = false;
     if (this.earlHallInterior) this.earlHallInterior.group.visible = false;
+    if (this.tavernInterior) this.tavernInterior.group.visible = false;
     this.streamIslandTown(islandId);
     this.placingFurniture = null;
     this.ghostGroup.visible = false;
@@ -6688,8 +7194,10 @@ export class FjordfallEngine {
     this.activeIslandId = null;
     this.insideHouse = false;
     this.insideEarlHall = false;
+    this.insideTavern = false;
     if (this.houseInterior) this.houseInterior.group.visible = false;
     if (this.earlHallInterior) this.earlHallInterior.group.visible = false;
+    if (this.tavernInterior) this.tavernInterior.group.visible = false;
     this.placingFurniture = null;
     this.talkingNpcId = null;
     this.ghostGroup.visible = false;
@@ -7396,6 +7904,7 @@ export class FjordfallEngine {
     this.updateBlacksmith(dt);
     this.updateWorldExtras(dt);
     this.updateVisitorBoatAndTavern(dt);
+    this.updateEmployees(dt);
     this.updateAgingAndEconomy(dt);
 
     if (this.phase === 'playing') {
@@ -7533,7 +8042,7 @@ export class FjordfallEngine {
       nightFactor = 0.8 + k * 0.2;
     }
 
-    if (!this.insideHouse && !this.insideEarlHall) {
+    if (!this.insideHouse && !this.insideEarlHall && !this.insideTavern) {
       this.scene.background = skyCol;
       if (this.scene.fog) (this.scene.fog as THREE.FogExp2).color.copy(skyCol);
     }
@@ -7664,7 +8173,7 @@ export class FjordfallEngine {
       ent.mesh.rotation.y = ent.yaw;
       if (ent.hitProxy) {
         ent.hitProxy.position.set(ent.pos.x, ent.pos.y + 0.45 * sc, ent.pos.z);
-        ent.hitProxy.visible = this.mode === 'land' && this.activeIslandId === 'skagen' && !this.insideHouse && !this.insideEarlHall && this.save.coopBuilt;
+        ent.hitProxy.visible = this.mode === 'land' && this.activeIslandId === 'skagen' && !this.insideHouse && !this.insideEarlHall && !this.insideTavern && this.save.coopBuilt;
       }
     }
   }
@@ -7938,12 +8447,13 @@ export class FjordfallEngine {
       v.rig.group.position.copy(v.pos);
     }
 
-    // Regular evening villager dining when player owns the Tavern!
+    // Regular evening villager dining when player owns the Tavern! (Barkeep speeds up service)
     if (this.save.ownsTavern && this.phase === 'playing') {
       this.tavernPatronTimer -= dt;
       if (this.tavernPatronTimer <= 0) {
         const evening = (this.save.timeOfDay ?? 0.34) > 0.72 || (this.save.timeOfDay ?? 0.34) < 0.16;
-        this.tavernPatronTimer = evening ? 16 : 28;
+        const speedMult = this.hasActiveBarkeep() ? 0.58 : 1.0;
+        this.tavernPatronTimer = (evening ? 16 : 28) * speedMult;
         this.serveTavernPatron();
       }
     }
@@ -8173,7 +8683,7 @@ export class FjordfallEngine {
       if (ent.hitProxy) {
         const yOff = ent.species === 'cow' ? 0.9 : 0.65;
         ent.hitProxy.position.set(ent.pos.x, ent.pos.y + yOff * targetScale, ent.pos.z);
-        ent.hitProxy.visible = this.mode === 'land' && this.activeIslandId === 'skagen' && !this.insideHouse && !this.insideEarlHall;
+        ent.hitProxy.visible = this.mode === 'land' && this.activeIslandId === 'skagen' && !this.insideHouse && !this.insideEarlHall && !this.insideTavern;
       }
       ent.rig.group.position.copy(ent.pos);
       ent.rig.group.rotation.y = ent.yaw;
@@ -8706,7 +9216,7 @@ export class FjordfallEngine {
     const moving = mag > 0.08;
     if (moving) _vecC.normalize();
 
-    if (this.drivingWagon && this.save.hitchedHorseId && !this.insideHouse && !this.insideEarlHall) {
+    if (this.drivingWagon && this.save.hitchedHorseId && !this.insideHouse && !this.insideEarlHall && !this.insideTavern) {
       const hitched = this.save.horses.find((h) => h.id === this.save.hitchedHorseId);
       const careFactor = hitched ? 0.58 + 0.42 * (Math.min(hitched.water, hitched.feed) / 100) : 0.7;
       this.wagonSteerSmooth = THREE.MathUtils.damp(this.wagonSteerSmooth, moveR, 8, dt);
@@ -8836,6 +9346,22 @@ export class FjordfallEngine {
         this.playerPos.y = this.earlHallOriginY;
         this.playerVel.y = 0;
         this.playerGrounded = true;
+      } else if (this.insideTavern) {
+        this.playerPos.x = THREE.MathUtils.clamp(this.playerPos.x, -7.1, 7.1);
+        this.playerPos.z = THREE.MathUtils.clamp(this.playerPos.z, -6.1, 6.2);
+        let floorOff = 0;
+        if (this.save.tavernInnBuilt) {
+          // Walkable east staircase (x: 5.0..7.2, z: 3.4 -> -1.8) and 2nd floor Inn balcony (z <= -1.8)
+          if (this.playerPos.z <= -1.8) {
+            floorOff = 3.8;
+          } else if (this.playerPos.x >= 4.95 && this.playerPos.z <= 3.5) {
+            const t = THREE.MathUtils.clamp((3.4 - this.playerPos.z) / 5.2, 0, 1);
+            floorOff = t * 3.8;
+          }
+        }
+        this.playerPos.y = this.tavernOriginY + floorOff;
+        this.playerVel.y = 0;
+        this.playerGrounded = true;
       } else {
         // Solid collision against all fences, walls, houses, stalls, wells, campfires, pond & trees
         if (isl.def.isHome) {
@@ -8875,7 +9401,7 @@ export class FjordfallEngine {
       }
 
       // Keep the physical horse VISIBLE beneath you while mounted in FPV!
-      this.playerHorseRig.group.visible = this.mounted && !this.insideHouse && !this.insideEarlHall;
+      this.playerHorseRig.group.visible = this.mounted && !this.insideHouse && !this.insideEarlHall && !this.insideTavern;
       if (this.mounted) {
         this.playerHorseRig.group.position.copy(this.playerPos);
         this.playerHorseRig.group.rotation.y = this.playerYaw;
@@ -9605,6 +10131,17 @@ export class FjordfallEngine {
           break;
         }
       }
+    } else if (this.insideTavern) {
+      this.raycaster.setFromCamera(this.centerNdc, this.camera);
+      const hits = this.raycaster.intersectObjects(this.tavernInteractables, false);
+      for (const hit of hits) {
+        const data = hit.object.userData.interact as (ContextPrompt & { maxDist: number }) | undefined;
+        if (!data) continue;
+        if (hit.distance <= data.maxDist) {
+          primary = { key: data.key, label: data.label, shortLabel: data.shortLabel, action: data.action, targetId: data.targetId };
+          break;
+        }
+      }
     } else if (this.activeIslandId) {
       const isl = this.islands.find((i) => i.def.id === this.activeIslandId);
       if (isl) {
@@ -9816,12 +10353,27 @@ export class FjordfallEngine {
                 primary = { key: 'Tap', label: 'Open Wagon Cargo', shortLabel: 'Wagon Cargo', action: 'wagon_storage' };
               }
             } else if (data.action === 'tavern') {
-              primary = {
-                key: 'Tap',
-                label: this.save.ownsTavern ? 'Manage Your Tavern' : 'Mead Hall Tavern (30,000g)',
-                shortLabel: 'Tavern',
-                action: 'tavern',
-              };
+              if (this.save.ownsTavern) {
+                primary = {
+                  key: 'Tap',
+                  label: this.save.tavernInnBuilt ? 'Enter Tavern & Inn' : 'Enter Your Tavern',
+                  shortLabel: 'Enter Tavern',
+                  action: 'enter_tavern',
+                };
+                secondary = {
+                  key: 'M',
+                  label: 'Manage Tavern Ledger',
+                  shortLabel: 'Manage',
+                  action: 'tavern',
+                };
+              } else {
+                primary = {
+                  key: 'Tap',
+                  label: 'Mead Hall Tavern (30,000g)',
+                  shortLabel: 'Tavern',
+                  action: 'tavern',
+                };
+              }
             } else if (data.action === 'build_pond') {
               if (!this.save.pondBuilt) {
                 primary = { key: 'Tap', label: `Dig Fish Pond (${POND_BUILD_COST}g)`, shortLabel: `Pond ${POND_BUILD_COST}g`, action: 'build_pond' };
@@ -9985,6 +10537,7 @@ export class FjordfallEngine {
         this.mode === 'land' &&
         !this.insideHouse &&
         !this.insideEarlHall &&
+        !this.insideTavern &&
         this.activeIslandId === 'skagen' &&
         Math.abs(this.playerPos.x) <= 8.5 &&
         this.playerPos.z >= 194 &&
@@ -10019,6 +10572,14 @@ export class FjordfallEngine {
       tavernGoldBank: Math.floor(this.save.tavernGoldBank ?? 0),
       tavernTotalServed: this.save.tavernTotalServed ?? 0,
       tavernPatrons: this.visitorNpcs.length,
+      tavernMaxStock: getTavernMaxStock(this.save),
+      tavernStorageTier: this.save.tavernStorageTier ?? 0,
+      tavernInnBuilt: Boolean(this.save.tavernInnBuilt),
+      innRooms: (this.save.innRooms ?? createInitialInnRooms()).map((r) => ({ ...r, guest: r.guest ? { ...r.guest } : null })),
+      insideTavern: this.insideTavern,
+      employees: (this.save.employees ?? []).map((e) => ({ ...e })),
+      wagesOwed: Math.round(this.save.wagesOwed ?? 0),
+      monthlyPayroll: this.getMonthlyPayroll(),
       pondBuilt: Boolean(this.save.pondBuilt),
       pondFeed: Math.round(this.save.pondFeed ?? 0),
       pondFish: (this.save.pondFish ?? []).map((f) => ({ ...f })),
