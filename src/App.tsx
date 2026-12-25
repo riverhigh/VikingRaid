@@ -131,9 +131,9 @@ export default function App() {
   const equippedRarityDef = equippedCrafted ? WEAPON_RARITY_DEFS[equippedCrafted.rarity ?? 'Normal'] : null;
 
   return (
-    <div className="relative w-full h-full overflow-hidden bg-[#1b3646]">
+    <div className="fixed inset-0 w-full h-full overflow-hidden overscroll-none touch-none bg-[#1b3646]">
       {/* Dedicated Three.js Canvas Mount */}
-      <div ref={mountRef} className="absolute inset-0 w-full h-full" />
+      <div ref={mountRef} className="absolute inset-0 w-full h-full touch-none" />
 
       {/* START MENU */}
       {hud && hud.phase === 'title' && (

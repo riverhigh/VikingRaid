@@ -1360,6 +1360,7 @@ export class FjordfallEngine {
     canvas.style.display = 'block';
     canvas.style.width = '100%';
     canvas.style.height = '100%';
+    canvas.style.touchAction = 'none';
     canvas.addEventListener('webglcontextlost', (e) => e.preventDefault());
     this.container.appendChild(canvas);
 
