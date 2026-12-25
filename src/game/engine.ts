@@ -11,6 +11,7 @@ import {
   buildAnimal,
   buildAnimalPen,
   buildAnimalTroughs,
+  buildArcheryBullseye,
   buildBannerPole,
   buildBarracks,
   buildBirdMesh,
@@ -48,6 +49,7 @@ import {
   buildPebble,
   buildPineTree,
   buildPlayerHorseStable,
+  buildPracticeDummy,
   buildStableBuilding,
   buildStickmanWarrior,
   buildStoneWallSegment,
@@ -2361,6 +2363,64 @@ export class FjordfallEngine {
       { pos: new THREE.Vector3(bx0 + 11.4, by0 + 1.5, bz0 - 0.8), radius: 0.95, label: 'Yard Archery Target' },
       { pos: new THREE.Vector3(bx0 + 10.68, by0 + 1.69, bz0 + 8.4), radius: 0.9, label: 'Dexterity Bullseye' },
     );
+
+    // 4B. 3 DEDICATED ARCHERY PRACTICE RANGES (each with 2 Painted Bullseyes + 2 Practice Dummies!)
+    const practiceRanges: {
+      name: string;
+      yaw: number;
+      bullseyes: [number, number][];
+      dummies: [number, number][];
+    }[] = [
+      {
+        // Location 1: Barracks Parade Yard (inside Earl's compound)
+        name: 'Barracks',
+        yaw: -Math.PI * 0.5,
+        bullseyes: [[-31.0, -40.5], [-31.0, -37.2]],
+        dummies: [[-35.5, -40.5], [-35.5, -37.2]],
+      },
+      {
+        // Location 2: Player Homestead Yard (south-east corner inside enclosed fence)
+        name: 'Homestead',
+        yaw: -Math.PI * 0.5,
+        bullseyes: [[-44.0, 34.0], [-44.0, 37.5]],
+        dummies: [[-48.5, 34.0], [-48.5, 37.5]],
+      },
+      {
+        // Location 3: Harbor Watchfield Range (west of Kingsroad between Tavern & Harbor)
+        name: 'Harbor Range',
+        yaw: Math.PI * 0.5,
+        bullseyes: [[-48.0, 122.0], [-48.0, 125.5]],
+        dummies: [[-43.5, 122.0], [-43.5, 125.5]],
+      },
+    ];
+    for (const range of practiceRanges) {
+      for (const [tx, tz] of range.bullseyes) {
+        const ty = islandHeightAt(skagen, tx, tz);
+        const bull = buildArcheryBullseye(this.textures);
+        bull.position.set(tx, ty - 0.04, tz);
+        bull.rotation.y = range.yaw;
+        this.skagenTownGroup.add(bull);
+        this.archeryTargets.push({
+          pos: new THREE.Vector3(tx, ty + 1.44, tz),
+          radius: 0.92,
+          label: `${range.name} Bullseye`,
+        });
+        addSolidRect(tx, tz, 1.4, 1.4);
+      }
+      for (const [dx, dz] of range.dummies) {
+        const dy = islandHeightAt(skagen, dx, dz);
+        const dm = buildPracticeDummy(this.textures);
+        dm.position.set(dx, dy - 0.04, dz);
+        dm.rotation.y = range.yaw;
+        this.skagenTownGroup.add(dm);
+        this.archeryTargets.push({
+          pos: new THREE.Vector3(dx, dy + 1.45, dz),
+          radius: 0.72,
+          label: `${range.name} Dummy`,
+        });
+        addSolidRect(dx, dz, 0.95, 0.95);
+      }
+    }
 
     // 5. SPACED-OUT VILLAGER HOUSES (shifted outward from the widened Kingsroad!)
     const housePlacements: [number, number, number, number][] = [

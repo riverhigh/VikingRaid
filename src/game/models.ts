@@ -6154,3 +6154,110 @@ export function buildTavernInterior(textures: GameTextures): TavernInteriorRig {
     roomSigns,
   };
 }
+
+export function buildArcheryBullseye(textures: GameTextures): THREE.Group {
+  const group = new THREE.Group();
+  const woodMat = new THREE.MeshStandardMaterial({ color: 0x5c3d24, roughness: 0.9, map: textures.wood });
+  const strawMat = new THREE.MeshStandardMaterial({ color: 0xc9a857, roughness: 0.94 });
+
+  // Sturdy wooden A-frame tripod stand
+  const leftLeg = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.05, 0.14), woodMat);
+  leftLeg.position.set(-0.46, 0.95, 0.08);
+  leftLeg.rotation.z = -0.18;
+  leftLeg.castShadow = true;
+
+  const rightLeg = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.05, 0.14), woodMat);
+  rightLeg.position.set(0.46, 0.95, 0.08);
+  rightLeg.rotation.z = 0.18;
+  rightLeg.castShadow = true;
+
+  const backLeg = new THREE.Mesh(new THREE.BoxGeometry(0.13, 1.95, 0.13), woodMat);
+  backLeg.position.set(0, 0.85, -0.58);
+  backLeg.rotation.x = 0.56;
+  backLeg.castShadow = true;
+
+  const crossBar = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.12, 0.14), woodMat);
+  crossBar.position.set(0, 1.12, 0.1);
+  crossBar.castShadow = true;
+
+  // Thick round straw backing boss facing +Z
+  const backing = new THREE.Mesh(new THREE.CylinderGeometry(0.76, 0.76, 0.24, 18), strawMat);
+  backing.rotation.x = Math.PI / 2;
+  backing.position.set(0, 1.48, 0.14);
+  backing.castShadow = true;
+  backing.receiveShadow = true;
+
+  // Crisp concentric painted bullseye rings (white -> black -> blue -> red -> gold center)
+  const rings: [number, number, number][] = [
+    [0.68, 0xf2ece1, 0.27],
+    [0.54, 0x262930, 0.28],
+    [0.40, 0x2a6ea8, 0.29],
+    [0.26, 0xc83228, 0.30],
+    [0.12, 0xf0be32, 0.31],
+  ];
+  for (const [r, col, zOff] of rings) {
+    const disc = new THREE.Mesh(
+      new THREE.CircleGeometry(r, 20),
+      new THREE.MeshStandardMaterial({ color: col, roughness: 0.75, metalness: 0.04 }),
+    );
+    disc.position.set(0, 1.48, zOff);
+    group.add(disc);
+  }
+
+  group.add(leftLeg, rightLeg, backLeg, crossBar, backing);
+  return group;
+}
+
+export function buildPracticeDummy(textures: GameTextures): THREE.Group {
+  const group = new THREE.Group();
+  const woodMat = new THREE.MeshStandardMaterial({ color: 0x4d331d, roughness: 0.92, map: textures.wood });
+  const strawMat = new THREE.MeshStandardMaterial({ color: 0xc29e50, roughness: 0.95 });
+  const burlapMat = new THREE.MeshStandardMaterial({ color: 0x9b7e4c, roughness: 0.93 });
+  const ropeMat = new THREE.MeshStandardMaterial({ color: 0x6e5430, roughness: 0.95 });
+
+  // Ground base cross
+  const baseA = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.14, 0.22), woodMat);
+  baseA.position.set(0, 0.07, 0);
+  const baseB = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.14, 1.1), woodMat);
+  baseB.position.set(0, 0.07, 0);
+
+  // Main post & wooden cross-arms
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 2.05, 7), woodMat);
+  post.position.set(0, 1.05, 0);
+  post.castShadow = true;
+
+  const arms = new THREE.Mesh(new THREE.BoxGeometry(1.38, 0.14, 0.14), woodMat);
+  arms.position.set(0, 1.56, 0);
+  arms.castShadow = true;
+
+  // Wrapped straw torso + rope belt
+  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.28, 0.92, 9), strawMat);
+  torso.position.set(0, 1.38, 0);
+  torso.castShadow = true;
+  torso.receiveShadow = true;
+
+  const belt = new THREE.Mesh(new THREE.TorusGeometry(0.31, 0.04, 6, 14), ropeMat);
+  belt.rotation.x = Math.PI / 2;
+  belt.position.set(0, 1.15, 0);
+
+  // Burlap sack head with painted aiming ring on chest
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 9), burlapMat);
+  head.position.set(0, 2.02, 0);
+  head.castShadow = true;
+
+  const chestRing = new THREE.Mesh(
+    new THREE.CircleGeometry(0.18, 16),
+    new THREE.MeshStandardMaterial({ color: 0xc83228, roughness: 0.78 }),
+  );
+  chestRing.position.set(0, 1.48, 0.32);
+
+  const chestDot = new THREE.Mesh(
+    new THREE.CircleGeometry(0.075, 14),
+    new THREE.MeshStandardMaterial({ color: 0xf0be32, roughness: 0.72 }),
+  );
+  chestDot.position.set(0, 1.48, 0.33);
+
+  group.add(baseA, baseB, post, arms, torso, belt, head, chestRing, chestDot);
+  return group;
+}
+
