@@ -44,7 +44,7 @@ export type BirdSpecies = 'chicken' | 'turkey';
 export type WagonTier = 0 | 1 | 2;
 export type ArmorId = 'none' | 'leather' | 'mail' | 'plate';
 export type CraftedQuality = 'Crude' | 'Standard' | 'Masterwork';
-export type WeaponRarity = 'Normal' | 'Rare' | 'Epic' | 'Legendary' | 'Mystical';
+export type WeaponRarity = 'Normal' | 'Unique' | 'Rare' | 'Epic' | 'Legendary' | 'Mystical';
 export type BlueprintId = 'spear' | 'bow' | 'sword' | 'axe' | 'warblade' | 'sunblade';
 export type FishSpecies = 'perch' | 'trout' | 'salmon' | 'char' | 'pike' | 'sturgeon' | 'moonfin';
 export type HorseGait = 'walk' | 'gallop';
@@ -1323,10 +1323,11 @@ export const WEAPON_STAT_BONUSES: Record<WeaponId, Partial<CombatStats>> = {
 
 export const RARITY_STAT_BONUS: Record<WeaponRarity, number> = {
   Normal: 0,
-  Rare: 1,
-  Epic: 2,
-  Legendary: 4,
-  Mystical: 6,
+  Unique: 1,
+  Rare: 2,
+  Epic: 3,
+  Legendary: 5,
+  Mystical: 7,
 };
 
 export const HELMET_DEFS: Record<HelmetId, GearBonusDef> = {
@@ -1425,7 +1426,7 @@ export const FORGE_BLUEPRINTS: ForgeBlueprintDef[] = [
     woodCost: 1,
     hideCost: 0,
     baseDamage: 27,
-    baseSell: 95,
+    baseSell: 140,
     weight: 3,
     description: 'Reach weapon ideal for hunting & mounted charges',
   },
@@ -1438,7 +1439,7 @@ export const FORGE_BLUEPRINTS: ForgeBlueprintDef[] = [
     woodCost: 3,
     hideCost: 1,
     baseDamage: 28,
-    baseSell: 125,
+    baseSell: 195,
     weight: 2,
     description: 'Laminated ash bow with iron nocks and taut cord',
   },
@@ -1451,7 +1452,7 @@ export const FORGE_BLUEPRINTS: ForgeBlueprintDef[] = [
     woodCost: 1,
     hideCost: 1,
     baseDamage: 31,
-    baseSell: 165,
+    baseSell: 260,
     weight: 4,
     description: 'Balanced steel blade paired with oak shield',
   },
@@ -1464,7 +1465,7 @@ export const FORGE_BLUEPRINTS: ForgeBlueprintDef[] = [
     woodCost: 2,
     hideCost: 1,
     baseDamage: 52,
-    baseSell: 245,
+    baseSell: 385,
     weight: 6,
     description: 'Heavy cleaver forged to shatter shields',
   },
@@ -1478,7 +1479,7 @@ export const FORGE_BLUEPRINTS: ForgeBlueprintDef[] = [
     woodCost: 2,
     hideCost: 2,
     baseDamage: 44,
-    baseSell: 410,
+    baseSell: 620,
     weight: 4,
     description: 'Masterwork lordly blade exclusive to compound owners',
   },
@@ -1491,7 +1492,7 @@ export const FORGE_BLUEPRINTS: ForgeBlueprintDef[] = [
     woodCost: 2,
     hideCost: 2,
     baseDamage: 56,
-    baseSell: 680,
+    baseSell: 980,
     weight: 4,
     description: 'Exotic rune-etched blueprint sold only by Orik the Traveling Merchant',
   },
@@ -1508,7 +1509,7 @@ export interface WeaponRarityDef {
   durability: number;
 }
 
-export const WEAPON_RARITY_ORDER: WeaponRarity[] = ['Normal', 'Rare', 'Epic', 'Legendary', 'Mystical'];
+export const WEAPON_RARITY_ORDER: WeaponRarity[] = ['Normal', 'Unique', 'Rare', 'Epic', 'Legendary', 'Mystical'];
 
 export const WEAPON_RARITY_DEFS: Record<WeaponRarity, WeaponRarityDef> = {
   Normal: {
@@ -1519,7 +1520,17 @@ export const WEAPON_RARITY_DEFS: Record<WeaponRarity, WeaponRarityDef> = {
     badgeClass: 'bg-stone-500/20 text-stone-200 border-stone-400/40',
     dmgMult: 1.0,
     sellMult: 1.0,
-    durability: 60,
+    durability: 25,
+  },
+  Unique: {
+    id: 'Unique',
+    label: 'Unique',
+    color: '#4ade80',
+    borderClass: 'border-emerald-400/50',
+    badgeClass: 'bg-emerald-500/20 text-emerald-200 border-emerald-400/50',
+    dmgMult: 1.1,
+    sellMult: 1.35,
+    durability: 70,
   },
   Rare: {
     id: 'Rare',
@@ -1527,9 +1538,9 @@ export const WEAPON_RARITY_DEFS: Record<WeaponRarity, WeaponRarityDef> = {
     color: '#38bdf8',
     borderClass: 'border-sky-400/50',
     badgeClass: 'bg-sky-500/20 text-sky-200 border-sky-400/50',
-    dmgMult: 1.18,
-    sellMult: 1.45,
-    durability: 85,
+    dmgMult: 1.2,
+    sellMult: 1.75,
+    durability: 100,
   },
   Epic: {
     id: 'Epic',
@@ -1537,9 +1548,9 @@ export const WEAPON_RARITY_DEFS: Record<WeaponRarity, WeaponRarityDef> = {
     color: '#c084fc',
     borderClass: 'border-purple-400/60',
     badgeClass: 'bg-purple-500/20 text-purple-200 border-purple-400/55',
-    dmgMult: 1.38,
-    sellMult: 2.1,
-    durability: 115,
+    dmgMult: 1.4,
+    sellMult: 2.6,
+    durability: 140,
   },
   Legendary: {
     id: 'Legendary',
@@ -1547,9 +1558,9 @@ export const WEAPON_RARITY_DEFS: Record<WeaponRarity, WeaponRarityDef> = {
     color: '#fbbf24',
     borderClass: 'border-amber-400/70',
     badgeClass: 'bg-amber-500/25 text-amber-200 border-amber-300/70',
-    dmgMult: 1.65,
-    sellMult: 3.2,
-    durability: 155,
+    dmgMult: 1.68,
+    sellMult: 4.5,
+    durability: 195,
   },
   Mystical: {
     id: 'Mystical',
@@ -1557,23 +1568,142 @@ export const WEAPON_RARITY_DEFS: Record<WeaponRarity, WeaponRarityDef> = {
     color: '#2dd4bf',
     borderClass: 'border-teal-300/80',
     badgeClass: 'bg-teal-400/25 text-teal-100 border-teal-300/80 shadow-[0_0_10px_rgba(45,212,191,0.35)]',
-    dmgMult: 2.05,
-    sellMult: 5.0,
-    durability: 220,
+    dmgMult: 2.1,
+    sellMult: 1.0, // Mystical sell prices use computeMysticalSellValue (20k–200k gold)
+    durability: 280,
   },
 };
+
+export function isRarityRepairable(rarity: WeaponRarity = 'Normal'): boolean {
+  return rarity !== 'Normal';
+}
+
+const MYSTICAL_SELL_TABLE: Record<BlueprintId, Record<CraftedQuality, number>> = {
+  spear: { Crude: 20000, Standard: 32000, Masterwork: 45000 },
+  bow: { Crude: 30000, Standard: 48000, Masterwork: 68000 },
+  sword: { Crude: 42000, Standard: 65000, Masterwork: 95000 },
+  axe: { Crude: 60000, Standard: 92000, Masterwork: 128000 },
+  warblade: { Crude: 90000, Standard: 135000, Masterwork: 172000 },
+  sunblade: { Crude: 120000, Standard: 160000, Masterwork: 200000 },
+};
+
+export function computeMysticalSellValue(blueprintId: BlueprintId, quality: CraftedQuality): number {
+  const row = MYSTICAL_SELL_TABLE[blueprintId] ?? MYSTICAL_SELL_TABLE.spear;
+  return row[quality] ?? row.Standard;
+}
+
+export interface MysticalShopWeaponDef {
+  id: string;
+  blueprintId: BlueprintId;
+  name: string;
+  weaponType: WeaponId;
+  damage: number;
+  buyCost: number;
+  sellValue: number;
+  weight: number;
+  description: string;
+}
+
+export const MYSTICAL_SHOP_WEAPONS: MysticalShopWeaponDef[] = [
+  {
+    id: 'mys_spear',
+    blueprintId: 'spear',
+    name: 'Mystical Iron Spear',
+    weaponType: 'spear',
+    damage: 56,
+    buyCost: 50000,
+    sellValue: 45000,
+    weight: 3,
+    description: 'Rune-bound reach spear steeped in sea-fire',
+  },
+  {
+    id: 'mys_bow',
+    blueprintId: 'bow',
+    name: 'Mystical Reinforced Bow',
+    weaponType: 'bow',
+    damage: 58,
+    buyCost: 95000,
+    sellValue: 68000,
+    weight: 2,
+    description: 'Ancient yew warbow that looses howling shafts',
+  },
+  {
+    id: 'mys_sword',
+    blueprintId: 'sword',
+    name: 'Mystical Viking Broadsword',
+    weaponType: 'sword',
+    damage: 64,
+    buyCost: 160000,
+    sellValue: 95000,
+    weight: 4,
+    description: 'Gleaming fjord-steel blade quenched in storm water',
+  },
+  {
+    id: 'mys_axe',
+    blueprintId: 'axe',
+    name: 'Mystical Bearded Dane Axe',
+    weaponType: 'axe',
+    damage: 106,
+    buyCost: 250000,
+    sellValue: 128000,
+    weight: 6,
+    description: 'Titan cleaver capable of rending iron shields',
+  },
+  {
+    id: 'mys_warblade',
+    blueprintId: 'warblade',
+    name: 'Mystical Jarl Warblade',
+    weaponType: 'sword',
+    damage: 92,
+    buyCost: 360000,
+    sellValue: 172000,
+    weight: 4,
+    description: 'Heirloom blade carried by northern High Kings',
+  },
+  {
+    id: 'mys_sunblade',
+    blueprintId: 'sunblade',
+    name: 'Mystical Sunfire Runeblade',
+    weaponType: 'sword',
+    damage: 115,
+    buyCost: 500000,
+    sellValue: 200000,
+    weight: 4,
+    description: 'Peak mythical blade — forged of starlight and sky-iron',
+  },
+];
+
+export function getWeaponRepairCost(item: CraftedWeaponItem): number {
+  const rarity = item.rarity ?? 'Normal';
+  if (!isRarityRepairable(rarity)) return 0;
+  const maxDur = item.maxDurability ?? WEAPON_RARITY_DEFS[rarity].durability;
+  const curDur = Math.max(0, Math.min(maxDur, item.durability ?? maxDur));
+  if (curDur >= maxDur || maxDur <= 0) return 0;
+  const missingFrac = (maxDur - curDur) / maxDur;
+  const fullRateByRarity: Record<WeaponRarity, { pct: number; min: number }> = {
+    Normal: { pct: 0, min: 0 },
+    Unique: { pct: 0.35, min: 35 },
+    Rare: { pct: 0.3, min: 70 },
+    Epic: { pct: 0.28, min: 140 },
+    Legendary: { pct: 0.24, min: 320 },
+    Mystical: { pct: 0.1, min: 2000 },
+  };
+  const cfg = fullRateByRarity[rarity];
+  const fullCost = Math.max(cfg.min, Math.round(item.sellValue * cfg.pct));
+  return Math.max(15, Math.round(fullCost * missingFrac));
+}
 
 export const SMITH_RANK_NAMES = ['Uninitiated', 'Apprentice', 'Journeyman', 'Master', 'Legendary', 'Mystical'] as const;
 export const SMITH_APPRENTICESHIP_COST = 800;
 export const SMITH_RANK_XP_THRESHOLDS = [0, 0, 120, 300, 560, 920]; // cumulative total XP for levels 1..5
 
-// Odds by smithLevel (1..5): [Normal, Rare, Epic, Legendary, Mystical] (sum = 100)
-export const SMITH_RARITY_ODDS: Record<number, [number, number, number, number, number]> = {
-  1: [76, 20, 3.6, 0.35, 0.05],
-  2: [58, 30, 10, 1.8, 0.2],
-  3: [38, 36, 21, 4.2, 0.8],
-  4: [22, 35, 35.5, 5.5, 2.0], // Legendary Blacksmith ~5.5% (~1 in 20) Legendary!
-  5: [10, 28, 42, 14, 6],
+// Odds by smithLevel (1..5): [Normal, Unique, Rare, Epic, Legendary, Mystical] (sum = 100)
+export const SMITH_RARITY_ODDS: Record<number, [number, number, number, number, number, number]> = {
+  1: [62, 18, 16, 3.6, 0.35, 0.05],
+  2: [44, 20, 24, 10, 1.8, 0.2],
+  3: [28, 18, 28, 21, 4.2, 0.8],
+  4: [14, 14, 29.5, 35, 5.5, 2.0],
+  5: [6, 10, 22, 42, 14, 6],
 };
 
 export function rollWeaponRarity(
@@ -1583,14 +1713,16 @@ export function rollWeaponRarity(
 ): WeaponRarity {
   const base = SMITH_RARITY_ODDS[Math.max(1, Math.min(5, smithLevel))] ?? SMITH_RARITY_ODDS[1];
   const luckBonus = Math.max(-0.15, hammerScore - 0.5) * 0.45 + (usedSkyIron ? 0.35 : 0);
-  const wNormal = Math.max(4, base[0] * (1 - luckBonus * 0.6));
-  const wRare = Math.max(5, base[1] * (1 + luckBonus * 0.2));
-  const wEpic = Math.max(1, base[2] * (1 + luckBonus * 0.55));
-  const wLeg = Math.max(0.1, base[3] * (1 + luckBonus * 0.75));
-  const wMys = Math.max(0.02, base[4] * (1 + luckBonus * 0.9));
-  const total = wNormal + wRare + wEpic + wLeg + wMys;
+  const wNormal = Math.max(3, base[0] * (1 - luckBonus * 0.6));
+  const wUnique = Math.max(4, base[1] * (1 + luckBonus * 0.1));
+  const wRare = Math.max(5, base[2] * (1 + luckBonus * 0.25));
+  const wEpic = Math.max(1, base[3] * (1 + luckBonus * 0.55));
+  const wLeg = Math.max(0.1, base[4] * (1 + luckBonus * 0.75));
+  const wMys = Math.max(0.02, base[5] * (1 + luckBonus * 0.9));
+  const total = wNormal + wUnique + wRare + wEpic + wLeg + wMys;
   let r = Math.random() * total;
   if ((r -= wNormal) <= 0) return 'Normal';
+  if ((r -= wUnique) <= 0) return 'Unique';
   if ((r -= wRare) <= 0) return 'Rare';
   if ((r -= wEpic) <= 0) return 'Epic';
   if ((r -= wLeg) <= 0) return 'Legendary';
@@ -2021,8 +2153,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     breaksShield: false,
     canBlock: false,
     horseBonus: 1.75,
-    unlockCost: 68,
-    sellValue: 48,
+    unlockCost: 180,
+    sellValue: 95,
     weight: 3,
     speedLabel: 'Medium',
     blockLabel: 'Low',
@@ -2041,8 +2173,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     breaksShield: false,
     canBlock: false,
     horseBonus: 1.0,
-    unlockCost: 108,
-    sellValue: 74,
+    unlockCost: 280,
+    sellValue: 145,
     weight: 2,
     speedLabel: 'Steady',
     blockLabel: 'None',
@@ -2061,8 +2193,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     breaksShield: false,
     canBlock: true,
     horseBonus: 1.1,
-    unlockCost: 156,
-    sellValue: 108,
+    unlockCost: 420,
+    sellValue: 220,
     weight: 4,
     speedLabel: 'Fast',
     blockLabel: 'High',
@@ -2081,8 +2213,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     breaksShield: true,
     canBlock: false,
     horseBonus: 1.2,
-    unlockCost: 232,
-    sellValue: 160,
+    unlockCost: 650,
+    sellValue: 340,
     weight: 6,
     speedLabel: 'Heavy',
     blockLabel: 'Breaks',
@@ -2728,6 +2860,7 @@ export interface SaveState {
   offHand: OffHandItemId;
   hasFishingRod: boolean;
   fishingRodDurability: number;
+  normalWeaponDurability: Partial<Record<WeaponId, number>>;
   wagonStorage: StashState;
   hotbarSlots: HotbarSlotConfig[];
   droppedItems: DroppedItemSave[];
@@ -2928,6 +3061,7 @@ export function createInitialSave(): SaveState {
     offHand: 'waterskin',
     hasFishingRod: false,
     fishingRodDurability: 0,
+    normalWeaponDurability: {},
     wagonStorage: {
       crops: 0,
       meat: 0,
@@ -3527,6 +3661,7 @@ export interface HudSnapshot {
   offHand: OffHandItemId;
   hasFishingRod: boolean;
   fishingRodDurability: number;
+  normalWeaponDurability: Partial<Record<WeaponId, number>>;
   wagonStorage: StashState;
   wagonStorageUsed: number;
   wagonStorageMax: number;

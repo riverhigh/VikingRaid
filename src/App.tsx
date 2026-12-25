@@ -1149,6 +1149,8 @@ export default function App() {
           onEquipCrafted={(id) => engineRef.current?.equipCraftedWeapon(id)}
           onGiveCraftedToCrew={(id) => engineRef.current?.giveCraftedToCrew(id)}
           onSellCrafted={(id) => engineRef.current?.sellCraftedWeapon(id)}
+          onRepairCrafted={(id) => engineRef.current?.repairCraftedWeapon(id)}
+          onBuyMysticalWeapon={(id) => engineRef.current?.buyMysticalWeapon(id)}
           onPlayBellows={() => engineRef.current?.playForgeBellowsSfx()}
           onPlayAnvil={(perfect) => engineRef.current?.playForgeAnvilSfx(perfect)}
           onPlayQuench={() => engineRef.current?.playForgeQuenchSfx()}

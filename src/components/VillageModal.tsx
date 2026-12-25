@@ -152,6 +152,8 @@ interface VillageModalProps {
   onEquipCrafted: (id: string) => void;
   onGiveCraftedToCrew: (id: string) => void;
   onSellCrafted: (id: string) => void;
+  onRepairCrafted: (id: string) => void;
+  onBuyMysticalWeapon: (id: string) => void;
   onPlayBellows: () => void;
   onPlayAnvil: (perfect: boolean) => void;
   onPlayQuench: () => void;
@@ -624,6 +626,8 @@ export function VillageModal(props: VillageModalProps) {
               onEquipCrafted={props.onEquipCrafted}
               onGiveCraftedToCrew={props.onGiveCraftedToCrew}
               onSellCrafted={props.onSellCrafted}
+              onRepairCrafted={props.onRepairCrafted}
+              onBuyMysticalWeapon={props.onBuyMysticalWeapon}
               onPlayBellows={props.onPlayBellows}
               onPlayAnvil={props.onPlayAnvil}
               onPlayQuench={props.onPlayQuench}

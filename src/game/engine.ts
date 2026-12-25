@@ -108,6 +108,7 @@ import {
   CombatStatKey,
   CombatStats,
   computeEquipmentStatBonuses,
+  computeMysticalSellValue,
   computeTier,
   computeVikingRankInfo,
   ContextPrompt,
@@ -164,6 +165,9 @@ import {
   getMaxCargo,
   getMaxCrew,
   getWagonStorageMax,
+  getWeaponRepairCost,
+  isRarityRepairable,
+  MYSTICAL_SHOP_WEAPONS,
   GraphicsQuality,
   HeirOption,
   HELMET_DEFS,
@@ -610,6 +614,18 @@ export class FjordfallEngine {
   private nightWindowMats: THREE.MeshStandardMaterial[] = [];
   private nightLights: THREE.PointLight[] = [];
   private streetTorches: { flameMat: THREE.MeshBasicMaterial; light: THREE.PointLight | null }[] = [];
+  private dynamicPointLights: THREE.PointLight[] = [];
+  private lightPoolCandidates: {
+    x: number;
+    y: number;
+    z: number;
+    distSq: number;
+    color: number;
+    distance: number;
+    decay: number;
+    intensity: number;
+  }[] = [];
+  private lightPoolLastUpdate = -1;
   private readonly skyColNight = new THREE.Color(0x14223b);
   private readonly skyColDawn = new THREE.Color(0xc98b63);
   private readonly skyColDay = new THREE.Color(0x6fa8d1);
@@ -854,6 +870,7 @@ export class FjordfallEngine {
     this.audio.setMuted(this.settings.muted);
 
     this.initScene();
+    this.initDynamicLightPool();
     this.applyGraphicsQuality(this.settings.graphicsQuality);
     this.attachEvents();
     this.recomputePlayerStats();
@@ -1198,6 +1215,28 @@ export class FjordfallEngine {
         parsed.fishingRodDurability = 0;
         if (parsed.offHand === 'fishing_rod') parsed.offHand = 'waterskin';
       }
+      if (!parsed.normalWeaponDurability || typeof parsed.normalWeaponDurability !== 'object') {
+        parsed.normalWeaponDurability = {};
+      }
+      for (const wId of (parsed.unlockedWeapons ?? []) as WeaponId[]) {
+        if (wId === 'unarmed') continue;
+        const cur = parsed.normalWeaponDurability[wId];
+        if (typeof cur !== 'number' || !Number.isFinite(cur) || cur <= 0) {
+          parsed.normalWeaponDurability[wId] = WEAPON_RARITY_DEFS.Normal.durability;
+        }
+      }
+      if (Array.isArray(parsed.craftedWeapons)) {
+        for (const cw of parsed.craftedWeapons) {
+          const r = cw.rarity ?? 'Normal';
+          const rDef = WEAPON_RARITY_DEFS[r] ?? WEAPON_RARITY_DEFS.Normal;
+          if (typeof cw.maxDurability !== 'number' || !Number.isFinite(cw.maxDurability)) {
+            cw.maxDurability = rDef.durability;
+          }
+          if (typeof cw.durability !== 'number' || !Number.isFinite(cw.durability)) {
+            cw.durability = cw.maxDurability;
+          }
+        }
+      }
       if (!parsed.wagonStorage) {
         parsed.wagonStorage = { crops: 0, meat: 0, hides: 0, eggs: 0, feed: 0, fish: 0, ore: 0, wood: 0, plunder: 0 };
       } else {
@@ -1443,11 +1482,13 @@ export class FjordfallEngine {
   }
 
   private rebuildPlayerRig(): void {
-    const parent = this.playerRig.group.parent;
-    const pos = this.playerRig.group.position.clone();
-    const rot = this.playerRig.group.rotation.clone();
-    const vis = this.playerRig.group.visible;
-    if (parent) parent.remove(this.playerRig.group);
+    const oldGroup = this.playerRig.group;
+    const parent = oldGroup.parent;
+    const pos = oldGroup.position.clone();
+    const rot = oldGroup.rotation.clone();
+    const vis = oldGroup.visible;
+    if (parent) parent.remove(oldGroup);
+    this.disposeObject3D(oldGroup);
     this.playerRig = this.createPlayerRig();
     this.playerRig.group.position.copy(pos);
     this.playerRig.group.rotation.copy(rot);
@@ -3249,7 +3290,9 @@ export class FjordfallEngine {
 
   private removeUnitAt(idx: number): void {
     const u = this.units[idx];
-    this.scene.remove(u.horseRig ? u.horseRig.group : u.rig.group);
+    const grp = u.horseRig ? u.horseRig.group : u.rig.group;
+    this.scene.remove(grp);
+    this.disposeObject3D(grp);
     this.units.splice(idx, 1);
   }
 
@@ -3514,10 +3557,26 @@ export class FjordfallEngine {
   }
 
   private resetWorldToSave(): void {
-    for (const u of this.units) this.scene.remove(u.horseRig ? u.horseRig.group : u.rig.group);
+    for (const u of this.units) {
+      const grp = u.horseRig ? u.horseRig.group : u.rig.group;
+      this.scene.remove(grp);
+      this.disposeObject3D(grp);
+    }
     this.units = [];
-    for (const es of this.enemyShips) this.scene.remove(es.rig.group);
+    for (const es of this.enemyShips) {
+      this.scene.remove(es.rig.group);
+      this.disposeObject3D(es.rig.group);
+    }
     this.enemyShips = [];
+    for (const v of this.visitorNpcs) {
+      this.scene.remove(v.rig.group);
+      this.disposeObject3D(v.rig.group);
+    }
+    this.visitorNpcs = [];
+    for (const p of this.projectiles) this.scene.remove(p.mesh);
+    this.projectiles = [];
+    for (const sa of this.stuckArrows) this.scene.remove(sa.mesh);
+    this.stuckArrows = [];
     this.farmPlots.forEach((fp, idx) => {
       const s = this.save.farmPlots[idx] ?? { stage: 'empty', progress: 0 };
       fp.rig.setStage(s.stage, s.progress);
@@ -7492,9 +7551,50 @@ export class FjordfallEngine {
     if (this.save.unlockedWeapons.includes(w) || this.save.gold < def.unlockCost) return false;
     this.save.gold -= def.unlockCost;
     this.save.unlockedWeapons.push(w);
+    if (!this.save.normalWeaponDurability) this.save.normalWeaponDurability = {};
+    this.save.normalWeaponDurability[w] = WEAPON_RARITY_DEFS.Normal.durability;
     this.selectWeapon(w);
     this.rebuildPlayerRig();
     this.audio.playCoin();
+    this.showBanner(`Bought ${def.name} (Dur ${WEAPON_RARITY_DEFS.Normal.durability}, non-repairable)`, 'gold', 2.4);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public buyMysticalWeapon(shopId: string): boolean {
+    const def = MYSTICAL_SHOP_WEAPONS.find((m) => m.id === shopId);
+    if (!def) return false;
+    if (this.save.gold < def.buyCost) {
+      this.showBanner(`Need ${def.buyCost.toLocaleString()}g for ${def.name}`, 'danger', 2.6);
+      return false;
+    }
+    this.save.gold -= def.buyCost;
+    const rDef = WEAPON_RARITY_DEFS.Mystical;
+    const item: CraftedWeaponItem = {
+      id: `mys_${Date.now()}_${Math.floor(Math.random() * 999)}`,
+      blueprintId: def.blueprintId,
+      name: def.name,
+      weaponType: def.weaponType,
+      quality: 'Masterwork',
+      rarity: 'Mystical',
+      damage: def.damage,
+      sellValue: def.sellValue,
+      weight: def.weight,
+      durability: rDef.durability,
+      maxDurability: rDef.durability,
+    };
+    this.save.craftedWeapons.unshift(item);
+    if (!this.save.unlockedWeapons.includes(def.weaponType)) {
+      this.save.unlockedWeapons.push(def.weaponType);
+      if (!this.save.normalWeaponDurability) this.save.normalWeaponDurability = {};
+      this.save.normalWeaponDurability[def.weaponType] = WEAPON_RARITY_DEFS.Normal.durability;
+    }
+    this.save.equippedCraftedId = item.id;
+    this.selectWeapon(item.weaponType);
+    this.rebuildPlayerRig();
+    this.audio.playVictoryFanfare();
+    this.showBanner(`Acquired ${item.name} (${def.buyCost.toLocaleString()}g)!`, 'gold', 3.6);
     this.persistSave();
     this.emitHud();
     return true;
@@ -7502,7 +7602,7 @@ export class FjordfallEngine {
 
   public upgradeWeapons(): boolean {
     if (this.save.weaponLevel >= 4) return false;
-    const cost = this.save.weaponLevel * 112;
+    const cost = this.save.weaponLevel * 240;
     if (this.save.gold < cost) return false;
     this.save.gold -= cost;
     this.save.weaponLevel++;
@@ -7561,6 +7661,7 @@ export class FjordfallEngine {
     if (w === 'unarmed' || !this.save.unlockedWeapons.includes(w)) return false;
     const def = WEAPONS[w];
     this.save.unlockedWeapons = this.save.unlockedWeapons.filter((x) => x !== w);
+    if (this.save.normalWeaponDurability) delete this.save.normalWeaponDurability[w];
     this.save.gold += def.sellValue;
     if (this.weapon === w) {
       this.save.equippedCraftedId = null;
@@ -7773,6 +7874,11 @@ export class FjordfallEngine {
     const rarity = rollWeaponRarity(this.save.smithLevel, hammerScore, usedSkyIron);
     const rDef = WEAPON_RARITY_DEFS[rarity];
 
+    const craftedSellValue =
+      rarity === 'Mystical'
+        ? computeMysticalSellValue(bp.id, quality)
+        : Math.round(bp.baseSell * qSellMult * rDef.sellMult);
+
     const crafted: CraftedWeaponItem = {
       id: `craft_${Date.now()}_${Math.floor(Math.random() * 999)}`,
       blueprintId: bp.id,
@@ -7781,7 +7887,7 @@ export class FjordfallEngine {
       quality,
       rarity,
       damage: Math.round(bp.baseDamage * qMult * rDef.dmgMult * ownerBonus),
-      sellValue: Math.round(bp.baseSell * qSellMult * rDef.sellMult),
+      sellValue: craftedSellValue,
       weight: bp.weight,
       durability: rDef.durability,
       maxDurability: rDef.durability,
@@ -7812,8 +7918,22 @@ export class FjordfallEngine {
   public equipCraftedWeapon(id: string): boolean {
     const item = this.save.craftedWeapons.find((c) => c.id === id);
     if (!item) return false;
+    const maxDur = item.maxDurability ?? WEAPON_RARITY_DEFS[item.rarity ?? 'Normal'].durability;
+    const curDur = item.durability ?? maxDur;
+    if (curDur <= 0) {
+      this.showBanner(
+        isRarityRepairable(item.rarity)
+          ? `${item.name} is broken! Repair it at Torvald's Blacksmith first.`
+          : `${item.name} is shattered and cannot be repaired.`,
+        'danger',
+        2.8,
+      );
+      return false;
+    }
     if (!this.save.unlockedWeapons.includes(item.weaponType)) {
       this.save.unlockedWeapons.push(item.weaponType);
+      if (!this.save.normalWeaponDurability) this.save.normalWeaponDurability = {};
+      this.save.normalWeaponDurability[item.weaponType] = WEAPON_RARITY_DEFS.Normal.durability;
     }
     this.save.equippedCraftedId = item.id;
     this.selectWeapon(item.weaponType);
@@ -7823,6 +7943,86 @@ export class FjordfallEngine {
     this.persistSave();
     this.emitHud();
     return true;
+  }
+
+  public repairCraftedWeapon(id: string): boolean {
+    const item = this.save.craftedWeapons.find((c) => c.id === id);
+    if (!item) return false;
+    const rarity = item.rarity ?? 'Normal';
+    if (!isRarityRepairable(rarity)) {
+      this.showBanner('Normal weapons cannot be repaired — forge a Unique or higher blade!', 'danger', 2.8);
+      return false;
+    }
+    const maxDur = item.maxDurability ?? WEAPON_RARITY_DEFS[rarity].durability;
+    const curDur = item.durability ?? maxDur;
+    if (curDur >= maxDur) {
+      this.showBanner(`${item.name} is already at full durability.`, 'neutral', 2.0);
+      return false;
+    }
+    const cost = getWeaponRepairCost(item);
+    if (this.save.gold < cost) {
+      this.showBanner(`Need ${cost.toLocaleString()}g to repair ${item.name}.`, 'danger', 2.6);
+      return false;
+    }
+    this.save.gold -= cost;
+    item.durability = maxDur;
+    item.maxDurability = maxDur;
+    this.audio.playAnvilHit(true);
+    this.showBanner(`Repaired ${item.name} to ${maxDur}/${maxDur} for ${cost.toLocaleString()}g!`, 'gold', 2.8);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  private applyEquippedWeaponWear(amount = 1): void {
+    if (this.weapon === 'unarmed' || amount <= 0) return;
+    const craftedIdx = this.save.equippedCraftedId
+      ? this.save.craftedWeapons.findIndex((c) => c.id === this.save.equippedCraftedId && c.weaponType === this.weapon)
+      : -1;
+    if (craftedIdx !== -1) {
+      const item = this.save.craftedWeapons[craftedIdx];
+      const rarity = item.rarity ?? 'Normal';
+      const maxDur = item.maxDurability ?? WEAPON_RARITY_DEFS[rarity].durability;
+      const next = Math.max(0, (item.durability ?? maxDur) - amount);
+      item.durability = next;
+      item.maxDurability = maxDur;
+      if (next <= 0) {
+        if (isRarityRepairable(rarity)) {
+          this.save.equippedCraftedId = null;
+          this.selectWeapon('unarmed');
+          this.rebuildPlayerRig();
+          this.showBanner(`${item.name} broke! Repair it at Torvald's Blacksmith.`, 'danger', 3.4);
+        } else {
+          this.save.craftedWeapons.splice(craftedIdx, 1);
+          this.save.equippedCraftedId = null;
+          this.selectWeapon('unarmed');
+          this.rebuildPlayerRig();
+          this.showBanner(`${item.name} shattered! Normal weapons cannot be repaired.`, 'danger', 3.4);
+        }
+        this.persistSave();
+      } else if (next <= 5) {
+        this.showBanner(`${item.name} durability low (${next}/${maxDur})`, 'danger', 1.8);
+      }
+      return;
+    }
+
+    // Standard Normal shop weapon durability (non-repairable)
+    if (!this.save.normalWeaponDurability) this.save.normalWeaponDurability = {};
+    const maxNormal = WEAPON_RARITY_DEFS.Normal.durability;
+    const curNormal = this.save.normalWeaponDurability[this.weapon] ?? maxNormal;
+    const nextNormal = Math.max(0, curNormal - amount);
+    this.save.normalWeaponDurability[this.weapon] = nextNormal;
+    if (nextNormal <= 0) {
+      const wName = WEAPONS[this.weapon].name;
+      this.save.unlockedWeapons = this.save.unlockedWeapons.filter((x) => x !== this.weapon);
+      delete this.save.normalWeaponDurability[this.weapon];
+      this.selectWeapon('unarmed');
+      this.rebuildPlayerRig();
+      this.showBanner(`${wName} shattered! Normal weapons cannot be repaired.`, 'danger', 3.4);
+      this.persistSave();
+    } else if (nextNormal <= 5) {
+      this.showBanner(`${WEAPONS[this.weapon].shortName} nearly broken (${nextNormal}/${maxNormal})`, 'danger', 1.8);
+    }
   }
 
   public giveCraftedToCrew(id: string): boolean {
@@ -8438,6 +8638,7 @@ export class FjordfallEngine {
         isPlayerShot: true,
         drawPower,
       });
+      this.applyEquippedWeaponWear(1);
       this.emitHud();
       return;
     }
@@ -8523,6 +8724,7 @@ export class FjordfallEngine {
       if (this.weapon === 'sword' || this.weapon === 'axe') {
         this.grantMasteryXp('sword', isHeavy ? 8 : 4);
       }
+      this.applyEquippedWeaponWear(isHeavy ? 2 : 1);
     }
   }
 
@@ -8611,6 +8813,10 @@ export class FjordfallEngine {
     damage: number,
     opts?: { gravity?: number; isPlayerShot?: boolean; drawPower?: number },
   ): void {
+    if (this.projectiles.length >= 45) {
+      const oldest = this.projectiles.shift();
+      if (oldest) this.scene.remove(oldest.mesh);
+    }
     const mesh = new THREE.Mesh(this.arrowGeo, this.arrowMat);
     mesh.position.copy(origin);
     mesh.lookAt(_vecA.copy(origin).add(vel));
@@ -9211,6 +9417,8 @@ export class FjordfallEngine {
       }
     }
     if (this.insideHouse || this.insideEarlHall || this.insideTavern) {
+      // Keep the fixed 4 outdoor PointLights visible (intensity 0) so NUM_POINT_LIGHTS never churns
+      for (const pl of this.dynamicPointLights) pl.intensity = 0;
       return;
     }
 
@@ -9311,52 +9519,127 @@ export class FjordfallEngine {
       this.starField.visible = starMat.opacity > 0.02;
     }
 
-    // Practical warm lights — disable .visible when off or far away so Three.js skips shader evaluation!
+    // Practical warm lights — driven by a fixed 4-light pool so NUM_POINT_LIGHTS NEVER changes
+    // (eliminates synchronous Three.js shader recompilation stalls when moving or at dusk/night!)
     const lampLevel = THREE.MathUtils.clamp((nightFactor - 0.22) / 0.5, 0, 1);
     const flicker = 0.92 + Math.sin(this.elapsed * 9.5) * 0.08 + Math.cos(this.elapsed * 14.2) * 0.05;
     const lampsOn = lampLevel > 0.02;
-    this.lightCullTimer += dt;
-    const recull = this.lightCullTimer >= 0.25 || this.lightCullTimer === 0;
-    if (recull) this.lightCullTimer = 0;
-    const cx = this.camera.position.x;
-    const cz = this.camera.position.z;
-    const cullRangeSq = 68 * 68;
-    const isNear = (l: THREE.PointLight): boolean => {
-      l.getWorldPosition(this.lightWorldTmp);
-      const dx = this.lightWorldTmp.x - cx;
-      const dz = this.lightWorldTmp.z - cz;
-      return dx * dx + dz * dz <= cullRangeSq;
-    };
     for (const wm of this.nightWindowMats) {
       wm.emissiveIntensity = lampsOn ? lampLevel * 1.15 : 0;
     }
-    for (const nl of this.nightLights) {
-      if (!lampsOn) {
-        nl.visible = false;
-        nl.intensity = 0;
-      } else {
-        if (recull) nl.visible = isNear(nl);
-        if (nl.visible) nl.intensity = lampLevel * 14 * flicker;
+
+    this.lightCullTimer += dt;
+    const recull = this.lightPoolLastUpdate < 0 || this.lightCullTimer >= 0.22;
+    if (recull) {
+      this.lightCullTimer = 0;
+      this.lightPoolLastUpdate = this.elapsed;
+      const cx = this.camera.position.x;
+      const cz = this.camera.position.z;
+      const cullRangeSq = 72 * 72;
+      const candidates = this.lightPoolCandidates;
+      candidates.length = 0;
+
+      const pushCandidate = (
+        l: THREE.PointLight | null | undefined,
+        baseIntensity: number,
+        dist = l?.distance ?? 18,
+        dec = l?.decay ?? 1.4,
+      ): void => {
+        if (!l || baseIntensity <= 0.01) return;
+        l.getWorldPosition(this.lightWorldTmp);
+        const dx = this.lightWorldTmp.x - cx;
+        const dz = this.lightWorldTmp.z - cz;
+        const distSq = dx * dx + dz * dz;
+        if (distSq > cullRangeSq) return;
+        candidates.push({
+          x: this.lightWorldTmp.x,
+          y: this.lightWorldTmp.y,
+          z: this.lightWorldTmp.z,
+          distSq,
+          color: l.color.getHex(),
+          distance: dist,
+          decay: dec,
+          intensity: baseIntensity,
+        });
+      };
+
+      // Always-active hearths & campfires
+      if (this.smithRig?.hearthLight) {
+        pushCandidate(this.smithRig.hearthLight, 6 + lampLevel * 16, 16, 1.5);
       }
+      for (const cf of this.campfires) {
+        pushCandidate(cf.light, 2.2 + lampLevel * 6, 16, 1.4);
+      }
+      if (lampsOn) {
+        if (this.shipBowLight) pushCandidate(this.shipBowLight, lampLevel * 14, 20, 1.4);
+        for (const nl of this.nightLights) {
+          pushCandidate(nl, lampLevel * 14, nl.distance || 18, nl.decay || 1.4);
+        }
+        for (const tr of this.streetTorches) {
+          if (tr.light) pushCandidate(tr.light, lampLevel * 12, tr.light.distance || 18, tr.light.decay || 1.4);
+        }
+      }
+
+      if (candidates.length > 4) {
+        candidates.sort((a, b) => a.distSq - b.distSq);
+      }
+      for (let i = 0; i < this.dynamicPointLights.length; i++) {
+        const pl = this.dynamicPointLights[i];
+        const cand = candidates[i];
+        if (cand) {
+          pl.position.set(cand.x, cand.y, cand.z);
+          pl.color.setHex(cand.color);
+          pl.distance = cand.distance;
+          pl.decay = cand.decay;
+          pl.userData.baseIntensity = cand.intensity;
+          pl.intensity = cand.intensity * flicker;
+        } else {
+          pl.userData.baseIntensity = 0;
+          pl.intensity = 0;
+        }
+      }
+    } else {
+      for (let i = 0; i < this.dynamicPointLights.length; i++) {
+        const pl = this.dynamicPointLights[i];
+        const base = (pl.userData.baseIntensity as number) || 0;
+        pl.intensity = base > 0 ? base * flicker : 0;
+      }
+    }
+  }
+
+  private initDynamicLightPool(): void {
+    // Permanently turn off all source outdoor PointLights so Three.js never toggles NUM_POINT_LIGHTS
+    for (const nl of this.nightLights) {
+      nl.visible = false;
+      nl.intensity = 0;
     }
     for (const tr of this.streetTorches) {
-      if (!tr.light) continue;
-      if (!lampsOn) {
+      if (tr.light) {
         tr.light.visible = false;
         tr.light.intensity = 0;
-      } else {
-        if (recull) tr.light.visible = isNear(tr.light);
-        if (tr.light.visible) tr.light.intensity = lampLevel * 12 * flicker;
       }
     }
+    for (const cf of this.campfires) {
+      cf.light.visible = false;
+      cf.light.intensity = 0;
+    }
     if (this.shipBowLight) {
-      this.shipBowLight.visible = lampsOn && (!recull ? this.shipBowLight.visible : isNear(this.shipBowLight));
-      this.shipBowLight.intensity = this.shipBowLight.visible ? lampLevel * 14 * flicker : 0;
+      this.shipBowLight.visible = false;
+      this.shipBowLight.intensity = 0;
     }
     if (this.smithRig?.hearthLight) {
-      const hl = this.smithRig.hearthLight;
-      if (recull) hl.visible = isNear(hl);
-      hl.intensity = hl.visible ? (6 + lampLevel * 16) * flicker : 0;
+      this.smithRig.hearthLight.visible = false;
+      this.smithRig.hearthLight.intensity = 0;
+    }
+
+    // Create a fixed pool of 4 always-visible PointLights for zero shader recompiles
+    this.dynamicPointLights = [];
+    for (let i = 0; i < 4; i++) {
+      const pl = new THREE.PointLight(0xffb85c, 0, 18, 1.4);
+      pl.visible = true;
+      pl.userData.baseIntensity = 0;
+      this.scene.add(pl);
+      this.dynamicPointLights.push(pl);
     }
   }
 
@@ -9704,6 +9987,7 @@ export class FjordfallEngine {
             v.timer = 1;
           } else {
             this.scene.remove(v.rig.group);
+            this.disposeObject3D(v.rig.group);
             this.visitorNpcs.splice(i, 1);
             continue;
           }
@@ -10088,7 +10372,7 @@ export class FjordfallEngine {
       }
     }
 
-    // 1C. Campfire flame & warm hearth light flicker (culled at distance)
+    // 1C. Campfire flame flicker (lights themselves are served by the fixed 4-light pool)
     const cfCamX = this.camera.position.x;
     const cfCamZ = this.camera.position.z;
     const indoorsNow = this.insideHouse || this.insideEarlHall || this.insideTavern;
@@ -10096,12 +10380,10 @@ export class FjordfallEngine {
       const dx = cf.group.position.x - cfCamX;
       const dz = cf.group.position.z - cfCamZ;
       const near = !indoorsNow && dx * dx + dz * dz <= 42 * 42;
-      cf.light.visible = near;
       if (near) {
         const pulse = Math.sin(this.elapsed * 9.5 + idx * 1.9);
         const flick = Math.cos(this.elapsed * 14.3 + idx * 3.1);
         cf.flame.scale.set(0.92 + pulse * 0.1, 0.88 + flick * 0.18, 0.92 + pulse * 0.08);
-        cf.light.intensity = 1.65 + pulse * 0.25 + flick * 0.15;
       }
     });
 
@@ -12406,6 +12688,7 @@ export class FjordfallEngine {
       offHand: this.save.offHand ?? 'waterskin',
       hasFishingRod: Boolean(this.save.hasFishingRod && (this.save.fishingRodDurability ?? 0) > 0),
       fishingRodDurability: Math.max(0, Math.round(this.save.fishingRodDurability ?? 0)),
+      normalWeaponDurability: { ...(this.save.normalWeaponDurability ?? {}) },
       wagonStorage: { ...(this.save.wagonStorage ?? { crops: 0, meat: 0, hides: 0, eggs: 0, feed: 0, fish: 0, ore: 0, wood: 0, plunder: 0 }) },
       wagonStorageUsed: getCargoUsed(this.save.wagonStorage ?? { crops: 0, meat: 0, hides: 0, eggs: 0, feed: 0, fish: 0, ore: 0, wood: 0, plunder: 0 }),
       wagonStorageMax: getWagonStorageMax(this.save),
@@ -12573,6 +12856,8 @@ export class FjordfallEngine {
     this.sparkMat.dispose();
     for (const mat of this.particleMats.values()) mat.dispose();
     this.particleMats.clear();
+    for (const pl of this.dynamicPointLights) pl.dispose();
+    this.dynamicPointLights = [];
     this.renderer.dispose();
     if (this.renderer.domElement.parentNode === this.container) {
       this.container.removeChild(this.renderer.domElement);

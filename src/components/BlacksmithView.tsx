@@ -14,7 +14,9 @@ import {
   ForgeBlueprintDef,
   formatMoney,
   getTotalSilver,
+  getWeaponRepairCost,
   HudSnapshot,
+  isRarityRepairable,
   LEATHER_BAG_BONUS_SLOTS,
   LEATHER_BAG_BONUS_WEIGHT,
   LEATHER_BAG_COST,
@@ -22,6 +24,7 @@ import {
   MAX_CREW_FORGED_GEAR,
   MAX_EXTRA_LEATHER_BAGS,
   MAX_HORSE_SADDLEBAGS,
+  MYSTICAL_SHOP_WEAPONS,
   SADDLEBAG_BONUS_SLOTS,
   SADDLEBAG_BONUS_WEIGHT,
   SADDLEBAG_COST,
@@ -55,6 +58,8 @@ interface BlacksmithViewProps {
   onEquipCrafted: (id: string) => void;
   onGiveCraftedToCrew: (id: string) => void;
   onSellCrafted: (id: string) => void;
+  onRepairCrafted: (id: string) => void;
+  onBuyMysticalWeapon: (id: string) => void;
   onPlayBellows: () => void;
   onPlayAnvil: (perfect: boolean) => void;
   onPlayQuench: () => void;
@@ -81,6 +86,8 @@ export function BlacksmithView({
   onEquipCrafted,
   onGiveCraftedToCrew,
   onSellCrafted,
+  onRepairCrafted,
+  onBuyMysticalWeapon,
   onPlayBellows,
   onPlayAnvil,
   onPlayQuench,
@@ -99,7 +106,12 @@ export function BlacksmithView({
   const nextThreshold = hud.smithLevel >= 5 ? SMITH_RANK_XP_THRESHOLDS[5] : (SMITH_RANK_XP_THRESHOLDS[hud.smithLevel + 1] ?? 920);
   const xpPct = hud.smithLevel >= 5 ? 100 : Math.max(0, Math.min(100, ((hud.smithXp - curThreshold) / Math.max(1, nextThreshold - curThreshold)) * 100));
   const odds = SMITH_RARITY_ODDS[Math.max(1, Math.min(5, hud.smithLevel))] ?? SMITH_RARITY_ODDS[1];
-  const weaponUpgradeCost = hud.weaponLevel * 112;
+  const weaponUpgradeCost = hud.weaponLevel * 240;
+  const repairableDamagedCount = hud.craftedWeapons.filter((cw) => {
+    const r = cw.rarity ?? 'Normal';
+    const maxD = cw.maxDurability ?? WEAPON_RARITY_DEFS[r].durability;
+    return isRarityRepairable(r) && (cw.durability ?? maxD) < maxD;
+  }).length;
 
   if (activeBlueprint) {
     return (
@@ -129,7 +141,7 @@ export function BlacksmithView({
             ['shop', 'Shop'],
             ['train', 'Train'],
             ['forge', 'Forge'],
-            ['crafted', `Crafted (${hud.craftedWeapons.length})`],
+            ['crafted', repairableDamagedCount > 0 ? `Crafted (${hud.craftedWeapons.length} · ${repairableDamagedCount} Fix)` : `Crafted (${hud.craftedWeapons.length})`],
           ] as [SmithSubTab, string][]).map(([id, label]) => (
             <button
               key={id}
@@ -285,7 +297,7 @@ export function BlacksmithView({
                     <span className="font-semibold text-sm">{w.name}</span>
                   </div>
                   <div className="text-[11px] text-stone-300 mt-0.5 tabular-nums">
-                    DMG {w.damage} · Reach {w.range} · Spd {w.speedLabel} · Block {w.blockLabel} · Wt {w.weight}
+                    DMG {w.damage} · Dur {owned ? (hud.normalWeaponDurability?.[id] ?? WEAPON_RARITY_DEFS.Normal.durability) : WEAPON_RARITY_DEFS.Normal.durability}/{WEAPON_RARITY_DEFS.Normal.durability} · <span className="text-rose-300/90">Non-repairable</span> · Wt {w.weight}
                   </div>
                 </div>
                 {owned ? (
@@ -293,7 +305,7 @@ export function BlacksmithView({
                     onClick={() => onSellWeapon(id)}
                     className="px-3 py-1.5 rounded bg-white/10 hover:bg-red-500/80 text-stone-200 hover:text-white text-xs font-semibold tabular-nums whitespace-nowrap shrink-0 cursor-pointer"
                   >
-                    Sell · {w.sellValue}g
+                    Sell · {w.sellValue.toLocaleString()}g
                   </button>
                 ) : (
                   <button
@@ -305,9 +317,49 @@ export function BlacksmithView({
                         : 'bg-white/5 text-stone-500 cursor-not-allowed'
                     }`}
                   >
-                    Buy · {w.unlockCost}g
+                    Buy · {w.unlockCost.toLocaleString()}g
                   </button>
                 )}
+              </div>
+            );
+          })}
+
+          {/* Mystical Weapons Vault (50k – 500k gold) */}
+          <div className="text-[11px] font-semibold text-teal-300 uppercase tracking-wide pt-2">
+            Mystical Vault (50,000g – 500,000g · Repairable)
+          </div>
+          {MYSTICAL_SHOP_WEAPONS.map((mw) => {
+            const canBuy = hud.gold >= mw.buyCost;
+            const rDef = WEAPON_RARITY_DEFS.Mystical;
+            return (
+              <div
+                key={mw.id}
+                className={`flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 py-2.5 px-3 rounded border ${rDef.borderClass}`}
+                style={{ backgroundColor: 'rgba(45, 212, 191, 0.06)' }}
+              >
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Swords className="w-3.5 h-3.5 text-teal-300 shrink-0" />
+                    <span className="font-semibold text-sm text-teal-100">{mw.name}</span>
+                    <span className={`px-1.5 py-0.5 rounded border text-[9px] font-bold uppercase ${rDef.badgeClass}`}>
+                      Mystical
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-stone-300 mt-0.5 tabular-nums">
+                    {mw.damage} DMG · Dur {rDef.durability}/{rDef.durability} · Resells {mw.sellValue.toLocaleString()}g · {mw.description}
+                  </div>
+                </div>
+                <button
+                  onClick={() => onBuyMysticalWeapon(mw.id)}
+                  disabled={!canBuy}
+                  className={`px-3 py-1.5 rounded text-xs font-bold tabular-nums whitespace-nowrap shrink-0 cursor-pointer ${
+                    canBuy
+                      ? 'bg-teal-400 text-stone-950 hover:bg-teal-300'
+                      : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                  }`}
+                >
+                  Buy · {mw.buyCost.toLocaleString()}g
+                </button>
               </div>
             );
           })}
@@ -448,7 +500,7 @@ export function BlacksmithView({
                 style={{ width: `${hud.smithApprenticed ? xpPct : 0}%` }}
               />
             </div>
-            <div className="grid grid-cols-5 gap-1 mt-3 text-center">
+            <div className="grid grid-cols-3 sm:grid-cols-6 gap-1 mt-3 text-center">
               {WEAPON_RARITY_ORDER.map((rKey, idx) => {
                 const rDef = WEAPON_RARITY_DEFS[rKey];
                 return (
@@ -657,13 +709,20 @@ export function BlacksmithView({
           ) : (
             hud.craftedWeapons.map((item) => {
               const isEquipped = hud.equippedCraftedId === item.id;
-              const rDef = WEAPON_RARITY_DEFS[item.rarity ?? 'Normal'];
+              const rarity = item.rarity ?? 'Normal';
+              const rDef = WEAPON_RARITY_DEFS[rarity];
+              const maxDur = item.maxDurability ?? rDef.durability;
+              const curDur = item.durability ?? maxDur;
+              const broken = curDur <= 0;
+              const repairable = isRarityRepairable(rarity);
+              const needsRepair = repairable && curDur < maxDur;
+              const repairCost = needsRepair ? getWeaponRepairCost(item) : 0;
               return (
                 <div
                   key={item.id}
                   className={`flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 p-2.5 px-3 rounded border ${rDef.borderClass}`}
                   style={{
-                    backgroundColor: item.rarity === 'Mystical' ? 'rgba(45, 212, 191, 0.08)' : 'rgba(255,255,255,0.03)',
+                    backgroundColor: rarity === 'Mystical' ? 'rgba(45, 212, 191, 0.08)' : 'rgba(255,255,255,0.03)',
                   }}
                 >
                   <div>
@@ -672,26 +731,52 @@ export function BlacksmithView({
                       <span className={`px-1.5 py-0.5 rounded border text-[9.5px] font-bold uppercase tracking-wide ${rDef.badgeClass}`}>
                         {rDef.label}
                       </span>
+                      {broken && <span className="text-[10px] text-rose-400 font-bold">Broken</span>}
                       {isEquipped && <span className="text-[10px] text-emerald-300">Equipped</span>}
                     </div>
                     <div className="text-[11px] text-stone-400 tabular-nums mt-0.5">
-                      {item.damage} DMG · Dur {item.durability ?? rDef.durability}/{item.maxDurability ?? rDef.durability} · {item.weight} wt · {item.quality}
+                      {item.damage} DMG ·{' '}
+                      <span className={broken ? 'text-rose-400 font-semibold' : curDur <= Math.ceil(maxDur * 0.25) ? 'text-amber-300 font-semibold' : ''}>
+                        Dur {curDur}/{maxDur}
+                      </span>
+                      {' · '}
+                      {repairable ? 'Repairable' : <span className="text-rose-300/90">Non-repairable</span>}
+                      {' · '}
+                      {item.weight} wt · {item.quality}
                     </div>
                   </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    {needsRepair && (
+                      <button
+                        onClick={() => onRepairCrafted(item.id)}
+                        disabled={hud.gold < repairCost}
+                        className={`px-2.5 py-1.5 rounded text-xs font-bold tabular-nums cursor-pointer ${
+                          hud.gold >= repairCost
+                            ? 'bg-sky-400 hover:bg-sky-300 text-stone-950'
+                            : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                        }`}
+                      >
+                        Repair · {repairCost.toLocaleString()}g
+                      </button>
+                    )}
                     {!isEquipped && (
                       <button
                         onClick={() => onEquipCrafted(item.id)}
-                        className="px-2.5 py-1.5 rounded bg-amber-400 hover:bg-amber-300 text-stone-950 text-xs font-semibold cursor-pointer"
+                        disabled={broken}
+                        className={`px-2.5 py-1.5 rounded text-xs font-semibold cursor-pointer ${
+                          broken
+                            ? 'bg-white/5 text-stone-500 cursor-not-allowed'
+                            : 'bg-amber-400 hover:bg-amber-300 text-stone-950'
+                        }`}
                       >
-                        Equip
+                        {broken ? 'Broken' : 'Equip'}
                       </button>
                     )}
                     <button
                       onClick={() => onGiveCraftedToCrew(item.id)}
-                      disabled={hud.crewForgedCount >= MAX_CREW_FORGED_GEAR}
+                      disabled={hud.crewForgedCount >= MAX_CREW_FORGED_GEAR || broken}
                       className={`px-2.5 py-1.5 rounded text-xs font-semibold cursor-pointer ${
-                        hud.crewForgedCount < MAX_CREW_FORGED_GEAR
+                        hud.crewForgedCount < MAX_CREW_FORGED_GEAR && !broken
                           ? 'bg-sky-400 hover:bg-sky-300 text-stone-950'
                           : 'bg-white/5 text-stone-500 cursor-not-allowed'
                       }`}
@@ -702,7 +787,7 @@ export function BlacksmithView({
                       onClick={() => onSellCrafted(item.id)}
                       className="px-2.5 py-1.5 rounded bg-emerald-500 hover:bg-emerald-400 text-stone-950 text-xs font-semibold tabular-nums cursor-pointer"
                     >
-                      {item.sellValue}g
+                      {item.sellValue.toLocaleString()}g
                     </button>
                   </div>
                 </div>

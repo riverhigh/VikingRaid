@@ -43,6 +43,7 @@ import {
   HotbarSlotConfig,
   HudSnapshot,
   InventoryCategory,
+  isRarityRepairable,
   OffHandItemId,
   StashState,
   WEAPON_RARITY_DEFS,
@@ -144,7 +145,12 @@ export function InventoryModal({
 
     // Crafted Weapons
     for (const cw of hud.craftedWeapons ?? []) {
-      const rDef = WEAPON_RARITY_DEFS[cw.rarity ?? 'Normal'];
+      const rarity = cw.rarity ?? 'Normal';
+      const rDef = WEAPON_RARITY_DEFS[rarity];
+      const maxDur = cw.maxDurability ?? rDef.durability;
+      const curDur = cw.durability ?? maxDur;
+      const broken = curDur <= 0;
+      const repairable = isRarityRepairable(rarity);
       const isEq = hud.equippedCraftedId === cw.id;
       list.push({
         key: `crafted:${cw.id}`,
@@ -152,25 +158,30 @@ export function InventoryModal({
         name: cw.name,
         qty: 1,
         weightEach: cw.weight,
-        rarity: cw.rarity ?? 'Normal',
-        subtitle: `${cw.damage} DMG · ${cw.quality}`,
+        rarity,
+        subtitle: broken
+          ? repairable
+            ? 'Broken — Repair at Smith'
+            : 'Shattered'
+          : `${cw.damage} DMG · ${cw.quality}${repairable ? '' : ' · Non-repairable'}`,
         statsText: formatStatBonusSummary(WEAPON_STAT_BONUSES[cw.weaponType]),
-        durabilityText: `${cw.durability ?? rDef.durability}/${cw.maxDurability ?? rDef.durability}`,
+        durabilityText: `${curDur}/${maxDur}`,
         sellValue: cw.sellValue,
         equipped: isEq,
         unequipSlot: isEq ? 'weapon' : undefined,
         icon: cw.weaponType === 'axe' ? 'axe' : 'sword',
-        primaryLabel: isEq ? 'Unequip' : 'Equip',
-        onPrimaryAction: isEq ? () => onUnequip('weapon') : () => onEquipCrafted(cw.id),
-        hotbarConfig: { kind: 'weapon', id: cw.weaponType, label: cw.name.slice(0, 8) },
+        primaryLabel: isEq ? 'Unequip' : broken ? 'Broken' : 'Equip',
+        onPrimaryAction: isEq ? () => onUnequip('weapon') : broken ? undefined : () => onEquipCrafted(cw.id),
       });
     }
 
-    // Standard Unlocked Weapons
+    // Standard Unlocked Weapons (Normal tier — low durability, non-repairable)
     for (const wId of hud.unlockedWeapons) {
       if (wId === 'unarmed') continue;
       const w = WEAPONS[wId];
       const isEq = hud.weapon === wId && !hud.equippedCraftedId;
+      const maxDur = WEAPON_RARITY_DEFS.Normal.durability;
+      const curDur = hud.normalWeaponDurability?.[wId] ?? maxDur;
       list.push({
         key: `weapon:${wId}`,
         category: 'gear',
@@ -178,20 +189,15 @@ export function InventoryModal({
         qty: 1,
         weightEach: w.weight,
         rarity: 'Normal',
-        subtitle: `${w.damage} DMG · Reach ${w.range}`,
+        subtitle: `${w.damage} DMG · Non-repairable`,
         statsText: formatStatBonusSummary(WEAPON_STAT_BONUSES[wId]),
-        durabilityText: '∞',
+        durabilityText: `${curDur}/${maxDur}`,
         sellValue: w.sellValue,
         equipped: isEq,
         unequipSlot: isEq ? 'weapon' : undefined,
         icon: wId === 'axe' ? 'axe' : 'sword',
         primaryLabel: isEq ? 'Unequip' : 'Equip',
         onPrimaryAction: isEq ? () => onUnequip('weapon') : () => onSelectWeapon(wId),
-        hotbarConfig: {
-          kind: wId === 'axe' ? 'tool' : 'weapon',
-          id: wId,
-          label: w.shortName,
-        },
       });
     }
 
@@ -784,7 +790,7 @@ export function InventoryModal({
                       {selected.durabilityText && <span>Dur {selected.durabilityText}</span>}
                       {selected.sellValue !== undefined && (
                         <span className="flex items-center gap-0.5 text-emerald-300">
-                          <Coins className="w-3 h-3" /> {selected.sellValue}g
+                          <Coins className="w-3 h-3" /> {selected.sellValue.toLocaleString()}g
                         </span>
                       )}
                     </div>
