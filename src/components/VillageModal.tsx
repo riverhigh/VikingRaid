@@ -154,6 +154,7 @@ interface VillageModalProps {
   onSellCrafted: (id: string) => void;
   onRepairCrafted: (id: string) => void;
   onBuyMysticalWeapon: (id: string) => void;
+  onBuyVarangianSaber: () => void;
   onPlayBellows: () => void;
   onPlayAnvil: (perfect: boolean) => void;
   onPlayQuench: () => void;
@@ -474,21 +475,6 @@ export function VillageModal(props: VillageModalProps) {
                   </div>
                   <div className="flex items-center justify-between py-3 gap-3">
                     <div>
-                      <div className="font-medium text-sm">Quiver Arrows (×{ARROW_BUNDLE_SIZE})</div>
-                      <p className="text-xs text-stone-400 tabular-nums">Iron-tipped arrows for bows · Quiver: {hud.arrows}/{MAX_ARROWS}</p>
-                    </div>
-                    <button
-                      onClick={props.onBuyArrows}
-                      disabled={totalPurseSilver < ARROW_BUNDLE_SILVER || hud.arrows >= MAX_ARROWS}
-                      className={`px-3.5 py-2 rounded text-xs font-semibold tabular-nums whitespace-nowrap cursor-pointer ${
-                        totalPurseSilver >= ARROW_BUNDLE_SILVER && hud.arrows < MAX_ARROWS ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
-                      }`}
-                    >
-                      {hud.arrows >= MAX_ARROWS ? 'Full' : `Buy · ${formatMoney(ARROW_BUNDLE_SILVER)}`}
-                    </button>
-                  </div>
-                  <div className="flex items-center justify-between py-3 gap-3">
-                    <div>
                       <div className="font-medium text-sm">Harbor Fishing Rod ({FISHING_ROD_MAX_USES} uses)</div>
                       <p className="text-xs text-stone-400 tabular-nums">
                         For pier &amp; ocean fishing · Breaks after {FISHING_ROD_MAX_USES} catches ·{' '}
@@ -628,6 +614,7 @@ export function VillageModal(props: VillageModalProps) {
               onSellCrafted={props.onSellCrafted}
               onRepairCrafted={props.onRepairCrafted}
               onBuyMysticalWeapon={props.onBuyMysticalWeapon}
+              onBuyVarangianSaber={props.onBuyVarangianSaber}
               onPlayBellows={props.onPlayBellows}
               onPlayAnvil={props.onPlayAnvil}
               onPlayQuench={props.onPlayQuench}

@@ -123,6 +123,7 @@ import {
   CROP_TYPES_LIST,
   CropType,
   DAYS_PER_MONTH,
+  DAYS_PER_YEAR,
   DEFAULT_GAME_SETTINGS,
   DEFAULT_HOTBAR_SLOTS,
   DroppedItemSave,
@@ -133,7 +134,9 @@ import {
   EARL_RAID_DURATION_MIN_DAYS,
   EARL_RAID_MIN_AGE,
   EARL_RAID_REQ_STATS,
+  EARL_TASKS,
   EarlRaidReport,
+  EarlTaskDef,
   EARLSHIP_GOLD_COST,
   EARLSHIP_RENOWN_REQ,
   EventBanner,
@@ -159,6 +162,7 @@ import {
   GauntletsId,
   getAnimalMarketPriceSilver,
   getCargoUsed,
+  getEnlistedMonthlySalary,
   getHouseMaxStorage,
   getInventorySlotsMax,
   getInventorySlotsUsed,
@@ -1086,6 +1090,14 @@ export class FjordfallEngine {
       } else if (parsed.ageProgress >= 1) {
         parsed.ageProgress = parsed.ageProgress % 1;
       }
+      // Fix saves where the legacy 420s real-time aging timer outpaced the 364-day calendar
+      if ((parsed.generation ?? 1) === 1) {
+        const calAge = 16 + Math.floor(Math.max(0, parsed.totalDaysPassed - 1) / DAYS_PER_YEAR);
+        if (typeof parsed.age !== 'number' || !Number.isFinite(parsed.age) || parsed.age > calAge || parsed.age < 16) {
+          parsed.age = calAge;
+        }
+        parsed.ageProgress = (Math.max(0, parsed.totalDaysPassed - 1) % DAYS_PER_YEAR) / DAYS_PER_YEAR;
+      }
       if (!parsed.animalMarket || !parsed.animalMarket.cow || !parsed.animalMarket.warhorse) {
         const calInit = formatCalendarDate(parsed.totalDaysPassed);
         parsed.animalMarket = rollMonthlyAnimalMarket(calInit.month, calInit.month >= 10);
@@ -1205,6 +1217,11 @@ export class FjordfallEngine {
       }
       if (!Array.isArray(parsed.completedBoardTasks)) parsed.completedBoardTasks = [];
       if (typeof parsed.taskBoardDay !== 'number') parsed.taskBoardDay = parsed.totalDaysPassed ?? 1;
+      if (typeof parsed.activeEarlTaskId !== 'string') parsed.activeEarlTaskId = null;
+      if (!Array.isArray(parsed.completedEarlTaskIds)) parsed.completedEarlTaskIds = [];
+      if (typeof parsed.earlTaskStartCount !== 'number' || !Number.isFinite(parsed.earlTaskStartCount)) {
+        parsed.earlTaskStartCount = 0;
+      }
       if (typeof parsed.offHand !== 'string') parsed.offHand = 'waterskin';
       if (typeof parsed.hasFishingRod !== 'boolean') parsed.hasFishingRod = false;
       if (typeof parsed.fishingRodDurability !== 'number' || !Number.isFinite(parsed.fishingRodDurability)) {
@@ -2334,6 +2351,8 @@ export class FjordfallEngine {
       [103, 158, -1.8, 0x6e372c],  // Bjorn
       [-65, 136, 1.5, 0x415666],   // Soren
       [55, 176, -2.0, 0x3b586e],   // Sigrid
+      [46, 36, -Math.PI * 0.5, 0x7a5130],   // NEW: East-Road Bakery & Granary (Ingrid & Sigrun)
+      [-78, 96, Math.PI * 0.5, 0x365b4c],   // NEW: West Artisan & Apothecary Hall (Yrsa & Nora)
     ];
     for (const [hx, hz, ry, roofCol] of housePlacements) {
       const hy = islandHeightAt(skagen, hx, hz);
@@ -2344,6 +2363,49 @@ export class FjordfallEngine {
       this.nightWindowMats.push(...vh.windowMats);
       this.nightLights.push(...vh.lanternLights);
       addSolidRect(hx, hz, 8.2, 6.8);
+    }
+
+    // Accent exterior props for the 2 new NPC buildings (bakery oven stack + apothecary herb rack)
+    {
+      const bkY = islandHeightAt(skagen, 46, 36);
+      const ovenMat = new THREE.MeshStandardMaterial({ color: 0x6a5c4f, roughness: 0.92, map: this.textures.stone });
+      const chimney = new THREE.Mesh(new THREE.BoxGeometry(1.1, 3.6, 1.1), ovenMat);
+      chimney.position.set(49.5, bkY + 1.8, 39.2);
+      chimney.castShadow = true;
+      const sackMat = new THREE.MeshStandardMaterial({ color: 0xb99c6b, roughness: 0.95 });
+      const sack1 = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.48, 0.85, 7), sackMat);
+      sack1.position.set(41.2, bkY + 0.4, 34.0);
+      const sack2 = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.44, 0.72, 7), sackMat);
+      sack2.position.set(41.8, bkY + 0.34, 35.1);
+      const bakeAwning = new THREE.Mesh(
+        new THREE.BoxGeometry(1.6, 0.14, 3.8),
+        new THREE.MeshStandardMaterial({ color: 0x9c5530, roughness: 0.86 }),
+      );
+      bakeAwning.position.set(41.4, bkY + 2.35, 36);
+      bakeAwning.rotation.z = 0.25;
+      this.skagenTownGroup.add(chimney, sack1, sack2, bakeAwning);
+
+      const apY = islandHeightAt(skagen, -78, 96);
+      const herbWood = new THREE.MeshStandardMaterial({ color: 0x4b3522, roughness: 0.9 });
+      const herbBox = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.75, 2.8), herbWood);
+      herbBox.position.set(-73.4, apY + 0.38, 93.8);
+      const herbFoliage = new THREE.Mesh(
+        new THREE.BoxGeometry(0.95, 0.35, 2.5),
+        new THREE.MeshStandardMaterial({ color: 0x3b7a57, roughness: 0.88 }),
+      );
+      herbFoliage.position.set(-73.4, apY + 0.85, 93.8);
+      const apAwning = new THREE.Mesh(
+        new THREE.BoxGeometry(1.6, 0.14, 3.8),
+        new THREE.MeshStandardMaterial({ color: 0x2c6150, roughness: 0.86 }),
+      );
+      apAwning.position.set(-73.4, apY + 2.35, 96);
+      apAwning.rotation.z = -0.25;
+      const vat = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.42, 0.38, 0.9, 8),
+        new THREE.MeshStandardMaterial({ color: 0x4d6b5e, roughness: 0.8 }),
+      );
+      vat.position.set(-73.6, apY + 0.45, 98.4);
+      this.skagenTownGroup.add(herbBox, herbFoliage, apAwning, vat);
     }
 
     // 6. COMPLETE CONNECTED WOODEN FENCES (with solid wall collision rects!)
@@ -4542,6 +4604,132 @@ export class FjordfallEngine {
     return true;
   }
 
+  public getEarlTaskProgress(task: EarlTaskDef): number {
+    const inv = this.save.inventory;
+    switch (task.kind) {
+      case 'wood': return inv.wood;
+      case 'ore': return inv.ore;
+      case 'fish': return inv.fish;
+      case 'crops': return inv.crops;
+      case 'hides': return inv.hides;
+      case 'meat': return inv.meat;
+      case 'eggs': return inv.eggs ?? 0;
+      case 'plunder': return inv.plunder;
+      case 'exotic_spice': return this.save.exoticSpices ?? 0;
+      case 'sky_ingot': return this.save.exoticIngots ?? 0;
+      case 'cooked_food': {
+        const cf = this.save.cookedFoods ?? { roasted_meat: 0, grilled_fish: 0, carrot_soup: 0, pumpkin_broth: 0, seafood_chowder: 0, viking_stew: 0 };
+        return Object.values(cf).reduce((sum, n) => sum + (n ?? 0), 0);
+      }
+      case 'rare_fish': {
+        const bySp = inv.fishBySpecies ?? {};
+        return (bySp.char ?? 0) + (bySp.pike ?? 0) + (bySp.sturgeon ?? 0) + (bySp.moonfin ?? 0);
+      }
+      case 'hunts':
+        return this.save.activeEarlTaskId === task.id
+          ? Math.max(0, (this.save.huntsWon ?? 0) - (this.save.earlTaskStartCount ?? 0))
+          : 0;
+      case 'raids':
+        return this.save.activeEarlTaskId === task.id
+          ? Math.max(0, ((this.save.raidsWon ?? 0) + (this.save.earlRaidsCompleted ?? 0)) - (this.save.earlTaskStartCount ?? 0))
+          : 0;
+    }
+  }
+
+  public acceptEarlTask(taskId: string): boolean {
+    const task = EARL_TASKS.find((t) => t.id === taskId);
+    if (!task) return false;
+    if ((this.save.completedEarlTaskIds ?? []).includes(taskId)) {
+      this.showBanner('You already completed this royal commission.', 'neutral', 2.2);
+      return false;
+    }
+    if (task.requiresBoat && !this.save.hasShip) {
+      this.showBanner('Requires a boat! Buy a ship at the harbor first.', 'danger', 2.8);
+      return false;
+    }
+    this.save.activeEarlTaskId = task.id;
+    if (task.kind === 'hunts') {
+      this.save.earlTaskStartCount = this.save.huntsWon ?? 0;
+    } else if (task.kind === 'raids') {
+      this.save.earlTaskStartCount = (this.save.raidsWon ?? 0) + (this.save.earlRaidsCompleted ?? 0);
+    } else {
+      this.save.earlTaskStartCount = 0;
+    }
+    this.audio.playWarHorn();
+    this.showBanner(`Accepted Earl's Task: "${task.title}" (${task.rewardGold}g reward)`, 'gold', 3.4);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public abandonEarlTask(): void {
+    if (!this.save.activeEarlTaskId) return;
+    this.save.activeEarlTaskId = null;
+    this.save.earlTaskStartCount = 0;
+    this.showBanner("Abandoned the Earl's active commission.", 'neutral', 2.2);
+    this.persistSave();
+    this.emitHud();
+  }
+
+  public completeEarlTask(): boolean {
+    const activeId = this.save.activeEarlTaskId;
+    if (!activeId) return false;
+    const task = EARL_TASKS.find((t) => t.id === activeId);
+    if (!task) return false;
+    const progress = this.getEarlTaskProgress(task);
+    if (progress < task.target) {
+      this.showBanner(`Need ${task.target - progress} more for "${task.title}"`, 'danger', 2.4);
+      return false;
+    }
+    const inv = this.save.inventory;
+    if (task.kind === 'wood') inv.wood = Math.max(0, inv.wood - task.target);
+    else if (task.kind === 'ore') inv.ore = Math.max(0, inv.ore - task.target);
+    else if (task.kind === 'fish') inv.fish = Math.max(0, inv.fish - task.target);
+    else if (task.kind === 'crops') inv.crops = Math.max(0, inv.crops - task.target);
+    else if (task.kind === 'hides') inv.hides = Math.max(0, inv.hides - task.target);
+    else if (task.kind === 'meat') inv.meat = Math.max(0, inv.meat - task.target);
+    else if (task.kind === 'eggs') inv.eggs = Math.max(0, (inv.eggs ?? 0) - task.target);
+    else if (task.kind === 'plunder') inv.plunder = Math.max(0, inv.plunder - task.target);
+    else if (task.kind === 'exotic_spice') this.save.exoticSpices = Math.max(0, (this.save.exoticSpices ?? 0) - task.target);
+    else if (task.kind === 'sky_ingot') this.save.exoticIngots = Math.max(0, (this.save.exoticIngots ?? 0) - task.target);
+    else if (task.kind === 'cooked_food') {
+      let left = task.target;
+      const cf = this.save.cookedFoods;
+      for (const key of Object.keys(cf) as (keyof typeof cf)[]) {
+        const have = cf[key] ?? 0;
+        if (have > 0 && left > 0) {
+          const take = Math.min(have, left);
+          cf[key] = have - take;
+          left -= take;
+        }
+      }
+    } else if (task.kind === 'rare_fish') {
+      const spList: FishSpecies[] = ['char', 'pike', 'sturgeon', 'moonfin'];
+      let left = task.target;
+      for (const sp of spList) {
+        const have = inv.fishBySpecies[sp] ?? 0;
+        if (have > 0 && left > 0) {
+          const take = Math.min(have, left);
+          inv.fishBySpecies[sp] -= take;
+          inv.fish = Math.max(0, inv.fish - take);
+          left -= take;
+        }
+      }
+    }
+
+    this.save.gold += task.rewardGold;
+    this.save.renown = (this.save.renown ?? 0) + Math.round(task.rewardRep * 0.5);
+    this.addReputation(task.rewardRep, `Earl Task: ${task.title}`);
+    this.save.completedEarlTaskIds = [...(this.save.completedEarlTaskIds ?? []), task.id];
+    this.save.activeEarlTaskId = null;
+    this.save.earlTaskStartCount = 0;
+    this.audio.playVictoryFanfare();
+    this.showBanner(`Earl's Task Complete: "${task.title}"! +${task.rewardGold}g & +${task.rewardRep} Rep`, 'gold', 4.0);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
   public equipOffHand(id: OffHandItemId): void {
     if (id === 'fishing_rod' && (!this.save.hasFishingRod || (this.save.fishingRodDurability ?? 0) <= 0)) {
       this.showBanner("No fishing rod! Buy one at Astrid's Market (48s · 20 uses).", 'danger', 2.6);
@@ -5581,7 +5769,6 @@ export class FjordfallEngine {
     this.applyTimeSkipSimulation(hours);
     if (crossedMidnight) {
       this.advanceInGameDay(true);
-      this.save.ageProgress = (this.save.ageProgress ?? 0) + 1 / 364;
     }
 
     const hungerDrain = Math.round(hours * 1.3);
@@ -5640,16 +5827,6 @@ export class FjordfallEngine {
     // Advance calendar day ONCE when sleeping before midnight (after midnight, rollover already fired at 00:00)
     if (prevTod >= 0.75) {
       this.advanceInGameDay(true);
-      this.save.ageProgress = (Number.isFinite(this.save.ageProgress) ? this.save.ageProgress : 0) + 1 / 364;
-      let ageGuard = 0;
-      while (this.save.ageProgress >= 1 && ageGuard < 10) {
-        this.save.ageProgress -= 1;
-        this.save.age++;
-        ageGuard++;
-      }
-      if (this.save.ageProgress >= 1 || !Number.isFinite(this.save.ageProgress)) {
-        this.save.ageProgress = 0;
-      }
     }
     this.save.lastSleptDay = this.save.totalDaysPassed ?? 1;
 
@@ -5687,7 +5864,8 @@ export class FjordfallEngine {
       this.audio.playVictoryFanfare();
     }
     this.persistSave();
-    this.showBanner('Enlisted in the Skagen Garrison! Use the yard training stations.', 'gold', 3.6);
+    this.showBanner('Enlisted in the Skagen Garrison! Salary: 10g/mo (up to 100g/mo at Konungr).', 'gold', 3.8);
+    this.emitHud();
   }
 
   private getTrainingBlockReason(stat: CombatStatKey): string | null {
@@ -7349,7 +7527,25 @@ export class FjordfallEngine {
 
   private advanceInGameDay(silent = false): void {
     this.save.totalDaysPassed = (this.save.totalDaysPassed ?? 1) + 1;
-    this.save.dayProgress = (this.save.dayProgress + 1 / 364) % 1;
+    this.save.dayProgress = (this.save.dayProgress + 1 / DAYS_PER_YEAR) % 1;
+    this.save.ageProgress = (Number.isFinite(this.save.ageProgress) ? this.save.ageProgress : 0) + 1 / DAYS_PER_YEAR;
+    if (this.save.ageProgress >= 1) {
+      while (this.save.ageProgress >= 1) {
+        this.save.ageProgress -= 1;
+        this.save.age = (this.save.age ?? 16) + 1;
+      }
+      if (!silent) {
+        this.showBanner(`Happy Birthday! You turned Age ${this.save.age}`, 'gold', 3.2);
+      }
+      if (this.save.age >= 78) {
+        this.deathCause = 'old age';
+        this.diedOfOldAge = true;
+        this.phase = 'dead';
+        this.persistSave();
+        this.emitHud();
+        return;
+      }
+    }
 
     // Reset daily Barracks training cap & update consecutive-stat streak
     if ((this.save.trainedStatsToday ?? []).length > 0) {
@@ -7525,6 +7721,18 @@ export class FjordfallEngine {
             }
           }
         }
+
+        // 3) Enlisted Garrison Monthly Salary (10g at Drengr up to 100g at Konungr)
+        if (this.save.enlisted) {
+          const salary = getEnlistedMonthlySalary(this.save);
+          if (salary > 0) {
+            this.save.gold += salary;
+            const rankTitle = computeVikingRankInfo(this.save).title;
+            if (!silent) {
+              this.showBanner(`Month ${nextMonth} Garrison Salary: +${salary}g (${rankTitle})`, 'gold', 3.8);
+            }
+          }
+        }
       }
     }
   }
@@ -7533,16 +7741,6 @@ export class FjordfallEngine {
     const count = Math.min(365, Math.max(1, Math.floor(Number.isFinite(days) ? days : 1)));
     for (let i = 0; i < count; i++) {
       this.advanceInGameDay(true);
-      this.save.ageProgress = (Number.isFinite(this.save.ageProgress) ? this.save.ageProgress : 0) + 1 / 364;
-      let ageGuard = 0;
-      while (this.save.ageProgress >= 1 && ageGuard < 10) {
-        this.save.ageProgress -= 1;
-        this.save.age++;
-        ageGuard++;
-      }
-      if (this.save.ageProgress >= 1 || !Number.isFinite(this.save.ageProgress)) {
-        this.save.ageProgress = 0;
-      }
     }
   }
 
@@ -7557,6 +7755,36 @@ export class FjordfallEngine {
     this.rebuildPlayerRig();
     this.audio.playCoin();
     this.showBanner(`Bought ${def.name} (Dur ${WEAPON_RARITY_DEFS.Normal.durability}, non-repairable)`, 'gold', 2.4);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public buyVarangianSaber(): boolean {
+    const cost = 384;
+    if (this.save.gold < cost) {
+      this.showBanner(`Need ${cost}g for the Varangian Curved Saber`, 'danger', 2.4);
+      return false;
+    }
+    this.save.gold -= cost;
+    const rarity = Math.random() < 0.25 ? 'Epic' : 'Rare';
+    const rDef = WEAPON_RARITY_DEFS[rarity];
+    const saber: CraftedWeaponItem = {
+      id: `relic_${Date.now()}_${Math.floor(Math.random() * 999)}`,
+      blueprintId: 'sword',
+      name: `${rarity} Varangian Saber`,
+      weaponType: 'sword',
+      quality: 'Masterwork',
+      rarity,
+      damage: Math.round(30 * rDef.dmgMult),
+      sellValue: Math.round(280 * rDef.sellMult),
+      weight: 3,
+      durability: rDef.durability,
+      maxDurability: rDef.durability,
+    };
+    this.save.craftedWeapons.unshift(saber);
+    this.audio.playVictoryFanfare();
+    this.showBanner(`Forged & bought ${saber.name} (${saber.damage} DMG) from Torvald!`, 'gold', 3.4);
     this.persistSave();
     this.emitHud();
     return true;
@@ -8599,7 +8827,7 @@ export class FjordfallEngine {
     if (this.weapon === 'bow') {
       const arrows = this.save.inventory.arrows ?? 0;
       if (arrows <= 0) {
-        this.showBanner('Out of arrows! Retrieve stuck arrows or buy more at Market/Smith.', 'danger', 2.4);
+        this.showBanner('Out of arrows! Retrieve stuck arrows or buy more at the Blacksmith.', 'danger', 2.4);
         return;
       }
       this.save.inventory.arrows = arrows - 1;
@@ -10558,26 +10786,7 @@ export class FjordfallEngine {
   }
 
   private updateAgingAndEconomy(dt: number): void {
-    if (this.phase === 'playing') {
-      // Much slower, unhurried life clock: 1 full in-game year = 420 real seconds (7 minutes)!
-      const yearStep = dt / 420;
-      this.save.ageProgress += yearStep;
-      this.save.dayProgress = (this.save.dayProgress + yearStep) % 1;
-      if (this.save.ageProgress >= 1) {
-        this.save.ageProgress = 0;
-        this.save.age++;
-        this.showBanner(`You turned Age ${this.save.age}`, 'neutral', 2.6);
-        if (this.save.age >= 78) {
-          this.deathCause = 'old age';
-          this.diedOfOldAge = true;
-          this.phase = 'dead';
-          this.persistSave();
-          this.emitHud();
-          return;
-        }
-      }
-    }
-
+    // Player aging is strictly tied to the 364-day calendar inside advanceInGameDay().
     this.taxTimer += dt;
     if (this.taxTimer >= 1.0) {
       this.taxTimer = 0;
@@ -12682,6 +12891,10 @@ export class FjordfallEngine {
       horseSaddlebags: Math.min(MAX_HORSE_SADDLEBAGS, this.save.horseSaddlebags ?? 0),
       activeBoardTaskIds: [...(this.save.activeBoardTaskIds ?? [])],
       completedBoardTasks: [...(this.save.completedBoardTasks ?? [])],
+      monthlySalary: getEnlistedMonthlySalary(this.save),
+      activeEarlTaskId: this.save.activeEarlTaskId ?? null,
+      completedEarlTaskIds: [...(this.save.completedEarlTaskIds ?? [])],
+      earlTaskStartCount: this.save.earlTaskStartCount ?? 0,
       inventorySlotsUsed: getInventorySlotsUsed(this.save),
       inventorySlotsMax: getInventorySlotsMax(this.save),
       overEncumbered: getCargoUsed(this.save.inventory) > this.getEffectiveMaxCargo(),

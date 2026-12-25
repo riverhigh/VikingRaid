@@ -7,6 +7,8 @@ import {
   EARL_RAID_DURATION_MIN_DAYS,
   EARL_RAID_MIN_AGE,
   EARL_RAID_REQ_STATS,
+  EARL_TASKS,
+  EarlTaskDef,
   EARLSHIP_GOLD_COST,
   EARLSHIP_RENOWN_REQ,
   EMPLOYEE_DEFS,
@@ -21,6 +23,36 @@ import {
   REPUTATION_GAIN_MULT,
   VILLAGE_NPCS,
 } from '../game/types';
+
+function getEarlTaskProgressClient(hud: HudSnapshot, task: EarlTaskDef): number {
+  const inv = hud.inventory;
+  switch (task.kind) {
+    case 'wood': return inv.wood;
+    case 'ore': return inv.ore;
+    case 'fish': return inv.fish;
+    case 'crops': return inv.crops;
+    case 'hides': return inv.hides;
+    case 'meat': return inv.meat;
+    case 'eggs': return inv.eggs ?? 0;
+    case 'plunder': return inv.plunder;
+    case 'exotic_spice': return hud.exoticSpices ?? 0;
+    case 'sky_ingot': return hud.exoticIngots ?? 0;
+    case 'cooked_food':
+      return Object.values(hud.cookedFoods ?? {}).reduce((sum, n) => sum + (n ?? 0), 0);
+    case 'rare_fish': {
+      const bySp = inv.fishBySpecies ?? {};
+      return (bySp.char ?? 0) + (bySp.pike ?? 0) + (bySp.sturgeon ?? 0) + (bySp.moonfin ?? 0);
+    }
+    case 'hunts':
+      return hud.activeEarlTaskId === task.id
+        ? Math.max(0, (hud.huntsWon ?? 0) - (hud.earlTaskStartCount ?? 0))
+        : 0;
+    case 'raids':
+      return hud.activeEarlTaskId === task.id
+        ? Math.max(0, ((hud.raidsWon ?? 0) + (hud.earlRaidsCompleted ?? 0)) - (hud.earlTaskStartCount ?? 0))
+        : 0;
+  }
+}
 
 interface NpcDialogModalProps {
   hud: HudSnapshot;
@@ -39,6 +71,9 @@ interface NpcDialogModalProps {
   onOpenCharacter?: () => void;
   onHireEmployee?: (role: EmployeeRole, preferredName?: string) => void;
   onPayEmployeeWages?: () => void;
+  onAcceptEarlTask?: (taskId: string) => void;
+  onCompleteEarlTask?: () => void;
+  onAbandonEarlTask?: () => void;
 }
 
 export function NpcDialogModal({
@@ -58,6 +93,9 @@ export function NpcDialogModal({
   onOpenCharacter,
   onHireEmployee,
   onPayEmployeeWages,
+  onAcceptEarlTask,
+  onCompleteEarlTask,
+  onAbandonEarlTask,
 }: NpcDialogModalProps) {
   const npc = VILLAGE_NPCS.find((n) => n.id === npcId);
   if (!npc) return null;
@@ -208,6 +246,12 @@ export function NpcDialogModal({
                 <p className="text-[11px] text-stone-300 leading-relaxed">
                   Daily limit: 1 drill per stat ({MAX_DAILY_TRAINING_TOTAL} total/day). Each drill takes 2.5h and drains stamina, hunger &amp; thirst — sleep in your bed to recover.
                 </p>
+                <div className="flex items-center justify-between px-2.5 py-1.5 rounded bg-black/25 border border-white/10 text-[11px] tabular-nums">
+                  <span className="text-stone-300">Monthly Salary ({hud.rankInfo.title})</span>
+                  <span className={hud.enlisted ? 'font-bold text-emerald-300' : 'text-amber-200'}>
+                    {hud.enlisted ? `${hud.monthlySalary}g / mo` : '10g/mo (lowest) → 100g/mo (highest)'}
+                  </span>
+                </div>
                 <div className="flex gap-2">
                   {!hud.enlisted ? (
                     <button
@@ -308,9 +352,153 @@ export function NpcDialogModal({
             </div>
           )}
 
-          {/* EARL HAKON: Monthly Taxes, Standing & Earlship of Skagen */}
+          {/* EARL HAKON: Monthly Taxes, 20 Commissions, Standing & Earlship of Skagen */}
           {isEarl && (
             <div className="space-y-3 pt-3 border-t border-white/10">
+              {/* Earl's 20 Commissions (50-150g Land / 180-300g Boat) */}
+              {(() => {
+                const activeTask = hud.activeEarlTaskId
+                  ? EARL_TASKS.find((t) => t.id === hud.activeEarlTaskId) ?? null
+                  : null;
+                const completedSet = new Set(hud.completedEarlTaskIds ?? []);
+                return (
+                  <div className="p-3 rounded border border-amber-400/35 bg-amber-950/15 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-display font-bold text-sm text-amber-200 flex items-center gap-1.5">
+                        <Swords className="w-4 h-4 text-amber-300" />
+                        <span>Earl&apos;s Commissions</span>
+                      </span>
+                      <span className="text-[10.5px] text-stone-300 tabular-nums">
+                        {completedSet.size}/{EARL_TASKS.length} done
+                      </span>
+                    </div>
+                    <p className="text-[10.5px] text-stone-300 leading-snug">
+                      Hard contracts pay <strong className="text-amber-300">50–150g</strong>. Sea expeditions requiring a boat pay up to <strong className="text-sky-300">300g</strong>.
+                    </p>
+
+                    {activeTask && (() => {
+                      const have = getEarlTaskProgressClient(hud, activeTask);
+                      const ready = have >= activeTask.target;
+                      const pct = Math.min(100, Math.round((have / activeTask.target) * 100));
+                      return (
+                        <div className="p-2.5 rounded border border-emerald-400/40 bg-emerald-950/20 space-y-2">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="text-xs font-bold text-amber-100 flex items-center gap-1.5 flex-wrap">
+                                <span>Active: {activeTask.title}</span>
+                                {activeTask.requiresBoat && (
+                                  <span className="px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-200 text-[9px] font-semibold border border-sky-400/30">
+                                    Boat
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-[10.5px] text-stone-300 mt-0.5">{activeTask.description}</p>
+                            </div>
+                            <span className="text-[11px] font-bold text-amber-300 tabular-nums shrink-0">
+                              {activeTask.rewardGold}g
+                            </span>
+                          </div>
+                          <div>
+                            <div className="flex justify-between text-[10px] text-stone-300 mb-0.5 tabular-nums">
+                              <span>Progress</span>
+                              <span className={ready ? 'text-emerald-300 font-bold' : ''}>
+                                {Math.min(have, activeTask.target)}/{activeTask.target}
+                              </span>
+                            </div>
+                            <div className="h-1.5 rounded bg-black/50 overflow-hidden">
+                              <div
+                                className={`h-full transition-all ${ready ? 'bg-emerald-400' : 'bg-amber-400'}`}
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                          </div>
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              disabled={!ready}
+                              onClick={() => onCompleteEarlTask?.()}
+                              className={`flex-1 py-1.5 rounded text-xs font-bold cursor-pointer ${
+                                ready
+                                  ? 'bg-emerald-400 hover:bg-emerald-300 text-stone-950'
+                                  : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                              }`}
+                            >
+                              {ready ? `Turn In · +${activeTask.rewardGold}g` : 'In Progress'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onAbandonEarlTask?.()}
+                              className="px-2.5 py-1.5 rounded border border-white/15 text-[11px] text-stone-300 hover:bg-white/10 cursor-pointer"
+                            >
+                              Drop
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })()}
+
+                    <div className="max-h-52 overflow-y-auto viking-scroll divide-y divide-white/8 border border-white/10 rounded bg-black/25">
+                      {EARL_TASKS.map((t) => {
+                        const done = completedSet.has(t.id);
+                        const isActive = hud.activeEarlTaskId === t.id;
+                        const lockedBoat = t.requiresBoat && !hud.hasShip;
+                        const canAccept = !done && !isActive && !lockedBoat;
+                        return (
+                          <div key={t.id} className="flex items-center justify-between gap-2 px-2.5 py-2 text-[11px]">
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className={`font-semibold truncate ${done ? 'text-emerald-300 line-through' : 'text-stone-100'}`}>
+                                  {t.title}
+                                </span>
+                                <span
+                                  className={`px-1.5 py-0.5 rounded text-[9px] font-semibold ${
+                                    t.requiresBoat
+                                      ? 'bg-sky-500/20 text-sky-200 border border-sky-400/30'
+                                      : t.difficulty === 'Very Hard'
+                                        ? 'bg-rose-500/20 text-rose-200 border border-rose-400/30'
+                                        : 'bg-amber-500/20 text-amber-200 border border-amber-400/30'
+                                  }`}
+                                >
+                                  {t.requiresBoat ? 'Boat' : t.difficulty}
+                                </span>
+                              </div>
+                              <div className="text-[10px] text-stone-400 truncate mt-0.5">
+                                {t.description}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <div className="text-right tabular-nums">
+                                <div className="font-bold text-amber-300">{t.rewardGold}g</div>
+                                <div className="text-[9.5px] text-sky-300">+{t.rewardRep} Rep</div>
+                              </div>
+                              {done ? (
+                                <span className="text-[10px] font-semibold text-emerald-300 px-1.5">Done</span>
+                              ) : isActive ? (
+                                <span className="text-[10px] font-semibold text-amber-200 px-1.5">Active</span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={!canAccept}
+                                  onClick={() => onAcceptEarlTask?.(t.id)}
+                                  className={`px-2 py-1 rounded text-[10px] font-bold cursor-pointer whitespace-nowrap ${
+                                    canAccept
+                                      ? t.requiresBoat
+                                        ? 'bg-sky-400 hover:bg-sky-300 text-stone-950'
+                                        : 'bg-amber-400 hover:bg-amber-300 text-stone-950'
+                                      : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                                  }`}
+                                >
+                                  {lockedBoat ? 'Need Boat' : 'Accept'}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })()}
               <div className="grid grid-cols-2 gap-2 text-xs tabular-nums">
                 <div className="p-2.5 rounded border border-white/10 bg-white/[0.03]">
                   <div className="text-[10.5px] text-stone-400">Tax Month</div>
@@ -507,7 +695,7 @@ export function NpcDialogModal({
               </div>
 
               <div className="divide-y divide-white/8 border-t border-b border-white/10">
-                {EXOTIC_GOODS.map((item) => {
+                {EXOTIC_GOODS.filter((item) => item.id !== 'relic_saber').map((item) => {
                   const cost = exoticPrice(item.baseCost);
                   const ownedUnique =
                     (item.id === 'runic_scroll' && hud.hasRunicBlueprint) ||

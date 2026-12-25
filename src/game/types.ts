@@ -265,7 +265,7 @@ export const VILLAGE_NPCS: NpcDef[] = [
     rotY: 1.25,
     tunicColor: 0x1d7074,
     cloakColor: 0xd99b26,
-    greeting: 'No turnips on my cart—only sky-iron, Eastern spices, rare relics, and Varangian steel! After Earl Hakon himself, my coffers are the fullest in all of Skagen.',
+    greeting: 'No turnips on my cart—only sky-iron, Eastern spices, rare relics, and gilded mantles! After Earl Hakon himself, my coffers are the fullest in all of Skagen.',
     isTraveling: true,
     isWealthy: true,
     wealthLabel: '2nd Richest · Richest After the Earl',
@@ -303,12 +303,12 @@ export const VILLAGE_NPCS: NpcDef[] = [
     role: 'Village Baker',
     x: 20,
     z: 96,
-    homeX: 20,
-    homeZ: 96,
+    homeX: 46,
+    homeZ: 36,
     rotY: -1.55,
     tunicColor: 0x8f6b47,
     cloakColor: 0xc9a97c,
-    greeting: 'Fresh wheat loaves sell out before midday! With wheat ripening in just 3 days now, every farmstead can keep the ovens warm.',
+    greeting: 'Fresh wheat loaves sell out before midday! Come by my new East-Road Bakery & Granary cottage north of the forge.',
   },
   {
     id: 'leif',
@@ -356,12 +356,12 @@ export const VILLAGE_NPCS: NpcDef[] = [
     role: 'Cloth & Linen Trader',
     x: 42,
     z: 148,
-    homeX: 42,
-    homeZ: 148,
+    homeX: -78,
+    homeZ: 96,
     rotY: -2.2,
     tunicColor: 0x6b3f5e,
     cloakColor: 0x9e7d8f,
-    greeting: 'Fine wool bolts and sailcloth for the harbor fleet. Half the market owes its luck to the steady ships anchoring at Skagen.',
+    greeting: 'Fine wool bolts and sailcloth for the harbor fleet. Our new West Artisan & Apothecary Hall sits right beyond the Tavern.',
   },
   {
     id: 'keld',
@@ -382,12 +382,12 @@ export const VILLAGE_NPCS: NpcDef[] = [
     role: 'Apothecary Stallkeeper',
     x: 24,
     z: 162,
-    homeX: 24,
-    homeZ: 162,
+    homeX: -78,
+    homeZ: 96,
     rotY: -2.4,
     tunicColor: 0x336350,
     cloakColor: 0x6f8f72,
-    greeting: 'Dried yarrow, spruce tea, and harbor salves. Keep cooked stews on hand—they heal twice as fast as raw herbs.',
+    greeting: 'Dried yarrow, spruce tea, and harbor salves at my new West Artisan & Apothecary Hall beside the Tavern yard. Cooked stews heal twice as fast!',
   },
   // 2 rich neighboring estate farmers (ranked beneath Earl Hakon & Orik)
   {
@@ -411,8 +411,8 @@ export const VILLAGE_NPCS: NpcDef[] = [
     role: 'Wealthy Grain Baron',
     x: 24,
     z: 6,
-    homeX: 24,
-    homeZ: 6,
+    homeX: 46,
+    homeZ: 36,
     rotY: -1.4,
     tunicColor: 0x245447,
     cloakColor: 0xe0b248,
@@ -2470,6 +2470,262 @@ export const TASK_BOARD_POOL: TaskBoardEntry[] = [
   },
 ];
 
+export type EarlTaskKind =
+  | 'wood'
+  | 'ore'
+  | 'fish'
+  | 'crops'
+  | 'hides'
+  | 'meat'
+  | 'eggs'
+  | 'cooked_food'
+  | 'hunts'
+  | 'rare_fish'
+  | 'plunder'
+  | 'exotic_spice'
+  | 'sky_ingot'
+  | 'raids';
+
+export type EarlTaskDifficulty = 'Hard' | 'Very Hard' | 'Sea Expedition';
+
+export interface EarlTaskDef {
+  id: string;
+  title: string;
+  kind: EarlTaskKind;
+  target: number;
+  difficulty: EarlTaskDifficulty;
+  requiresBoat: boolean;
+  rewardGold: number;
+  rewardRep: number;
+  description: string;
+}
+
+export const EARL_TASKS: EarlTaskDef[] = [
+  // 12 Hard / Very Hard Land Tasks (50g - 150g)
+  {
+    id: 'earl_t01',
+    title: 'Watch-Road Timber Fuel',
+    kind: 'wood',
+    target: 14,
+    difficulty: 'Hard',
+    requiresBoat: false,
+    rewardGold: 50,
+    rewardRep: 30,
+    description: 'Deliver 14 timber logs to keep Skagen watchtower braziers burning all month.',
+  },
+  {
+    id: 'earl_t02',
+    title: 'Barracks Egg Ration',
+    kind: 'eggs',
+    target: 24,
+    difficulty: 'Hard',
+    requiresBoat: false,
+    rewardGold: 60,
+    rewardRep: 35,
+    description: 'Supply 24 fresh farm eggs for Earl Hakon’s morning garrison mess.',
+  },
+  {
+    id: 'earl_t03',
+    title: 'Palisade Timber Levy',
+    kind: 'wood',
+    target: 20,
+    difficulty: 'Very Hard',
+    requiresBoat: false,
+    rewardGold: 75,
+    rewardRep: 40,
+    description: 'Haul 20 heavy timber logs to reinforce the north compound palisade.',
+  },
+  {
+    id: 'earl_t04',
+    title: 'Winter Grain Hoard',
+    kind: 'crops',
+    target: 25,
+    difficulty: 'Very Hard',
+    requiresBoat: false,
+    rewardGold: 85,
+    rewardRep: 45,
+    description: 'Deliver 25 harvested crops to fill the Earl’s stone granary vaults.',
+  },
+  {
+    id: 'earl_t05',
+    title: 'Harbor Smokehouse Tithe',
+    kind: 'fish',
+    target: 18,
+    difficulty: 'Very Hard',
+    requiresBoat: false,
+    rewardGold: 95,
+    rewardRep: 50,
+    description: 'Catch and deliver 18 fresh fish to salt for the winter longhouse.',
+  },
+  {
+    id: 'earl_t06',
+    title: 'Shield-Bearer Meat Quota',
+    kind: 'meat',
+    target: 16,
+    difficulty: 'Very Hard',
+    requiresBoat: false,
+    rewardGold: 105,
+    rewardRep: 55,
+    description: 'Turn in 16 cuts of raw meat for the garrison butcher block.',
+  },
+  {
+    id: 'earl_t07',
+    title: 'Garrison Iron Tribute',
+    kind: 'ore',
+    target: 15,
+    difficulty: 'Very Hard',
+    requiresBoat: false,
+    rewardGold: 110,
+    rewardRep: 55,
+    description: 'Mine and haul 15 iron ore chunks from beyond the north palisade.',
+  },
+  {
+    id: 'earl_t08',
+    title: 'Warband Kettle Feast',
+    kind: 'cooked_food',
+    target: 8,
+    difficulty: 'Very Hard',
+    requiresBoat: false,
+    rewardGold: 115,
+    rewardRep: 60,
+    description: 'Cook and deliver 8 hearty meals to fuel the Earl’s evening feast.',
+  },
+  {
+    id: 'earl_t09',
+    title: 'Huskarl Fur Cloaks',
+    kind: 'hides',
+    target: 14,
+    difficulty: 'Very Hard',
+    requiresBoat: false,
+    rewardGold: 120,
+    rewardRep: 65,
+    description: 'Deliver 14 cured animal hides to line the guard captain’s winter cloaks.',
+  },
+  {
+    id: 'earl_t10',
+    title: 'Northern Pack Cull',
+    kind: 'hunts',
+    target: 5,
+    difficulty: 'Very Hard',
+    requiresBoat: false,
+    rewardGold: 130,
+    rewardRep: 75,
+    description: 'Track and slay 5 wild beasts threatening Skagen’s outlying roads.',
+  },
+  {
+    id: 'earl_t11',
+    title: 'High-Hall Armor Ore',
+    kind: 'ore',
+    target: 22,
+    difficulty: 'Very Hard',
+    requiresBoat: false,
+    rewardGold: 145,
+    rewardRep: 80,
+    description: 'Deliver 22 iron ore chunks to forge new mail for the royal houseguard.',
+  },
+  {
+    id: 'earl_t12',
+    title: 'Beast Master’s Bounty',
+    kind: 'hunts',
+    target: 8,
+    difficulty: 'Very Hard',
+    requiresBoat: false,
+    rewardGold: 150,
+    rewardRep: 95,
+    description: 'Eliminate 8 dangerous wild beasts in a single Earl’s commission.',
+  },
+
+  // 8 Hard Boat / Sea Expedition Tasks (180g - 300g)
+  {
+    id: 'earl_t13',
+    title: 'Deep-Sea Char Charter',
+    kind: 'rare_fish',
+    target: 2,
+    difficulty: 'Sea Expedition',
+    requiresBoat: true,
+    rewardGold: 180,
+    rewardRep: 110,
+    description: 'Sail into open ocean and land 2 rare fish (Char, Pike, Sturgeon, or Moonfin).',
+  },
+  {
+    id: 'earl_t14',
+    title: 'Sea-Lane Plunder Quota',
+    kind: 'plunder',
+    target: 5,
+    difficulty: 'Sea Expedition',
+    requiresBoat: true,
+    rewardGold: 200,
+    rewardRep: 125,
+    description: 'Sail across the fjord, raid enemy shores, and deliver 5 plunder crates.',
+  },
+  {
+    id: 'earl_t15',
+    title: 'Eastern Silk Levy',
+    kind: 'exotic_spice',
+    target: 2,
+    difficulty: 'Sea Expedition',
+    requiresBoat: true,
+    rewardGold: 220,
+    rewardRep: 140,
+    description: 'Acquire 2 crates of Saffron & Silk Dyes via sea raids or Orik’s exotic trade.',
+  },
+  {
+    id: 'earl_t16',
+    title: 'Leviathan Catch Tribute',
+    kind: 'rare_fish',
+    target: 4,
+    difficulty: 'Sea Expedition',
+    requiresBoat: true,
+    rewardGold: 240,
+    rewardRep: 155,
+    description: 'Voyage far beyond the breakwater and bring back 4 rare ocean fish.',
+  },
+  {
+    id: 'earl_t17',
+    title: 'Meteorite Forge Cargo',
+    kind: 'sky_ingot',
+    target: 2,
+    difficulty: 'Sea Expedition',
+    requiresBoat: true,
+    rewardGold: 250,
+    rewardRep: 160,
+    description: 'Deliver 2 Sky-Iron Ingots won on distant voyages or exotic merchant deals.',
+  },
+  {
+    id: 'earl_t18',
+    title: 'Raider Fleet Spoils',
+    kind: 'plunder',
+    target: 10,
+    difficulty: 'Sea Expedition',
+    requiresBoat: true,
+    rewardGold: 280,
+    rewardRep: 190,
+    description: 'Bring back 10 plunder crates seized from fortified coastal strongholds.',
+  },
+  {
+    id: 'earl_t19',
+    title: 'Coastal War Expedition',
+    kind: 'raids',
+    target: 2,
+    difficulty: 'Sea Expedition',
+    requiresBoat: true,
+    rewardGold: 290,
+    rewardRep: 220,
+    description: 'Launch your boat and complete 2 successful raids for the Earl’s banner.',
+  },
+  {
+    id: 'earl_t20',
+    title: 'Sovereign Sea Conquest',
+    kind: 'raids',
+    target: 3,
+    difficulty: 'Sea Expedition',
+    requiresBoat: true,
+    rewardGold: 300,
+    rewardRep: 260,
+    description: 'Command your ship across the archipelago and win 3 victorious raids.',
+  },
+];
+
 export type OffHandItemId = 'none' | 'shield' | 'waterskin' | 'fishing_rod';
 
 export type HotbarSlotKind = 'weapon' | 'tool' | 'food' | 'water' | 'empty';
@@ -2867,6 +3123,9 @@ export interface SaveState {
   mastery: WeaponMasteryLevels;
   masteryXp: WeaponMasteryLevels;
   trainedMasteriesToday: WeaponMasteryKey[];
+  activeEarlTaskId: string | null;
+  completedEarlTaskIds: string[];
+  earlTaskStartCount: number;
 }
 
 export const SAVE_STORAGE_KEY = 'fjordfall_save_v4';
@@ -3058,6 +3317,9 @@ export function createInitialSave(): SaveState {
     activeBoardTaskIds: ['tb_timber_pier', 'tb_ore_smith', 'tb_exotic_spice', 'tb_hide_tanner'],
     completedBoardTasks: [],
     taskBoardDay: 1,
+    activeEarlTaskId: null,
+    completedEarlTaskIds: [],
+    earlTaskStartCount: 0,
     offHand: 'waterskin',
     hasFishingRod: false,
     fishingRodDurability: 0,
@@ -3316,6 +3578,22 @@ export function computeVikingRankInfo(save: SaveState): VikingRankInfo {
     nextSummary: 'Enlist at the Barracks',
     requirements: [{ label: 'Enlist at the Barracks inside Earl’s compound', met: false }],
   };
+}
+
+export const ENLISTED_RANK_SALARIES: Record<VikingRankId, number> = {
+  bondi: 0,
+  drengr: 10,     // lowest enlisted rank: 10g monthly
+  landowner: 25,
+  huskarl: 45,
+  hersir: 70,
+  earl: 85,
+  konungr: 100,   // highest rank: 100g monthly
+};
+
+export function getEnlistedMonthlySalary(save: SaveState): number {
+  if (!save.enlisted) return 0;
+  const rank = computeVikingRankInfo(save);
+  return ENLISTED_RANK_SALARIES[rank.id] ?? 10;
 }
 
 export interface MinimapSnapshot {
@@ -3677,4 +3955,8 @@ export interface HudSnapshot {
   parryFlash: number;
   headshotFlash: number;
   climbingLadder: boolean;
+  monthlySalary: number;
+  activeEarlTaskId: string | null;
+  completedEarlTaskIds: string[];
+  earlTaskStartCount: number;
 }

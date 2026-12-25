@@ -1151,6 +1151,7 @@ export default function App() {
           onSellCrafted={(id) => engineRef.current?.sellCraftedWeapon(id)}
           onRepairCrafted={(id) => engineRef.current?.repairCraftedWeapon(id)}
           onBuyMysticalWeapon={(id) => engineRef.current?.buyMysticalWeapon(id)}
+          onBuyVarangianSaber={() => engineRef.current?.buyVarangianSaber()}
           onPlayBellows={() => engineRef.current?.playForgeBellowsSfx()}
           onPlayAnvil={(perfect) => engineRef.current?.playForgeAnvilSfx(perfect)}
           onPlayQuench={() => engineRef.current?.playForgeQuenchSfx()}
@@ -1210,6 +1211,9 @@ export default function App() {
           onOpenCharacter={() => setCharacterOpen(true)}
           onHireEmployee={(role, name) => engineRef.current?.hireEmployee(role, name)}
           onPayEmployeeWages={() => engineRef.current?.payEmployeeWages()}
+          onAcceptEarlTask={(taskId) => engineRef.current?.acceptEarlTask(taskId)}
+          onCompleteEarlTask={() => engineRef.current?.completeEarlTask()}
+          onAbandonEarlTask={() => engineRef.current?.abandonEarlTask()}
         />
       )}
 

@@ -144,6 +144,15 @@ export function CharacterModal({ hud, onBuyOrEquipGear, onClose }: CharacterModa
             <div className="text-[10.5px] text-amber-100/85 bg-black/25 rounded px-2.5 py-1.5 border border-white/10">
               {hud.rankInfo.perks}
             </div>
+            <div className="flex items-center justify-between text-[11px] tabular-nums px-2.5 py-1.5 rounded border border-white/10 bg-white/[0.03]">
+              <span className="text-stone-300 flex items-center gap-1.5">
+                <Coins className="w-3.5 h-3.5 text-amber-300" />
+                Garrison Salary
+              </span>
+              <span className={hud.enlisted ? 'font-bold text-emerald-300' : 'text-stone-400'}>
+                {hud.enlisted ? `${hud.monthlySalary}g / month` : 'Enlist for 10g–100g / mo'}
+              </span>
+            </div>
 
             {hud.rankInfo.nextTitle && (
               <div className="space-y-1.5">

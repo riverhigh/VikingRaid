@@ -60,6 +60,7 @@ interface BlacksmithViewProps {
   onSellCrafted: (id: string) => void;
   onRepairCrafted: (id: string) => void;
   onBuyMysticalWeapon: (id: string) => void;
+  onBuyVarangianSaber: () => void;
   onPlayBellows: () => void;
   onPlayAnvil: (perfect: boolean) => void;
   onPlayQuench: () => void;
@@ -88,6 +89,7 @@ export function BlacksmithView({
   onSellCrafted,
   onRepairCrafted,
   onBuyMysticalWeapon,
+  onBuyVarangianSaber,
   onPlayBellows,
   onPlayAnvil,
   onPlayQuench,
@@ -323,6 +325,37 @@ export function BlacksmithView({
               </div>
             );
           })}
+
+          {/* Varangian Curved Saber (Blacksmith exclusive weapon import) */}
+          <div
+            className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 py-2.5 px-3 rounded border border-sky-400/35"
+            style={{ backgroundColor: 'rgba(56, 189, 248, 0.06)' }}
+          >
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <Swords className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+                <span className="font-semibold text-sm text-sky-100">Varangian Curved Saber</span>
+                <span className="px-1.5 py-0.5 rounded border border-sky-400/40 bg-sky-500/15 text-[9px] font-bold uppercase text-sky-200">
+                  Rare / Epic
+                </span>
+              </div>
+              <div className="text-[11px] text-stone-300 mt-0.5">
+                Foreign curved steel blade added to your crafted armory · Repairable
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onBuyVarangianSaber}
+              disabled={hud.gold < 384}
+              className={`px-3 py-1.5 rounded text-xs font-semibold tabular-nums whitespace-nowrap shrink-0 cursor-pointer ${
+                hud.gold >= 384
+                  ? 'bg-sky-400 text-stone-950 hover:bg-sky-300'
+                  : 'bg-white/5 text-stone-500 cursor-not-allowed'
+              }`}
+            >
+              Buy · 384g
+            </button>
+          </div>
 
           {/* Mystical Weapons Vault (50k – 500k gold) */}
           <div className="text-[11px] font-semibold text-teal-300 uppercase tracking-wide pt-2">
