@@ -549,7 +549,6 @@ export function buildHorse(textures: GameTextures, coatColor = 0x5f432c): HorseR
   blanket.rotation.x = -Math.PI / 2;
   blanket.position.set(0, 0.08, -0.04);
   blanket.scale.set(0.97, 1.0, 1.02);
-  blanket.castShadow = true;
   body.add(blanket);
 
   // Trim gold bands along saddle cloth edges
@@ -569,7 +568,6 @@ export function buildHorse(textures: GameTextures, coatColor = 0x5f432c): HorseR
   saddleSeat.rotation.x = Math.PI / 2;
   saddleSeat.scale.set(1.45, 1.0, 0.52);
   saddleSeat.position.set(0, 0.43, -0.05);
-  saddleSeat.castShadow = true;
   const pommel = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 6), leatherMat);
   pommel.scale.set(1.75, 0.95, 0.62);
   pommel.position.set(0, 0.5, 0.25);
@@ -655,7 +653,6 @@ export function buildHorse(textures: GameTextures, coatColor = 0x5f432c): HorseR
   snout.rotation.x = Math.PI * 0.52;
   snout.position.set(0, -0.02, 0.32);
   snout.scale.set(0.88, 1.0, 0.92);
-  snout.castShadow = true;
   headGroup.add(snout);
 
   const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.115, 8, 7), muzzleMat);
@@ -722,7 +719,6 @@ export function buildHorse(textures: GameTextures, coatColor = 0x5f432c): HorseR
     new THREE.Vector3(0, -0.84, -0.19),
   ]);
   const tailStrand = new THREE.Mesh(new THREE.TubeGeometry(tailCurve, 10, 0.088, 7, false), mane);
-  tailStrand.castShadow = true;
   const tailTip = new THREE.Mesh(new THREE.ConeGeometry(0.092, 0.28, 7), mane);
   tailTip.position.set(0, -0.94, -0.17);
   tailTip.rotation.x = Math.PI + 0.16;
@@ -740,7 +736,6 @@ export function buildHorse(textures: GameTextures, coatColor = 0x5f432c): HorseR
     );
     muscle.scale.set(0.78, 1.32, isBack ? 1.18 : 1.0);
     muscle.position.set(0, -0.06, isBack ? -0.03 : 0.02);
-    muscle.castShadow = true;
 
     const upper = new THREE.Mesh(
       new THREE.CylinderGeometry(isBack ? 0.115 : 0.1, 0.072, 0.52, 8),
@@ -759,14 +754,12 @@ export function buildHorse(textures: GameTextures, coatColor = 0x5f432c): HorseR
     );
     cannon.position.set(0, -0.78, isBack ? -0.03 : 0.02);
     cannon.rotation.x = isBack ? -0.08 : 0.04;
-    cannon.castShadow = true;
 
     const fetlock = new THREE.Mesh(new THREE.SphereGeometry(0.056, 6, 5), mane);
     fetlock.position.set(0, -0.99, isBack ? -0.01 : 0.03);
 
     const hoof = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.078, 0.11, 8), hoofMat);
     hoof.position.set(0, -1.03, isBack ? 0.0 : 0.04);
-    hoof.castShadow = true;
 
     leg.add(muscle, upper, joint, cannon, fetlock, hoof);
     body.add(leg);
@@ -3971,7 +3964,7 @@ export function buildVillagerHouse(textures: GameTextures, roofColor = 0x5c4a38)
   return { group, windowMats, lanternLights };
 }
 
-export function buildStreetTorch(): { group: THREE.Group; flameMat: THREE.MeshBasicMaterial; light: THREE.PointLight } {
+export function buildStreetTorch(withLight = true): { group: THREE.Group; flameMat: THREE.MeshBasicMaterial; light: THREE.PointLight | null } {
   const group = new THREE.Group();
   const post = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.13, 2.8, 6), makeMat(0x47311d, 0.9, 0));
   post.position.y = 1.4;
@@ -3980,9 +3973,13 @@ export function buildStreetTorch(): { group: THREE.Group; flameMat: THREE.MeshBa
   const flameMat = new THREE.MeshBasicMaterial({ color: 0xffb84d });
   const flame = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.48, 6), flameMat);
   flame.position.y = 3.16;
-  const light = new THREE.PointLight(0xffa947, 0, 15, 1.5);
-  light.position.y = 3.25;
-  group.add(post, bowl, flame, light);
+  let light: THREE.PointLight | null = null;
+  if (withLight) {
+    light = new THREE.PointLight(0xffa947, 0, 18, 1.4);
+    light.position.y = 3.25;
+    group.add(light);
+  }
+  group.add(post, bowl, flame);
   return { group, flameMat, light };
 }
 
@@ -4207,22 +4204,34 @@ export function buildFenceSegment(length: number, textures: GameTextures): THREE
   const logMat = makeMat(0x5b3f27, 0.94, 0.02, { map: textures.wood });
   const darkMat = makeMat(0x3f2b1b, 0.94, 0.02);
   // Matches the Earl's pointed vertical-log palisade style, clearly lower (~1.7–2.0m peak vs Earl's ~4.0–4.4m)
-  const count = Math.max(3, Math.round(length / 0.56));
+  // Batched with InstancedMesh so hundreds of logs render in just 2 draw calls per segment!
+  const count = Math.max(3, Math.round(length / 0.58));
+  const logGeo = new THREE.CylinderGeometry(0.21, 0.24, 1, 6);
+  const tipGeo = new THREE.ConeGeometry(0.21, 0.36, 6);
+  const logInst = new THREE.InstancedMesh(logGeo, logMat, count);
+  logInst.castShadow = true;
+  logInst.receiveShadow = true;
+  const tipInst = new THREE.InstancedMesh(tipGeo, darkMat, count);
+  const dummy = new THREE.Object3D();
   for (let i = 0; i < count; i++) {
     const px = -length / 2 + (i / (count - 1)) * length;
     const h = 1.42 + ((i * 17) % 5) * 0.07;
-    const log = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.24, h, 6), logMat);
-    log.position.set(px, h / 2 - 0.08, 0);
-    log.castShadow = true;
-    log.receiveShadow = true;
-    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.21, 0.36, 6), darkMat);
-    tip.position.set(px, h + 0.1, 0);
-    tip.castShadow = true;
-    g.add(log, tip);
+    dummy.position.set(px, h / 2 - 0.08, 0);
+    dummy.scale.set(1, h, 1);
+    dummy.updateMatrix();
+    logInst.setMatrixAt(i, dummy.matrix);
+    dummy.position.set(px, h + 0.1, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    tipInst.setMatrixAt(i, dummy.matrix);
   }
+  logInst.instanceMatrix.needsUpdate = true;
+  tipInst.instanceMatrix.needsUpdate = true;
+  logInst.computeBoundingSphere();
+  tipInst.computeBoundingSphere();
   const brace = new THREE.Mesh(new THREE.BoxGeometry(length, 0.16, 0.14), darkMat);
   brace.position.set(0, 0.88, -0.2);
-  g.add(brace);
+  g.add(logInst, tipInst, brace);
   return g;
 }
 
@@ -4231,20 +4240,32 @@ export function buildPalisadeWall(length: number, textures: GameTextures): THREE
   const logMat = makeMat(0x5b3f27, 0.94, 0.02, { map: textures.wood });
   const darkMat = makeMat(0x3f2b1b, 0.94, 0.02);
   const count = Math.max(3, Math.round(length / 0.85));
+  const logGeo = new THREE.CylinderGeometry(0.32, 0.36, 1, 6);
+  const tipGeo = new THREE.ConeGeometry(0.32, 0.68, 6);
+  const logInst = new THREE.InstancedMesh(logGeo, logMat, count);
+  logInst.castShadow = true;
+  logInst.receiveShadow = true;
+  const tipInst = new THREE.InstancedMesh(tipGeo, darkMat, count);
+  const dummy = new THREE.Object3D();
   for (let i = 0; i < count; i++) {
     const px = -length / 2 + (i / (count - 1)) * length;
     const h = 3.25 + ((i * 17) % 5) * 0.12;
-    const log = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, h, 6), logMat);
-    log.position.set(px, h / 2 - 0.1, 0);
-    log.castShadow = true;
-    log.receiveShadow = true;
-    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.68, 6), darkMat);
-    tip.position.set(px, h + 0.24, 0);
-    g.add(log, tip);
+    dummy.position.set(px, h / 2 - 0.1, 0);
+    dummy.scale.set(1, h, 1);
+    dummy.updateMatrix();
+    logInst.setMatrixAt(i, dummy.matrix);
+    dummy.position.set(px, h + 0.24, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    tipInst.setMatrixAt(i, dummy.matrix);
   }
+  logInst.instanceMatrix.needsUpdate = true;
+  tipInst.instanceMatrix.needsUpdate = true;
+  logInst.computeBoundingSphere();
+  tipInst.computeBoundingSphere();
   const brace = new THREE.Mesh(new THREE.BoxGeometry(length, 0.24, 0.22), darkMat);
   brace.position.set(0, 1.9, -0.32);
-  g.add(brace);
+  g.add(logInst, tipInst, brace);
   return g;
 }
 
@@ -4441,7 +4462,6 @@ export function buildEarlWarship(textures: GameTextures): EarlWarshipRig {
     const shield = new THREE.Mesh(new THREE.CylinderGeometry(0.76, 0.76, 0.14, 12), shieldMat);
     shield.rotation.z = Math.PI / 2;
     shield.position.set(side * (hullX + 0.08), 2.32, z);
-    shield.castShadow = true;
     hullGroup.add(shield);
   }
 
@@ -4463,7 +4483,7 @@ export function buildEarlWarship(textures: GameTextures): EarlWarshipRig {
   anchorLine.rotation.x = 0.25;
   hullGroup.add(anchorLine);
 
-  // Glowing brass ship lanterns (bow, stern & crow's nest) lit warmly at dusk/night
+  // Glowing brass ship lanterns (bow, stern & crow's nest) — single shared deck PointLight keeps shader cost low
   const lanternLights: THREE.PointLight[] = [];
   const lanternCoords: [number, number, number][] = [
     [0, 5.2, 11.2],
@@ -4476,11 +4496,12 @@ export function buildEarlWarship(textures: GameTextures): EarlWarshipRig {
     const cap = new THREE.Mesh(new THREE.ConeGeometry(0.46, 0.34, 4), goldMat);
     cap.position.set(lx, ly + 0.5, lz);
     cap.rotation.y = Math.PI / 4;
-    const light = new THREE.PointLight(0xffb85c, 0, 28, 1.3);
-    light.position.set(lx, ly, lz);
-    hullGroup.add(housing, cap, light);
-    lanternLights.push(light);
+    hullGroup.add(housing, cap);
   }
+  const deckLight = new THREE.PointLight(0xffb85c, 0, 34, 1.25);
+  deckLight.position.set(0, 6.8, 2.0);
+  hullGroup.add(deckLight);
+  lanternLights.push(deckLight);
 
   return { group, hullGroup, sails, banners, lanternLights };
 }

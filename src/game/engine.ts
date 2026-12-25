@@ -531,7 +531,14 @@ export class FjordfallEngine {
   private shipBowLight!: THREE.PointLight;
   private nightWindowMats: THREE.MeshStandardMaterial[] = [];
   private nightLights: THREE.PointLight[] = [];
-  private streetTorches: { flameMat: THREE.MeshBasicMaterial; light: THREE.PointLight }[] = [];
+  private streetTorches: { flameMat: THREE.MeshBasicMaterial; light: THREE.PointLight | null }[] = [];
+  private readonly skyColNight = new THREE.Color(0x14223b);
+  private readonly skyColDawn = new THREE.Color(0xc98b63);
+  private readonly skyColDay = new THREE.Color(0x6fa8d1);
+  private readonly skyColGolden = new THREE.Color(0xc9a074);
+  private readonly skyColSunset = new THREE.Color(0xc96e40);
+  private readonly skyColDusk = new THREE.Color(0x2c2b54);
+  private readonly skyColTmp = new THREE.Color();
   private visitorBoat!: THREE.Group;
   private visitorBoatState: 'away' | 'arriving' | 'docked' | 'leaving' = 'away';
   private visitorBoatTimer = 30;
@@ -2228,9 +2235,10 @@ export class FjordfallEngine {
       [-12.8, -20], [12.8, -20], [-85, 20], [27, 146], [63, 78], [-53, -12],
     ];
     this.streetTorches = [];
-    for (const [tx, tz] of torchCoords) {
+    for (let ti = 0; ti < torchCoords.length; ti++) {
+      const [tx, tz] = torchCoords[ti];
       const ty = Math.max(0.9, islandHeightAt(skagen, tx, tz));
-      const tr = buildStreetTorch();
+      const tr = buildStreetTorch(ti % 2 === 0);
       tr.group.position.set(tx, ty - 0.06, tz);
       this.skagenTownGroup.add(tr.group);
       this.streetTorches.push({ flameMat: tr.flameMat, light: tr.light });
@@ -8072,49 +8080,46 @@ export class FjordfallEngine {
     }
 
     // Smooth sky & fog color transitions: Night -> Dawn -> Midday -> Golden -> Sunset -> Dusk -> Night
-    const colNight = new THREE.Color(0x14223b);
-    const colDawn = new THREE.Color(0xc98b63);
-    const colDay = new THREE.Color(0x6fa8d1);
-    const colGolden = new THREE.Color(0xc9a074);
-    const colSunset = new THREE.Color(0xc96e40);
-    const colDusk = new THREE.Color(0x2c2b54);
-
-    const skyCol = new THREE.Color();
+    const skyCol = this.skyColTmp;
     let nightFactor = 0; // 0 = bright day, 1 = deep night
     if (t < 0.20 || t >= 0.90) {
-      skyCol.copy(colNight);
+      skyCol.copy(this.skyColNight);
       nightFactor = 1.0;
     } else if (t < 0.28) {
       const k = (t - 0.20) / 0.08;
-      skyCol.lerpColors(colNight, colDawn, k);
+      skyCol.lerpColors(this.skyColNight, this.skyColDawn, k);
       nightFactor = 1.0 - k * 0.6;
     } else if (t < 0.38) {
       const k = (t - 0.28) / 0.10;
-      skyCol.lerpColors(colDawn, colDay, k);
+      skyCol.lerpColors(this.skyColDawn, this.skyColDay, k);
       nightFactor = 0.4 * (1 - k);
     } else if (t < 0.68) {
-      skyCol.copy(colDay);
+      skyCol.copy(this.skyColDay);
       nightFactor = 0.0;
     } else if (t < 0.725) {
       const k = (t - 0.68) / 0.045;
-      skyCol.lerpColors(colDay, colGolden, k);
+      skyCol.lerpColors(this.skyColDay, this.skyColGolden, k);
       nightFactor = k * 0.16;
     } else if (t < 0.77) {
       const k = (t - 0.725) / 0.045;
-      skyCol.lerpColors(colGolden, colSunset, k);
+      skyCol.lerpColors(this.skyColGolden, this.skyColSunset, k);
       nightFactor = 0.16 + k * 0.2;
     } else if (t < 0.84) {
       const k = (t - 0.77) / 0.07;
-      skyCol.lerpColors(colSunset, colDusk, k);
+      skyCol.lerpColors(this.skyColSunset, this.skyColDusk, k);
       nightFactor = 0.36 + k * 0.44;
     } else {
       const k = (t - 0.84) / 0.06;
-      skyCol.lerpColors(colDusk, colNight, k);
+      skyCol.lerpColors(this.skyColDusk, this.skyColNight, k);
       nightFactor = 0.8 + k * 0.2;
     }
 
     if (!this.insideHouse && !this.insideEarlHall && !this.insideTavern) {
-      this.scene.background = skyCol;
+      if (this.scene.background instanceof THREE.Color) {
+        this.scene.background.copy(skyCol);
+      } else {
+        this.scene.background = skyCol.clone();
+      }
       if (this.scene.fog) (this.scene.fog as THREE.FogExp2).color.copy(skyCol);
     }
 
@@ -8155,7 +8160,7 @@ export class FjordfallEngine {
       nl.intensity = lampLevel * 14 * flicker;
     }
     for (const tr of this.streetTorches) {
-      tr.light.intensity = lampLevel * 11 * flicker;
+      if (tr.light) tr.light.intensity = lampLevel * 12 * flicker;
     }
     if (this.shipBowLight) {
       this.shipBowLight.intensity = lampLevel * 14 * flicker;
