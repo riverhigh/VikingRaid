@@ -145,6 +145,7 @@ import {
   EARLSHIP_RENOWN_REQ,
   ENLIST_ARMOR_BONUS,
   ENLIST_STARTER_KITS,
+  EnlistKitDef,
   EnlistKitId,
   EventBanner,
   EXOTIC_GOODS,
@@ -520,6 +521,33 @@ function islandHeightAt(def: IslandDef, wx: number, wz: number): number {
   const microScale = def.isHome && dist < 24 ? 0.12 : 0.3;
   const micro = Math.sin(wx * 0.16) * Math.cos(wz * 0.16) * microScale * (1 - t);
   return Math.max(-1.8, h + micro);
+}
+
+function skagenPierDeckY(wx: number, wz: number): number | null {
+  let y: number | null = null;
+  // Matches buildHarborJetty() placed at (0, 0, 194):
+  // Wide cargo quay: Box(28, 1.1, 7.5) at local (0, 0.55, 0) -> top y = 1.10
+  if (Math.abs(wx) <= 14.0 && wz >= 190.25 && wz <= 197.75) {
+    y = 1.1;
+  }
+  // Long seaward jetty pier: Box(7.2, 0.9, 24) at local (0, 0.5, 14.5) -> top y = 0.95
+  if (Math.abs(wx) <= 3.6 && wz >= 196.5 && wz <= 220.5) {
+    y = y === null ? 0.95 : Math.max(y, 0.95);
+  }
+  // Side mooring spur: Box(11, 0.85, 5.2) at local (-8.5, 0.45, 20.5) -> top y = 0.875
+  if (wx >= -14.0 && wx <= -3.0 && wz >= 211.9 && wz <= 217.1) {
+    y = y === null ? 0.875 : Math.max(y, 0.875);
+  }
+  return y;
+}
+
+function walkSurfaceHeightAt(def: IslandDef, wx: number, wz: number): number {
+  const terrainY = islandHeightAt(def, wx, wz);
+  if (def.isHome) {
+    const pierY = skagenPierDeckY(wx, wz);
+    if (pierY !== null) return Math.max(terrainY, pierY);
+  }
+  return terrainY;
 }
 
 function angleDiff(a: number, b: number): number {
@@ -1728,14 +1756,16 @@ export class FjordfallEngine {
         }
       }
 
-      // Dock pointing outward toward sea
+      // Dock pointing outward toward sea (Skagen uses its custom buildHarborJetty instead)
       const dockAngle = def.dockAngle;
-      const dockX = def.x + Math.cos(dockAngle) * (def.radius - 2);
-      const dockZ = def.z + Math.sin(dockAngle) * (def.radius - 2);
-      const dock = buildDock(this.textures);
-      dock.position.set(dockX, 0, dockZ);
-      dock.rotation.y = Math.atan2(Math.cos(dockAngle), Math.sin(dockAngle));
-      group.add(dock);
+      if (!def.isHome) {
+        const dockX = def.x + Math.cos(dockAngle) * (def.radius - 2);
+        const dockZ = def.z + Math.sin(dockAngle) * (def.radius - 2);
+        const dock = buildDock(this.textures);
+        dock.position.set(dockX, 0, dockZ);
+        dock.rotation.y = Math.atan2(Math.cos(dockAngle), Math.sin(dockAngle));
+        group.add(dock);
+      }
 
       const dockTipPos = new THREE.Vector3(
         def.x + Math.cos(dockAngle) * (def.radius + 14),
@@ -2183,7 +2213,7 @@ export class FjordfallEngine {
       [22.0, 160, -Math.PI * 0.5],
     ];
     for (const [gx, gz, gyaw] of harborGuardPositions) {
-      const gy = islandHeightAt(skagen, gx, gz);
+      const gy = walkSurfaceHeightAt(skagen, gx, gz);
       const guard = buildStickmanWarrior(this.textures, { ...SKAGEN_GUARD_UNIFORM });
       guard.group.position.set(gx, gy, gz);
       guard.group.rotation.y = gyaw;
@@ -2729,7 +2759,7 @@ export class FjordfallEngine {
     for (const npc of VILLAGE_NPCS) {
       if (npc.id === 'earl_hakon') continue;
       const rig = buildNpcCharacter(npc);
-      const ny = islandHeightAt(skagen, npc.x, npc.z);
+      const ny = walkSurfaceHeightAt(skagen, npc.x, npc.z);
       rig.group.position.set(npc.x, ny, npc.z);
       rig.group.rotation.y = npc.rotY;
       this.skagenTownGroup.add(rig.group);
@@ -2740,7 +2770,7 @@ export class FjordfallEngine {
         rig,
         pos: new THREE.Vector3(npc.x, ny, npc.z),
         basePos: new THREE.Vector3(npc.x, ny, npc.z),
-        homePos: new THREE.Vector3(hx, islandHeightAt(skagen, hx, hz), hz),
+        homePos: new THREE.Vector3(hx, walkSurfaceHeightAt(skagen, hx, hz), hz),
         isTraveling: Boolean(npc.isTraveling),
       });
       if (npc.isTraveling) {
@@ -4921,9 +4951,7 @@ export class FjordfallEngine {
         !this.insideEarlHall &&
         !this.insideTavern &&
         this.activeIslandId === 'skagen' &&
-        Math.abs(this.playerPos.x) <= 8.5 &&
-        this.playerPos.z >= 194 &&
-        this.playerPos.z <= 222;
+        skagenPierDeckY(this.playerPos.x, this.playerPos.z) !== null;
       if (onPier) {
         this.openPierFishing();
       } else {
@@ -5997,18 +6025,10 @@ export class FjordfallEngine {
     this.emitHud();
   }
 
-  public enlistBarracks(kit: EnlistKitId = 'sword'): void {
-    if (this.save.enlisted) {
-      this.showBanner('You are already enlisted in the Skagen Garrison.', 'neutral', 2.2);
-      return;
-    }
+  private applyEnlistKit(kit: EnlistKitId): EnlistKitDef {
     const chosen = ENLIST_STARTER_KITS.find((k) => k.id === kit) ?? ENLIST_STARTER_KITS[1];
-    const prevRank = this.lastRankId;
-    this.save.enlisted = true;
     this.save.enlistKit = chosen.id;
-    this.save.enlistArmorBonus = ENLIST_ARMOR_BONUS;
-    this.save.renown = (this.save.renown ?? 0) + 10;
-
+    this.save.enlistArmorBonus = Math.max(this.save.enlistArmorBonus ?? 0, ENLIST_ARMOR_BONUS);
     if (!this.save.normalWeaponDurability) this.save.normalWeaponDurability = {};
     for (const wId of chosen.weapons) {
       if (!this.save.unlockedWeapons.includes(wId)) {
@@ -6021,20 +6041,77 @@ export class FjordfallEngine {
     if (chosen.arrows > 0) {
       this.save.inventory.arrows = Math.min(MAX_ARROWS, (this.save.inventory.arrows ?? 0) + chosen.arrows);
     }
-    if (this.weapon === 'unarmed' && chosen.weapons.length > 0) {
+    if (chosen.weapons.length > 0) {
       this.selectWeapon(chosen.weapons[0]);
     }
     this.rebuildPlayerRig();
     this.recomputePlayerStats();
+    return chosen;
+  }
 
+  public enlistBarracks(kit?: EnlistKitId): void {
+    if (this.save.enlisted) {
+      if (!this.save.enlistKit) {
+        if (kit) {
+          this.claimEnlistKit(kit);
+        } else {
+          this.showBanner('Choose your ONE starter weapon kit from Captain Olaf!', 'gold', 3.0);
+        }
+        return;
+      }
+      this.showBanner('You are already enlisted in the Skagen Garrison.', 'neutral', 2.2);
+      return;
+    }
+    const prevRank = this.lastRankId;
+    this.save.enlisted = true;
+    this.save.enlistKit = null;
+    this.save.enlistArmorBonus = ENLIST_ARMOR_BONUS;
+    this.save.renown = (this.save.renown ?? 0) + 10;
+
+    if (kit) {
+      const chosen = this.applyEnlistKit(kit);
+      if (prevRank === computeVikingRankInfo(this.save).id) {
+        this.audio.playVictoryFanfare();
+      }
+      this.persistSave();
+      this.showBanner(
+        `Enlisted! Issued ${chosen.title} & +${ENLIST_ARMOR_BONUS} Armor. Salary: 5g–80g/mo.`,
+        'gold',
+        4.4,
+      );
+      this.emitHud();
+      return;
+    }
+
+    this.recomputePlayerStats();
     if (prevRank === computeVikingRankInfo(this.save).id) {
       this.audio.playVictoryFanfare();
     }
     this.persistSave();
     this.showBanner(
-      `Enlisted! Issued ${chosen.title} & +${ENLIST_ARMOR_BONUS} Armor. Salary: 5g–80g/mo.`,
+      `Enlisted! +${ENLIST_ARMOR_BONUS} Armor & 5g–80g/mo salary. Now choose your ONE starter weapon kit!`,
       'gold',
       4.4,
+    );
+    this.emitHud();
+  }
+
+  public claimEnlistKit(kit: EnlistKitId): void {
+    if (!this.save.enlisted) {
+      this.showBanner('Enlist with Captain Olaf first to claim a starter weapon kit.', 'neutral', 2.4);
+      return;
+    }
+    if (this.save.enlistKit) {
+      this.showBanner('You have already claimed your enlistment weapon kit.', 'neutral', 2.2);
+      return;
+    }
+    const chosen = this.applyEnlistKit(kit);
+    this.audio.playVictoryFanfare();
+    this.persistSave();
+    this.showBanner(
+      `Issued ${chosen.title}${chosen.arrows > 0 ? ` (+${chosen.arrows} Arrows)` : ''} & equipped!`,
+      'gold',
+      3.8,
     );
     this.emitHud();
   }
@@ -7614,7 +7691,7 @@ export class FjordfallEngine {
       } else if (skagen) {
         const startX = emp.role === 'farmhand' ? -67 + (Math.random() - 0.5) * 8 : this.penPos.x + (Math.random() - 0.5) * 6;
         const startZ = emp.role === 'farmhand' ? 40 + (Math.random() - 0.5) * 8 : this.penPos.z + 4;
-        const sy = islandHeightAt(skagen, startX, startZ);
+        const sy = walkSurfaceHeightAt(skagen, startX, startZ);
         rig.group.position.set(startX, sy, startZ);
         this.scene.add(rig.group);
         this.employeeNpcs.push({
@@ -7671,7 +7748,7 @@ export class FjordfallEngine {
           ent.target.set(s[0] + (Math.random() - 0.5) * 2.2, 0, s[1] + (Math.random() - 0.5) * 1.6);
         }
       }
-      ent.pos.y = islandHeightAt(skagen, ent.pos.x, ent.pos.z);
+      ent.pos.y = walkSurfaceHeightAt(skagen, ent.pos.x, ent.pos.z);
       ent.rig.group.position.copy(ent.pos);
       ent.rig.setWalkAnim(moving, this.elapsed + i * 1.37, 0.95);
     }
@@ -10232,7 +10309,7 @@ export class FjordfallEngine {
     }
 
     if (tier > 0 && this.mode === 'land' && !this.insideHouse) {
-      this.wagonPos.y = islandHeightAt(skagen, this.wagonPos.x, this.wagonPos.z);
+      this.wagonPos.y = walkSurfaceHeightAt(skagen, this.wagonPos.x, this.wagonPos.z);
       this.wagonRig.group.position.copy(this.wagonPos);
       this.wagonRig.group.rotation.y = this.wagonYaw;
       if (this.wagonHitProxy) {
@@ -10301,7 +10378,7 @@ export class FjordfallEngine {
         // Hitched directly between wagon shafts pulling the wagon!
         const hx = this.wagonPos.x + Math.sin(this.wagonYaw) * 4.0;
         const hz = this.wagonPos.z + Math.cos(this.wagonYaw) * 4.0;
-        ent.pos.set(hx, islandHeightAt(skagen, hx, hz), hz);
+        ent.pos.set(hx, walkSurfaceHeightAt(skagen, hx, hz), hz);
         ent.yaw = this.wagonYaw;
         isMoving = wagonSpeed > 0.35;
         animSpeed = 6 + wagonSpeed * 0.85;
@@ -10326,7 +10403,7 @@ export class FjordfallEngine {
           isMoving = true;
           animSpeed = 9;
         }
-        ent.pos.y = islandHeightAt(activeIsl, ent.pos.x, ent.pos.z);
+        ent.pos.y = walkSurfaceHeightAt(activeIsl, ent.pos.x, ent.pos.z);
       } else if (isHome) {
         // Idle horses rest in their stall inside the Horse Stable (or gently graze nearby if unbuilt)
         const stallPos = this.getHorseStallPosition(saveH.homeSlot);
@@ -10450,7 +10527,7 @@ export class FjordfallEngine {
             if (this.save.ownsTavern) this.serveTavernPatron();
           } else if (v.phase === 'dine') {
             v.phase = 'to_dock';
-            v.target.set(-2, 0, 190);
+            v.target.set(-2, 0, 193);
             v.timer = 1;
           } else {
             this.scene.remove(v.rig.group);
@@ -10460,7 +10537,7 @@ export class FjordfallEngine {
           }
         }
       }
-      v.pos.y = islandHeightAt(skagen, v.pos.x, v.pos.z);
+      v.pos.y = walkSurfaceHeightAt(skagen, v.pos.x, v.pos.z);
       v.rig.group.position.copy(v.pos);
       v.rig.setWalkAnim(moving, this.elapsed + i * 1.9, 1.32);
     }
@@ -10492,8 +10569,8 @@ export class FjordfallEngine {
         greeting: '',
       });
       const px = -2 + i * 2.2;
-      const pz = 190;
-      const py = islandHeightAt(skagen, px, pz);
+      const pz = 193;
+      const py = walkSurfaceHeightAt(skagen, px, pz);
       rig.group.position.set(px, py, pz);
       this.scene.add(rig.group);
       const marketX = i === 0 ? 26 : -26;
@@ -11029,7 +11106,7 @@ export class FjordfallEngine {
           npc.pos.x += (dx / dist) * 2.2 * dt;
           npc.pos.z += (dz / dist) * 2.2 * dt;
           this.resolveSolidCollision(npc.pos, 0.54);
-          npc.pos.y = islandHeightAt(skagen, npc.pos.x, npc.pos.z);
+          npc.pos.y = walkSurfaceHeightAt(skagen, npc.pos.x, npc.pos.z);
           npc.rig.group.position.copy(npc.pos);
           npc.rig.group.rotation.y += angleDiff(npc.rig.group.rotation.y, Math.atan2(dx, dz)) * Math.min(1, dt * 8);
           moving = Math.hypot(npc.pos.x - px0, npc.pos.z - pz0) > 0.08 * dt;
@@ -11366,7 +11443,7 @@ export class FjordfallEngine {
           }
         }
       }
-      this.wagonPos.y = islandHeightAt(isl.def, this.wagonPos.x, this.wagonPos.z);
+      this.wagonPos.y = walkSurfaceHeightAt(isl.def, this.wagonPos.x, this.wagonPos.z);
       const curSpd = Math.hypot(this.playerVel.x, this.playerVel.z);
       if (curSpd > 0.25 && this.wagonRig) {
         const dirSign = this.playerVel.x * fx + this.playerVel.z * fz >= 0 ? 1 : -1;
@@ -11568,11 +11645,8 @@ export class FjordfallEngine {
             }
           }
 
-          const onSkagenPier =
-            isl.def.isHome &&
-            Math.abs(this.playerPos.x) < 7.2 &&
-            this.playerPos.z > 186 &&
-            this.playerPos.z < 220;
+          const pierY = isl.def.isHome ? skagenPierDeckY(this.playerPos.x, this.playerPos.z) : null;
+          const onSkagenPier = pierY !== null;
 
           const dx = this.playerPos.x - isl.def.x;
           const dz = this.playerPos.z - isl.def.z;
@@ -11583,7 +11657,7 @@ export class FjordfallEngine {
             this.playerPos.z = isl.def.z + (dz / dist) * maxR;
           }
 
-          const groundY = onSkagenPier ? 1.12 : islandHeightAt(isl.def, this.playerPos.x, this.playerPos.z);
+          const groundY = walkSurfaceHeightAt(isl.def, this.playerPos.x, this.playerPos.z);
           if (this.playerPos.y <= groundY) {
             this.playerPos.y = groundY;
             this.playerVel.y = 0;
@@ -12024,14 +12098,15 @@ export class FjordfallEngine {
         const dz = u.pos.z - isl.def.z;
         const dist = Math.sqrt(dx * dx + dz * dz);
         const maxR = isl.def.radius * 0.85;
-        if (dist > maxR && dist > 0.001) {
+        const unitOnPier = isl.def.isHome && skagenPierDeckY(u.pos.x, u.pos.z) !== null;
+        if (!unitOnPier && dist > maxR && dist > 0.001) {
           u.pos.x = isl.def.x + (dx / dist) * maxR;
           u.pos.z = isl.def.z + (dz / dist) * maxR;
         }
         if (isl.def.isHome) {
           this.resolveSolidCollision(u.pos, u.horseRig ? 0.92 : 0.55);
         }
-        u.pos.y = islandHeightAt(isl.def, u.pos.x, u.pos.z);
+        u.pos.y = walkSurfaceHeightAt(isl.def, u.pos.x, u.pos.z);
       }
 
       root.position.copy(u.pos);
@@ -12885,9 +12960,7 @@ export class FjordfallEngine {
               : { key: 'Tap', label: 'Shipyard (5,000g)', shortLabel: 'Shipyard', action: 'dock', targetId: isl.def.id };
           } else if (
             isl.def.isHome &&
-            Math.abs(this.playerPos.x) <= 8.5 &&
-            this.playerPos.z >= 194 &&
-            this.playerPos.z <= 222
+            skagenPierDeckY(this.playerPos.x, this.playerPos.z) !== null
           ) {
             const hasRod = Boolean(this.save.hasFishingRod && (this.save.fishingRodDurability ?? 0) > 0);
             primary = hasRod
@@ -13076,9 +13149,7 @@ export class FjordfallEngine {
         !this.insideEarlHall &&
         !this.insideTavern &&
         this.activeIslandId === 'skagen' &&
-        Math.abs(this.playerPos.x) <= 8.5 &&
-        this.playerPos.z >= 194 &&
-        this.playerPos.z <= 222,
+        skagenPierDeckY(this.playerPos.x, this.playerPos.z) !== null,
       shipHp: Math.round(this.playerShipHp),
       shipMaxHp: this.playerShipMaxHp,
       hasShip: this.save.hasShip,

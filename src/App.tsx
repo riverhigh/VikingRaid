@@ -1207,6 +1207,7 @@ export default function App() {
           onClaimEarlship={() => engineRef.current?.claimEarlship()}
           onChallengeEarl={() => engineRef.current?.challengeEarl()}
           onEnlist={(kit) => engineRef.current?.enlistBarracks(kit)}
+          onClaimEnlistKit={(kit) => engineRef.current?.claimEnlistKit(kit)}
           onJoinEarlParty={() => engineRef.current?.joinEarlRaidingParty()}
           onDepartEarlRaid={() => engineRef.current?.departEarlRaid()}
           onOpenCharacter={() => setCharacterOpen(true)}

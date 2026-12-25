@@ -80,7 +80,8 @@ interface NpcDialogModalProps {
   onPayTax: () => void;
   onClaimEarlship: () => void;
   onChallengeEarl: () => void;
-  onEnlist?: (kit: EnlistKitId) => void;
+  onEnlist?: (kit?: EnlistKitId) => void;
+  onClaimEnlistKit?: (kit: EnlistKitId) => void;
   onJoinEarlParty?: () => void;
   onDepartEarlRaid?: () => void;
   onOpenCharacter?: () => void;
@@ -105,6 +106,7 @@ export function NpcDialogModal({
   onClaimEarlship,
   onChallengeEarl,
   onEnlist,
+  onClaimEnlistKit,
   onJoinEarlParty,
   onDepartEarlRaid,
   onOpenCharacter,
@@ -323,8 +325,24 @@ export function NpcDialogModal({
                 {!hud.enlisted && (
                   <div className="space-y-1.5 pt-1">
                     <div className="flex items-center justify-between text-[10.5px]">
-                      <span className="font-semibold text-amber-200">Choose ONE Starter Weapon Kit</span>
+                      <span className="font-semibold text-amber-200">Enlistment Perks · Choose ONE Kit Next</span>
                       <span className="text-sky-300 font-semibold">Includes +{ENLIST_ARMOR_BONUS} Armor</span>
+                    </div>
+                    <div className="grid grid-cols-1 gap-1 text-[10.5px] text-stone-300">
+                      {ENLIST_STARTER_KITS.map((kit) => (
+                        <div key={kit.id} className="px-2.5 py-1.5 rounded border border-white/10 bg-black/25 flex items-center justify-between gap-2">
+                          <span className="font-semibold text-stone-100">{kit.title}</span>
+                          <span className="text-[10px] text-stone-400">{kit.description}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {hud.enlisted && !hud.enlistKit && (
+                  <div className="space-y-2 pt-1">
+                    <div className="flex items-center justify-between text-[10.5px]">
+                      <span className="font-semibold text-amber-200">Choose Your ONE Starter Weapon Kit</span>
+                      <span className="text-sky-300 font-semibold">+{ENLIST_ARMOR_BONUS} Armor Active</span>
                     </div>
                     <div className="grid grid-cols-1 gap-1.5">
                       {ENLIST_STARTER_KITS.map((kit) => {
@@ -342,7 +360,9 @@ export function NpcDialogModal({
                           >
                             <div className="flex items-center justify-between gap-2">
                               <span className="font-bold text-[11px]">{kit.title}</span>
-                              <span className="text-[10px] font-semibold text-sky-300">+{kit.armorBonus} Armor</span>
+                              <span className="text-[10px] font-semibold text-amber-300">
+                                {active ? 'Selected' : 'Select'}
+                              </span>
                             </div>
                             <p className="text-[10px] text-stone-300/90 mt-0.5">{kit.description}</p>
                           </button>
@@ -351,7 +371,7 @@ export function NpcDialogModal({
                     </div>
                   </div>
                 )}
-                {hud.enlisted && (issuedKit || hud.enlistArmorBonus > 0) && (
+                {hud.enlisted && hud.enlistKit && (
                   <div className="flex items-center justify-between px-2.5 py-1.5 rounded bg-sky-950/40 border border-sky-400/25 text-[10.5px]">
                     <span className="text-stone-200">
                       Issued Kit: <strong className="text-amber-200">{issuedKit ? issuedKit.title : 'Garrison Issue'}</strong>
@@ -363,10 +383,18 @@ export function NpcDialogModal({
                   {!hud.enlisted ? (
                     <button
                       type="button"
-                      onClick={() => onEnlist?.(selectedKit)}
+                      onClick={() => onEnlist?.()}
                       className="flex-1 py-2.5 rounded bg-amber-400 hover:bg-amber-300 text-stone-950 font-bold text-xs cursor-pointer"
                     >
-                      Enlist with {chosenKit.shortLabel} (+{ENLIST_ARMOR_BONUS} Armor)
+                      Enlist in Garrison (+{ENLIST_ARMOR_BONUS} Armor &amp; Weapon Choice)
+                    </button>
+                  ) : !hud.enlistKit ? (
+                    <button
+                      type="button"
+                      onClick={() => onClaimEnlistKit?.(selectedKit)}
+                      className="flex-1 py-2.5 rounded bg-amber-400 hover:bg-amber-300 text-stone-950 font-bold text-xs cursor-pointer"
+                    >
+                      Claim {chosenKit.shortLabel}
                     </button>
                   ) : (
                     <span className="flex-1 py-2 rounded text-center bg-emerald-500/15 border border-emerald-400/35 text-emerald-200 font-semibold text-xs">
