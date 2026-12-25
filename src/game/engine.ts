@@ -673,6 +673,13 @@ export class FjordfallEngine {
   private wagonRig!: WagonRig;
   private wagonPos = new THREE.Vector3(-67, 0, 22);
   private wagonYaw = 0;
+  private hitchedHorsePos = new THREE.Vector3(-67, 0, 26.05);
+  private hitchedHorseYaw = 0;
+  private leadRopeMesh!: THREE.Mesh;
+  private _ropeStart = new THREE.Vector3();
+  private _ropeEnd = new THREE.Vector3();
+  private _ropeDir = new THREE.Vector3();
+  private _ropeUp = new THREE.Vector3(0, 1, 0);
   private wagonHitProxy: THREE.Mesh | null = null;
   private horseEntities: HorseEntity[] = [];
   private forestTrees: ForestTreeEntity[] = [];
@@ -1559,6 +1566,18 @@ export class FjordfallEngine {
     this.wagonRig.group.position.copy(this.wagonPos);
     this.wagonRig.setState(this.save.wagonTier ?? 0, 0, (this.save.wagonAnimalIds ?? []).length);
     this.scene.add(this.wagonRig.group);
+    this.hitchedHorsePos.set(
+      this.wagonPos.x + Math.sin(this.wagonYaw) * 4.05,
+      this.wagonPos.y,
+      this.wagonPos.z + Math.cos(this.wagonYaw) * 4.05,
+    );
+    this.hitchedHorseYaw = this.wagonYaw;
+    const ropeGeo = new THREE.CylinderGeometry(0.026, 0.026, 1, 6);
+    const ropeMat = new THREE.MeshStandardMaterial({ color: 0xc29c64, roughness: 0.92, metalness: 0.02 });
+    this.leadRopeMesh = new THREE.Mesh(ropeGeo, ropeMat);
+    this.leadRopeMesh.visible = false;
+    this.leadRopeMesh.castShadow = false;
+    this.scene.add(this.leadRopeMesh);
     this.syncDroppedBundleMeshes();
 
     this.spawnEnemyShip(new THREE.Vector3(380, 0, -190), null);
@@ -9248,22 +9267,40 @@ export class FjordfallEngine {
       this.playerPos.copy(ent.pos);
       this.playerYaw = ent.yaw;
     }
+    this.fpvPitch = 0;
+    this.fpvTilt = 0;
     this.showBanner(`Mounted ${h.name}`, 'neutral', 1.8);
+    this.emitHud();
+  }
+
+  public releaseLeadingHorse(): void {
+    if (!this.save.leadingHorseId) return;
+    const h = this.save.horses.find((x) => x.id === this.save.leadingHorseId);
+    this.save.leadingHorseId = null;
+    if (this.leadRopeMesh) this.leadRopeMesh.visible = false;
+    this.showBanner(`Tied & released ${h?.name ?? 'horse'}`, 'neutral', 1.8);
+    this.persistSave();
     this.emitHud();
   }
 
   private toggleLeadHorse(horseId: string): void {
     if (this.save.leadingHorseId === horseId) {
-      this.save.leadingHorseId = null;
-      this.showBanner('Released horse lead', 'neutral', 1.8);
-    } else {
-      if (this.save.hitchedHorseId === horseId) {
-        this.unhitchHorseFromWagon();
-      }
-      this.save.leadingHorseId = horseId;
-      const h = this.save.horses.find((x) => x.id === horseId);
-      this.showBanner(`Leading ${h?.name ?? 'horse'} — walk to your wagon to hitch!`, 'gold', 2.8);
+      this.releaseLeadingHorse();
+      return;
     }
+    this.save.leadingHorseId = horseId;
+    this.mounted = false;
+    this.drivingWagon = false;
+    this.fpvHands?.setDrivingReins(false);
+    const h = this.save.horses.find((x) => x.id === horseId);
+    const isHitched = this.save.hitchedHorseId === horseId && (this.save.wagonTier ?? 0) > 0;
+    this.showBanner(
+      isHitched
+        ? `Leading ${h?.name ?? 'horse'} & hitched wagon by rope`
+        : `Leading ${h?.name ?? 'horse'} by rope — tap Release to tie anywhere`,
+      'gold',
+      2.6,
+    );
     this.persistSave();
     this.emitHud();
   }
@@ -9283,6 +9320,12 @@ export class FjordfallEngine {
     this.save.activeHorseId = h.id;
     this.save.leadingHorseId = null;
     this.mounted = false;
+    this.hitchedHorseYaw = this.wagonYaw;
+    this.hitchedHorsePos.set(
+      this.wagonPos.x + Math.sin(this.wagonYaw) * 4.05,
+      this.wagonPos.y,
+      this.wagonPos.z + Math.cos(this.wagonYaw) * 4.05,
+    );
     this.audio.playHit(false);
     this.showBanner(`Hitched ${h.name} to the wagon! Look at wagon to drive`, 'gold', 2.8);
     this.persistSave();
@@ -10700,6 +10743,9 @@ export class FjordfallEngine {
     const wagonSpeed = this.drivingWagon ? Math.hypot(this.playerVel.x, this.playerVel.z) : 0;
     const playerSpeed = Math.hypot(this.playerVel.x, this.playerVel.z);
 
+    const HITCH_DIST = 4.05;
+    let activeLedHorseEnt: { pos: THREE.Vector3; yaw: number } | null = null;
+
     for (let i = 0; i < this.horseEntities.length; i++) {
       const ent = this.horseEntities[i];
       let saveH = null;
@@ -10721,13 +10767,71 @@ export class FjordfallEngine {
 
       let isMoving = false;
       let animSpeed = 10;
+      const isLed = this.save.leadingHorseId === ent.id && Boolean(activeIsl);
+      const isHitched = this.save.hitchedHorseId === ent.id && tier > 0 && isHome;
 
-      if (this.save.hitchedHorseId === ent.id && tier > 0 && isHome) {
-        // Hitched directly between wagon shafts pulling the wagon!
-        const hx = this.wagonPos.x + Math.sin(this.wagonYaw) * 4.0;
-        const hz = this.wagonPos.z + Math.cos(this.wagonYaw) * 4.0;
-        ent.pos.set(hx, walkSurfaceHeightAt(skagen, hx, hz), hz);
-        ent.yaw = this.wagonYaw;
+      if (isLed && isHitched && activeIsl) {
+        // Leading a hitched horse by rope on foot — horse follows rope, wagon articulates behind!
+        const tx = this.playerPos.x - Math.sin(this.playerYaw) * 2.95 + Math.cos(this.playerYaw) * 0.55;
+        const tz = this.playerPos.z - Math.cos(this.playerYaw) * 2.95 - Math.sin(this.playerYaw) * 0.55;
+        const dx = tx - ent.pos.x;
+        const dz = tz - ent.pos.z;
+        const dist = Math.hypot(dx, dz);
+        let movedDist = 0;
+        if (dist > 0.45) {
+          const step = Math.min(dist, Math.max(4.6, playerSpeed * 1.06) * dt);
+          ent.pos.x += (dx / dist) * step;
+          ent.pos.z += (dz / dist) * step;
+          if (isHome) this.resolveSolidCollision(ent.pos, 0.95);
+          ent.yaw += angleDiff(ent.yaw, Math.atan2(dx, dz)) * Math.min(1, dt * 8.5);
+          movedDist = step;
+          isMoving = true;
+          animSpeed = 6.5 + Math.min(6, playerSpeed * 0.7);
+        }
+        ent.pos.y = walkSurfaceHeightAt(activeIsl, ent.pos.x, ent.pos.z);
+        this.hitchedHorsePos.copy(ent.pos);
+        this.hitchedHorseYaw = ent.yaw;
+
+        // Articulated trailer pivot for the wagon trailing behind the led horse
+        const oldWx = this.wagonPos.x;
+        const oldWz = this.wagonPos.z;
+        const hdx = ent.pos.x - this.wagonPos.x;
+        const hdz = ent.pos.z - this.wagonPos.z;
+        const desiredWagonYaw = Math.atan2(hdx, hdz);
+        const rawDiff = angleDiff(this.wagonYaw, desiredWagonYaw);
+        if (movedDist > 0.002) {
+          this.wagonYaw += rawDiff * Math.min(1, (movedDist / HITCH_DIST) * 1.65);
+        }
+        // Clamp articulation angle so wagon never jackknifes or clips horse legs
+        const hitchAngle = angleDiff(this.wagonYaw, ent.yaw);
+        const maxHitch = 0.88;
+        if (Math.abs(hitchAngle) > maxHitch) {
+          this.wagonYaw = ent.yaw - Math.sign(hitchAngle) * maxHitch;
+        }
+        this.wagonPos.x = ent.pos.x - Math.sin(this.wagonYaw) * HITCH_DIST;
+        this.wagonPos.z = ent.pos.z - Math.cos(this.wagonYaw) * HITCH_DIST;
+        this.wagonPos.y = walkSurfaceHeightAt(skagen, this.wagonPos.x, this.wagonPos.z);
+        const wMoved = Math.hypot(this.wagonPos.x - oldWx, this.wagonPos.z - oldWz);
+        if (wMoved > 0.002 && this.wagonRig) {
+          const wDot = (this.wagonPos.x - oldWx) * Math.sin(this.wagonYaw) + (this.wagonPos.z - oldWz) * Math.cos(this.wagonYaw);
+          const dirSign = wDot >= 0 ? 1 : -1;
+          for (const w of this.wagonRig.wheels) w.rotation.x += dirSign * wMoved * 1.45;
+        }
+        this.wagonRig.group.position.copy(this.wagonPos);
+        this.wagonRig.group.rotation.y = this.wagonYaw;
+        activeLedHorseEnt = ent;
+      } else if (isHitched) {
+        // Articulated hitched horse — steers ahead of the wagon yaw smoothly!
+        if (this.drivingWagon) {
+          ent.pos.copy(this.hitchedHorsePos);
+          ent.yaw = this.hitchedHorseYaw;
+        } else {
+          // Keep synced when parked (preserving current articulation angle)
+          const hx = this.wagonPos.x + Math.sin(this.hitchedHorseYaw) * HITCH_DIST;
+          const hz = this.wagonPos.z + Math.cos(this.hitchedHorseYaw) * HITCH_DIST;
+          ent.pos.set(hx, walkSurfaceHeightAt(skagen, hx, hz), hz);
+          ent.yaw = this.hitchedHorseYaw;
+        }
         isMoving = wagonSpeed > 0.35;
         animSpeed = 6 + wagonSpeed * 0.85;
       } else if (this.mounted && this.save.activeHorseId === ent.id) {
@@ -10736,22 +10840,25 @@ export class FjordfallEngine {
         ent.yaw = this.playerYaw;
         isMoving = playerSpeed > 0.4;
         animSpeed = 8 + playerSpeed * 0.55;
-      } else if (this.save.leadingHorseId === ent.id && activeIsl) {
-        // Led behind the player on foot
-        const tx = this.playerPos.x - Math.sin(this.playerYaw) * 3.1;
-        const tz = this.playerPos.z - Math.cos(this.playerYaw) * 3.1;
+      } else if (isLed && activeIsl) {
+        // Led behind/beside the player on foot by visible taut rope
+        const tx = this.playerPos.x - Math.sin(this.playerYaw) * 2.85 + Math.cos(this.playerYaw) * 0.55;
+        const tz = this.playerPos.z - Math.cos(this.playerYaw) * 2.85 - Math.sin(this.playerYaw) * 0.55;
         const dx = tx - ent.pos.x;
         const dz = tz - ent.pos.z;
         const dist = Math.hypot(dx, dz);
-        if (dist > 0.65) {
-          ent.pos.x += (dx / dist) * Math.min(dist, 6.2 * dt);
-          ent.pos.z += (dz / dist) * Math.min(dist, 6.2 * dt);
+        if (dist > 0.45) {
+          const pace = Math.max(4.6, playerSpeed * 1.08);
+          const step = Math.min(dist, pace * dt);
+          ent.pos.x += (dx / dist) * step;
+          ent.pos.z += (dz / dist) * step;
           if (isHome) this.resolveSolidCollision(ent.pos, 0.92);
-          ent.yaw += angleDiff(ent.yaw, Math.atan2(dx, dz)) * Math.min(1, dt * 8);
+          ent.yaw += angleDiff(ent.yaw, Math.atan2(dx, dz)) * Math.min(1, dt * 8.5);
           isMoving = true;
-          animSpeed = 9;
+          animSpeed = 6.5 + Math.min(6, playerSpeed * 0.65);
         }
         ent.pos.y = walkSurfaceHeightAt(activeIsl, ent.pos.x, ent.pos.z);
+        activeLedHorseEnt = ent;
       } else if (isHome) {
         // Idle horses rest in their stall inside the Horse Stable (or gently graze nearby if unbuilt)
         const stallPos = this.getHorseStallPosition(saveH.homeSlot);
@@ -10782,6 +10889,43 @@ export class FjordfallEngine {
       ent.rig.legFR.rotation.x = -stride;
       ent.rig.legBL.rotation.x = -stride;
       ent.rig.body.position.y = 1.25 + (isMoving ? Math.abs(Math.sin(ent.walkPhase)) * 0.12 : Math.sin(this.elapsed * 2 + saveH.homeSlot) * 0.02);
+    }
+
+    // Dynamic taut lead rope from player's hand to led horse's halter/bridle
+    if (this.leadRopeMesh) {
+      const showRope =
+        Boolean(activeLedHorseEnt) &&
+        this.mode === 'land' &&
+        !this.mounted &&
+        !this.drivingWagon &&
+        !this.insideHouse &&
+        !this.insideEarlHall &&
+        !this.insideTavern;
+      if (showRope && activeLedHorseEnt) {
+        const rightX = Math.cos(this.playerYaw);
+        const rightZ = -Math.sin(this.playerYaw);
+        const fwdX = Math.sin(this.playerYaw);
+        const fwdZ = Math.cos(this.playerYaw);
+        this._ropeStart.set(
+          this.playerPos.x + rightX * 0.34 - fwdX * 0.12,
+          this.playerPos.y + 1.28,
+          this.playerPos.z + rightZ * 0.34 - fwdZ * 0.12,
+        );
+        this._ropeEnd.set(
+          activeLedHorseEnt.pos.x + Math.sin(activeLedHorseEnt.yaw) * 1.12,
+          activeLedHorseEnt.pos.y + 1.56,
+          activeLedHorseEnt.pos.z + Math.cos(activeLedHorseEnt.yaw) * 1.12,
+        );
+        this._ropeDir.subVectors(this._ropeEnd, this._ropeStart);
+        const ropeLen = Math.max(0.1, this._ropeDir.length());
+        this.leadRopeMesh.position.copy(this._ropeStart).addScaledVector(this._ropeDir, 0.5);
+        this._ropeDir.normalize();
+        this.leadRopeMesh.quaternion.setFromUnitVectors(this._ropeUp, this._ropeDir);
+        this.leadRopeMesh.scale.set(1, ropeLen, 1);
+        this.leadRopeMesh.visible = true;
+      } else {
+        this.leadRopeMesh.visible = false;
+      }
     }
 
     // Visually tug a led farm animal right behind the player on foot
@@ -11781,28 +11925,72 @@ export class FjordfallEngine {
     if (moving) _vecC.normalize();
 
     if (this.drivingWagon && this.save.hitchedHorseId && !this.insideHouse && !this.insideEarlHall && !this.insideTavern) {
+      const HITCH_DIST = 4.05;
+      const MAX_HITCH_ANGLE = 0.88; // ~50 deg clamp prevents jackknifing / leg clipping
       const hitched = this.save.horses.find((h) => h.id === this.save.hitchedHorseId);
       const careFactor = hitched ? 0.58 + 0.42 * (Math.min(hitched.water, hitched.feed) / 100) : 0.7;
       this.wagonSteerSmooth = THREE.MathUtils.damp(this.wagonSteerSmooth, moveR, 8, dt);
-      const turnRate = (moveF < -0.1 ? -1.0 : 1.0) * 1.45;
-      this.wagonYaw -= moveR * turnRate * dt;
-      const targetSpeed = (moveF > 0.05 ? 10.8 : moveF < -0.05 ? -4.5 : 0) * Math.abs(moveF) * careFactor;
-      const fx = Math.sin(this.wagonYaw);
-      const fz = Math.cos(this.wagonYaw);
-      this.playerVel.x = THREE.MathUtils.damp(this.playerVel.x, fx * targetSpeed, 6.5, dt);
-      this.playerVel.z = THREE.MathUtils.damp(this.playerVel.z, fz * targetSpeed, 6.5, dt);
-      this.wagonPos.x += this.playerVel.x * dt;
-      this.wagonPos.z += this.playerVel.z * dt;
 
-      // Clamp wagon to island shore & push out from homestead buildings/pond/trees
-      const wdx = this.wagonPos.x - isl.def.x;
-      const wdz = this.wagonPos.z - isl.def.z;
-      const wdist = Math.hypot(wdx, wdz);
-      const wMaxR = isl.def.radius * 0.87;
-      if (wdist > wMaxR && wdist > 0.001) {
-        this.wagonPos.x = isl.def.x + (wdx / wdist) * wMaxR;
-        this.wagonPos.z = isl.def.z + (wdz / wdist) * wMaxR;
+      // Steer the front horse naturally FIRST; wagon trails along articulated hitch pivot!
+      const steerDir = moveF < -0.1 ? -0.65 : 1.0;
+      const horseTurnRate = 1.68 * steerDir;
+      const proposedHorseYaw = this.hitchedHorseYaw - moveR * horseTurnRate * dt;
+      // Only allow steering when rolling or gently pivoting in place within hitch limit
+      const proposedAngle = angleDiff(this.wagonYaw, proposedHorseYaw);
+      if (Math.abs(proposedAngle) <= MAX_HITCH_ANGLE || Math.abs(proposedAngle) < Math.abs(angleDiff(this.wagonYaw, this.hitchedHorseYaw))) {
+        this.hitchedHorseYaw = proposedHorseYaw;
       }
+
+      const targetSpeed = (moveF > 0.05 ? 10.8 : moveF < -0.05 ? -4.4 : 0) * Math.abs(moveF) * careFactor;
+      const hfx = Math.sin(this.hitchedHorseYaw);
+      const hfz = Math.cos(this.hitchedHorseYaw);
+      this.playerVel.x = THREE.MathUtils.damp(this.playerVel.x, hfx * targetSpeed, 6.5, dt);
+      this.playerVel.z = THREE.MathUtils.damp(this.playerVel.z, hfz * targetSpeed, 6.5, dt);
+
+      const oldWx = this.wagonPos.x;
+      const oldWz = this.wagonPos.z;
+      this.hitchedHorsePos.x += this.playerVel.x * dt;
+      this.hitchedHorsePos.z += this.playerVel.z * dt;
+
+      // Keep horse inside island shore & outside homestead obstacles
+      const hdxI = this.hitchedHorsePos.x - isl.def.x;
+      const hdzI = this.hitchedHorsePos.z - isl.def.z;
+      const hdistI = Math.hypot(hdxI, hdzI);
+      const wMaxR = isl.def.radius * 0.87;
+      if (hdistI > wMaxR && hdistI > 0.001) {
+        this.hitchedHorsePos.x = isl.def.x + (hdxI / hdistI) * wMaxR;
+        this.hitchedHorsePos.z = isl.def.z + (hdzI / hdistI) * wMaxR;
+      }
+      if (isl.def.isHome) {
+        for (const obs of this.homesteadObstacles) {
+          const ox = this.hitchedHorsePos.x - obs.x;
+          const oz = this.hitchedHorsePos.z - obs.z;
+          const od = Math.hypot(ox, oz);
+          const minD = obs.r + 1.05;
+          if (od < minD && od > 0.001) {
+            this.hitchedHorsePos.x = obs.x + (ox / od) * minD;
+            this.hitchedHorsePos.z = obs.z + (oz / od) * minD;
+          }
+        }
+      }
+
+      // True trailer/articulated steering: wagon heading rotates based on signed speed & hitch angle
+      const signedHorseSpd = this.playerVel.x * hfx + this.playerVel.z * hfz;
+      const alpha = angleDiff(this.wagonYaw, this.hitchedHorseYaw);
+      if (Math.abs(signedHorseSpd) > 0.05) {
+        // dTheta = (v / L) * sin(alpha) — smoothly trails forward and resists jackknife in reverse
+        const dWagonYaw = (signedHorseSpd / HITCH_DIST) * Math.sin(alpha) * dt * 1.15;
+        this.wagonYaw += dWagonYaw;
+      }
+      const clampedAlpha = angleDiff(this.wagonYaw, this.hitchedHorseYaw);
+      if (Math.abs(clampedAlpha) > MAX_HITCH_ANGLE) {
+        this.wagonYaw = this.hitchedHorseYaw - Math.sign(clampedAlpha) * MAX_HITCH_ANGLE;
+      }
+
+      // Pin wagon exactly HITCH_DIST behind the horse along wagonYaw
+      this.wagonPos.x = this.hitchedHorsePos.x - Math.sin(this.wagonYaw) * HITCH_DIST;
+      this.wagonPos.z = this.hitchedHorsePos.z - Math.cos(this.wagonYaw) * HITCH_DIST;
+
       if (isl.def.isHome) {
         for (const obs of this.homesteadObstacles) {
           const ox = this.wagonPos.x - obs.x;
@@ -11816,13 +12004,23 @@ export class FjordfallEngine {
         }
       }
       this.wagonPos.y = walkSurfaceHeightAt(isl.def, this.wagonPos.x, this.wagonPos.z);
+      this.hitchedHorsePos.y = walkSurfaceHeightAt(isl.def, this.hitchedHorsePos.x, this.hitchedHorsePos.z);
+
+      // Spin wheels synced with actual wagon travel along wagon forward axis
+      const wMoveX = this.wagonPos.x - oldWx;
+      const wMoveZ = this.wagonPos.z - oldWz;
+      const wDist = Math.hypot(wMoveX, wMoveZ);
+      const wDot = wMoveX * Math.sin(this.wagonYaw) + wMoveZ * Math.cos(this.wagonYaw);
+      if (wDist > 0.001 && this.wagonRig) {
+        const dirSign = wDot >= 0 ? 1 : -1;
+        for (const w of this.wagonRig.wheels) w.rotation.x += dirSign * wDist * 1.45;
+      }
       const curSpd = Math.hypot(this.playerVel.x, this.playerVel.z);
-      if (curSpd > 0.25 && this.wagonRig) {
-        const dirSign = this.playerVel.x * fx + this.playerVel.z * fz >= 0 ? 1 : -1;
-        for (const w of this.wagonRig.wheels) w.rotation.x += dirSign * curSpd * dt * 1.45;
+      if (curSpd > 0.25) {
         this.playerWalkPhase += dt * (4.5 + curSpd * 0.72);
       }
-      this.playerYaw = this.wagonYaw;
+      // Driver view sits on the wagon bench, looking slightly toward the steering horse
+      this.playerYaw = this.wagonYaw + angleDiff(this.wagonYaw, this.hitchedHorseYaw) * 0.28;
       this.playerPos.set(
         this.wagonPos.x + Math.sin(this.wagonYaw) * 1.15,
         this.wagonPos.y,
@@ -12881,9 +13079,9 @@ export class FjordfallEngine {
           ? 0.03
           : Math.min(1, moveSpeed / 8.4) * 0.07;
       const bobY = Math.sin(this.playerWalkPhase * 2) * bobAmp - (this.dodgeTimer > 0 ? 0.14 : 0);
-      const eyeH = (this.drivingWagon ? 3.32 : this.mounted ? 3.48 : 2.22) + bobY;
-      // Shift mounted camera slightly forward and higher so ears/mane never clip the forward view
-      const backOff = this.mounted && !this.drivingWagon ? -0.22 : 0;
+      const eyeH = (this.drivingWagon ? 3.32 : this.mounted ? 3.74 : 2.22) + bobY;
+      // Pull mounted FPV camera back directly over the saddle (behind neck/shoulders) for a natural rider view
+      const backOff = this.mounted && !this.drivingWagon ? 0.64 : 0;
       const camX = this.playerPos.x - Math.sin(this.playerYaw) * backOff;
       const camZ = this.playerPos.z - Math.cos(this.playerYaw) * backOff;
 
@@ -13302,21 +13500,25 @@ export class FjordfallEngine {
               const hRemDays = Math.max(0, Math.ceil(HORSE_GROW_DAYS - hAgeDays));
               const hMatStr = hRemDays <= 0 ? 'Mature' : `${hRemDays}d to adult`;
               const hDetail = `Feed ${Math.round(horse.feed)}% · Water ${Math.round(horse.water)}%`;
+              const leading = this.save.leadingHorseId === horse.id;
               if (this.save.hitchedHorseId === horse.id) {
                 primary = { key: 'Tap', label: `Horse (${horse.name}) · Age ${hAgeStr} · ${hMatStr}`, inspectDetail: hDetail, shortLabel: 'Drive Wagon', action: 'drive_wagon' };
-                secondary = { key: 'U', label: `Unhitch ${horse.name}`, shortLabel: 'Unhitch', action: 'unhitch_horse' };
+                secondary = {
+                  key: 'L',
+                  label: leading ? `Release / Tie ${horse.name}` : `Lead Horse (Rope)`,
+                  shortLabel: leading ? 'Release' : 'Lead (Rope)',
+                  action: 'lead_horse',
+                  targetId: horse.id,
+                };
               } else {
                 primary = { key: 'Tap', label: `Horse (${horse.name}) · Age ${hAgeStr} · ${hMatStr}`, inspectDetail: hDetail, shortLabel: `Mount ${horse.name}`, action: 'mount_horse', targetId: horse.id };
-                if ((this.save.wagonTier ?? 0) > 0) {
-                  const leading = this.save.leadingHorseId === horse.id;
-                  secondary = {
-                    key: 'L',
-                    label: leading ? `Release ${horse.name}` : `Lead to Wagon`,
-                    shortLabel: leading ? 'Release' : 'Lead to Wagon',
-                    action: 'lead_horse',
-                    targetId: horse.id,
-                  };
-                }
+                secondary = {
+                  key: 'L',
+                  label: leading ? `Release / Tie ${horse.name}` : `Lead Horse (Rope)`,
+                  shortLabel: leading ? 'Release' : 'Lead (Rope)',
+                  action: 'lead_horse',
+                  targetId: horse.id,
+                };
               }
             } else if (data.action === 'drive_wagon') {
               if ((this.save.wagonTier ?? 0) <= 0) continue;

@@ -1045,6 +1045,17 @@ export default function App() {
                     </button>
                   )}
 
+                  {hud.leadingHorseId && !hud.mounted && !hud.drivingWagon && (
+                    <button
+                      type="button"
+                      onClick={() => engineRef.current?.releaseLeadingHorse()}
+                      className="px-3 py-2.5 rounded-full border border-amber-300/60 text-amber-200 font-semibold text-xs shadow-lg active:scale-95 transition-transform cursor-pointer whitespace-nowrap"
+                      style={{ backgroundColor: 'rgba(28, 22, 12, 0.9)' }}
+                    >
+                      Release / Tie
+                    </button>
+                  )}
+
                   {(hud.hasHorse || hud.drivingWagon) && (
                     <button
                       onClick={() => engineRef.current?.triggerContextAction('mount')}
