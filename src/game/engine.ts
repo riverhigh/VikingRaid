@@ -2205,15 +2205,16 @@ export class FjordfallEngine {
 
     // 6 UNIFIED SKAGEN HARBOR GUARDS stationed along the pier gate, docks & market square
     const harborGuardPositions: [number, number, number][] = [
-      [-10.5, 194, Math.PI],
-      [10.5, 194, Math.PI],
+      [-5.4, 192.6, Math.PI],
+      [5.4, 192.6, Math.PI],
       [-15.5, 176, Math.PI * 0.85],
       [15.5, 176, -Math.PI * 0.85],
       [-22.0, 160, Math.PI * 0.5],
       [22.0, 160, -Math.PI * 0.5],
     ];
     for (const [gx, gz, gyaw] of harborGuardPositions) {
-      const gy = walkSurfaceHeightAt(skagen, gx, gz);
+      const pierY = skagenPierDeckY(gx, gz);
+      const gy = pierY !== null ? pierY : walkSurfaceHeightAt(skagen, gx, gz);
       const guard = buildStickmanWarrior(this.textures, { ...SKAGEN_GUARD_UNIFORM });
       guard.group.position.set(gx, gy, gz);
       guard.group.rotation.y = gyaw;
@@ -2490,7 +2491,7 @@ export class FjordfallEngine {
       [103, 158, -1.8, 0x6e372c],  // Bjorn
       [-65, 136, 1.5, 0x415666],   // Soren
       [55, 176, -2.0, 0x3b586e],   // Sigrid
-      [46, 36, -Math.PI * 0.5, 0x7a5130],   // NEW: East-Road Bakery & Granary (Ingrid & Sigrun)
+      [28, 96, -Math.PI * 0.5, 0x7a5130],   // East-Road Bakery & Granary right behind Ingrid (20, 96)
       [-78, 96, Math.PI * 0.5, 0x365b4c],   // NEW: West Artisan & Apothecary Hall (Yrsa & Nora)
     ];
     for (const [hx, hz, ry, roofCol] of housePlacements) {
@@ -2501,28 +2502,49 @@ export class FjordfallEngine {
       this.skagenTownGroup.add(vh.group);
       this.nightWindowMats.push(...vh.windowMats);
       this.nightLights.push(...vh.lanternLights);
-      addSolidRect(hx, hz, 8.2, 6.8);
+      const rotated = Math.abs(Math.sin(ry)) > 0.7;
+      addSolidRect(hx, hz, rotated ? 6.0 : 7.2, rotated ? 7.2 : 6.0);
     }
 
-    // Accent exterior props for the 2 new NPC buildings (bakery oven stack + apothecary herb rack)
+    // Accent exterior props for the Bakery (right behind Ingrid at 20, 96) & Apothecary Hall
     {
-      const bkY = islandHeightAt(skagen, 46, 36);
+      const bkX = 28;
+      const bkZ = 96;
+      const bkY = islandHeightAt(skagen, bkX, bkZ);
       const ovenMat = new THREE.MeshStandardMaterial({ color: 0x6a5c4f, roughness: 0.92, map: this.textures.stone });
-      const chimney = new THREE.Mesh(new THREE.BoxGeometry(1.1, 3.6, 1.1), ovenMat);
-      chimney.position.set(49.5, bkY + 1.8, 39.2);
+      const chimney = new THREE.Mesh(new THREE.BoxGeometry(1.15, 4.2, 1.15), ovenMat);
+      chimney.position.set(bkX + 2.9, bkY + 2.1, bkZ + 2.4);
       chimney.castShadow = true;
+      const dome = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.35, 1.6), ovenMat);
+      dome.position.set(bkX + 2.9, bkY + 0.65, bkZ + 2.4);
+      dome.castShadow = true;
       const sackMat = new THREE.MeshStandardMaterial({ color: 0xb99c6b, roughness: 0.95 });
       const sack1 = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.48, 0.85, 7), sackMat);
-      sack1.position.set(41.2, bkY + 0.4, 34.0);
+      sack1.position.set(bkX - 3.3, bkY + 0.4, bkZ - 2.3);
       const sack2 = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.44, 0.72, 7), sackMat);
-      sack2.position.set(41.8, bkY + 0.34, 35.1);
+      sack2.position.set(bkX - 3.1, bkY + 0.34, bkZ - 1.35);
       const bakeAwning = new THREE.Mesh(
-        new THREE.BoxGeometry(1.6, 0.14, 3.8),
+        new THREE.BoxGeometry(1.9, 0.14, 4.4),
         new THREE.MeshStandardMaterial({ color: 0x9c5530, roughness: 0.86 }),
       );
-      bakeAwning.position.set(41.4, bkY + 2.35, 36);
-      bakeAwning.rotation.z = 0.25;
-      this.skagenTownGroup.add(chimney, sack1, sack2, bakeAwning);
+      bakeAwning.position.set(bkX - 3.55, bkY + 2.55, bkZ);
+      bakeAwning.rotation.z = 0.28;
+      bakeAwning.castShadow = true;
+      // Bakery front bread counter & golden loaves right beside Ingrid
+      const counterWood = new THREE.MeshStandardMaterial({ color: 0x5c3e24, roughness: 0.9, map: this.textures.wood });
+      const counter = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.92, 2.8), counterWood);
+      counter.position.set(bkX - 4.4, bkY + 0.46, bkZ + 1.8);
+      counter.castShadow = true;
+      counter.receiveShadow = true;
+      const loafMat = new THREE.MeshStandardMaterial({ color: 0xc98a3b, roughness: 0.85 });
+      const loaf1 = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.2, 0.52), loafMat);
+      loaf1.position.set(bkX - 4.4, bkY + 1.02, bkZ + 1.1);
+      const loaf2 = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.22, 0.46), loafMat);
+      loaf2.position.set(bkX - 4.4, bkY + 1.03, bkZ + 1.85);
+      const loaf3 = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.26, 0.18, 7), loafMat);
+      loaf3.position.set(bkX - 4.4, bkY + 1.01, bkZ + 2.55);
+      this.skagenTownGroup.add(chimney, dome, sack1, sack2, bakeAwning, counter, loaf1, loaf2, loaf3);
+      addSolidRect(bkX - 4.4, bkZ + 1.8, 1.05, 2.9);
 
       const apY = islandHeightAt(skagen, -78, 96);
       const herbWood = new THREE.MeshStandardMaterial({ color: 0x4b3522, roughness: 0.9 });
@@ -2582,7 +2604,8 @@ export class FjordfallEngine {
     addFence(-35, 52, -35, 86);
     addFence(14.0, 192, 14.0, 162);
     addFence(14.0, 142, 14.0, 124);
-    addFence(14.0, 112, 14.0, 84);
+    addFence(14.0, 112, 14.0, 100);
+    addFence(14.0, 92, 14.0, 84);
     addFence(14.0, 72, 14.0, -24);
 
     // JOINED FORTIFIED ENCLOSURE: Earl's Town House + Enlarged Barracks in ONE sealed compound
