@@ -57,6 +57,7 @@ import {
   HOUSE_FURNITURE_DEFS,
   HudSnapshot,
   migrateWeaponRarity,
+  SAVE_STORAGE_KEY,
   WEAPON_RARITY_DEFS,
   WeaponId,
   WEAPONS,
@@ -77,13 +78,21 @@ export default function App() {
   const [taskBoardOpen, setTaskBoardOpen] = useState(false);
   const [confirmNewGame, setConfirmNewGame] = useState(false);
   const [settings, setSettings] = useState<GameSettings>(DEFAULT_GAME_SETTINGS);
+  const [bootError, setBootError] = useState<string | null>(null);
 
   useEffect(() => {
     const el = mountRef.current;
     if (!el) return;
-    const engine = new FjordfallEngine(el, (snap) => setHud(snap));
-    engineRef.current = engine;
-    setSettings(engine.getSettings());
+    let engine: FjordfallEngine | null = null;
+    try {
+      engine = new FjordfallEngine(el, (snap) => setHud(snap));
+      engineRef.current = engine;
+      setSettings(engine.getSettings());
+    } catch (err) {
+      console.error('Failed to start Fjordfall:', err);
+      setBootError(err instanceof Error ? err.message : 'Unable to initialize 3D view.');
+      return;
+    }
     const onOpenTransfer = (e: Event) => {
       const detail = (e as CustomEvent<'chest' | 'wagon'>).detail;
       if (detail === 'chest' || detail === 'wagon') setTransferTarget(detail);
@@ -94,7 +103,7 @@ export default function App() {
     return () => {
       window.removeEventListener('fjordfall:open-transfer', onOpenTransfer);
       window.removeEventListener('fjordfall:open-task-board', onOpenTaskBoard);
-      engine.dispose();
+      engine?.dispose();
       engineRef.current = null;
     };
   }, []);
@@ -138,6 +147,40 @@ export default function App() {
     <div className="fixed inset-0 w-full h-full overflow-hidden overscroll-none touch-none bg-[#1b3646]">
       {/* Dedicated Three.js Canvas Mount */}
       <div ref={mountRef} className="absolute inset-0 w-full h-full touch-none" />
+
+      {/* SAFE BOOT ERROR FALLBACK (prevents blank white screen on WebGL/save failure) */}
+      {bootError && (
+        <div className="fixed inset-0 z-50 flex flex-col items-center justify-center p-6 text-center bg-[#16232e] text-[#f2ede4]">
+          <h1 className="font-display text-3xl font-bold text-amber-300 mb-2">Fjordfall</h1>
+          <p className="text-sm text-stone-300 max-w-sm mb-2">
+            Could not launch the 3D scene on this device.
+          </p>
+          <p className="text-xs text-red-300/90 max-w-sm mb-6 break-words">{bootError}</p>
+          <div className="flex gap-3">
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="px-4 py-2 rounded-lg bg-amber-400 text-stone-950 font-bold text-sm cursor-pointer"
+            >
+              Reload
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                try {
+                  localStorage.removeItem(SAVE_STORAGE_KEY);
+                } catch {
+                  // ignore storage errors
+                }
+                window.location.reload();
+              }}
+              className="px-4 py-2 rounded-lg border border-white/25 bg-white/10 text-stone-100 font-semibold text-sm cursor-pointer"
+            >
+              Reset Save
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* START MENU */}
       {hud && hud.phase === 'title' && (
@@ -924,19 +967,46 @@ export default function App() {
             )}
 
             {hud.mode === 'sail' ? (
-              /* Compact non-overlapping Walk Deck pill + 2x2 sailing control grid */
+              /* Compact non-overlapping Voyage Speed + Walk Deck pills + 2x2 sailing control grid */
               <div className="flex flex-col items-end gap-1.5 w-[196px] sm:w-[236px]">
-                <button
-                  onClick={() => engineRef.current?.toggleWalkShipDeck()}
-                  className={`flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-bold border shadow-md active:scale-95 transition-transform cursor-pointer whitespace-nowrap ${
-                    hud.walkingOnShip
-                      ? 'bg-emerald-500 text-stone-950 border-emerald-300'
-                      : 'text-amber-100 border-amber-300/45 hover:bg-white/10'
-                  }`}
-                  style={hud.walkingOnShip ? undefined : { backgroundColor: 'rgba(14, 18, 24, 0.88)' }}
-                >
-                  <span>{hud.walkingOnShip ? 'Take Helm' : 'Walk Deck'}</span>
-                </button>
+                <div className="flex items-center justify-end gap-1.5 w-full">
+                  <button
+                    onClick={() => engineRef.current?.toggleVoyageSpeed()}
+                    className={`flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-full text-[10.5px] font-bold border shadow-md active:scale-95 transition-transform cursor-pointer whitespace-nowrap ${
+                      hud.voyageTimeScale > 1
+                        ? 'bg-sky-500/90 text-stone-950 border-sky-300'
+                        : hud.voyageSlowReason === 'Enemy Ship'
+                          ? 'bg-red-900/90 text-red-100 border-red-400/70'
+                          : 'text-stone-200 border-white/25 hover:bg-white/10'
+                    }`}
+                    style={
+                      hud.voyageTimeScale > 1 || hud.voyageSlowReason === 'Enemy Ship'
+                        ? undefined
+                        : { backgroundColor: 'rgba(14, 18, 24, 0.88)' }
+                    }
+                    title="Toggle open-water voyage time acceleration"
+                  >
+                    <Wind className="w-3 h-3 shrink-0" />
+                    <span>
+                      {hud.voyageTimeScale > 1
+                        ? 'Voyage: Fast'
+                        : hud.voyageSlowReason && hud.voyageSlowReason !== 'Manual'
+                          ? `x1 · ${hud.voyageSlowReason}`
+                          : 'Voyage: x1'}
+                    </span>
+                  </button>
+                  <button
+                    onClick={() => engineRef.current?.toggleWalkShipDeck()}
+                    className={`flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-full text-[10.5px] font-bold border shadow-md active:scale-95 transition-transform cursor-pointer whitespace-nowrap ${
+                      hud.walkingOnShip
+                        ? 'bg-emerald-500 text-stone-950 border-emerald-300'
+                        : 'text-amber-100 border-amber-300/45 hover:bg-white/10'
+                    }`}
+                    style={hud.walkingOnShip ? undefined : { backgroundColor: 'rgba(14, 18, 24, 0.88)' }}
+                  >
+                    <span>{hud.walkingOnShip ? 'Take Helm' : 'Walk Deck'}</span>
+                  </button>
+                </div>
                 <div className="grid grid-cols-2 gap-1.5 w-full">
                 {hud.contextPrompt ? (
                   <button

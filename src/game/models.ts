@@ -1131,8 +1131,16 @@ export function buildLongship(
   const tunicPalette = isPlayer
     ? [0x2a5f8f, 0x3b6e9c, 0x1e4a73, 0x4f6d82, 0x8f3a2a]
     : [0x6e2323, 0x443232, 0x2f2f35];
+  const tunicMats = tunicPalette.map((col) => makeMat(col, 0.8, 0.04));
   const skinMat = makeMat(0xe5c39e, 0.82, 0);
   const helmMat = makeMat(0x8e969e, 0.35, 0.78);
+  const seatedTunicGeo = new THREE.CylinderGeometry(0.18, 0.23, 0.48, 7);
+  const standingTunicGeo = new THREE.CylinderGeometry(0.18, 0.23, 0.68, 7);
+  const crewHeadGeo = new THREE.SphereGeometry(0.17, 8, 8);
+  const crewHelmGeo = new THREE.SphereGeometry(0.185, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.56);
+  const crewLegGeo = new THREE.CylinderGeometry(0.06, 0.055, 0.42, 6);
+  const crewSpearGeo = new THREE.CylinderGeometry(0.024, 0.024, 1.95, 5);
+  const crewArmGeo = new THREE.CylinderGeometry(0.048, 0.042, 0.48, 5);
   for (let i = 0; i < crewSeats.length; i++) {
     const [cx, cy, cz, ry] = crewSeats[i];
     const fig = new THREE.Group();
@@ -1141,30 +1149,27 @@ export function buildLongship(
     const isStanding = i >= 8;
 
     const tunic = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.18, 0.23, isStanding ? 0.68 : 0.48, 7),
-      makeMat(tunicPalette[i % tunicPalette.length], 0.8, 0.04),
+      isStanding ? standingTunicGeo : seatedTunicGeo,
+      tunicMats[i % tunicMats.length],
     );
     tunic.position.y = isStanding ? 0.72 : 0.36;
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 8, 8), skinMat);
+    const head = new THREE.Mesh(crewHeadGeo, skinMat);
     head.position.y = isStanding ? 1.24 : 0.78;
-    const helm = new THREE.Mesh(
-      new THREE.SphereGeometry(0.185, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.56),
-      helmMat,
-    );
+    const helm = new THREE.Mesh(crewHelmGeo, helmMat);
     helm.position.y = head.position.y + 0.02;
     fig.add(tunic, head, helm);
 
     if (isStanding) {
-      const legL = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.055, 0.42, 6), darkWood);
+      const legL = new THREE.Mesh(crewLegGeo, darkWood);
       legL.position.set(-0.09, 0.21, 0);
-      const legR = legL.clone();
-      legR.position.x = 0.09;
-      const spear = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 1.95, 5), oarWood);
+      const legR = new THREE.Mesh(crewLegGeo, darkWood);
+      legR.position.set(0.09, 0.21, 0);
+      const spear = new THREE.Mesh(crewSpearGeo, oarWood);
       spear.position.set(0.26, 1.0, 0.06);
       spear.rotation.z = -0.08;
       fig.add(legL, legR, spear);
     } else {
-      const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.042, 0.48, 5), skinMat);
+      const arm = new THREE.Mesh(crewArmGeo, skinMat);
       arm.rotation.z = Math.PI * 0.42 * (cx < 0 ? 1 : -1);
       arm.position.set(cx < 0 ? -0.26 : 0.26, 0.44, 0.06);
       fig.add(arm);

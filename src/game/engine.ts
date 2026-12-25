@@ -820,6 +820,12 @@ export class FjordfallEngine {
   private drivingWagon = false;
   private wagonSteerSmooth = 0;
   private walkingOnShip = false;
+  private voyageFastEnabled = true;
+  private voyageTimeScale = 1;
+  private voyageSlowReason: string | null = null;
+  private lastVoyageSlowReason: string | null = null;
+  private voyageDayAccum = 0;
+  private voyageRationWarnTimer = 0;
   private shipDeckLocalX = 0;
   private shipDeckLocalZ = -2.35;
   private horseRollLean = 0;
@@ -1373,6 +1379,22 @@ export class FjordfallEngine {
       }
       if (parsed.enlistKit !== 'bow' && parsed.enlistKit !== 'sword' && parsed.enlistKit !== 'spear_bow') {
         parsed.enlistKit = null;
+      }
+      if (!parsed.crew || typeof parsed.crew !== 'object') {
+        parsed.crew = { shield: 0, berserker: 0, archer: 0, horseman: 0 };
+      } else {
+        parsed.crew.shield = Number.isFinite(parsed.crew.shield) ? Math.max(0, parsed.crew.shield) : 0;
+        parsed.crew.berserker = Number.isFinite(parsed.crew.berserker) ? Math.max(0, parsed.crew.berserker) : 0;
+        parsed.crew.archer = Number.isFinite(parsed.crew.archer) ? Math.max(0, parsed.crew.archer) : 0;
+        parsed.crew.horseman = Number.isFinite(parsed.crew.horseman) ? Math.max(0, parsed.crew.horseman) : 0;
+      }
+      if (!parsed.islands || typeof parsed.islands !== 'object') {
+        parsed.islands = createInitialSave().islands;
+      } else {
+        const defaults = createInitialSave().islands;
+        for (const id of Object.keys(defaults)) {
+          if (!parsed.islands[id]) parsed.islands[id] = { ...defaults[id] };
+        }
       }
       return parsed;
     } catch {
@@ -3372,8 +3394,9 @@ export class FjordfallEngine {
   }
 
   private getTotalCrew(): number {
-    const c = this.save.crew;
-    return c.shield + c.berserker + c.archer + c.horseman;
+    const c = this.save?.crew;
+    if (!c) return 0;
+    return (c.shield ?? 0) + (c.berserker ?? 0) + (c.archer ?? 0) + (c.horseman ?? 0);
   }
 
   private getEffectiveStats(): { base: CombatStats; bonus: CombatStats; total: CombatStats } {
@@ -9129,6 +9152,84 @@ export class FjordfallEngine {
   }
 
   // ---- LANDING & BOARDING ----
+  public toggleVoyageSpeed(): void {
+    this.voyageFastEnabled = !this.voyageFastEnabled;
+    if (!this.voyageFastEnabled) {
+      this.voyageTimeScale = 1;
+      this.voyageSlowReason = 'Manual';
+      this.showBanner('Voyage Speed: x1 (Normal Time)', 'neutral', 1.8);
+    } else {
+      this.showBanner('Voyage Speed: Fast (accelerates in open water)', 'gold', 2.0);
+    }
+    this.emitHud();
+  }
+
+  private evaluateVoyageTimeScale(): { scale: number; reason: string | null } {
+    if (this.mode !== 'sail' || this.phase !== 'playing') {
+      return { scale: 1, reason: null };
+    }
+    if (!this.voyageFastEnabled) {
+      return { scale: 1, reason: 'Manual' };
+    }
+    if (this.walkingOnShip) {
+      return { scale: 1, reason: 'On Deck' };
+    }
+    if (this.fishingState !== 'idle') {
+      return { scale: 1, reason: 'Fishing' };
+    }
+    // Auto-brake immediately when a hostile ship is spotted nearby
+    for (let i = 0; i < this.enemyShips.length; i++) {
+      const es = this.enemyShips[i];
+      if (!es.dead && Math.hypot(es.pos.x - this.playerShipPos.x, es.pos.z - this.playerShipPos.z) < 95) {
+        return { scale: 1, reason: 'Enemy Ship' };
+      }
+    }
+    // Auto-brake when entering any island shore or Harbor docking zone
+    for (let i = 0; i < this.islands.length; i++) {
+      const isl = this.islands[i];
+      const edgeDist = Math.hypot(this.playerShipPos.x - isl.def.x, this.playerShipPos.z - isl.def.z) - isl.def.radius;
+      const dockDist = this.playerShipPos.distanceTo(isl.dockPos);
+      if (edgeDist < 52 || dockDist < 64) {
+        return { scale: 1, reason: 'Harbor' };
+      }
+    }
+    const spd = Math.abs(this.playerShipSpeed);
+    if (spd < 2.2) {
+      return { scale: 1, reason: 'Anchored' };
+    }
+    // Calibrated so steady Skiff crossing to Linden (~607 units, ~36-40 real s) ≈ ~10 in-game days
+    const speedFactor = Math.max(0.35, Math.min(1.4, spd / 16));
+    const scale = Math.round(235 * (0.65 + 0.35 * speedFactor));
+    return { scale, reason: null };
+  }
+
+  private updateVoyageRations(dt: number, timeScale: number): void {
+    if (this.voyageRationWarnTimer > 0) this.voyageRationWarnTimer -= dt;
+    if (this.mode !== 'sail' || this.phase !== 'playing' || timeScale <= 1) return;
+    this.voyageDayAccum += (dt * timeScale) / this.dayLengthSeconds;
+    while (this.voyageDayAccum >= 1) {
+      this.voyageDayAccum -= 1;
+      const crew = this.getTotalCrew();
+      const foodCost = 2.8 + crew * 0.38;
+      const waterCost = 3.4 + crew * 0.44;
+      this.save.hunger = Math.max(10, (this.save.hunger ?? 100) - foodCost);
+      this.save.thirst = Math.max(10, (this.save.thirst ?? 100) - waterCost);
+      // Automatically sip from carried waterskin if thirst gets low during a long crossing
+      if (this.save.thirst < 42 && (this.save.inventory.waterCharges ?? 0) > 0) {
+        this.save.inventory.waterCharges = Math.max(0, (this.save.inventory.waterCharges ?? 0) - 1);
+        this.save.thirst = Math.min(100, this.save.thirst + 34);
+      }
+      if ((this.save.hunger <= 35 || this.save.thirst <= 35) && this.voyageRationWarnTimer <= 0) {
+        this.voyageRationWarnTimer = 9;
+        this.showBanner(
+          `Voyage rations low! Food ${Math.round(this.save.hunger)}% · Water ${Math.round(this.save.thirst)}%`,
+          'danger',
+          3.2,
+        );
+      }
+    }
+  }
+
   public toggleWalkShipDeck(): void {
     if (this.mode !== 'sail') return;
     this.walkingOnShip = !this.walkingOnShip;
@@ -10222,7 +10323,21 @@ export class FjordfallEngine {
       return;
     }
 
-    this.updateDayNightCycle(dt);
+    const prevScale = this.voyageTimeScale;
+    const { scale, reason } = this.evaluateVoyageTimeScale();
+    this.voyageTimeScale = scale;
+    this.voyageSlowReason = reason;
+    if (this.mode === 'sail' && prevScale > 1 && scale === 1 && reason !== this.lastVoyageSlowReason) {
+      if (reason === 'Enemy Ship') {
+        this.showBanner('Raider ship sighted — slowed to normal time!', 'danger', 2.4);
+      } else if (reason === 'Harbor') {
+        this.showBanner('Approaching shore — slowed to normal time', 'neutral', 2.0);
+      }
+    }
+    this.lastVoyageSlowReason = reason;
+
+    this.updateDayNightCycle(dt * scale);
+    this.updateVoyageRations(dt, scale);
     this.updateFarmGrowth(dt);
     this.updateLivestock(dt);
     this.updateChickenCoop(dt);
@@ -10357,14 +10472,16 @@ export class FjordfallEngine {
   }
 
   private updateDayNightCycle(dt: number): void {
-    // 1 full day-night cycle = 900 real seconds (15 real minutes = 24 in-game hours)
+    // 1 full day-night cycle = 900 real seconds (15 real minutes = 24 in-game hours) at 1x speed
     if (this.phase === 'playing') {
       const prev = this.save.timeOfDay ?? 0.34;
-      const next = (prev + dt / this.dayLengthSeconds) % 1;
-      this.save.timeOfDay = next;
-      if (next < prev) {
-        this.advanceInGameDay();
+      let next = prev + dt / this.dayLengthSeconds;
+      const silentRollover = this.voyageTimeScale > 10;
+      while (next >= 1) {
+        next -= 1;
+        this.advanceInGameDay(silentRollover);
       }
+      this.save.timeOfDay = next;
     }
     if (this.insideHouse || this.insideEarlHall || this.insideTavern) {
       // Keep the fixed 4 outdoor PointLights visible (intensity 0) so NUM_POINT_LIGHTS never churns
@@ -13951,6 +14068,9 @@ export class FjordfallEngine {
       tavernDineOpen: this.tavernDineOpen,
       pierFishingOpen: this.pierFishingOpen,
       walkingOnShip: this.walkingOnShip,
+      voyageFastEnabled: this.voyageFastEnabled,
+      voyageTimeScale: this.voyageTimeScale,
+      voyageSlowReason: this.voyageSlowReason,
       onPier:
         this.mode === 'land' &&
         !this.insideHouse &&

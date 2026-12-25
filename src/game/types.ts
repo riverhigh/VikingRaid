@@ -4868,6 +4868,9 @@ export interface HudSnapshot {
   pierFishingOpen: boolean;
   onPier: boolean;
   walkingOnShip: boolean;
+  voyageFastEnabled: boolean;
+  voyageTimeScale: number;
+  voyageSlowReason: string | null;
   shipHp: number;
   shipMaxHp: number;
   hasShip: boolean;
