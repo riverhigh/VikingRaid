@@ -2413,6 +2413,7 @@ export interface SaveState {
   dayProgress: number; // 0..1 inside current year (4 seasons)
   timeOfDay: number; // 0..1 daily clock (0.25 dawn, 0.5 noon, 0.78 sunset, 0 night)
   totalDaysPassed: number;
+  lastSleptDay?: number;
   islands: Record<string, IslandSaveState>;
   hpBonus: number;
   damageBonus: number;
@@ -2597,6 +2598,7 @@ export function createInitialSave(): SaveState {
     dayProgress: 0,
     timeOfDay: 0.34, // crisp morning start (~08:10)
     totalDaysPassed: 1,
+    lastSleptDay: 0,
     islands,
     hpBonus: 0,
     damageBonus: 0,
@@ -2989,6 +2991,7 @@ export interface ContextPrompt {
     | 'enter_earl_hall'
     | 'exit_earl_hall'
     | 'sleep_bed'
+    | 'rest_chair'
     | 'cook_hearth'
     | 'house_rack'
     | 'pickup_furniture'
@@ -3168,6 +3171,7 @@ export interface HudSnapshot {
   armyMoraleEnemy: number;
   enemyRouting: boolean;
   bloodFlash: number;
+  sleepFade: number;
   rankInfo: VikingRankInfo;
   crew: Record<MercType, number>;
   aliveAllies: number;

@@ -220,6 +220,14 @@ export default function App() {
             </div>
           )}
 
+          {/* Smooth Sleep / Wait Fade Transition */}
+          {hud.sleepFade > 0.01 && (
+            <div
+              className="pointer-events-none fixed inset-0 z-50 bg-[#0b0e14] transition-opacity duration-150"
+              style={{ opacity: Math.min(1, hud.sleepFade) }}
+            />
+          )}
+
           {/* Compact Army Morale Bar (only during active skirmishes/raids/Earl challenge) */}
           {hud.battleActive && (
             <div
@@ -1086,6 +1094,7 @@ export default function App() {
           hud={hud}
           onCook={(id) => engineRef.current?.cookRecipe(id)}
           onEat={(id) => engineRef.current?.consumeCookedFood(id)}
+          onWait={(hours) => engineRef.current?.waitHours(hours)}
           onClose={() => engineRef.current?.closeCooking()}
         />
       )}

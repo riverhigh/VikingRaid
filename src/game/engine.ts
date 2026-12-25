@@ -649,6 +649,9 @@ export class FjordfallEngine {
   private enemyRouting = false;
   private inShieldWallStance = false;
   private bloodFlash = 0;
+  private sleepFade = 0;
+  private sleepFadeHold = 0;
+  private readonly dayLengthSeconds = 1800; // 30 real-life minutes = 24 in-game hours
   private lastRankId: VikingRankId | null = null;
   private commandRing!: THREE.Mesh;
   private commandRingTimer = 0;
@@ -961,6 +964,7 @@ export class FjordfallEngine {
         parsed.lastPayrollMonth = Math.max(1, parsed.taxMonth ?? 1);
       }
       if (typeof parsed.timeOfDay !== 'number') parsed.timeOfDay = 0.34;
+      if (typeof parsed.lastSleptDay !== 'number') parsed.lastSleptDay = 0;
       if (typeof parsed.totalDaysPassed !== 'number') parsed.totalDaysPassed = 1;
       if (typeof parsed.horseStableBuilt !== 'boolean') parsed.horseStableBuilt = false;
       if (!Array.isArray(parsed.horses)) parsed.horses = [];
@@ -2327,7 +2331,7 @@ export class FjordfallEngine {
     };
     this.houseInterior.sleepMatHit.userData.interact = {
       key: 'Tap',
-      label: 'Sleep on Straw Mat (Advance Day)',
+      label: 'Sleep on Straw Mat',
       shortLabel: 'Sleep',
       action: 'sleep_bed',
       maxDist: 5.5,
@@ -3510,6 +3514,8 @@ export class FjordfallEngine {
       this.exitTavern();
     } else if (prompt.action === 'sleep_bed') {
       this.sleepInBed();
+    } else if (prompt.action === 'rest_chair') {
+      this.waitHours(2);
     } else if (prompt.action === 'cook_hearth') {
       this.openCooking();
     } else if (prompt.action === 'house_rack') {
@@ -5108,13 +5114,146 @@ export class FjordfallEngine {
     return true;
   }
 
+  private getSleepEligibility(): { mode: 'overnight' | 'nap' | 'blocked'; reason: string } {
+    const tod = this.save.timeOfDay ?? 0.34;
+    const isEveningOrNight = tod >= 0.75 || tod < 0.25;
+    const lowStamina = this.playerStamina <= this.playerMaxStamina * 0.42;
+    const curDay = this.save.totalDaysPassed ?? 1;
+    if (isEveningOrNight) {
+      if (tod < 0.25 && (this.save.lastSleptDay ?? 0) === curDay) {
+        return { mode: 'blocked', reason: 'Already rested tonight — sleep after 6:00 PM.' };
+      }
+      return { mode: 'overnight', reason: 'Sleep until 06:00 AM' };
+    }
+    if (lowStamina) {
+      return { mode: 'nap', reason: 'Short Nap (4h — Low Stamina)' };
+    }
+    return { mode: 'blocked', reason: 'Not tired yet — sleep after 6:00 PM or when tired.' };
+  }
+
+  private applyTimeSkipSimulation(hours: number): void {
+    const realEqSec = hours * (this.dayLengthSeconds / 24);
+    if ((this.save.vigorTimer ?? 0) > 0) {
+      this.save.vigorTimer = Math.max(0, (this.save.vigorTimer ?? 0) - realEqSec);
+    }
+    // Advance boat/merchant/tavern pacing timers cleanly
+    this.visitorBoatTimer = Math.max(1, this.visitorBoatTimer - Math.min(realEqSec, 120));
+    this.merchantTimer = Math.max(1, this.merchantTimer - Math.min(realEqSec, 180));
+    this.tavernPatronTimer = Math.max(1, this.tavernPatronTimer - Math.min(realEqSec, 60));
+    // Accumulate modest outpost tax income across skipped hours
+    const taxMinutes = realEqSec / 60;
+    for (const isl of this.islands) {
+      const s = this.save.islands[isl.def.id];
+      if (s.owner === 'player' && !isl.def.isHome) {
+        const cap = 150 + isl.def.tier * 90 + s.fortLevel * 80;
+        s.taxBank = Math.min(cap, s.taxBank + isl.def.taxPerMin * taxMinutes * 0.25);
+      }
+    }
+  }
+
+  public waitHours(rawHours: number): boolean {
+    if (this.phase !== 'playing') return false;
+    const activeEnemies = this.activeIslandId
+      ? this.units.some((u) => u.islandId === this.activeIslandId && u.faction !== 'player' && !u.dead)
+      : false;
+    if (this.earlChallengeActive || activeEnemies) {
+      this.showBanner('Cannot rest during an active battle!', 'danger', 2.4);
+      return false;
+    }
+    const hours = Math.max(1, Math.min(4, Math.round(rawHours)));
+    const prevTod = this.save.timeOfDay ?? 0.34;
+    const nextTod = (prevTod + hours / 24) % 1;
+    const crossedMidnight = nextTod < prevTod;
+
+    this.save.timeOfDay = nextTod;
+    this.applyTimeSkipSimulation(hours);
+    if (crossedMidnight) {
+      this.advanceInGameDay(true);
+      this.save.ageProgress = (this.save.ageProgress ?? 0) + 1 / 364;
+    }
+
+    const hungerDrain = Math.round(hours * 1.3);
+    const thirstDrain = Math.round(hours * 1.7);
+    this.save.hunger = Math.max(10, Math.round((this.save.hunger ?? 100) - hungerDrain));
+    this.save.thirst = Math.max(10, Math.round((this.save.thirst ?? 100) - thirstDrain));
+    this.playerStamina = Math.min(this.playerMaxStamina, this.playerStamina + hours * 18);
+    this.playerHp = Math.min(this.playerMaxHp, this.playerHp + hours * 5);
+
+    this.sleepFade = 0.78;
+    this.sleepFadeHold = 0.18;
+    const h = Math.floor(nextTod * 24);
+    const m = Math.floor(((nextTod * 24) - h) * 60);
+    const timeStr = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+    this.showBanner(
+      `Rested ${hours}h · Now ${timeStr} (-${hungerDrain} Hunger, -${thirstDrain} Thirst)${crossedMidnight ? ' · New day!' : ''}`,
+      'neutral',
+      3.2,
+    );
+    this.updateDayNightCycle(0);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
   public sleepInBed(): void {
+    const activeEnemies = this.activeIslandId
+      ? this.units.some((u) => u.islandId === this.activeIslandId && u.faction !== 'player' && !u.dead)
+      : false;
+    if (this.earlChallengeActive || activeEnemies) {
+      this.showBanner('Cannot sleep while enemies are attacking!', 'danger', 2.6);
+      return;
+    }
+    const status = this.getSleepEligibility();
+    if (status.mode === 'blocked') {
+      this.showBanner(status.reason, 'neutral', 3.0);
+      return;
+    }
+    if (status.mode === 'nap') {
+      this.waitHours(4);
+      this.playerStamina = this.playerMaxStamina;
+      this.playerHp = Math.min(this.playerMaxHp, this.playerHp + Math.round(this.playerMaxHp * 0.2));
+      this.showBanner('Took a 4h nap — Stamina restored!', 'gold', 3.0);
+      this.persistSave();
+      this.emitHud();
+      return;
+    }
+
+    const prevTod = this.save.timeOfDay ?? 0.34;
+    const hoursSlept = prevTod >= 0.75 ? (1 - prevTod) * 24 + 6 : Math.max(1, (0.25 - prevTod) * 24);
+    const roundedHours = Math.max(1, Math.round(hoursSlept));
+
+    this.applyTimeSkipSimulation(hoursSlept);
+    this.save.timeOfDay = 0.25; // crisp 06:00 AM morning
+
+    // Advance calendar day ONCE when sleeping before midnight (after midnight, rollover already fired at 00:00)
+    if (prevTod >= 0.75) {
+      this.advanceInGameDay(true);
+      this.save.ageProgress = (this.save.ageProgress ?? 0) + 1 / 364;
+      while (this.save.ageProgress >= 1) {
+        this.save.ageProgress -= 1;
+        this.save.age++;
+      }
+    }
+    this.save.lastSleptDay = this.save.totalDaysPassed ?? 1;
+
+    // Slight realistic overnight Hunger & Thirst drain (never fatal overnight)
+    const hungerDrain = Math.round(Math.min(18, Math.max(8, hoursSlept * 1.45)));
+    const thirstDrain = Math.round(Math.min(22, Math.max(10, hoursSlept * 1.85)));
+    this.save.hunger = Math.max(15, Math.round((this.save.hunger ?? 100) - hungerDrain));
+    this.save.thirst = Math.max(15, Math.round((this.save.thirst ?? 100) - thirstDrain));
+
     this.playerHp = this.playerMaxHp;
     this.playerStamina = this.playerMaxStamina;
-    this.save.timeOfDay = 0.27; // crisp sunrise (06:30)
-    this.advanceInGameDay();
+
+    this.sleepFade = 1.0;
+    this.sleepFadeHold = 0.36;
     this.audio.playVictoryFanfare();
-    this.showBanner('Rested until morning — Full HP, Stamina & training recovered!', 'gold', 3.2);
+    this.updateDayNightCycle(0);
+    this.showBanner(
+      `Morning (06:00) · Slept ${roundedHours}h · -${hungerDrain} Hunger, -${thirstDrain} Thirst · Full HP, Stamina & Training!`,
+      'gold',
+      4.4,
+    );
     this.persistSave();
     this.emitHud();
   }
@@ -5759,6 +5898,8 @@ export class FjordfallEngine {
         hit.userData.interact = { key: 'Tap', label: 'Cook at Hearth', shortLabel: 'Cook', action: 'cook_hearth', targetId: item.id, maxDist: 5.5 };
       } else if (item.type === 'weapon_rack') {
         hit.userData.interact = { key: 'Tap', label: 'Weapon Rack & Build', shortLabel: 'Weapons', action: 'house_rack', targetId: item.id, maxDist: 5.5 };
+      } else if (item.type === 'chair') {
+        hit.userData.interact = { key: 'Tap', label: 'Rest 2 Hours on Stool', shortLabel: 'Wait 2h', action: 'rest_chair', targetId: item.id, maxDist: 5.5 };
       } else {
         hit.userData.interact = { key: 'Tap', label: `Move ${def.name}`, shortLabel: 'Pick Up', action: 'pickup_furniture', targetId: item.id, maxDist: 5.5 };
       }
@@ -8216,6 +8357,11 @@ export class FjordfallEngine {
     if (this.bloodFlash > 0) {
       this.bloodFlash = Math.max(0, this.bloodFlash - dt * 2.2);
     }
+    if (this.sleepFadeHold > 0) {
+      this.sleepFadeHold = Math.max(0, this.sleepFadeHold - dt);
+    } else if (this.sleepFade > 0) {
+      this.sleepFade = Math.max(0, this.sleepFade - dt * 1.45);
+    }
     for (let i = this.bloodDecals.length - 1; i >= 0; i--) {
       this.bloodDecals[i].life -= dt;
       if (this.bloodDecals[i].life <= 0) {
@@ -8285,7 +8431,7 @@ export class FjordfallEngine {
     this.save.farmPlots.forEach((plot, idx) => {
       const ct = plot.cropType ?? 'wheat';
       if (plot.stage === 'watered') {
-        const growSec = CROP_DEFS[ct].growSeconds;
+        const growSec = Math.max(1, CROP_DEFS[ct].growDays * this.dayLengthSeconds);
         plot.progress += dt / growSec;
         if (plot.progress >= 1) {
           plot.progress = 1;
@@ -8297,10 +8443,10 @@ export class FjordfallEngine {
   }
 
   private updateDayNightCycle(dt: number): void {
-    // 1 full day-night cycle = 360 real seconds (6 min) — peaceful, scenic, easy to enjoy
+    // 1 full day-night cycle = 1800 real seconds (30 real minutes = 24 in-game hours)
     if (this.phase === 'playing') {
       const prev = this.save.timeOfDay ?? 0.34;
-      const next = (prev + dt / 360) % 1;
+      const next = (prev + dt / this.dayLengthSeconds) % 1;
       this.save.timeOfDay = next;
       if (next < prev) {
         this.advanceInGameDay();
@@ -10572,7 +10718,23 @@ export class FjordfallEngine {
         const data = hit.object.userData.interact as (ContextPrompt & { maxDist: number }) | undefined;
         if (!data) continue;
         if (hit.distance <= data.maxDist) {
-          primary = { key: data.key, label: data.label, shortLabel: data.shortLabel, action: data.action, targetId: data.targetId };
+          if (data.action === 'sleep_bed') {
+            const elig = this.getSleepEligibility();
+            primary = {
+              key: data.key,
+              label:
+                elig.mode === 'overnight'
+                  ? 'Sleep Until 06:00 AM'
+                  : elig.mode === 'nap'
+                    ? 'Take a 4h Nap (Low Stamina)'
+                    : 'Not Tired Yet (Sleep after 18:00)',
+              shortLabel: elig.mode === 'overnight' ? 'Sleep' : elig.mode === 'nap' ? 'Nap 4h' : 'Awake',
+              action: data.action,
+              targetId: data.targetId,
+            };
+          } else {
+            primary = { key: data.key, label: data.label, shortLabel: data.shortLabel, action: data.action, targetId: data.targetId };
+          }
           break;
         }
       }
@@ -11117,6 +11279,7 @@ export class FjordfallEngine {
       armyMoraleEnemy: Math.round(this.armyMoraleEnemy),
       enemyRouting: this.enemyRouting,
       bloodFlash: this.bloodFlash,
+      sleepFade: this.sleepFade,
       rankInfo,
       crew: { ...this.save.crew },
       aliveAllies,

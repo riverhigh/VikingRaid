@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Flame, Droplets, Heart, Utensils, Sparkles, X } from 'lucide-react';
+import { Clock, Flame, Droplets, Heart, Utensils, Sparkles, X } from 'lucide-react';
 import {
   COOKING_RECIPES,
   CROP_DEFS,
@@ -12,10 +12,11 @@ interface CookingModalProps {
   hud: HudSnapshot;
   onCook: (id: CookedFoodId) => void;
   onEat: (id: CookedFoodId) => void;
+  onWait: (hours: number) => void;
   onClose: () => void;
 }
 
-export const CookingModal: React.FC<CookingModalProps> = ({ hud, onCook, onEat, onClose }) => {
+export const CookingModal: React.FC<CookingModalProps> = ({ hud, onCook, onEat, onWait, onClose }) => {
   const [tab, setTab] = useState<'cook' | 'eat'>('cook');
 
   const totalCooked = COOKING_RECIPES.reduce((s, r) => s + (hud.cookedFoods?.[r.id] ?? 0), 0);
@@ -82,6 +83,27 @@ export const CookingModal: React.FC<CookingModalProps> = ({ hud, onCook, onEat, 
                 style={{ width: `${Math.min(100, hud.thirst)}%` }}
               />
             </div>
+          </div>
+        </div>
+
+        {/* Optional Short Rest / Wait at Campfire (1–4 Hours) */}
+        <div className="flex items-center justify-between gap-2 border-b border-stone-800 bg-stone-900/80 px-4 py-2 text-[11px]">
+          <span className="flex items-center gap-1.5 text-stone-300">
+            <Clock className="h-3.5 w-3.5 text-amber-300" />
+            <span>Rest by the fire</span>
+            <span className="text-stone-500 tabular-nums">({hud.timeLabel})</span>
+          </span>
+          <div className="flex items-center gap-1">
+            {[1, 2, 4].map((h) => (
+              <button
+                key={h}
+                type="button"
+                onClick={() => onWait(h)}
+                className="rounded border border-amber-500/35 bg-stone-800 px-2.5 py-1 text-[10.5px] font-semibold text-amber-200 transition hover:bg-amber-500/20 active:scale-95 cursor-pointer"
+              >
+                +{h}h
+              </button>
+            ))}
           </div>
         </div>
 
