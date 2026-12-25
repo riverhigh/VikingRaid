@@ -819,6 +819,12 @@ export class FjordfallEngine {
   private horseGait: HorseGait = 'gallop';
   private drivingWagon = false;
   private wagonSteerSmooth = 0;
+  private walkingOnShip = false;
+  private shipDeckLocalX = 0;
+  private shipDeckLocalZ = -2.35;
+  private horseRollLean = 0;
+  private horsePitchBob = 0;
+  private lastCamPlayerYaw = 0;
   private weapon: WeaponId = 'unarmed';
   private order: BattleOrder = 'follow';
   private formation: BattleFormation = 'shield_wall';
@@ -3406,7 +3412,9 @@ export class FjordfallEngine {
     this.playerMaxHp = 100 + tierHp + this.save.hpBonus + cloakHp + defHp;
     this.playerShipMaxHp = this.save.hasShip ? SHIP_TIERS[this.save.shipLevel - 1].maxHp : 140;
     if (this.playerShip) {
-      this.playerShip.updateShieldCount(Math.min(12, Math.max(0, this.getTotalCrew())));
+      const crewCount = Math.max(0, this.getTotalCrew());
+      this.playerShip.updateShieldCount(Math.min(12, crewCount));
+      this.playerShip.updateCrewCount(crewCount);
       const scale = this.save.hasShip ? SHIP_TIERS[this.save.shipLevel - 1].scale : 0.78;
       this.playerShip.group.scale.setScalar(scale);
     }
@@ -4166,7 +4174,9 @@ export class FjordfallEngine {
     } else if (prompt.action === 'task_board') {
       window.dispatchEvent(new CustomEvent('fjordfall:open-task-board'));
     } else if (prompt.action === 'land' && prompt.targetId) {
-      this.landOnIsland(prompt.targetId);
+      this.landOnIsland(prompt.targetId, false);
+    } else if (prompt.action === 'land_with_earl' && prompt.targetId) {
+      this.landOnIsland(prompt.targetId, true);
     } else if (prompt.action === 'dock_ship' && prompt.targetId) {
       this.dockShipAtIsland(prompt.targetId);
     } else if (prompt.action === 'dock' && prompt.targetId) {
@@ -9101,6 +9111,7 @@ export class FjordfallEngine {
     this.phase = 'playing';
     this.mounted = false;
     this.drivingWagon = false;
+    this.walkingOnShip = false;
     this.diedOfOldAge = false;
     this.playerHorseRig.group.visible = false;
     this.fpvHands?.setDrivingReins(false);
@@ -9118,10 +9129,27 @@ export class FjordfallEngine {
   }
 
   // ---- LANDING & BOARDING ----
-  private landOnIsland(islandId: string): void {
+  public toggleWalkShipDeck(): void {
+    if (this.mode !== 'sail') return;
+    this.walkingOnShip = !this.walkingOnShip;
+    this.fpvPitch = 0;
+    if (this.walkingOnShip) {
+      this.shipDeckLocalX = 0;
+      this.shipDeckLocalZ = -2.35;
+      this.camYawOffset = 0;
+      this.showBanner('Walking the deck — use joystick to explore', 'neutral', 2.0);
+    } else {
+      this.camYawOffset = 0;
+      this.showBanner('Back at the helm', 'neutral', 1.6);
+    }
+    this.emitHud();
+  }
+
+  private landOnIsland(islandId: string, withEarl = false): void {
     const isl = this.islands.find((i) => i.def.id === islandId);
     if (!isl) return;
     this.mode = 'land';
+    this.walkingOnShip = false;
     this.activeIslandId = islandId;
     this.fishingState = 'idle';
     this.fishingTimer = 0;
@@ -9172,14 +9200,27 @@ export class FjordfallEngine {
 
     this.spawnIslandGarrison(isl);
     this.spawnPlayerCrewForRaid(isl);
-    this.audio.playWarHorn();
     const owner = this.save.islands[islandId].owner;
+    if (withEarl && owner !== 'player') {
+      const earlSquad: MercType[] = ['shield', 'shield', 'berserker', 'archer'];
+      earlSquad.forEach((t, idx) => {
+        const offX = (idx - 1.5) * 2.3 + 4.2;
+        const offZ = 2.6 + (idx % 2) * 1.6;
+        const ux = isl.beachPos.x + offX;
+        const uz = isl.beachPos.z + offZ;
+        const u = this.createUnit('player', t, ux, uz, isl.def.id);
+        u.holdPos.set(ux, islandHeightAt(isl.def, ux, uz), uz);
+      });
+    }
+    this.audio.playWarHorn();
     this.showBanner(
       owner === 'player'
         ? `Arrived at ${isl.def.name}`
-        : `Raiding ${isl.def.name}!`,
+        : withEarl
+          ? `Storming ${isl.def.name} with Earl Hakon & your crew!`
+          : `Raiding ${isl.def.name}!`,
       owner === 'player' ? 'neutral' : 'danger',
-      3.0,
+      3.2,
     );
     this.emitHud();
   }
@@ -9188,6 +9229,7 @@ export class FjordfallEngine {
     const isl = this.islands.find((i) => i.def.id === islandId);
     if (!isl) return;
     // Gently snap & align ship parallel to the dock pier and zero speed
+    this.walkingOnShip = false;
     this.playerShipSpeed = 0;
     this.sailSteerSmooth = 0;
     this.sailLookOffset = 0;
@@ -9218,6 +9260,7 @@ export class FjordfallEngine {
   private boardShip(): void {
     if (!this.save.hasShip) return;
     this.mode = 'sail';
+    this.walkingOnShip = false;
     this.activeIslandId = null;
     this.insideHouse = false;
     this.insideEarlHall = false;
@@ -10007,7 +10050,14 @@ export class FjordfallEngine {
       else this.toggleMount();
     }
     else if (e.code === 'KeyG' && this.mounted) this.toggleHorseGait();
-    else if (e.code === 'KeyR') this.dodge();
+    else if (e.code === 'KeyR') {
+      const { secondary } = this.getContextPrompts();
+      if (this.mode === 'sail' && secondary?.action === 'land_with_earl') {
+        this.triggerContextAction('land_with_earl');
+      } else {
+        this.dodge();
+      }
+    }
     else if (e.code === 'Digit1') this.selectWeapon('spear');
     else if (e.code === 'Digit2') this.selectWeapon('bow');
     else if (e.code === 'Digit3') this.selectWeapon('sword');
@@ -10079,6 +10129,9 @@ export class FjordfallEngine {
     if (this.cameraMode === 'first' && this.mode === 'land') {
       this.playerYaw -= dx * 0.0068 * sens;
       this.fpvPitch = THREE.MathUtils.clamp(this.fpvPitch - dy * 0.0045 * sens, -0.45, 0.55);
+    } else if (this.mode === 'sail' && this.walkingOnShip) {
+      this.camYawOffset -= dx * 0.0068 * sens;
+      this.fpvPitch = THREE.MathUtils.clamp(this.fpvPitch - dy * 0.0048 * sens, -0.62, 0.62);
     } else {
       this.camYawOffset -= dx * 0.0065 * sens;
     }
@@ -10888,7 +10941,11 @@ export class FjordfallEngine {
       ent.rig.legBR.rotation.x = stride;
       ent.rig.legFR.rotation.x = -stride;
       ent.rig.legBL.rotation.x = -stride;
-      ent.rig.body.position.y = 1.25 + (isMoving ? Math.abs(Math.sin(ent.walkPhase)) * 0.12 : Math.sin(this.elapsed * 2 + saveH.homeSlot) * 0.02);
+      ent.rig.body.position.y = 1.24 + (isMoving ? Math.abs(Math.sin(ent.walkPhase)) * 0.11 : Math.sin(this.elapsed * 2 + saveH.homeSlot) * 0.02);
+      ent.rig.neck.rotation.x = isMoving
+        ? Math.sin(ent.walkPhase * (this.horseGait === 'gallop' ? 1.0 : 0.75)) * (this.horseGait === 'gallop' ? 0.13 : 0.06)
+        : Math.sin(this.elapsed * 1.35 + saveH.homeSlot) * 0.03;
+      ent.rig.tail.rotation.y = Math.sin(this.elapsed * (isMoving ? 5.2 : 2.1) + saveH.homeSlot) * 0.25;
     }
 
     // Dynamic taut lead rope from player's hand to led horse's halter/bridle
@@ -11715,6 +11772,15 @@ export class FjordfallEngine {
     ship.oarsR.forEach((oar, i) => {
       oar.rotation.y = -Math.sin(oarPhase + i * 0.45) * stroke;
     });
+    // Animate visible crew rowing in rhythm with the oars
+    ship.crewFigs.forEach((fig, i) => {
+      if (i < 8) {
+        const pairIdx = Math.floor(i / 2);
+        fig.rotation.x = Math.sin(oarPhase + pairIdx * 0.45) * (0.06 + speedNorm * 0.22);
+      } else {
+        fig.rotation.x = Math.sin(this.elapsed * 1.4 + i) * 0.035;
+      }
+    });
     ship.sailMesh.scale.z = 0.75 + speedNorm * 0.6 + Math.sin(this.elapsed * 2.5) * 0.08;
   }
 
@@ -11728,35 +11794,70 @@ export class FjordfallEngine {
 
     if (this.shipFireTimer > 0) this.shipFireTimer -= dt;
     if (this.shipHitCooldown > 0) this.shipHitCooldown -= dt;
-    if (this.mouseDownLeft) this.fireShipArrow();
+    if (this.mouseDownLeft && !this.walkingOnShip) this.fireShipArrow();
 
-    const tierBonus = SHIP_TIERS[Math.min(3, Math.max(0, this.save.shipLevel - 1))].speedBonus;
-    const windAlignment = Math.cos(angleDiff(this.playerShipYaw, this.windAngle));
-    const windBonus = windAlignment > 0.35 ? 1.22 : 1.0;
-    const maxSpeed = (16 + tierBonus) * (1 + this.save.speedBonus) * windBonus * (brace ? 1.18 : 1);
-
-    const turnRate = 2.05;
-    this.sailSteerSmooth = THREE.MathUtils.damp(this.sailSteerSmooth, steer, 7, dt);
-    this.sailLookOffset = THREE.MathUtils.damp(this.sailLookOffset, steer, 4.5, dt);
-    const steerDir = this.playerShipSpeed < -0.5 ? -this.sailSteerSmooth : this.sailSteerSmooth;
-    this.playerShipYaw += steerDir * turnRate * dt;
-
-    if (Math.abs(throttle) > 0.08) {
-      const targetSpd = throttle >= 0 ? throttle * maxSpeed : throttle * maxSpeed * 0.58;
-      this.playerShipSpeed = THREE.MathUtils.damp(this.playerShipSpeed, targetSpd, 2.8, dt);
+    if (this.walkingOnShip) {
+      // Walk freely across the recessed deck planks among crew, cargo, shields & prow
+      const moveFwd = THREE.MathUtils.clamp(keyFwd - this.joyY, -1, 1);
+      const moveStrafe = THREE.MathUtils.clamp(-keyTurn + this.joyX, -1, 1);
+      const mag = Math.hypot(moveFwd, moveStrafe);
+      if (mag > 0.08) {
+        const nf = moveFwd / Math.max(1, mag);
+        const ns = moveStrafe / Math.max(1, mag);
+        const localLook = this.camYawOffset;
+        const dx = Math.sin(localLook) * nf + Math.cos(localLook) * ns;
+        const dz = Math.cos(localLook) * nf - Math.sin(localLook) * ns;
+        const deckSpeed = 3.6;
+        this.shipDeckLocalX += dx * deckSpeed * dt;
+        this.shipDeckLocalZ += dz * deckSpeed * dt;
+        this.playerWalkPhase += dt * 7.2;
+      }
+      // Keep player inside raised curved gunwales & push smoothly around center mast
+      const zNorm = THREE.MathUtils.clamp(this.shipDeckLocalZ / 4.2, -1, 1);
+      const halfBeam = Math.max(0.45, 1.32 * (1 - zNorm * zNorm * 0.62));
+      this.shipDeckLocalX = THREE.MathUtils.clamp(this.shipDeckLocalX, -halfBeam, halfBeam);
+      this.shipDeckLocalZ = THREE.MathUtils.clamp(this.shipDeckLocalZ, -3.55, 3.65);
+      const mdx = this.shipDeckLocalX;
+      const mdz = this.shipDeckLocalZ - 0.15;
+      const mDist = Math.hypot(mdx, mdz);
+      if (mDist < 0.56 && mDist > 0.001) {
+        this.shipDeckLocalX = (mdx / mDist) * 0.56;
+        this.shipDeckLocalZ = 0.15 + (mdz / mDist) * 0.56;
+      }
+      // Ship coasts gently while player walks deck
+      this.playerShipSpeed = THREE.MathUtils.damp(this.playerShipSpeed, 0, 1.6, dt);
+      this.sailSteerSmooth = THREE.MathUtils.damp(this.sailSteerSmooth, 0, 5, dt);
+      this.sailLookOffset = THREE.MathUtils.damp(this.sailLookOffset, 0, 5, dt);
     } else {
-      this.playerShipSpeed = THREE.MathUtils.damp(this.playerShipSpeed, 0, 1.8, dt);
+      const tierBonus = SHIP_TIERS[Math.min(3, Math.max(0, this.save.shipLevel - 1))].speedBonus;
+      const windAlignment = Math.cos(angleDiff(this.playerShipYaw, this.windAngle));
+      const windBonus = windAlignment > 0.35 ? 1.22 : 1.0;
+      const maxSpeed = (16 + tierBonus) * (1 + this.save.speedBonus) * windBonus * (brace ? 1.18 : 1);
+
+      const turnRate = 2.05;
+      this.sailSteerSmooth = THREE.MathUtils.damp(this.sailSteerSmooth, steer, 7, dt);
+      this.sailLookOffset = THREE.MathUtils.damp(this.sailLookOffset, steer, 4.5, dt);
+      const steerDir = this.playerShipSpeed < -0.5 ? -this.sailSteerSmooth : this.sailSteerSmooth;
+      this.playerShipYaw += steerDir * turnRate * dt;
+
+      if (Math.abs(throttle) > 0.08) {
+        const targetSpd = throttle >= 0 ? throttle * maxSpeed : throttle * maxSpeed * 0.58;
+        this.playerShipSpeed = THREE.MathUtils.damp(this.playerShipSpeed, targetSpd, 2.8, dt);
+      } else {
+        this.playerShipSpeed = THREE.MathUtils.damp(this.playerShipSpeed, 0, 1.8, dt);
+      }
     }
 
     const nx = this.playerShipPos.x + Math.sin(this.playerShipYaw) * this.playerShipSpeed * dt;
     const nz = this.playerShipPos.z + Math.cos(this.playerShipYaw) * this.playerShipSpeed * dt;
-    this.playerShipPos.set(THREE.MathUtils.clamp(nx, -540, 540), 0, THREE.MathUtils.clamp(nz, -560, 460));
+    // Wide open sea bounds covering every island (including Valgard north, Linden/Ironfjord east, Birka/Ravenrock west)
+    this.playerShipPos.set(THREE.MathUtils.clamp(nx, -1180, 1180), 0, THREE.MathUtils.clamp(nz, -1420, 680));
 
     for (const isl of this.islands) {
       const dx = this.playerShipPos.x - isl.def.x;
       const dz = this.playerShipPos.z - isl.def.z;
       const dist = Math.sqrt(dx * dx + dz * dz);
-      const minDist = isl.def.radius + 5.2;
+      const minDist = isl.def.radius + 3.2;
       if (dist < minDist && dist > 0.001) {
         this.playerShipPos.x += (dx / dist) * (minDist - dist);
         this.playerShipPos.z += (dz / dist) * (minDist - dist);
@@ -13039,54 +13140,107 @@ export class FjordfallEngine {
     this.fpvTilt = THREE.MathUtils.damp(this.fpvTilt, targetTilt, 12, dt);
 
     if (this.mode === 'sail') {
-      // Elevated third-person chase camera above & behind the sail/yardarm so forward sightline is always crystal clear
       this.fpvHands.group.visible = false;
       const shipScale = this.playerShip.group.scale.y || 1;
-      const yaw = this.playerShipYaw + this.camYawOffset;
-      const backDist = 13.8 * shipScale;
-      const camH = 9.8 * shipScale;
-      const sideOff = -this.sailLookOffset * 2.2;
-      const rightX = Math.cos(yaw);
-      const rightZ = -Math.sin(yaw);
-      _camTarget.set(
-        this.playerShipPos.x - Math.sin(yaw) * backDist + rightX * sideOff,
-        this.playerShipPos.y + camH,
-        this.playerShipPos.z - Math.cos(yaw) * backDist + rightZ * sideOff,
-      );
-      _lookAt.set(
-        this.playerShipPos.x + Math.sin(yaw) * 36 + rightX * (-sideOff * 0.65),
-        this.playerShipPos.y + 1.8 + this.fpvPitch * 10,
-        this.playerShipPos.z + Math.cos(yaw) * 36 + rightZ * (-sideOff * 0.65),
-      );
-      // Smoothly make the sail semi-transparent whenever the camera looks through it from behind
-      const sailMat = this.playerShip.sailMesh.material as THREE.MeshStandardMaterial;
-      if (sailMat && 'opacity' in sailMat) {
-        const behindFactor = Math.max(0, Math.cos(this.camYawOffset));
-        const targetOpacity = THREE.MathUtils.lerp(0.92, 0.38, behindFactor);
-        sailMat.opacity = THREE.MathUtils.damp(sailMat.opacity, targetOpacity, 8, dt);
+      if (this.walkingOnShip) {
+        // First-person deck walk directly on the recessed planks among crew, shields & prow
+        const deckWorld = _vecA.set(this.shipDeckLocalX, 0.56 + 1.56 + Math.sin(this.playerWalkPhase * 2) * 0.035, this.shipDeckLocalZ);
+        this.playerShip.hullGroup.localToWorld(deckWorld);
+        this.camera.position.lerp(deckWorld, Math.min(1, dt * 16));
+        this.camera.rotation.order = 'YXZ';
+        this.camera.rotation.y = this.playerShipYaw + this.camYawOffset + Math.PI;
+        this.camera.rotation.x = this.fpvPitch;
+        this.camera.rotation.z = this.playerShip.hullGroup.rotation.z * 0.45;
+        const sailMat = this.playerShip.sailMesh.material as THREE.MeshStandardMaterial;
+        if (sailMat && 'opacity' in sailMat) {
+          sailMat.opacity = THREE.MathUtils.damp(sailMat.opacity, 0.96, 8, dt);
+        }
+        if (Math.abs(this.camera.fov - 70) > 0.05) {
+          this.camera.fov = THREE.MathUtils.damp(this.camera.fov, 70, 6, dt);
+          this.camera.updateProjectionMatrix();
+        }
+        this.keyLight.position.set(this.playerShipPos.x + 42, 72, this.playerShipPos.z + 36);
+        this.keyLight.target.position.copy(this.playerShipPos);
+      } else {
+        // Elevated third-person chase camera above & behind the sail/yardarm so forward sightline is always crystal clear
+        const yaw = this.playerShipYaw + this.camYawOffset;
+        const backDist = 13.8 * shipScale;
+        const camH = 9.8 * shipScale;
+        const sideOff = -this.sailLookOffset * 2.2;
+        const rightX = Math.cos(yaw);
+        const rightZ = -Math.sin(yaw);
+        _camTarget.set(
+          this.playerShipPos.x - Math.sin(yaw) * backDist + rightX * sideOff,
+          this.playerShipPos.y + camH,
+          this.playerShipPos.z - Math.cos(yaw) * backDist + rightZ * sideOff,
+        );
+        _lookAt.set(
+          this.playerShipPos.x + Math.sin(yaw) * 36 + rightX * (-sideOff * 0.65),
+          this.playerShipPos.y + 1.8 + this.fpvPitch * 10,
+          this.playerShipPos.z + Math.cos(yaw) * 36 + rightZ * (-sideOff * 0.65),
+        );
+        // Smoothly make the sail semi-transparent whenever the camera looks through it from behind
+        const sailMat = this.playerShip.sailMesh.material as THREE.MeshStandardMaterial;
+        if (sailMat && 'opacity' in sailMat) {
+          const behindFactor = Math.max(0, Math.cos(this.camYawOffset));
+          const targetOpacity = THREE.MathUtils.lerp(0.92, 0.38, behindFactor);
+          sailMat.opacity = THREE.MathUtils.damp(sailMat.opacity, targetOpacity, 8, dt);
+        }
+        if (Math.abs(this.camera.fov - 68) > 0.05) {
+          this.camera.fov = THREE.MathUtils.damp(this.camera.fov, 68, 6, dt);
+          this.camera.updateProjectionMatrix();
+        }
+        this.keyLight.position.set(this.playerShipPos.x + 42, 72, this.playerShipPos.z + 36);
+        this.keyLight.target.position.copy(this.playerShipPos);
+        this.camera.position.lerp(_camTarget, Math.min(1, dt * 8.5));
+        this.camera.lookAt(_lookAt);
       }
-      this.keyLight.position.set(this.playerShipPos.x + 42, 72, this.playerShipPos.z + 36);
-      this.keyLight.target.position.copy(this.playerShipPos);
-      this.camera.position.lerp(_camTarget, Math.min(1, dt * 8.5));
-      this.camera.lookAt(_lookAt);
     } else {
       // FIRST-PERSON VIEW EVERYWHERE ON LAND, HORSEBACK, WAGON SEAT & INDOORS
       this.fpvHands.group.visible = this.phase === 'playing';
       const moveSpeed = Math.hypot(this.playerVel.x, this.playerVel.z);
+      const isRiding = this.mounted && !this.drivingWagon;
+      const galloping = isRiding && this.horseGait === 'gallop' && moveSpeed > 3.2;
+
       const bobAmp = this.drivingWagon
         ? Math.min(1, moveSpeed / 9) * 0.045
-        : this.dodgeTimer > 0
-          ? 0.03
-          : Math.min(1, moveSpeed / 8.4) * 0.07;
-      const bobY = Math.sin(this.playerWalkPhase * 2) * bobAmp - (this.dodgeTimer > 0 ? 0.14 : 0);
-      const eyeH = (this.drivingWagon ? 3.32 : this.mounted ? 3.74 : 2.22) + bobY;
-      // Pull mounted FPV camera back directly over the saddle (behind neck/shoulders) for a natural rider view
-      const backOff = this.mounted && !this.drivingWagon ? 0.64 : 0;
-      const camX = this.playerPos.x - Math.sin(this.playerYaw) * backOff;
-      const camZ = this.playerPos.z - Math.cos(this.playerYaw) * backOff;
+        : isRiding
+          ? Math.min(1, moveSpeed / 8.5) * (galloping ? 0.115 : 0.058)
+          : this.dodgeTimer > 0
+            ? 0.03
+            : Math.min(1, moveSpeed / 8.4) * 0.07;
+      const bobY = isRiding
+        ? Math.sin(this.playerWalkPhase * (galloping ? 1.45 : 1.0)) * bobAmp
+        : Math.sin(this.playerWalkPhase * 2) * bobAmp - (this.dodgeTimer > 0 ? 0.14 : 0);
+      const lateralSway = isRiding && moveSpeed > 0.5 ? Math.cos(this.playerWalkPhase * 0.72) * (galloping ? 0.045 : 0.028) : 0;
+
+      // Seated saddle eye height (2.74) frames horse's arched neck, mane, shoulders & ears naturally below the horizon
+      const eyeH = (this.drivingWagon ? 3.32 : isRiding ? 2.74 : 2.22) + bobY;
+      const backOff = isRiding ? 0.56 : 0;
+      const rightX = Math.cos(this.playerYaw);
+      const rightZ = -Math.sin(this.playerYaw);
+      const camX = this.playerPos.x - Math.sin(this.playerYaw) * backOff + rightX * lateralSway;
+      const camZ = this.playerPos.z - Math.cos(this.playerYaw) * backOff + rightZ * lateralSway;
+
+      // Natural turn banking roll & subtle pitch bob while mounted
+      const yawDelta = angleDiff(this.lastCamPlayerYaw, this.playerYaw);
+      this.lastCamPlayerYaw = this.playerYaw;
+      const yawRate = dt > 0.001 ? THREE.MathUtils.clamp(yawDelta / dt, -3.5, 3.5) : 0;
+      const targetHorseRoll = isRiding ? -yawRate * 0.024 * Math.min(1, moveSpeed / 6) : 0;
+      const targetHorsePitch = isRiding && moveSpeed > 0.5
+        ? Math.cos(this.playerWalkPhase * (galloping ? 1.45 : 1.0)) * (galloping ? 0.02 : 0.009)
+        : 0;
+      this.horseRollLean = THREE.MathUtils.damp(this.horseRollLean, targetHorseRoll, 7, dt);
+      this.horsePitchBob = THREE.MathUtils.damp(this.horsePitchBob, targetHorsePitch, 9, dt);
+
+      const targetFov = galloping ? 72.5 : 68;
+      if (Math.abs(this.camera.fov - targetFov) > 0.05) {
+        this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, 5, dt);
+        this.camera.updateProjectionMatrix();
+      }
 
       _camTarget.set(camX, this.playerPos.y + eyeH, camZ);
-      this.camera.position.lerp(_camTarget, Math.min(1, dt * 22));
+      this.camera.position.lerp(_camTarget, Math.min(1, dt * (isRiding ? 18 : 22)));
       if (this.shakeTime > 0) {
         this.shakeTime -= dt;
         this.camera.position.x += (Math.random() - 0.5) * this.shakeStrength * 0.65;
@@ -13095,8 +13249,12 @@ export class FjordfallEngine {
 
       this.camera.rotation.order = 'YXZ';
       this.camera.rotation.y = this.playerYaw + Math.PI;
-      this.camera.rotation.x = this.drivingWagon ? -0.14 + this.fpvPitch * 0.6 : this.fpvPitch;
-      this.camera.rotation.z = this.drivingWagon ? -this.wagonSteerSmooth * 0.03 : this.fpvTilt;
+      this.camera.rotation.x = this.drivingWagon
+        ? -0.14 + this.fpvPitch * 0.6
+        : this.fpvPitch + this.horsePitchBob;
+      this.camera.rotation.z = this.drivingWagon
+        ? -this.wagonSteerSmooth * 0.03
+        : this.fpvTilt + this.horseRollLean;
 
       this.keyLight.position.set(this.playerPos.x + 38, 68, this.playerPos.z + 32);
       this.keyLight.target.position.copy(this.playerPos);
@@ -13231,13 +13389,14 @@ export class FjordfallEngine {
           nearest = isl;
         }
       }
-      if (nearest && (bestDist < 26 || this.playerShipPos.distanceTo(nearest.dockPos) < 36)) {
+      if (nearest && (bestDist < 38 || this.playerShipPos.distanceTo(nearest.dockPos) < 48)) {
         const owner = this.save.islands[nearest.def.id].owner;
         if (owner === 'player') {
           primary = { key: 'E', label: `Dock at ${nearest.def.name}`, shortLabel: 'Dock', action: 'dock_ship', targetId: nearest.def.id };
           secondary = { key: 'M', label: `Manage ${nearest.def.name}`, shortLabel: 'Harbor', action: 'dock', targetId: nearest.def.id };
         } else {
-          primary = { key: 'E', label: `Raid ${nearest.def.name}`, shortLabel: 'Raid', action: 'land', targetId: nearest.def.id };
+          primary = { key: 'E', label: `Raid ${nearest.def.name} (Crew)`, shortLabel: 'Raid (Crew)', action: 'land', targetId: nearest.def.id };
+          secondary = { key: 'R', label: `Raid ${nearest.def.name} w/ Earl Hakon`, shortLabel: 'Raid w/ Earl', action: 'land_with_earl', targetId: nearest.def.id };
         }
       } else if (this.fishingState === 'bite') {
         primary = { key: 'E', label: 'Fish On! Reel In!', shortLabel: 'Reel In!', action: 'reel_fish' };
@@ -13791,6 +13950,7 @@ export class FjordfallEngine {
       cookingOpen: this.cookingOpen,
       tavernDineOpen: this.tavernDineOpen,
       pierFishingOpen: this.pierFishingOpen,
+      walkingOnShip: this.walkingOnShip,
       onPier:
         this.mode === 'land' &&
         !this.insideHouse &&

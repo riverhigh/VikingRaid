@@ -44,7 +44,9 @@ export interface LongshipRig {
   oarsR: THREE.Group[];
   shieldRack: THREE.Group;
   bannerFlag: THREE.Mesh;
+  crewFigs: THREE.Group[];
   updateShieldCount: (count: number) => void;
+  updateCrewCount: (count: number) => void;
 }
 
 export interface BannerRig {
@@ -870,36 +872,142 @@ export function buildLongship(
     opacity: isPlayer ? 0.92 : 1.0,
   });
 
-  const shape = new THREE.Shape();
-  shape.moveTo(0, 5.4);
-  shape.quadraticCurveTo(2.15, 2.8, 2.25, 0);
-  shape.quadraticCurveTo(2.1, -3.2, 0, -5.0);
-  shape.quadraticCurveTo(-2.1, -3.2, -2.25, 0);
-  shape.quadraticCurveTo(-2.15, 2.8, 0, 5.4);
+  const lowerShape = new THREE.Shape();
+  lowerShape.moveTo(0, 5.4);
+  lowerShape.quadraticCurveTo(2.15, 2.8, 2.25, 0);
+  lowerShape.quadraticCurveTo(2.1, -3.2, 0, -5.0);
+  lowerShape.quadraticCurveTo(-2.1, -3.2, -2.25, 0);
+  lowerShape.quadraticCurveTo(-2.15, 2.8, 0, 5.4);
 
-  const hullGeo = new THREE.ExtrudeGeometry(shape, {
-    depth: 1.35,
+  // Deep lower bilge/hull shell sitting below the recessed walkable deck
+  const hullGeo = new THREE.ExtrudeGeometry(lowerShape, {
+    depth: 0.95,
     bevelEnabled: true,
-    bevelThickness: 0.25,
-    bevelSize: 0.18,
+    bevelThickness: 0.22,
+    bevelSize: 0.16,
     bevelSegments: 2,
   });
   hullGeo.rotateX(Math.PI / 2);
   const hull = new THREE.Mesh(hullGeo, woodMat);
-  hull.position.y = 0.85;
+  hull.position.y = 0.42;
   hull.castShadow = true;
   hull.receiveShadow = true;
   hullGroup.add(hull);
 
-  const deckGeo = hullGeo.clone();
+  // Recessed interior planked deck floor (sits deeply BELOW the raised gunwale walls!)
+  const deckGeo = new THREE.ExtrudeGeometry(lowerShape, {
+    depth: 0.14,
+    bevelEnabled: false,
+  });
+  deckGeo.rotateX(Math.PI / 2);
   const deck = new THREE.Mesh(deckGeo, darkWood);
-  deck.scale.set(0.84, 0.18, 0.88);
-  deck.position.y = 0.72;
+  deck.scale.set(0.86, 1.0, 0.89);
+  deck.position.y = 0.56;
+  deck.receiveShadow = true;
   hullGroup.add(deck);
 
-  for (let z = -2.4; z <= 2.4; z += 1.2) {
-    const bench = new THREE.Mesh(new THREE.BoxGeometry(3.5 - Math.abs(z) * 0.28, 0.18, 0.48), oarWood);
-    bench.position.set(0, 0.92, z);
+  // Visible plank seam strips along the recessed deck floor
+  const plankLight = makeMat(0x6b4b2f, 0.88, 0.02, { map: textures.wood });
+  for (let px = -1.25; px <= 1.25; px += 0.5) {
+    const halfLen = Math.max(1.8, 4.1 - Math.abs(px) * 1.1);
+    const plank = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.04, halfLen * 2), plankLight);
+    plank.position.set(px, 0.58, 0.15);
+    plank.receiveShadow = true;
+    hullGroup.add(plank);
+  }
+
+  // Hollowed curved raised gunwale side walls / bulwarks + inner oak ribs for genuine ship depth!
+  const wallOuterPts: THREE.Vector2[] = [
+    new THREE.Vector2(0, 5.35),
+    new THREE.Vector2(1.42, 3.65),
+    new THREE.Vector2(2.12, 1.6),
+    new THREE.Vector2(2.22, 0.0),
+    new THREE.Vector2(2.12, -1.65),
+    new THREE.Vector2(1.52, -3.55),
+    new THREE.Vector2(0, -4.95),
+  ];
+  const wallMat = makeMat(isPlayer ? 0x7c5532 : 0x413934, 0.8, 0.04, { map: textures.wood });
+  const rimMat = makeMat(isPlayer ? 0x56391f : 0x2d2824, 0.78, 0.05);
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < wallOuterPts.length - 1; i++) {
+      const p0 = wallOuterPts[i];
+      const p1 = wallOuterPts[i + 1];
+      const x0 = p0.x * side;
+      const z0 = p0.y;
+      const x1 = p1.x * side;
+      const z1 = p1.y;
+      const segLen = Math.hypot(x1 - x0, z1 - z0) + 0.12;
+      const ang = Math.atan2(x1 - x0, z1 - z0);
+      const midX = (x0 + x1) * 0.5;
+      const midZ = (z0 + z1) * 0.5;
+
+      // Raised planked bulwark wall rising from deck (0.52) to gunwale (1.38)
+      const wall = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.92, segLen), wallMat);
+      wall.position.set(midX, 0.95, midZ);
+      wall.rotation.y = ang;
+      wall.castShadow = true;
+      wall.receiveShadow = true;
+      hullGroup.add(wall);
+
+      // Thick rounded timber cap rail along the top of the gunwale
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.14, segLen + 0.04), rimMat);
+      cap.position.set(midX, 1.42, midZ);
+      cap.rotation.y = ang;
+      cap.castShadow = true;
+      hullGroup.add(cap);
+
+      // Inner structural frame ribs gripping the deck
+      if (i > 0 && i < wallOuterPts.length - 1) {
+        const rib = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.84, 0.18), darkWood);
+        rib.position.set(x0 - side * 0.18, 0.94, z0);
+        hullGroup.add(rib);
+      }
+    }
+  }
+
+  // Raised bow forecastle deck & stern helm platform
+  const bowDeck = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.34, 1.7), plankLight);
+  bowDeck.position.set(0, 0.74, 3.35);
+  bowDeck.receiveShadow = true;
+  const sternDeck = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.36, 1.55), plankLight);
+  sternDeck.position.set(0, 0.75, -3.15);
+  sternDeck.receiveShadow = true;
+  hullGroup.add(bowDeck, sternDeck);
+
+  // Starboard steering rudder (steerboard) mounted off the stern quarter
+  const rudderPivot = new THREE.Group();
+  rudderPivot.position.set(1.68, 1.02, -3.25);
+  const rudderBlade = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.75, 0.56), darkWood);
+  rudderBlade.position.set(0.12, -0.68, -0.15);
+  rudderBlade.rotation.x = 0.25;
+  const tiller = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, 1.25, 6), oarWood);
+  tiller.rotation.z = Math.PI * 0.42;
+  tiller.position.set(-0.52, 0.32, 0.12);
+  rudderPivot.add(rudderBlade, tiller);
+  hullGroup.add(rudderPivot);
+
+  // Cargo barrel, supply crate & coiled rope tucked naturally on deck for lived-in depth
+  const barrelMat = makeMat(0x6e4829, 0.82, 0.05, { map: textures.wood });
+  const ironMat = makeMat(0x3a4048, 0.45, 0.78);
+  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.26, 0.62, 9), barrelMat);
+  barrel.position.set(-0.82, 0.88, -1.65);
+  const hoop1 = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.025, 5, 10), ironMat);
+  hoop1.rotation.x = Math.PI / 2;
+  hoop1.position.set(-0.82, 1.05, -1.65);
+  const crate = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.48, 0.62), makeMat(0x88613a, 0.88, 0.02, { map: textures.wood }));
+  crate.position.set(0.84, 0.82, -1.7);
+  crate.rotation.y = 0.18;
+  const ropeCoil = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.065, 6, 12), makeMat(0xc4a168, 0.92, 0));
+  ropeCoil.rotation.x = Math.PI / 2;
+  ropeCoil.position.set(-0.55, 0.64, 2.5);
+  hullGroup.add(barrel, hoop1, crate, ropeCoil);
+
+  // Rowing benches/thwarts recessed inside the hull walls
+  for (let z = -2.2; z <= 2.2; z += 1.46) {
+    if (Math.abs(z - 0.2) < 0.35) continue; // keep center mast walkway clear
+    const bench = new THREE.Mesh(new THREE.BoxGeometry(3.4 - Math.abs(z) * 0.28, 0.16, 0.44), oarWood);
+    bench.position.set(0, 0.88, z);
+    bench.castShadow = true;
     hullGroup.add(bench);
   }
 
@@ -931,10 +1039,27 @@ export function buildLongship(
   const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, 6.8, 8), darkWood);
   mast.position.set(0, 4.0, 0.2);
   mast.castShadow = true;
+  const mastCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, 0.28, 8), rimMat);
+  mastCollar.position.set(0, 0.72, 0.2);
   const yard = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 6.0, 6), darkWood);
   yard.rotation.z = Math.PI / 2;
   yard.position.set(0, 6.2, 0.32);
-  hullGroup.add(mast, yard);
+  hullGroup.add(mast, mastCollar, yard);
+
+  // Subtle taut rigging stays from mast top down to bow, stern & gunwales
+  const stayMat = new THREE.LineBasicMaterial({ color: 0x3b2c1e, transparent: true, opacity: 0.72 });
+  for (const [sx, sy, sz] of [
+    [0, 1.4, 4.6],
+    [0, 1.4, -4.2],
+    [-2.05, 1.4, 0.2],
+    [2.05, 1.4, 0.2],
+  ]) {
+    const stayGeo = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(0, 6.65, 0.2),
+      new THREE.Vector3(sx, sy, sz),
+    ]);
+    hullGroup.add(new THREE.Line(stayGeo, stayMat));
+  }
 
   const sailGeo = new THREE.PlaneGeometry(5.5, 3.8, 6, 4);
   const posAttr = sailGeo.attributes.position;
@@ -958,31 +1083,27 @@ export function buildLongship(
   bannerFlag.rotation.y = Math.PI / 2;
   hullGroup.add(bannerFlag);
 
-  // Thick, warm wood-brown oars physically anchored INTO the hull gunwales via oarlock sockets!
+  // Thick, warm wood-brown oars physically anchored INTO the raised hull gunwales via oarlock sockets!
   const oarsL: THREE.Group[] = [];
   const oarsR: THREE.Group[] = [];
   for (let i = 0; i < 4; i++) {
     const z = 1.85 - i * 1.22;
-    // Match the curved hull width at each Z station
     const gunwaleX = 2.08 - Math.abs(z) * 0.14;
     for (const side of [-1, 1]) {
-      // Wooden oarlock bracket mounted firmly on top of the hull rail
       const socket = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.24, 0.26), darkWood);
-      socket.position.set(side * (gunwaleX - 0.08), 0.96, z);
+      socket.position.set(side * (gunwaleX - 0.04), 1.44, z);
       hullGroup.add(socket);
 
       const pivot = new THREE.Group();
-      pivot.position.set(side * (gunwaleX - 0.12), 0.94, z);
+      pivot.position.set(side * (gunwaleX - 0.08), 1.38, z);
 
-      // Thick wood-brown shaft extending inward slightly (handle inside hull) and outward into the sea
-      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.072, 3.6, 6), oarWood);
-      shaft.rotation.z = side * -1.24;
-      shaft.position.set(side * 1.25, -0.42, 0);
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.072, 3.8, 6), oarWood);
+      shaft.rotation.z = side * -1.16;
+      shaft.position.set(side * 1.28, -0.58, 0);
       shaft.castShadow = true;
 
-      // Chunky paddle blade clearly dipping toward water
       const blade = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.09, 0.34), oarBladeMat);
-      blade.position.set(side * 2.86, -0.96, 0);
+      blade.position.set(side * 2.86, -1.28, 0);
       blade.rotation.z = side * -0.34;
       blade.castShadow = true;
 
@@ -993,7 +1114,68 @@ export function buildLongship(
     }
   }
 
-  // Gunwale shield rack
+  // Visible crew figures on board (seated rowers along port/starboard thwarts + bow/stern guards)
+  const crewFigs: THREE.Group[] = [];
+  const crewSeats: [number, number, number, number][] = [
+    [-1.12, 0.92, 1.85, 0.2],
+    [1.12, 0.92, 1.85, -0.2],
+    [-1.18, 0.92, 0.62, 0.15],
+    [1.18, 0.92, 0.62, -0.15],
+    [-1.18, 0.92, -0.6, 0.15],
+    [1.18, 0.92, -0.6, -0.15],
+    [-1.08, 0.92, -1.82, 0.2],
+    [1.08, 0.92, -1.82, -0.2],
+    [0.0, 0.92, 3.35, 0],     // Bow lookout
+    [-0.55, 0.92, -3.15, 0],  // Stern guard
+  ];
+  const tunicPalette = isPlayer
+    ? [0x2a5f8f, 0x3b6e9c, 0x1e4a73, 0x4f6d82, 0x8f3a2a]
+    : [0x6e2323, 0x443232, 0x2f2f35];
+  const skinMat = makeMat(0xe5c39e, 0.82, 0);
+  const helmMat = makeMat(0x8e969e, 0.35, 0.78);
+  for (let i = 0; i < crewSeats.length; i++) {
+    const [cx, cy, cz, ry] = crewSeats[i];
+    const fig = new THREE.Group();
+    fig.position.set(cx, cy, cz);
+    fig.rotation.y = ry;
+    const isStanding = i >= 8;
+
+    const tunic = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.18, 0.23, isStanding ? 0.68 : 0.48, 7),
+      makeMat(tunicPalette[i % tunicPalette.length], 0.8, 0.04),
+    );
+    tunic.position.y = isStanding ? 0.72 : 0.36;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 8, 8), skinMat);
+    head.position.y = isStanding ? 1.24 : 0.78;
+    const helm = new THREE.Mesh(
+      new THREE.SphereGeometry(0.185, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.56),
+      helmMat,
+    );
+    helm.position.y = head.position.y + 0.02;
+    fig.add(tunic, head, helm);
+
+    if (isStanding) {
+      const legL = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.055, 0.42, 6), darkWood);
+      legL.position.set(-0.09, 0.21, 0);
+      const legR = legL.clone();
+      legR.position.x = 0.09;
+      const spear = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 1.95, 5), oarWood);
+      spear.position.set(0.26, 1.0, 0.06);
+      spear.rotation.z = -0.08;
+      fig.add(legL, legR, spear);
+    } else {
+      const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.042, 0.48, 5), skinMat);
+      arm.rotation.z = Math.PI * 0.42 * (cx < 0 ? 1 : -1);
+      arm.position.set(cx < 0 ? -0.26 : 0.26, 0.44, 0.06);
+      fig.add(arm);
+    }
+
+    fig.visible = i < Math.max(0, initialShields);
+    hullGroup.add(fig);
+    crewFigs.push(fig);
+  }
+
+  // Gunwale shield rack mounted on the outer raised side walls
   const shieldRack = new THREE.Group();
   const sTex = isPlayer ? textures.shieldPlayer : textures.shieldRaider;
   const sMat = makeMat(0xffffff, 0.6, 0.15, { map: sTex });
@@ -1003,7 +1185,7 @@ export function buildLongship(
     const z = 2.6 - slot * 1.04;
     const shield = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 0.08, 10), sMat);
     shield.rotation.z = Math.PI / 2;
-    shield.position.set(side * (2.28 - Math.abs(z) * 0.08), 1.04, z);
+    shield.position.set(side * (2.3 - Math.abs(z) * 0.1), 1.24, z);
     shield.visible = i < initialShields;
     shieldRack.add(shield);
   }
@@ -1017,10 +1199,17 @@ export function buildLongship(
     oarsR,
     shieldRack,
     bannerFlag,
+    crewFigs,
     updateShieldCount(count: number) {
       const clamped = Math.max(0, Math.min(12, count));
       shieldRack.children.forEach((child, idx) => {
         child.visible = idx < clamped;
+      });
+    },
+    updateCrewCount(count: number) {
+      const clamped = Math.max(0, Math.min(crewFigs.length, count));
+      crewFigs.forEach((fig, idx) => {
+        fig.visible = idx < clamped;
       });
     },
   };

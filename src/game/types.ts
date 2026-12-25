@@ -4726,6 +4726,7 @@ export interface ContextPrompt {
   shortLabel: string;
   action:
     | 'land'
+    | 'land_with_earl'
     | 'board'
     | 'dock'
     | 'dock_ship'
@@ -4866,6 +4867,7 @@ export interface HudSnapshot {
   tavernDineOpen: boolean;
   pierFishingOpen: boolean;
   onPier: boolean;
+  walkingOnShip: boolean;
   shipHp: number;
   shipMaxHp: number;
   hasShip: boolean;

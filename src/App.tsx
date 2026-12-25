@@ -924,8 +924,20 @@ export default function App() {
             )}
 
             {hud.mode === 'sail' ? (
-              /* Compact non-overlapping 2x2 sailing control grid */
-              <div className="grid grid-cols-2 gap-1.5 w-[196px] sm:w-[236px]">
+              /* Compact non-overlapping Walk Deck pill + 2x2 sailing control grid */
+              <div className="flex flex-col items-end gap-1.5 w-[196px] sm:w-[236px]">
+                <button
+                  onClick={() => engineRef.current?.toggleWalkShipDeck()}
+                  className={`flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-bold border shadow-md active:scale-95 transition-transform cursor-pointer whitespace-nowrap ${
+                    hud.walkingOnShip
+                      ? 'bg-emerald-500 text-stone-950 border-emerald-300'
+                      : 'text-amber-100 border-amber-300/45 hover:bg-white/10'
+                  }`}
+                  style={hud.walkingOnShip ? undefined : { backgroundColor: 'rgba(14, 18, 24, 0.88)' }}
+                >
+                  <span>{hud.walkingOnShip ? 'Take Helm' : 'Walk Deck'}</span>
+                </button>
+                <div className="grid grid-cols-2 gap-1.5 w-full">
                 {hud.contextPrompt ? (
                   <button
                     onClick={() => engineRef.current?.triggerContextAction(hud.contextPrompt?.action)}
@@ -948,10 +960,23 @@ export default function App() {
                 {hud.secondaryPrompt ? (
                   <button
                     onClick={() => engineRef.current?.triggerContextAction(hud.secondaryPrompt?.action)}
-                    className="flex items-center justify-center gap-1 px-2.5 py-2.5 rounded-full border border-teal-300/45 text-teal-100 font-semibold text-[11px] sm:text-xs shadow-lg active:scale-95 cursor-pointer whitespace-nowrap truncate"
-                    style={{ backgroundColor: 'rgba(12, 28, 34, 0.9)' }}
+                    className={`flex items-center justify-center gap-1 px-2.5 py-2.5 rounded-full border font-semibold text-[11px] sm:text-xs shadow-lg active:scale-95 cursor-pointer whitespace-nowrap truncate ${
+                      hud.secondaryPrompt.action === 'land_with_earl'
+                        ? 'border-amber-300/65 text-amber-100'
+                        : 'border-teal-300/45 text-teal-100'
+                    }`}
+                    style={{
+                      backgroundColor:
+                        hud.secondaryPrompt.action === 'land_with_earl'
+                          ? 'rgba(58, 32, 16, 0.92)'
+                          : 'rgba(12, 28, 34, 0.9)',
+                    }}
                   >
-                    <Fish className="w-3.5 h-3.5 shrink-0" />
+                    {hud.secondaryPrompt.action === 'land_with_earl' ? (
+                      <Swords className="w-3.5 h-3.5 shrink-0 text-amber-300" />
+                    ) : (
+                      <Fish className="w-3.5 h-3.5 shrink-0" />
+                    )}
                     <span className="truncate">{hud.secondaryPrompt.shortLabel}</span>
                   </button>
                 ) : (
@@ -986,6 +1011,7 @@ export default function App() {
                   <Swords className="w-3.5 h-3.5 shrink-0" />
                   <span>Shoot</span>
                 </button>
+                </div>
               </div>
             ) : (
               <>
