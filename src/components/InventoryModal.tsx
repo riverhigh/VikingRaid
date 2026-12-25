@@ -87,6 +87,7 @@ interface UnifiedBagItem {
   scalingText?: string;
   perkId?: UniquePerkId;
   durabilityText?: string;
+  origin?: string;
   sellValue?: number;
   equipped?: boolean;
   dropKey?: DroppableItemKey;
@@ -187,6 +188,7 @@ export function InventoryModal({
         scalingText: scalingParts.length > 0 ? scalingParts.join(' · ') : undefined,
         perkId: cw.uniquePerk,
         durabilityText: `${curDur}/${maxDur}`,
+        origin: cw.origin ?? (rarity === 'Mythical' ? '???' : undefined),
         sellValue: cw.sellValue,
         equipped: isEq,
         unequipSlot: isEq ? 'weapon' : undefined,
@@ -892,6 +894,11 @@ export function InventoryModal({
                     {selected.perkId && (
                       <div className="mt-1 px-2 py-1 rounded border border-orange-400/35 bg-orange-500/10 text-[10.5px] text-orange-200 font-medium">
                         ★ {UNIQUE_PERK_DEFS[selected.perkId].name}: {UNIQUE_PERK_DEFS[selected.perkId].description}
+                      </div>
+                    )}
+                    {selected.rarity === 'Mythical' && (
+                      <div className="mt-1 px-2 py-1 rounded border border-fuchsia-400/40 bg-fuchsia-500/10 text-[10.5px] text-fuchsia-200 font-medium">
+                        Origin: {selected.origin ?? '???'} · Found in the far reaches of the world
                       </div>
                     )}
                   </div>

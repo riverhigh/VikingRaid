@@ -196,6 +196,8 @@ import {
   getWeaponRepairCost,
   isRarityRepairable,
   MYSTICAL_SHOP_WEAPONS,
+  MYTHICAL_RELIC_CATALOG,
+  TAVERN_LODGING_OPTIONS,
   GraphicsQuality,
   HeirOption,
   HELMET_DEFS,
@@ -679,6 +681,22 @@ export class FjordfallEngine {
   private streamedIslandId: string | null = null;
   private streamedTownGroup: THREE.Group | null = null;
   private streamedBarracks: BarracksRig | null = null;
+  private streamedInteractables: THREE.Object3D[] = [];
+  private streamedColliders: { minX: number; maxX: number; minZ: number; maxZ: number }[] = [];
+  private streamedNpcs: {
+    rig: StickmanRig;
+    pos: THREE.Vector3;
+    homePos: THREE.Vector3;
+    yaw: number;
+    phase: number;
+    speed: number;
+    role: string;
+    wanderAngle: number;
+    wanderTimer: number;
+  }[] = [];
+  private streamedShrine: { group: THREE.Group; pos: THREE.Vector3; looted: boolean; proxy: THREE.Mesh } | null = null;
+  private islandPeaceful = new Map<string, boolean>();
+  private arrivalChoiceIslandId: string | null = null;
   private earlChallengeActive = false;
   private playerHorseStableRig!: PlayerHorseStableRig;
   private smithRig: BlacksmithCompoundRig | null = null;
@@ -1159,6 +1177,10 @@ export class FjordfallEngine {
       if (typeof parsed.pondTier !== 'number') parsed.pondTier = 1;
       if (typeof parsed.penTier !== 'number') parsed.penTier = 1;
       if (typeof parsed.coopTier !== 'number') parsed.coopTier = 1;
+      if (typeof parsed.meteoricIron !== 'number') parsed.meteoricIron = 0;
+      if (typeof parsed.runeSteel !== 'number') parsed.runeSteel = 0;
+      if (typeof parsed.dragonBone !== 'number') parsed.dragonBone = 0;
+      if (!Array.isArray(parsed.lootedShrineIslandIds)) parsed.lootedShrineIslandIds = [];
       if (typeof parsed.pondFeed !== 'number') parsed.pondFeed = 50;
       if (!Array.isArray(parsed.pondFish)) parsed.pondFish = [];
       else parsed.pondFish = parsed.pondFish.map((pf) => ({ ...pf, species: pf.species ?? 'trout' }));
@@ -4318,6 +4340,10 @@ export class FjordfallEngine {
       this.claimIsland(prompt.targetId);
     } else if (prompt.action === 'collect_tax' && prompt.targetId) {
       this.collectTax(prompt.targetId);
+    } else if (prompt.action === 'trigger_raid') {
+      this.launchRaidOnCurrentIsland();
+    } else if (prompt.action === 'loot_shrine' && prompt.targetId) {
+      this.lootHiddenShrine(prompt.targetId);
     }
   }
 
@@ -4727,7 +4753,12 @@ export class FjordfallEngine {
       this.activeIslandId ??
       this.islands.find((i) => this.save.islands[i.def.id].owner === 'player')?.def.id ??
       'skagen';
-    if (this.save.islands[targetId]?.owner !== 'player') return;
+    const isOwned = this.save.islands[targetId]?.owner === 'player';
+    const isPeaceful = Boolean(this.islandPeaceful.get(targetId));
+    if (!isOwned && !isPeaceful) {
+      this.showBanner('Town is hostile! End the raid or dock peacefully to trade.', 'danger', 2.4);
+      return;
+    }
     this.activeIslandId = targetId;
     this.initialTab = tab;
     this.phase = 'village';
@@ -6171,6 +6202,41 @@ export class FjordfallEngine {
     return true;
   }
 
+  public rentTavernRoom(days: 1 | 3 | 7): boolean {
+    const opt = TAVERN_LODGING_OPTIONS.find((o) => o.days === days);
+    if (!opt) return false;
+    const islDef = this.activeIslandId ? this.islands.find((i) => i.def.id === this.activeIslandId)?.def : undefined;
+    const priceMult = islDef?.regionalPriceMult ?? 1.0;
+    const costSilver = Math.max(10, Math.round(opt.costSilver * priceMult));
+    if (this.getTotalSilver() < costSilver) {
+      this.showBanner(`Need ${formatMoney(costSilver)} to rent a room for ${opt.label}.`, 'danger', 2.4);
+      return false;
+    }
+    this.spendSilver(costSilver);
+    this.sleepFade = 1.0;
+    this.sleepFadeHold = 0.45;
+    this.playerHp = this.playerMaxHp;
+    this.playerStamina = this.playerMaxStamina;
+    this.save.hunger = Math.min(100, Math.max(this.save.hunger ?? 100, 88));
+    this.save.thirst = Math.min(100, Math.max(this.save.thirst ?? 100, 88));
+    this.save.timeOfDay = 0.28; // Wake refreshed at dawn
+    for (let d = 0; d < days; d++) {
+      this.advanceInGameDay(true);
+    }
+    this.save.lastSleptDay = this.save.totalDaysPassed ?? 0;
+    this.tavernDineOpen = false;
+    this.audio.playVictoryFanfare();
+    const townName = islDef?.name ?? 'Skagen';
+    this.showBanner(
+      `Rested ${opt.label} at ${townName} Inn (-${formatMoney(costSilver)}) · Full HP & Stamina!`,
+      'gold',
+      3.4,
+    );
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
   public getMonthlyTaxRate(): number {
     if (this.save.ownsSkagenTitle) return 0;
     let rate = 35;
@@ -7193,6 +7259,20 @@ export class FjordfallEngine {
         pos.z = obs.z + (oz / od) * minD;
       }
     }
+    if (this.streamedColliders.length > 0 && this.activeIslandId && this.activeIslandId !== 'skagen') {
+      for (const r of this.streamedColliders) {
+        const cx = THREE.MathUtils.clamp(pos.x, r.minX, r.maxX);
+        const cz = THREE.MathUtils.clamp(pos.z, r.minZ, r.maxZ);
+        const dx = pos.x - cx;
+        const dz = pos.z - cz;
+        const distSq = dx * dx + dz * dz;
+        if (distSq < radius * radius && distSq > 0.000001) {
+          const dist = Math.sqrt(distSq);
+          pos.x = cx + (dx / dist) * radius;
+          pos.z = cz + (dz / dist) * radius;
+        }
+      }
+    }
   }
 
   public depositGoldToVault(amount: number): void {
@@ -7454,7 +7534,9 @@ export class FjordfallEngine {
     if ((inv.eggs ?? 0) > 0) parts.push(`${inv.eggs} Eggs`);
     const plunderSilver = inv.plunder * MARKET_PRICES.plunderSell * SILVER_PER_GOLD;
     if (inv.plunder > 0) parts.push(`Plunder`);
-    const fullSilver = cropSilver + eggsSilver + plunderSilver;
+    const islDef = this.activeIslandId ? this.islands.find((i) => i.def.id === this.activeIslandId)?.def : undefined;
+    const regionMult = islDef?.regionalPriceMult ?? 1.0;
+    const fullSilver = Math.round((cropSilver + eggsSilver + plunderSilver) * regionMult);
     if (fullSilver <= 0) return 0;
 
     for (const ct of CROP_TYPES_LIST) inv.cropsByType[ct] = 0;
@@ -7462,12 +7544,13 @@ export class FjordfallEngine {
     inv.eggs = 0;
     inv.plunder = 0;
 
+    const regionTag = regionMult !== 1.0 ? ` (${Math.round(regionMult * 100)}% ${islDef?.name} rate)` : '';
     if (consign) {
       this.createConsignment('market', parts.join(', '), fullSilver);
     } else {
       const instantSilver = Math.max(1, Math.round(fullSilver * 0.8));
       this.addSilver(instantSilver);
-      this.showBanner(`Instant sale (-20%): +${formatMoney(instantSilver)} (full ${formatMoney(fullSilver)})`, 'gold', 2.8);
+      this.showBanner(`Instant sale${regionTag}: +${formatMoney(instantSilver)} (full ${formatMoney(fullSilver)})`, 'gold', 2.8);
     }
     this.audio.playCoin();
     this.persistSave();
@@ -8520,42 +8603,58 @@ export class FjordfallEngine {
     return true;
   }
 
-  public buyMysticalWeapon(shopId: string): boolean {
-    const def = MYSTICAL_SHOP_WEAPONS.find((m) => m.id === shopId);
-    if (!def) return false;
-    if (this.save.gold < def.buyCost) {
-      this.showBanner(`Need ${def.buyCost.toLocaleString()}g for ${def.name}`, 'danger', 2.6);
-      return false;
-    }
-    this.save.gold -= def.buyCost;
+  public buyMysticalWeapon(_shopId: string): boolean {
+    void MYSTICAL_SHOP_WEAPONS;
+    this.showBanner('Mythical relics cannot be bought — forge at Rank 96+ or discover in the world (???).', 'danger', 3.4);
+    return false;
+  }
+
+  public tryGrantMythicalWorldRelic(sourceLabel = '???'): CraftedWeaponItem | null {
+    const pick = MYTHICAL_RELIC_CATALOG[Math.floor(Math.random() * MYTHICAL_RELIC_CATALOG.length)];
+    if (!pick) return null;
     const rDef = WEAPON_RARITY_DEFS.Mythical;
     const item: CraftedWeaponItem = {
-      id: `mys_${Date.now()}_${Math.floor(Math.random() * 999)}`,
-      blueprintId: def.blueprintId,
-      name: def.name,
-      weaponType: def.weaponType,
+      id: `myth_${Date.now()}_${Math.floor(Math.random() * 999)}`,
+      blueprintId: pick.blueprintId,
+      name: pick.name,
+      weaponType: pick.weaponType,
       quality: 'Masterwork',
       rarity: 'Mythical',
-      damage: def.damage,
-      sellValue: def.sellValue,
-      weight: def.weight,
+      damage: pick.damage,
+      sellValue: pick.sellValue,
+      weight: pick.weight,
       durability: rDef.durability,
       maxDurability: rDef.durability,
+      origin: '???',
     };
     this.save.craftedWeapons.unshift(item);
-    if (!this.save.unlockedWeapons.includes(def.weaponType)) {
-      this.save.unlockedWeapons.push(def.weaponType);
+    if (!this.save.unlockedWeapons.includes(pick.weaponType)) {
+      this.save.unlockedWeapons.push(pick.weaponType);
       if (!this.save.normalWeaponDurability) this.save.normalWeaponDurability = {};
-      this.save.normalWeaponDurability[def.weaponType] = WEAPON_RARITY_DEFS.Common.durability;
+      this.save.normalWeaponDurability[pick.weaponType] = WEAPON_RARITY_DEFS.Common.durability;
     }
-    this.save.equippedCraftedId = item.id;
-    this.selectWeapon(item.weaponType, { keepCrafted: true });
-    this.rebuildPlayerRig();
     this.audio.playVictoryFanfare();
-    this.showBanner(`Acquired ${item.name} (${def.buyCost.toLocaleString()}g)!`, 'gold', 3.6);
+    this.showBanner(`MYTHICAL RELIC DISCOVERED (${sourceLabel}): ${item.name}!`, 'gold', 4.8);
     this.persistSave();
     this.emitHud();
-    return true;
+    return item;
+  }
+
+  private grantRareMythicMaterials(tier: number): string {
+    const parts: string[] = [];
+    if (tier >= 2 && Math.random() < 0.42) {
+      this.save.meteoricIron = (this.save.meteoricIron ?? 0) + 1;
+      parts.push('1 Meteoric Iron');
+    }
+    if (tier >= 3 && Math.random() < 0.34) {
+      this.save.runeSteel = (this.save.runeSteel ?? 0) + 1;
+      parts.push('1 Ancient Rune-Steel');
+    }
+    if (tier >= 4 && Math.random() < 0.28) {
+      this.save.dragonBone = (this.save.dragonBone ?? 0) + 1;
+      parts.push('1 Dragon-Bone Core');
+    }
+    return parts.join(', ');
   }
 
   public upgradeWeapons(): boolean {
@@ -8806,20 +8905,31 @@ export class FjordfallEngine {
       this.showBanner(`Buy the ${bp.name} blueprint from Orik first!`, 'danger', 2.6);
       return null;
     }
+    const smithRank = this.save.smithRank ?? getSmithRankFromXp(this.save.smithXp ?? 0);
+    const isMythicalBp = bp.blueprintTier === 'Mythical';
+    if (isMythicalBp && smithRank < (bp.minSmithRank ?? 96)) {
+      this.showBanner(`Requires Mythical Blacksmithing Rank ${bp.minSmithRank ?? 96}+ (Current: ${smithRank})`, 'danger', 3.0);
+      return null;
+    }
     if (this.save.smithLevel < bp.minSkill) return null;
     if (bp.requiresOwnership && !this.save.ownsBlacksmith) return null;
     if (!this.save.ownsBlacksmith && (this.save.forgeRentalTimeLeft <= 0 || this.save.forgeCraftsLeft <= 0)) {
       return null;
     }
-    const fuelWood = getForgeWoodFuelCost(bp.minSkill);
+    const fuelWood = isMythicalBp ? 8 : getForgeWoodFuelCost(bp.minSkill);
     const totalWoodNeeded = bp.woodCost + fuelWood;
-    const staminaCost = getForgeStaminaCost(bp.minSkill);
+    const staminaCost = isMythicalBp ? 85 : getForgeStaminaCost(bp.minSkill);
     if (
       (this.save.inventory.ore ?? 0) < bp.oreCost ||
       (this.save.inventory.wood ?? 0) < totalWoodNeeded ||
-      this.save.inventory.hides < bp.hideCost
+      this.save.inventory.hides < bp.hideCost ||
+      (this.save.meteoricIron ?? 0) < (bp.meteoricIronCost ?? 0) ||
+      (this.save.runeSteel ?? 0) < (bp.runeSteelCost ?? 0) ||
+      (this.save.dragonBone ?? 0) < (bp.dragonBoneCost ?? 0)
     ) {
-      if ((this.save.inventory.wood ?? 0) < totalWoodNeeded) {
+      if (isMythicalBp) {
+        this.showBanner(`Missing ultra-rare relic materials (Meteoric Iron / Rune-Steel / Dragon-Bone)!`, 'danger', 3.2);
+      } else if ((this.save.inventory.wood ?? 0) < totalWoodNeeded) {
         this.showBanner(`Need ${totalWoodNeeded} Wood (${bp.woodCost} craft + ${fuelWood} charcoal fuel)`, 'danger', 2.8);
       }
       return null;
@@ -8832,9 +8942,12 @@ export class FjordfallEngine {
     this.save.inventory.ore -= bp.oreCost;
     this.save.inventory.wood -= totalWoodNeeded;
     this.save.inventory.hides -= bp.hideCost;
+    if (bp.meteoricIronCost) this.save.meteoricIron = Math.max(0, (this.save.meteoricIron ?? 0) - bp.meteoricIronCost);
+    if (bp.runeSteelCost) this.save.runeSteel = Math.max(0, (this.save.runeSteel ?? 0) - bp.runeSteelCost);
+    if (bp.dragonBoneCost) this.save.dragonBone = Math.max(0, (this.save.dragonBone ?? 0) - bp.dragonBoneCost);
     this.playerStamina = Math.max(0, this.playerStamina - staminaCost);
-    this.save.hunger = Math.max(0, (this.save.hunger ?? 100) - (4 + bp.minSkill * 1.6));
-    this.save.thirst = Math.max(0, (this.save.thirst ?? 100) - (6 + bp.minSkill * 2.0));
+    this.save.hunger = Math.max(0, (this.save.hunger ?? 100) - (isMythicalBp ? 18 : 4 + bp.minSkill * 1.6));
+    this.save.thirst = Math.max(0, (this.save.thirst ?? 100) - (isMythicalBp ? 24 : 6 + bp.minSkill * 2.0));
 
     // Realistic forging time advance on the 13-month calendar
     const timeDelta = getForgeTimeAdvance(bp.minSkill);
@@ -8857,7 +8970,8 @@ export class FjordfallEngine {
     const qMult = quality === 'Masterwork' ? 1.15 : quality === 'Standard' ? 1.0 : 0.9;
     const qSellMult = quality === 'Masterwork' ? 1.25 : quality === 'Standard' ? 1.0 : 0.8;
     const ownerBonus = this.save.ownsBlacksmith ? 1.08 : 1.0;
-    const rarity = rollWeaponRarity(this.save.smithLevel, hammerScore, usedSkyIron);
+    const effectiveTier = smithRank >= 96 ? Math.max(5, this.save.smithLevel) : Math.min(4, this.save.smithLevel);
+    const rarity = isMythicalBp ? 'Mythical' : rollWeaponRarity(effectiveTier, hammerScore, usedSkyIron);
     const rDef = WEAPON_RARITY_DEFS[rarity];
 
     const craftedSellValue =
@@ -8868,15 +8982,16 @@ export class FjordfallEngine {
     const crafted: CraftedWeaponItem = {
       id: `craft_${Date.now()}_${Math.floor(Math.random() * 999)}`,
       blueprintId: bp.id,
-      name: `${rarity === 'Common' ? quality : rarity} ${bp.name}`,
+      name: isMythicalBp ? bp.name : `${rarity === 'Common' ? quality : rarity} ${bp.name}`,
       weaponType: bp.weaponType,
       quality,
       rarity,
-      damage: Math.round(bp.baseDamage * qMult * rDef.dmgMult * ownerBonus),
+      damage: Math.round(bp.baseDamage * qMult * (isMythicalBp ? 1.05 : rDef.dmgMult) * ownerBonus),
       sellValue: craftedSellValue,
       weight: bp.weight,
       durability: rDef.durability,
       maxDurability: rDef.durability,
+      origin: rarity === 'Mythical' ? 'Forged at Mythical Rank 96+' : undefined,
     };
 
     this.save.craftedWeapons.unshift(crafted);
@@ -9442,12 +9557,62 @@ export class FjordfallEngine {
     this.emitHud();
   }
 
-  private landOnIsland(islandId: string, withEarl = false): void {
+  public chooseIslandArrival(islandId: string, mode: 'peaceful' | 'hostile' | 'earl' | 'cancel'): void {
+    this.arrivalChoiceIslandId = null;
+    if (mode === 'cancel') {
+      this.emitHud();
+      return;
+    }
+    this.islandPeaceful.set(islandId, mode === 'peaceful');
+    this.landOnIsland(islandId, mode === 'earl', mode === 'peaceful');
+  }
+
+  public launchRaidOnCurrentIsland(): void {
+    if (!this.activeIslandId || this.activeIslandId === 'skagen') return;
+    const isl = this.islands.find((i) => i.def.id === this.activeIslandId);
+    if (!isl) return;
+    if (this.save.islands[isl.def.id].owner === 'player') return;
+    this.islandPeaceful.set(isl.def.id, false);
+    this.spawnPlayerCrewForRaid(isl);
+    this.audio.playWarHorn();
+    this.showBanner(`RAID LAUNCHED on ${isl.def.name}! Guards are hostile — plunder chests & take the banner!`, 'danger', 4.0);
+    this.emitHud();
+  }
+
+  private lootHiddenShrine(islandId: string): void {
+    if (!this.streamedShrine || this.streamedShrine.looted) return;
+    this.streamedShrine.looted = true;
+    this.streamedShrine.group.visible = false;
+    this.streamedShrine.proxy.visible = false;
+    if (!this.save.lootedShrineIslandIds) this.save.lootedShrineIslandIds = [];
+    if (!this.save.lootedShrineIslandIds.includes(islandId)) {
+      this.save.lootedShrineIslandIds.push(islandId);
+    }
+    const isl = this.islands.find((i) => i.def.id === islandId);
+    const tier = isl?.def.tier ?? 1;
+    this.save.meteoricIron = (this.save.meteoricIron ?? 0) + 1;
+    if (tier >= 2) this.save.runeSteel = (this.save.runeSteel ?? 0) + 1;
+    if (tier >= 3) this.save.dragonBone = (this.save.dragonBone ?? 0) + 1;
+    const bonusGold = 180 + tier * 140;
+    this.save.gold += bonusGold;
+    this.audio.playVictoryFanfare();
+    if (tier >= 4 || Math.random() < 0.14) {
+      this.tryGrantMythicalWorldRelic('???');
+    } else {
+      this.showBanner(`Discovered hidden relic shrine! +${bonusGold}g & ancient forging materials`, 'gold', 4.2);
+    }
+    this.persistSave();
+    this.emitHud();
+  }
+
+  private landOnIsland(islandId: string, withEarl = false, peaceful = false): void {
     const isl = this.islands.find((i) => i.def.id === islandId);
     if (!isl) return;
     this.mode = 'land';
     this.walkingOnShip = false;
     this.activeIslandId = islandId;
+    this.islandPeaceful.set(islandId, peaceful || this.save.islands[islandId].owner === 'player');
+    this.arrivalChoiceIslandId = null;
     this.fishingState = 'idle';
     this.fishingTimer = 0;
     this.insideHouse = false;
@@ -9496,29 +9661,38 @@ export class FjordfallEngine {
     }
 
     this.spawnIslandGarrison(isl);
-    this.spawnPlayerCrewForRaid(isl);
     const owner = this.save.islands[islandId].owner;
-    if (withEarl && owner !== 'player') {
-      const earlSquad: MercType[] = ['shield', 'shield', 'berserker', 'archer'];
-      earlSquad.forEach((t, idx) => {
-        const offX = (idx - 1.5) * 2.3 + 4.2;
-        const offZ = 2.6 + (idx % 2) * 1.6;
-        const ux = isl.beachPos.x + offX;
-        const uz = isl.beachPos.z + offZ;
-        const u = this.createUnit('player', t, ux, uz, isl.def.id);
-        u.holdPos.set(ux, islandHeightAt(isl.def, ux, uz), uz);
-      });
-    }
-    this.audio.playWarHorn();
-    this.showBanner(
-      owner === 'player'
-        ? `Arrived at ${isl.def.name}`
-        : withEarl
+    if (!peaceful && owner !== 'player') {
+      this.spawnPlayerCrewForRaid(isl);
+      if (withEarl) {
+        const earlSquad: MercType[] = ['shield', 'shield', 'berserker', 'archer'];
+        earlSquad.forEach((t, idx) => {
+          const offX = (idx - 1.5) * 2.3 + 4.2;
+          const offZ = 2.6 + (idx % 2) * 1.6;
+          const ux = isl.beachPos.x + offX;
+          const uz = isl.beachPos.z + offZ;
+          const u = this.createUnit('player', t, ux, uz, isl.def.id);
+          u.holdPos.set(ux, islandHeightAt(isl.def, ux, uz), uz);
+        });
+      }
+      this.audio.playWarHorn();
+      this.showBanner(
+        withEarl
           ? `Storming ${isl.def.name} with Earl Hakon & your crew!`
           : `Raiding ${isl.def.name}!`,
-      owner === 'player' ? 'neutral' : 'danger',
-      3.2,
-    );
+        'danger',
+        3.2,
+      );
+    } else {
+      if (owner === 'player') this.spawnPlayerCrewForRaid(isl);
+      this.showBanner(
+        owner === 'player'
+          ? `Arrived at ${isl.def.name}`
+          : `Docked peacefully at ${isl.def.name} — guards are neutral.`,
+        'neutral',
+        3.2,
+      );
+    }
     this.emitHud();
   }
 
@@ -9547,9 +9721,13 @@ export class FjordfallEngine {
     if (this.save.islands[islandId]?.owner === 'player') {
       this.playerShipHp = this.playerShipMaxHp;
       this.playerHp = Math.min(this.playerMaxHp, this.playerHp + 25);
+      this.landOnIsland(islandId, false, true);
+      this.showBanner(`Docked & moored at ${isl.def.name} (0 kn)`, 'gold', 2.8);
+    } else {
+      // Offer Peaceful Visit vs. Raid choice prompt!
+      this.arrivalChoiceIslandId = islandId;
+      this.showBanner(`Moored off ${isl.def.name} — choose how to go ashore.`, 'gold', 3.0);
     }
-    this.landOnIsland(islandId);
-    this.showBanner(`Docked & moored at ${isl.def.name} (0 kn)`, 'gold', 2.8);
     this.persistSave();
     this.emitHud();
   }
@@ -10208,8 +10386,18 @@ export class FjordfallEngine {
         }
         this.awardBattleXp(enemyRating, target.type === 'boss' ? 'Defeated Jarl' : opts?.isHeadshot ? 'Headshot Kill' : 'Victory');
         this.spawnParticles(target.pos.clone().add(new THREE.Vector3(0, 1.2, 0)), 0xf2c14e, 6, 6, 0.7);
-        if (target.type === 'boss' && Math.random() < 0.7) {
-          this.tryGrantUniqueWorldFind('Boss');
+        if (target.type === 'boss') {
+          const bossIsl = target.islandId ? this.islands.find((x) => x.def.id === target.islandId)?.def : undefined;
+          const bTier = bossIsl?.tier ?? 3;
+          const matMsg = this.grantRareMythicMaterials(bTier);
+          if (bTier >= 4 && Math.random() < 0.08) {
+            this.tryGrantMythicalWorldRelic('???');
+          } else if (Math.random() < 0.7) {
+            this.tryGrantUniqueWorldFind('Boss');
+          }
+          if (matMsg) {
+            this.showBanner(`Boss dropped rare forge material: ${matMsg}!`, 'gold', 3.2);
+          }
         }
 
         if (target.islandId) {
@@ -10575,6 +10763,7 @@ export class FjordfallEngine {
       if (!indoors) {
         this.updateEnemyShips(dt);
         this.updateUnits(dt);
+        this.updateStreamedNpcs(dt);
         this.updateAnimals(dt);
       }
       this.updateProjectiles(dt);
@@ -10616,7 +10805,13 @@ export class FjordfallEngine {
     }
     const anyEnemiesAlive =
       this.earlChallengeActive ||
-      this.units.some((u) => u.faction !== 'player' && !u.dead && u.islandId === this.activeIslandId);
+      this.units.some(
+        (u) =>
+          u.faction !== 'player' &&
+          !u.dead &&
+          u.islandId === this.activeIslandId &&
+          !(u.islandId && this.islandPeaceful.get(u.islandId)),
+      );
     if (!anyEnemiesAlive) {
       this.armyMoralePlayer = Math.min(100, this.armyMoralePlayer + dt * 12);
       this.armyMoraleEnemy = Math.min(100, this.armyMoraleEnemy + dt * 12);
@@ -12695,8 +12890,8 @@ export class FjordfallEngine {
           }
         } else {
           // Solid collision against all fences, walls, houses, stalls, wells, campfires, pond & trees
+          this.resolveSolidCollision(this.playerPos, this.mounted ? 0.92 : 0.56);
           if (isl.def.isHome) {
-            this.resolveSolidCollision(this.playerPos, this.mounted ? 0.92 : 0.56);
             // Auto-climb ladder seamlessly when holding forward into a watchtower ladder base
             if (!this.mounted && !this.drivingWagon && moveF > 0.45) {
               for (const tw of this.watchtowers) {
@@ -12804,20 +12999,30 @@ export class FjordfallEngine {
     this.playerRig.armL.rotation.x = blocking ? -1.35 : -legSwing * 0.4;
     this.playerRig.armL.position.z = blocking ? 0.22 : 0;
 
-    // Auto-loot chests
+    // Auto-loot chests (significantly upgraded island rewards + rare ores & hidden mythic materials)
     for (const chest of isl.chests) {
       if (chest.collected) continue;
+      if (this.islandPeaceful.get(isl.def.id) && this.save.islands[isl.def.id].owner !== 'player') continue;
       if (this.playerPos.distanceTo(chest.pos) < 3.4) {
         chest.collected = true;
         chest.group.visible = false;
         this.save.islands[isl.def.id].chestsLeft = Math.max(0, this.save.islands[isl.def.id].chestsLeft - 1);
         const amount = isl.def.chestGold;
+        const oreGain = 1 + isl.def.tier;
+        const plunderGain = 1 + Math.floor(isl.def.tier * 0.6);
         this.save.gold += amount;
-        this.save.renown += 15;
+        this.save.inventory.ore = (this.save.inventory.ore ?? 0) + oreGain;
+        this.save.inventory.plunder = (this.save.inventory.plunder ?? 0) + plunderGain;
+        this.save.renown += 15 + isl.def.tier * 4;
+        const matDrop = this.grantRareMythicMaterials(isl.def.tier);
         this.audio.playCoin();
         this.spawnParticles(chest.pos.clone().add(new THREE.Vector3(0, 1.0, 0)), 0xf2c14e, 14, 7.5, 0.9);
-        this.showBanner(`Plundered ${amount} coins!`, 'gold', 2.4);
-        if (Math.random() < 0.35) {
+        this.showBanner(
+          `Plundered ${amount}g, ${oreGain} Ore & ${plunderGain} Plunder${matDrop ? ` + ${matDrop}` : ''}!`,
+          'gold',
+          3.2,
+        );
+        if (Math.random() < 0.35 + isl.def.tier * 0.06) {
           this.tryGrantUniqueWorldFind('Raid Chest');
         }
         this.persistSave();
@@ -13038,7 +13243,12 @@ export class FjordfallEngine {
       let targetingPlayer = false;
       let bestDist = u.faction === 'player' ? 42 : 34;
 
-      if (this.phase === 'playing' && this.mode === 'land') {
+      const isNeutralGuard =
+        u.faction !== 'player' &&
+        u.islandId !== null &&
+        Boolean(this.islandPeaceful.get(u.islandId));
+
+      if (this.phase === 'playing' && this.mode === 'land' && !isNeutralGuard) {
         if (u.faction !== 'player') {
           const pd = u.pos.distanceTo(this.playerPos);
           if (pd < bestDist) {
@@ -13064,7 +13274,7 @@ export class FjordfallEngine {
       const formationSpeedMult =
         u.faction === 'player'
           ? this.formation === 'shield_wall'
-            ? 0.78
+            ? 0.85
             : this.formation === 'wedge'
               ? 1.06
               : 1.08
@@ -13078,41 +13288,47 @@ export class FjordfallEngine {
       if (u.faction === 'player' && this.mode === 'land') {
         let slotX = this.playerPos.x;
         let slotZ = this.playerPos.z;
-        if (this.formation === 'shield_wall') {
-          if (u.type === 'archer') {
-            const idx = allyArcherSlot++;
-            const side = idx === 0 ? 0 : (idx % 2 === 1 ? -1 : 1) * Math.ceil(idx / 2);
-            slotX = this.playerPos.x - fwdX * 3.6 + rightX * (side * 2.1);
-            slotZ = this.playerPos.z - fwdZ * 3.6 + rightZ * (side * 2.1);
-          } else {
-            const idx = allySlot++;
-            const side = idx === 0 ? 0 : (idx % 2 === 1 ? -1 : 1) * Math.ceil(idx / 2);
-            slotX = this.playerPos.x + fwdX * 1.4 + rightX * (side * 1.55);
-            slotZ = this.playerPos.z + fwdZ * 1.4 + rightZ * (side * 1.55);
-          }
+        const isRanged = u.type === 'archer';
+        if (isRanged) {
+          // Archers always hold a deeper rear-flank backline so they never block FPV sightlines.
+          const idx = allyArcherSlot++;
+          const rank = Math.floor(idx / 2);
+          const side = idx % 2 === 0 ? -1 : 1;
+          const backDist = 4.9 + rank * 1.6;
+          const latDist = 2.6 + rank * 1.25;
+          slotX = this.playerPos.x - fwdX * backDist + rightX * (side * latDist);
+          slotZ = this.playerPos.z - fwdZ * backDist + rightZ * (side * latDist);
+        } else if (this.formation === 'shield_wall') {
+          const idx = allySlot++;
+          const side = idx % 2 === 0 ? -1 : 1;
+          const tier = Math.floor(idx / 2);
+          // Staggered flank shield wall leaves a clean central sightline corridor directly ahead of the player.
+          slotX = this.playerPos.x - fwdX * (1.2 + tier * 1.55) + rightX * (side * (2.85 + tier * 1.35));
+          slotZ = this.playerPos.z - fwdZ * (1.2 + tier * 1.55) + rightZ * (side * (2.85 + tier * 1.35));
         } else if (this.formation === 'wedge') {
           const idx = allySlot++;
-          const rank = Math.floor((idx + 1) / 2);
-          const side = idx === 0 ? 0 : idx % 2 === 1 ? -1 : 1;
-          slotX = this.playerPos.x + fwdX * (2.6 - rank * 1.6) + rightX * (side * rank * 1.65);
-          slotZ = this.playerPos.z + fwdZ * (2.6 - rank * 1.6) + rightZ * (side * rank * 1.65);
+          const side = idx % 2 === 0 ? -1 : 1;
+          const rank = Math.floor(idx / 2) + 1;
+          slotX = this.playerPos.x - fwdX * (rank * 1.9 + 1.0) + rightX * (side * (rank * 2.15 + 1.1));
+          slotZ = this.playerPos.z - fwdZ * (rank * 1.9 + 1.0) + rightZ * (side * (rank * 2.15 + 1.1));
         } else {
-          // Loose skirmish arc
+          // Loose skirmish flanks — clearly outside camera cone
           const idx = allySlot++;
-          const side = idx === 0 ? 0 : (idx % 2 === 1 ? -1 : 1) * Math.ceil(idx / 2);
-          slotX = this.playerPos.x + fwdX * 0.6 + rightX * (side * 3.4);
-          slotZ = this.playerPos.z + fwdZ * 0.6 + rightZ * (side * 3.4);
+          const side = idx % 2 === 0 ? -1 : 1;
+          const tier = Math.floor(idx / 2);
+          slotX = this.playerPos.x - fwdX * (2.4 + tier * 1.4) + rightX * (side * (3.2 + tier * 1.5));
+          slotZ = this.playerPos.z - fwdZ * (2.4 + tier * 1.4) + rightZ * (side * (3.2 + tier * 1.5));
         }
         _vecTmp.set(slotX, u.pos.y, slotZ);
 
         if (this.order === 'follow') {
           if (targetPos && bestDist < (this.formation === 'shield_wall' ? 7.5 : 13)) moveGoal = targetPos;
-          else if (u.pos.distanceTo(_vecTmp) > 1.6) moveGoal = _vecTmp.clone();
+          else if (u.pos.distanceTo(_vecTmp) > 1.05) moveGoal = _vecTmp.clone();
         } else if (this.order === 'charge') {
           moveGoal = targetPos ?? _vecTmp.clone();
         } else {
           if (targetPos && bestDist <= u.range + 1.5) moveGoal = targetPos;
-          else if (u.pos.distanceTo(u.holdPos) > 1.5) moveGoal = u.holdPos;
+          else if (u.pos.distanceTo(u.holdPos) > 1.3) moveGoal = u.holdPos;
         }
       } else if (u.faction !== 'player' && this.enemyRouting && this.mode === 'land') {
         isRouting = true;
@@ -13129,16 +13345,17 @@ export class FjordfallEngine {
         const dx = moveGoal.x - u.pos.x;
         const dz = moveGoal.z - u.pos.z;
         const d = Math.sqrt(dx * dx + dz * dz);
-        const stopDist = !isRouting && targetPos === moveGoal ? (u.type === 'archer' ? 16 : u.range * 0.78) : 1.1;
+        const stopDist = !isRouting && targetPos === moveGoal ? (u.type === 'archer' ? 16 : u.range * 0.78) : 0.75;
         u.yaw += angleDiff(u.yaw, Math.atan2(dx, dz)) * Math.min(1, dt * 8);
 
         if (d > stopDist) {
           moving = true;
-          u.vel.x = THREE.MathUtils.damp(u.vel.x, (dx / d) * effSpeed, 7, dt);
-          u.vel.z = THREE.MathUtils.damp(u.vel.z, (dz / d) * effSpeed, 7, dt);
+          const arriveScale = !targetPos ? Math.min(1, Math.max(0.28, (d - stopDist) / 1.8)) : 1;
+          u.vel.x = THREE.MathUtils.damp(u.vel.x, (dx / d) * effSpeed * arriveScale, 8, dt);
+          u.vel.z = THREE.MathUtils.damp(u.vel.z, (dz / d) * effSpeed * arriveScale, 8, dt);
         } else {
-          u.vel.x = THREE.MathUtils.damp(u.vel.x, 0, 10, dt);
-          u.vel.z = THREE.MathUtils.damp(u.vel.z, 0, 10, dt);
+          u.vel.x = THREE.MathUtils.damp(u.vel.x, 0, 12, dt);
+          u.vel.z = THREE.MathUtils.damp(u.vel.z, 0, 12, dt);
         }
 
         if (!isRouting && targetPos === moveGoal && d <= u.range + 0.5 && u.attackTimer <= 0) {
@@ -13160,8 +13377,39 @@ export class FjordfallEngine {
           }
         }
       } else {
-        u.vel.x = THREE.MathUtils.damp(u.vel.x, 0, 8, dt);
-        u.vel.z = THREE.MathUtils.damp(u.vel.z, 0, 8, dt);
+        u.vel.x = THREE.MathUtils.damp(u.vel.x, 0, 10, dt);
+        u.vel.z = THREE.MathUtils.damp(u.vel.z, 0, 10, dt);
+      }
+
+      // Personal-space radius & forward camera-cone avoidance for friendly mercenaries
+      if (u.faction === 'player' && this.mode === 'land') {
+        const px = u.pos.x - this.playerPos.x;
+        const pz = u.pos.z - this.playerPos.z;
+        const pDist = Math.hypot(px, pz);
+        const minSpace = 2.95;
+        if (pDist < minSpace && pDist > 0.001) {
+          const push = (minSpace - pDist) * 7.5 * dt;
+          u.pos.x += (px / pDist) * push;
+          u.pos.z += (pz / pDist) * push;
+        }
+        // Lateral flank avoidance when crossing the player's forward view / bow sightline cone
+        const bowActive = this.weapon === 'bow' && this.bowDrawPct > 0.04;
+        const coneDist = bowActive ? 9.5 : 5.8;
+        if (pDist > 0.001 && pDist < coneDist) {
+          const fwdDot = (px * fwdX + pz * fwdZ) / pDist;
+          if (fwdDot > (bowActive ? 0.35 : 0.48)) {
+            const lat = px * rightX + pz * rightZ;
+            const sideSign = lat >= 0 ? 1 : -1;
+            const steer = (bowActive ? 6.2 : 4.2) * (1 - pDist / coneDist + 0.35) * dt;
+            u.pos.x += rightX * sideSign * steer;
+            u.pos.z += rightZ * sideSign * steer;
+          }
+        }
+        // Near-clip safety net: hide ally mesh briefly if ever inside lens radius
+        const camDist = root.position.distanceTo(this.camera.position);
+        root.visible = camDist > 1.65;
+      } else {
+        root.visible = true;
       }
 
       for (let j = i - 1; j >= 0; j--) {
@@ -13192,9 +13440,7 @@ export class FjordfallEngine {
           u.pos.x = isl.def.x + (dx / dist) * maxR;
           u.pos.z = isl.def.z + (dz / dist) * maxR;
         }
-        if (isl.def.isHome) {
-          this.resolveSolidCollision(u.pos, u.horseRig ? 0.92 : 0.55);
-        }
+        this.resolveSolidCollision(u.pos, u.horseRig ? 0.92 : 0.55);
         u.pos.y = walkSurfaceHeightAt(isl.def, u.pos.x, u.pos.z);
       }
 
@@ -13917,7 +14163,7 @@ export class FjordfallEngine {
           primary = { key: 'E', label: `Dock at ${nearest.def.name}`, shortLabel: 'Dock', action: 'dock_ship', targetId: nearest.def.id };
           secondary = { key: 'M', label: `Manage ${nearest.def.name}`, shortLabel: 'Harbor', action: 'dock', targetId: nearest.def.id };
         } else {
-          primary = { key: 'E', label: `Raid ${nearest.def.name} (Crew)`, shortLabel: 'Raid (Crew)', action: 'land', targetId: nearest.def.id };
+          primary = { key: 'E', label: `Dock at ${nearest.def.name} (Visit / Raid)`, shortLabel: 'Dock', action: 'dock_ship', targetId: nearest.def.id };
           secondary = { key: 'R', label: `Raid ${nearest.def.name} w/ Earl Hakon`, shortLabel: 'Raid w/ Earl', action: 'land_with_earl', targetId: nearest.def.id };
         }
       } else if (this.fishingState === 'bite') {
@@ -14324,9 +14570,42 @@ export class FjordfallEngine {
             }
             break;
           }
+        } else if (this.streamedInteractables.length > 0) {
+          this.raycaster.setFromCamera(this.centerNdc, this.camera);
+          const hits = this.raycaster.intersectObjects(this.streamedInteractables, false);
+          for (const hit of hits) {
+            const data = hit.object.userData.interact as (ContextPrompt & { maxDist: number }) | undefined;
+            if (!data || hit.distance > data.maxDist) continue;
+            if (data.action === 'drink_well') {
+              primary = {
+                key: 'Tap',
+                label: `${isl.def.name} Well — Drink (+Thirst)`,
+                shortLabel: 'Drink',
+                action: 'drink_well',
+              };
+              secondary = {
+                key: 'F',
+                label: `Refill Waterskin (${this.save.inventory.waterCharges}/6)`,
+                shortLabel: 'Fill Skin',
+                action: 'fill_water',
+              };
+            } else {
+              primary = { key: data.key, label: data.label, shortLabel: data.shortLabel, action: data.action, targetId: data.targetId };
+            }
+            break;
+          }
         }
 
         const s = this.save.islands[isl.def.id];
+        if (!primary && !isl.def.isHome && s.owner !== 'player' && this.islandPeaceful.get(isl.def.id) && this.playerPos.distanceTo(isl.bannerPos) < 12) {
+          primary = {
+            key: 'Tap',
+            label: `Launch Raid on ${isl.def.name}`,
+            shortLabel: 'Launch Raid',
+            action: 'trigger_raid',
+            targetId: isl.def.id,
+          };
+        }
         const aliveEnemies = this.units.filter((u) => u.islandId === isl.def.id && u.faction !== 'player' && !u.dead).length;
         const onSkagenPier = isl.def.isHome && skagenPierDeckY(this.playerPos.x, this.playerPos.z) !== null;
         const distToShip = this.save.hasShip
@@ -14645,6 +14924,9 @@ export class FjordfallEngine {
       hasVarangianCloak: Boolean(this.save.hasVarangianCloak),
       exoticIngots: this.save.exoticIngots ?? 0,
       exoticSpices: this.save.exoticSpices ?? 0,
+      meteoricIron: this.save.meteoricIron ?? 0,
+      runeSteel: this.save.runeSteel ?? 0,
+      dragonBone: this.save.dragonBone ?? 0,
       taxMonth: this.save.taxMonth ?? 1,
       taxOwed: Math.round(this.save.taxOwed ?? 0),
       taxDueDays: this.save.taxDueDays ?? 0,
@@ -14686,6 +14968,9 @@ export class FjordfallEngine {
       activeIslandId: activeIsl?.def.id ?? null,
       activeIslandName: activeIsl?.def.name ?? null,
       activeIslandOwner: activeIsl ? this.save.islands[activeIsl.def.id].owner : null,
+      activeIslandPeaceful: activeIsl ? Boolean(this.islandPeaceful.get(activeIsl.def.id)) : true,
+      activeIslandPriceMult: activeIsl?.def.regionalPriceMult ?? 1.0,
+      arrivalChoiceIslandId: this.arrivalChoiceIslandId,
       activeIslandEnemies: activeEnemies,
       activeIslandChests: activeIsl ? this.save.islands[activeIsl.def.id].chestsLeft : 0,
       ownedCount,
@@ -14822,6 +15107,61 @@ export class FjordfallEngine {
     });
   }
 
+  private updateStreamedNpcs(dt: number): void {
+    if (!this.streamedIslandId || this.streamedIslandId === 'skagen') return;
+    const isl = this.islands.find((i) => i.def.id === this.streamedIslandId);
+    if (!isl) return;
+    const peaceful = Boolean(this.islandPeaceful.get(isl.def.id)) || this.save.islands[isl.def.id]?.owner === 'player';
+
+    for (let i = 0; i < this.streamedNpcs.length; i++) {
+      const npc = this.streamedNpcs[i];
+      npc.wanderTimer -= dt;
+      if (npc.wanderTimer <= 0) {
+        npc.wanderTimer = 2.6 + Math.random() * 4.0;
+        const dxH = npc.homePos.x - npc.pos.x;
+        const dzH = npc.homePos.z - npc.pos.z;
+        const dH = Math.hypot(dxH, dzH);
+        npc.wanderAngle = dH > 7.5
+          ? Math.atan2(dzH, dxH) + (Math.random() - 0.5) * 0.7
+          : Math.random() * Math.PI * 2;
+      }
+      const moving = peaceful && npc.role === 'townsfolk' && npc.wanderTimer > 1.0;
+      if (moving) {
+        const vx = Math.cos(npc.wanderAngle) * npc.speed;
+        const vz = Math.sin(npc.wanderAngle) * npc.speed;
+        const px0 = npc.pos.x;
+        const pz0 = npc.pos.z;
+        npc.pos.x += vx * dt;
+        npc.pos.z += vz * dt;
+        this.resolveSolidCollision(npc.pos, 0.52);
+        npc.pos.y = islandHeightAt(isl.def, npc.pos.x, npc.pos.z);
+        const moved = Math.hypot(npc.pos.x - px0, npc.pos.z - pz0) > 0.06 * dt;
+        npc.rig.group.position.copy(npc.pos);
+        const targetYaw = Math.atan2(vx, vz);
+        npc.yaw += angleDiff(npc.yaw, targetYaw) * Math.min(1, dt * 6);
+        npc.rig.group.rotation.y = npc.yaw;
+        const swing = moved ? Math.sin((this.elapsed + npc.phase) * 7.5) * 0.52 : 0;
+        npc.rig.legR.rotation.x = swing;
+        npc.rig.legL.rotation.x = -swing;
+        npc.rig.armR.rotation.x = -swing * 0.65;
+        npc.rig.armL.rotation.x = swing * 0.65;
+      } else {
+        npc.rig.legR.rotation.x = THREE.MathUtils.damp(npc.rig.legR.rotation.x, 0, 10, dt);
+        npc.rig.legL.rotation.x = THREE.MathUtils.damp(npc.rig.legL.rotation.x, 0, 10, dt);
+        npc.rig.armR.rotation.x = THREE.MathUtils.damp(npc.rig.armR.rotation.x, 0, 10, dt);
+        npc.rig.armL.rotation.x = THREE.MathUtils.damp(npc.rig.armL.rotation.x, 0, 10, dt);
+      }
+    }
+
+    if (this.streamedShrine && !this.streamedShrine.looted) {
+      const shard = this.streamedShrine.group.children[3];
+      if (shard) {
+        shard.position.y = 1.25 + Math.sin(this.elapsed * 2.2) * 0.14;
+        shard.rotation.y = this.elapsed * 1.15;
+      }
+    }
+  }
+
   private disposeStreamedTown(): void {
     if (this.streamedTownGroup) {
       this.scene.remove(this.streamedTownGroup);
@@ -14829,6 +15169,10 @@ export class FjordfallEngine {
       this.streamedTownGroup = null;
       this.streamedBarracks = null;
     }
+    this.streamedInteractables = [];
+    this.streamedColliders = [];
+    this.streamedNpcs = [];
+    this.streamedShrine = null;
     this.streamedIslandId = null;
   }
 
@@ -14841,6 +15185,10 @@ export class FjordfallEngine {
       this.streamedTownGroup = null;
       this.streamedBarracks = null;
     }
+    this.streamedInteractables = [];
+    this.streamedColliders = [];
+    this.streamedNpcs = [];
+    this.streamedShrine = null;
     this.streamedIslandId = islandId;
 
     const isl = this.islands.find((i) => i.def.id === islandId);
@@ -14857,11 +15205,131 @@ export class FjordfallEngine {
     const def = isl.def;
     const saveIsland = this.save.islands[def.id];
     const group = new THREE.Group();
+    const dockA = def.dockAngle;
+    const forwardX = -Math.cos(dockA);
+    const forwardZ = -Math.sin(dockA);
+    const rightX = -Math.sin(dockA);
+    const rightZ = Math.cos(dockA);
+    const addCollider = (cx: number, cz: number, w: number, d: number) => {
+      this.streamedColliders.push({ minX: cx - w * 0.5, maxX: cx + w * 0.5, minZ: cz - d * 0.5, maxZ: cz + d * 0.5 });
+    };
+    const addInteractProxy = (wx: number, wy: number, wz: number, r: number, h: number, interact: ContextPrompt & { maxDist: number }): THREE.Mesh => {
+      const m = new THREE.Mesh(
+        new THREE.CylinderGeometry(r, r, h, 8),
+        new THREE.MeshBasicMaterial({ visible: false }),
+      );
+      m.position.set(wx, wy + h * 0.5, wz);
+      m.userData.interact = interact;
+      group.add(m);
+      this.streamedInteractables.push(m);
+      return m;
+    };
+    const placeOnIsland = (localFwd: number, localRight: number): [number, number, number] => {
+      const wx = def.x + forwardX * localFwd + rightX * localRight;
+      const wz = def.z + forwardZ * localFwd + rightZ * localRight;
+      return [wx, islandHeightAt(def, wx, wz), wz];
+    };
 
-    // Longhouses spaced around outer island center
+    // 1. Timber/dirt harbor road & central market square
+    const roadMat = new THREE.MeshStandardMaterial({ color: 0x8b6c47, roughness: 0.96, metalness: 0 });
+    const plazaMesh = new THREE.Mesh(new THREE.CylinderGeometry(20, 21, 0.25, 16), roadMat);
+    plazaMesh.position.set(def.x, islandHeightAt(def, def.x, def.z) - 0.08, def.z);
+    plazaMesh.receiveShadow = true;
+    group.add(plazaMesh);
+
+    const roadLen = def.radius * 0.78;
+    const roadMesh = new THREE.Mesh(new THREE.BoxGeometry(8.5, 0.2, roadLen), roadMat);
+    const [rx, ry, rz] = placeOnIsland(-def.radius * 0.42, 0);
+    roadMesh.position.set(rx, ry - 0.06, rz);
+    roadMesh.rotation.y = Math.atan2(forwardX, forwardZ);
+    roadMesh.receiveShadow = true;
+    group.add(roadMesh);
+
+    // 2. Central Town Well (drink + refill waterskin)
+    const [wellX, wellY, wellZ] = placeOnIsland(-6, 0);
+    const well = buildWell(this.textures);
+    well.position.set(wellX, wellY - 0.1, wellZ);
+    group.add(well);
+    addCollider(wellX, wellZ, 2.8, 2.8);
+    addInteractProxy(wellX, wellY, wellZ, 2.3, 2.8, {
+      key: 'Tap',
+      label: `${def.name} Well`,
+      shortLabel: 'Drink',
+      action: 'drink_well',
+      maxDist: 6.5,
+    });
+
+    // 3. Campfire in central square
+    const [cfX, cfY, cfZ] = placeOnIsland(5, 0);
+    const cf = buildCampfire(this.textures);
+    cf.group.position.set(cfX, cfY - 0.05, cfZ);
+    group.add(cf.group);
+
+    // 4. Bustling Tavern / Mead Hall (hot food/ale + multi-day lodging)
+    const [tavX, tavY, tavZ] = placeOnIsland(10, -24);
+    const tavernBuild = buildTavernBuilding(this.textures);
+    tavernBuild.group.position.set(tavX, tavY - 0.2, tavZ);
+    tavernBuild.group.rotation.y = Math.atan2(rightX, rightZ);
+    group.add(tavernBuild.group);
+    addCollider(tavX, tavZ, 12.5, 9.5);
+    addInteractProxy(tavX, tavY, tavZ, 7.2, 5.2, {
+      key: 'Tap',
+      label: `Enter ${def.name} Tavern (Food & Lodging)`,
+      shortLabel: 'Tavern',
+      action: 'enter_tavern',
+      maxDist: 10.5,
+    });
+
+    // 5. Market Stalls (regional pricing!)
+    const [mktX, mktY, mktZ] = placeOnIsland(-14, 18);
+    const stall1 = buildMarketStall(this.textures);
+    stall1.position.set(mktX, mktY - 0.1, mktZ);
+    stall1.rotation.y = Math.atan2(-rightX, -rightZ);
+    group.add(stall1);
+    addCollider(mktX, mktZ, 5.0, 4.0);
+    const regPct = Math.round((def.regionalPriceMult ?? 1.0) * 100);
+    addInteractProxy(mktX, mktY, mktZ, 4.5, 3.6, {
+      key: 'Tap',
+      label: `${def.name} Market (${regPct}% trade rate)`,
+      shortLabel: 'Market',
+      action: 'market',
+      maxDist: 8.5,
+    });
+
+    // 6. Butcher Store
+    const [butX, butY, butZ] = placeOnIsland(-28, 19);
+    const butcher = buildButcherStore(this.textures);
+    butcher.position.set(butX, butY - 0.12, butZ);
+    butcher.rotation.y = Math.atan2(-rightX, -rightZ);
+    group.add(butcher);
+    addCollider(butX, butZ, 6.2, 5.0);
+    addInteractProxy(butX, butY, butZ, 4.8, 4.0, {
+      key: 'Tap',
+      label: `${def.name} Butcher`,
+      shortLabel: 'Butcher',
+      action: 'butcher',
+      maxDist: 8.5,
+    });
+
+    // 7. Blacksmith Compound
+    const [smX, smY, smZ] = placeOnIsland(12, 24);
+    const smith = buildBlacksmithCompound(this.textures);
+    smith.group.position.set(smX, smY - 0.18, smZ);
+    smith.group.rotation.y = Math.atan2(-rightX, -rightZ);
+    group.add(smith.group);
+    addCollider(smX, smZ, 11.5, 8.5);
+    addInteractProxy(smX, smY, smZ, 6.8, 4.8, {
+      key: 'Tap',
+      label: `${def.name} Blacksmith`,
+      shortLabel: 'Blacksmith',
+      action: 'smith',
+      maxDist: 10.0,
+    });
+
+    // 8. Longhouses spaced around outer island town ring
     for (let b = 0; b < def.buildings; b++) {
-      const a = def.dockAngle + Math.PI * 0.4 + (b / Math.max(1, def.buildings - 1)) * Math.PI * 1.2;
-      const r = def.radius * 0.34;
+      const a = dockA + Math.PI * 0.42 + (b / Math.max(1, def.buildings - 1)) * Math.PI * 1.16;
+      const r = def.radius * 0.48;
       const bx = def.x + Math.cos(a) * r;
       const bz = def.z + Math.sin(a) * r;
       const by = islandHeightAt(def, bx, bz);
@@ -14869,26 +15337,104 @@ export class FjordfallEngine {
       house.position.set(bx, by - 0.15, bz);
       house.rotation.y = Math.atan2(def.x - bx, def.z - bz);
       group.add(house);
+      addCollider(bx, bz, 8.2, 6.4);
     }
 
-    // Every town gets its own Barracks with drilling soldiers!
-    const brAngle = def.dockAngle + Math.PI * 0.72;
-    const brR = def.radius * 0.4;
-    const brX = def.x + Math.cos(brAngle) * brR;
-    const brZ = def.z + Math.sin(brAngle) * brR;
+    // 9. Barracks with faction garrison colors
+    const [brX, brY, brZ] = placeOnIsland(34, -18);
     const barracks = buildBarracks(this.textures, saveIsland.owner);
-    barracks.group.position.set(brX, islandHeightAt(def, brX, brZ) - 0.15, brZ);
+    barracks.group.position.set(brX, brY - 0.15, brZ);
     barracks.group.rotation.y = Math.atan2(def.x - brX, def.z - brZ);
     group.add(barracks.group);
     this.streamedBarracks = barracks;
+    addCollider(brX, brZ, 10.5, 8.0);
 
-    if (def.tier >= 2) {
-      const wa = def.dockAngle + Math.PI;
-      const wx = def.x + Math.cos(wa) * (def.radius * 0.56);
-      const wz = def.z + Math.sin(wa) * (def.radius * 0.56);
+    // 10. Watchtowers & perimeter palisade segments
+    const towerCount = def.tier >= 3 ? 3 : 2;
+    for (let tw = 0; tw < towerCount; tw++) {
+      const wa = dockA + Math.PI * (0.72 + tw * 0.28);
+      const wx = def.x + Math.cos(wa) * (def.radius * 0.68);
+      const wz = def.z + Math.sin(wa) * (def.radius * 0.68);
       const tower = buildWatchtower(this.textures);
       tower.position.set(wx, islandHeightAt(def, wx, wz) - 0.25, wz);
       group.add(tower);
+    }
+    const wallSegs = 12;
+    for (let w = 0; w < wallSegs; w++) {
+      const a = (w / wallSegs) * Math.PI * 2;
+      if (Math.abs(angleDiff(dockA, a)) < 0.34) continue;
+      const wr = def.radius * 0.66;
+      const wx = def.x + Math.cos(a) * wr;
+      const wz = def.z + Math.sin(a) * wr;
+      const pw = buildPalisadeWall(14.5, this.textures);
+      pw.position.set(wx, islandHeightAt(def, wx, wz) - 0.2, wz);
+      pw.rotation.y = Math.atan2(def.x - wx, def.z - wz) + Math.PI * 0.5;
+      group.add(pw);
+    }
+
+    // 11. Roaming townsfolk & merchants matching the island faction colors
+    const npcCount = 6 + def.tier * 2;
+    for (let n = 0; n < npcCount; n++) {
+      const ang = (n / npcCount) * Math.PI * 2;
+      const dist = 10 + (n % 3) * 10;
+      const nx = def.x + Math.cos(ang) * dist;
+      const nz = def.z + Math.sin(ang) * dist;
+      const ny = islandHeightAt(def, nx, nz);
+      const npcRig = buildStickmanWarrior(this.textures, {
+        faction: saveIsland.owner,
+        helmet: n % 3 === 0 ? 'cap' : 'none',
+        weapon: 'unarmed',
+        hasShield: false,
+        scale: 0.94,
+      });
+      npcRig.group.position.set(nx, ny, nz);
+      group.add(npcRig.group);
+      this.streamedNpcs.push({
+        rig: npcRig,
+        pos: new THREE.Vector3(nx, ny, nz),
+        homePos: new THREE.Vector3(nx, ny, nz),
+        yaw: ang,
+        phase: n * 1.3,
+        speed: 1.55 + (n % 3) * 0.25,
+        role: n === 0 ? 'innkeeper' : n === 1 ? 'merchant' : 'townsfolk',
+        wanderAngle: ang + Math.PI * 0.5,
+        wanderTimer: 2 + (n % 4),
+      });
+    }
+
+    // 12. Unmarked Hidden Relic Shrine tucked at the far edge behind the settlement (no map marker!)
+    const alreadyLooted = (this.save.lootedShrineIslandIds ?? []).includes(def.id);
+    if (!alreadyLooted) {
+      const shrineGroup = new THREE.Group();
+      const [sx, sy, sz] = placeOnIsland(def.radius * 0.72, (def.tier % 2 === 0 ? 1 : -1) * 26);
+      const archMat = new THREE.MeshStandardMaterial({ color: 0x3b424c, roughness: 0.9, metalness: 0.08 });
+      const runeMat = new THREE.MeshStandardMaterial({
+        color: 0xd500f9,
+        emissive: 0x7b1fa2,
+        emissiveIntensity: 0.7,
+        roughness: 0.35,
+      });
+      const pillarL = new THREE.Mesh(new THREE.BoxGeometry(0.65, 3.2, 0.65), archMat);
+      pillarL.position.set(-1.1, 1.6, 0);
+      const pillarR = pillarL.clone();
+      pillarR.position.x = 1.1;
+      const lintel = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.6, 0.8), archMat);
+      lintel.position.set(0, 3.3, 0);
+      const shard = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), runeMat);
+      shard.position.set(0, 1.25, 0);
+      shrineGroup.add(pillarL, pillarR, lintel, shard);
+      shrineGroup.position.set(sx, sy - 0.12, sz);
+      shrineGroup.rotation.y = Math.atan2(-forwardX, -forwardZ);
+      group.add(shrineGroup);
+      const shrineProxy = addInteractProxy(sx, sy, sz, 2.2, 3.4, {
+        key: 'Tap',
+        label: 'Ancient Stone Shrine (???)',
+        shortLabel: 'Inspect',
+        action: 'loot_shrine',
+        targetId: def.id,
+        maxDist: 5.5,
+      });
+      this.streamedShrine = { group: shrineGroup, pos: new THREE.Vector3(sx, sy, sz), looted: false, proxy: shrineProxy };
     }
 
     this.streamedTownGroup = group;

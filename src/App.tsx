@@ -57,6 +57,7 @@ import {
   GameSettings,
   HOUSE_FURNITURE_DEFS,
   HudSnapshot,
+  ISLAND_DEFS,
   migrateWeaponRarity,
   SAVE_STORAGE_KEY,
   WEAPON_RARITY_DEFS,
@@ -1369,11 +1370,12 @@ export default function App() {
         />
       )}
 
-      {/* MEAD HALL TAVERN DINE-IN MENU (Ale, Mead & Hot Meals — dine-in only) */}
+      {/* MEAD HALL TAVERN DINE-IN & LODGING MENU */}
       {hud && hud.phase === 'playing' && hud.tavernDineOpen && (
         <TavernMenuModal
           hud={hud}
           onOrder={(itemId) => engineRef.current?.dineAtTavern(itemId)}
+          onRentRoom={(days) => engineRef.current?.rentTavernRoom(days)}
           onOpenLedger={() => {
             engineRef.current?.closeTavernDine();
             engineRef.current?.openVillage('skagen', 'tavern');
@@ -1382,6 +1384,76 @@ export default function App() {
           onClose={() => engineRef.current?.closeTavernDine()}
         />
       )}
+
+      {/* EXTERNAL ISLAND ARRIVAL CHOICE (Peaceful Trade vs. Launch Raid) */}
+      {hud && hud.phase === 'playing' && hud.arrivalChoiceIslandId && (() => {
+        const islDef = ISLAND_DEFS.find((d) => d.id === hud.arrivalChoiceIslandId);
+        if (!islDef) return null;
+        const ratePct = Math.round((islDef.regionalPriceMult ?? 1) * 100);
+        const garrisonTotal = Object.values(islDef.garrison).reduce((sum, v) => sum + (v ?? 0), 0);
+        return (
+          <div
+            className="fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-4"
+            style={{ backgroundColor: 'rgba(6, 9, 14, 0.78)' }}
+          >
+            <div
+              className="w-full max-w-md rounded-xl border border-amber-400/40 shadow-2xl overflow-hidden text-stone-100"
+              style={{ backgroundColor: 'rgba(18, 16, 14, 0.96)' }}
+            >
+              <div className="px-4 py-3.5 border-b border-amber-400/20 bg-amber-500/[0.06]">
+                <div className="flex items-center gap-2">
+                  <Anchor className="w-5 h-5 text-amber-300 shrink-0" />
+                  <h2 className="font-display text-lg font-bold text-amber-200 truncate">
+                    Approaching {islDef.name}
+                  </h2>
+                </div>
+                <p className="text-[11.5px] text-stone-300 mt-1 leading-relaxed">
+                  {islDef.description}
+                </p>
+                <div className="flex flex-wrap gap-2 mt-2 text-[10.5px] tabular-nums text-stone-400">
+                  <span>Tier {islDef.tier} Settlement</span>
+                  <span>·</span>
+                  <span>Trade Rate: <strong className="text-amber-200">{ratePct}%</strong></span>
+                  <span>·</span>
+                  <span>Garrison: <strong className="text-rose-300">{garrisonTotal}</strong></span>
+                </div>
+              </div>
+              <div className="p-4 space-y-2.5">
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.chooseIslandArrival(islDef.id, 'peaceful')}
+                  className="w-full py-2.5 px-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-stone-950 text-sm font-bold cursor-pointer transition-colors"
+                >
+                  Explore &amp; Trade (Peaceful)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.chooseIslandArrival(islDef.id, 'hostile')}
+                  className="w-full py-2.5 px-3 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-sm font-bold cursor-pointer transition-colors"
+                >
+                  Launch Raid (Hostile)
+                </button>
+                {hud.rankInfo.tierIndex >= 1 && (
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.chooseIslandArrival(islDef.id, 'earl')}
+                    className="w-full py-2 px-3 rounded-lg bg-amber-500/90 hover:bg-amber-400 text-stone-950 text-xs font-bold cursor-pointer transition-colors"
+                  >
+                    Launch Raid w/ Earl Hakon
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.chooseIslandArrival(islDef.id, 'cancel')}
+                  className="w-full py-2 px-3 rounded-lg bg-white/8 hover:bg-white/14 text-stone-300 text-xs font-semibold cursor-pointer transition-colors"
+                >
+                  Stay Aboard
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* HARBOR PIER FISHING MINI-GAME (Common Fish Only) */}
       {hud && hud.phase === 'playing' && hud.pierFishingOpen && (

@@ -33,7 +33,6 @@ import {
   MAX_HORSE_SADDLEBAGS,
   MAX_MERCHANT_BLUEPRINTS,
   migrateWeaponRarity,
-  MYSTICAL_SHOP_WEAPONS,
   SADDLEBAG_BONUS_SLOTS,
   SADDLEBAG_BONUS_WEIGHT,
   SADDLEBAG_COST,
@@ -71,7 +70,7 @@ interface BlacksmithViewProps {
   onGiveCraftedToCrew: (id: string) => void;
   onSellCrafted: (id: string) => void;
   onRepairCrafted: (id: string) => void;
-  onBuyMysticalWeapon: (id: string) => void;
+  onBuyMysticalWeapon?: (id: string) => void;
   onBuyVarangianSaber: () => void;
   onPlayBellows: () => void;
   onPlayAnvil: (perfect: boolean) => void;
@@ -100,7 +99,6 @@ export function BlacksmithView({
   onGiveCraftedToCrew,
   onSellCrafted,
   onRepairCrafted,
-  onBuyMysticalWeapon,
   onBuyVarangianSaber,
   onPlayBellows,
   onPlayAnvil,
@@ -376,45 +374,27 @@ export function BlacksmithView({
             </button>
           </div>
 
-          {/* Mythical Relics Vault (50k – 500k gold) */}
+          {/* Mythical Relics Notice (Never sold by vendors) */}
           <div className="text-[11px] font-semibold text-fuchsia-300 uppercase tracking-wide pt-2">
-            Mythical Vault (Konungr Relics · Repairable)
+            Mythical Relics (Never Sold)
           </div>
-          {MYSTICAL_SHOP_WEAPONS.map((mw) => {
-            const canBuy = hud.gold >= mw.buyCost;
-            const rDef = WEAPON_RARITY_DEFS.Mythical;
-            return (
-              <div
-                key={mw.id}
-                className={`flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 py-2.5 px-3 rounded border ${rDef.borderClass}`}
-                style={{ backgroundColor: 'rgba(213, 0, 249, 0.08)' }}
-              >
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <Swords className="w-3.5 h-3.5 text-fuchsia-300 shrink-0" />
-                    <span className="font-semibold text-sm text-fuchsia-100">{mw.name}</span>
-                    <span className={`px-1.5 py-0.5 rounded border text-[9px] font-bold uppercase ${rDef.badgeClass}`}>
-                      Mythical
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-stone-300 mt-0.5 tabular-nums">
-                    {mw.damage} DMG · Dur {rDef.durability}/{rDef.durability} · Resells {mw.sellValue.toLocaleString()}g · {mw.description}
-                  </div>
-                </div>
-                <button
-                  onClick={() => onBuyMysticalWeapon(mw.id)}
-                  disabled={!canBuy}
-                  className={`px-3 py-1.5 rounded text-xs font-bold tabular-nums whitespace-nowrap shrink-0 cursor-pointer ${
-                    canBuy
-                      ? 'bg-teal-400 text-stone-950 hover:bg-teal-300'
-                      : 'bg-white/5 text-stone-500 cursor-not-allowed'
-                  }`}
-                >
-                  Buy · {mw.buyCost.toLocaleString()}g
-                </button>
-              </div>
-            );
-          })}
+          <div
+            className={`py-2.5 px-3 rounded border ${WEAPON_RARITY_DEFS.Mythical.borderClass}`}
+            style={{ backgroundColor: 'rgba(213, 0, 249, 0.07)' }}
+          >
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Swords className="w-3.5 h-3.5 text-fuchsia-300 shrink-0" />
+              <span className="font-semibold text-sm text-fuchsia-100">Sacred Konungr Relics</span>
+              <span className={`px-1.5 py-0.5 rounded border text-[9px] font-bold uppercase ${WEAPON_RARITY_DEFS.Mythical.badgeClass}`}>
+                Mythical
+              </span>
+            </div>
+            <p className="text-[11px] text-stone-300 mt-1 leading-relaxed">
+              No blacksmith, harbor market, or traveling merchant sells Mythical weapons or armor.
+              <br />
+              <span className="text-fuchsia-200/90 font-medium">Origin: ???</span> — Found only in the far reaches of the world or forged at <strong className="text-fuchsia-200">Mythical Blacksmithing Rank 96+</strong>.
+            </p>
+          </div>
 
           {/* Armor Rack */}
           <div className="text-[11px] font-semibold text-stone-400 uppercase tracking-wide pt-1">
@@ -727,41 +707,74 @@ export function BlacksmithView({
                     {lockedCount > 0 ? ` · Buy more from Orik` : ' · Complete'}
                   </strong>
                 </div>
+                {(hud.meteoricIron > 0 || hud.runeSteel > 0 || hud.dragonBone > 0) && (
+                  <div className="px-3 py-1.5 rounded border border-fuchsia-400/40 bg-fuchsia-500/10 text-[11px] text-fuchsia-200 tabular-nums flex flex-wrap gap-x-3 gap-y-0.5">
+                    <span>Meteoric Iron: <strong>{hud.meteoricIron}</strong></span>
+                    <span>Rune-Steel: <strong>{hud.runeSteel}</strong></span>
+                    <span>Dragon-Bone: <strong>{hud.dragonBone}</strong></span>
+                  </div>
+                )}
                 {unlockedBps.map((bp) => {
+                  const isMythicalBp = bp.blueprintTier === 'Mythical';
+                  const minRank = bp.minSmithRank ?? 0;
+                  const meetsRank = !isMythicalBp || smithRank >= Math.max(96, minRank);
                   const meetsSkill = hud.smithLevel >= bp.minSkill;
                   const meetsOwner = !bp.requiresOwnership || hud.ownsBlacksmith;
-                  const fuelWood = getForgeWoodFuelCost(bp.minSkill);
+                  const fuelWood = isMythicalBp ? 8 : getForgeWoodFuelCost(bp.minSkill);
                   const totalWood = bp.woodCost + fuelWood;
-                  const stamCost = getForgeStaminaCost(bp.minSkill);
+                  const stamCost = isMythicalBp ? 85 : getForgeStaminaCost(bp.minSkill);
                   const hrsCost = (getForgeTimeAdvance(bp.minSkill) * 24).toFixed(1);
                   const drMult = getSmithXpMultiplier(hud.smithLevel, bp.minSkill);
                   const estXp = getForgeXpReward(bp.minSkill, 'Standard', hud.smithLevel, hud.exoticIngots > 0);
+                  const mIronNeed = bp.meteoricIronCost ?? 0;
+                  const rSteelNeed = bp.runeSteelCost ?? 0;
+                  const dBoneNeed = bp.dragonBoneCost ?? 0;
+                  const hasRareMats =
+                    (hud.meteoricIron ?? 0) >= mIronNeed &&
+                    (hud.runeSteel ?? 0) >= rSteelNeed &&
+                    (hud.dragonBone ?? 0) >= dBoneNeed;
                   const hasStamina = hud.stamina >= stamCost;
                   const hasMats = ore >= bp.oreCost && wood >= totalWood && hides >= bp.hideCost;
-                  const canForge = hud.smithApprenticed && rentalActive && meetsSkill && meetsOwner && hasMats && hasStamina;
+                  const canForge =
+                    hud.smithApprenticed &&
+                    rentalActive &&
+                    meetsSkill &&
+                    meetsRank &&
+                    meetsOwner &&
+                    hasMats &&
+                    hasRareMats &&
+                    hasStamina;
                   const rDef = bp.blueprintTier ? WEAPON_RARITY_DEFS[bp.blueprintTier] : null;
                   return (
                     <div
                       key={bp.id}
-                      className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 p-2.5 px-3 rounded border border-white/10"
-                      style={{ backgroundColor: 'rgba(255,255,255,0.03)' }}
+                      className={`flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 p-2.5 px-3 rounded border ${
+                        isMythicalBp ? WEAPON_RARITY_DEFS.Mythical.borderClass : 'border-white/10'
+                      }`}
+                      style={{
+                        backgroundColor: isMythicalBp ? 'rgba(213, 0, 249, 0.08)' : 'rgba(255,255,255,0.03)',
+                      }}
                     >
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <Hammer className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                          <span className="font-semibold text-sm">{bp.name}</span>
+                          <Hammer className={`w-3.5 h-3.5 shrink-0 ${isMythicalBp ? 'text-fuchsia-300' : 'text-amber-300'}`} />
+                          <span className={`font-semibold text-sm ${isMythicalBp ? 'text-fuchsia-100' : ''}`}>
+                            {bp.name}
+                          </span>
                           {bp.blueprintTier && rDef && (
                             <span className={`px-1.5 py-0.5 rounded border text-[9px] font-bold uppercase ${rDef.badgeClass}`}>
                               {bp.blueprintTier}
                             </span>
                           )}
-                          <span className={`text-[10px] tabular-nums ${meetsSkill ? 'text-stone-400' : 'text-red-300'}`}>
-                            {SMITH_RANK_NAMES[bp.minSkill] ?? `Lv ${bp.minSkill}`}
+                          <span className={`text-[10px] tabular-nums ${meetsSkill && meetsRank ? 'text-stone-400' : 'text-red-300 font-semibold'}`}>
+                            {isMythicalBp
+                              ? `Rank ${Math.max(96, minRank)}+`
+                              : (SMITH_RANK_NAMES[bp.minSkill] ?? `Lv ${bp.minSkill}`)}
                           </span>
                           {bp.requiresOwnership && (
                             <span className="text-[10px] text-amber-300 font-semibold">Owner</span>
                           )}
-                          {hud.smithApprenticed && meetsSkill && (
+                          {hud.smithApprenticed && meetsSkill && meetsRank && (
                             <span
                               className={`text-[10px] font-semibold tabular-nums ${
                                 drMult === 0
@@ -779,22 +792,41 @@ export function BlacksmithView({
                             </span>
                           )}
                         </div>
-                        <div className="text-[11px] text-stone-400 mt-0.5 tabular-nums">
-                          {bp.oreCost} Ore · {totalWood} Wood ({bp.woodCost}+{fuelWood} fuel){bp.hideCost > 0 ? ` · ${bp.hideCost} Hide` : ''} · {stamCost} Stam · {hrsCost}h · {bp.baseDamage} DMG · ~{bp.baseSell}g
-                        </div>
+                        {isMythicalBp && !meetsRank ? (
+                          <div className="text-[11px] text-fuchsia-200/85 mt-0.5">
+                            Requires Mythical Blacksmithing Rank {Math.max(96, minRank)}+ · {bp.originLabel ?? 'Origin: ???'}
+                          </div>
+                        ) : (
+                          <>
+                            <div className="text-[11px] text-stone-400 mt-0.5 tabular-nums">
+                              {bp.oreCost} Ore · {totalWood} Wood ({bp.woodCost}+{fuelWood} fuel){bp.hideCost > 0 ? ` · ${bp.hideCost} Hide` : ''} · {stamCost} Stam · {hrsCost}h · {bp.baseDamage} DMG · ~{bp.baseSell.toLocaleString()}g
+                            </div>
+                            {isMythicalBp && (
+                              <div className={`text-[10.5px] mt-0.5 tabular-nums ${hasRareMats ? 'text-fuchsia-200' : 'text-rose-300'}`}>
+                                Relics: {mIronNeed} Meteoric Iron · {rSteelNeed} Rune-Steel · {dBoneNeed} Dragon-Bone · {bp.originLabel ?? 'Origin: ???'}
+                              </div>
+                            )}
+                          </>
+                        )}
                       </div>
                       <button
                         onClick={() => setActiveBlueprint(bp)}
                         disabled={!canForge}
                         className={`px-3.5 py-2 rounded text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer ${
                           canForge
-                            ? 'bg-amber-400 hover:bg-amber-300 text-stone-950'
+                            ? isMythicalBp
+                              ? 'bg-fuchsia-500 hover:bg-fuchsia-400 text-white'
+                              : 'bg-amber-400 hover:bg-amber-300 text-stone-950'
                             : 'bg-white/5 text-stone-500 cursor-not-allowed'
                         }`}
                       >
-                        {!hasStamina && hasMats && meetsSkill && meetsOwner && hud.smithApprenticed && rentalActive
-                          ? 'Low Stam'
-                          : 'Forge Now'}
+                        {isMythicalBp && !meetsRank
+                          ? `Rank ${Math.max(96, minRank)}+`
+                          : isMythicalBp && !hasRareMats
+                            ? 'Need Relics'
+                            : !hasStamina && hasMats && meetsSkill && meetsRank && meetsOwner && hud.smithApprenticed && rentalActive
+                              ? 'Low Stam'
+                              : 'Forge Now'}
                       </button>
                     </div>
                   );
@@ -896,6 +928,16 @@ export function BlacksmithView({
                         ★ {perkDef.name}: {perkDef.description}
                       </div>
                     )}
+                    {rarity === 'Mythical' && (
+                      <div className="text-[10.5px] text-fuchsia-300 mt-0.5 font-medium">
+                        Origin: {item.origin ?? '???'}
+                      </div>
+                    )}
+                    {rarity === 'Mythical' && isConfirmingSell && (
+                      <div className="text-[10.5px] text-rose-300 mt-1 font-semibold">
+                        This Mythical relic cannot be re-purchased—are you sure?
+                      </div>
+                    )}
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                     {needsRepair && (
@@ -935,7 +977,7 @@ export function BlacksmithView({
                     >
                       Crew
                     </button>
-                    {rarity === 'Unique' && isConfirmingSell ? (
+                    {(rarity === 'Unique' || rarity === 'Mythical') && isConfirmingSell ? (
                       <div className="flex items-center gap-1">
                         <button
                           onClick={() => {
@@ -944,7 +986,7 @@ export function BlacksmithView({
                           }}
                           className="px-2.5 py-1.5 rounded bg-rose-500 hover:bg-rose-400 text-white text-xs font-bold cursor-pointer"
                         >
-                          Sell 1-of-1?
+                          {rarity === 'Mythical' ? 'Confirm Sell' : 'Sell 1-of-1?'}
                         </button>
                         <button
                           onClick={() => setConfirmSellUniqueId(null)}
@@ -956,7 +998,7 @@ export function BlacksmithView({
                     ) : (
                       <button
                         onClick={() => {
-                          if (rarity === 'Unique') {
+                          if (rarity === 'Unique' || rarity === 'Mythical') {
                             setConfirmSellUniqueId(item.id);
                           } else {
                             onSellCrafted(item.id);

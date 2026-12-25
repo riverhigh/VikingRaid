@@ -125,7 +125,11 @@ export type BlueprintId =
   | 'bp_gungnir_echo'
   | 'bp_fenrir_bow'
   | 'bp_jormungandr_axe'
-  | 'bp_skofnung_king';
+  | 'bp_skofnung_king'
+  | 'myth_gungnir'
+  | 'myth_skofnung'
+  | 'myth_ymir_axe'
+  | 'myth_alfheim_bow';
 export type FishSpecies = 'perch' | 'trout' | 'salmon' | 'char' | 'pike' | 'sturgeon' | 'moonfin';
 export type HorseGait = 'walk' | 'gallop';
 export type CookedFoodId = 'roasted_meat' | 'grilled_fish' | 'carrot_soup' | 'pumpkin_broth' | 'viking_stew' | 'seafood_chowder';
@@ -1805,7 +1809,12 @@ export interface ForgeBlueprintDef {
   requiresOwnership?: boolean;
   merchantSold?: boolean;
   merchantCost?: number;
-  blueprintTier?: Exclude<WeaponRarity, 'Mythical'>;
+  blueprintTier?: WeaponRarity;
+  minSmithRank?: number;
+  meteoricIronCost?: number;
+  runeSteelCost?: number;
+  dragonBoneCost?: number;
+  originLabel?: string;
   oreCost: number;
   woodCost: number;
   hideCost: number;
@@ -2378,6 +2387,83 @@ export const FORGE_BLUEPRINTS: ForgeBlueprintDef[] = [
     weight: 4,
     description: 'Crowned sovereign blade pattern worthy of the archipelago throne',
   },
+  // Mythical-Tier Recipes (STRICTLY Rank 96–100 + non-purchasable relics)
+  {
+    id: 'myth_gungnir',
+    name: 'Gungnir, Oath-Spear',
+    weaponType: 'spear',
+    minSkill: 5,
+    minSmithRank: 96,
+    blueprintTier: 'Mythical',
+    originLabel: 'Origin: ???',
+    oreCost: 12,
+    woodCost: 6,
+    hideCost: 3,
+    meteoricIronCost: 2,
+    runeSteelCost: 2,
+    dragonBoneCost: 1,
+    baseDamage: 122,
+    baseSell: 65000,
+    weight: 3,
+    description: 'Relic spear bound in rune-steel that never misses its mark.',
+  },
+  {
+    id: 'myth_alfheim_bow',
+    name: 'Starfall Greatbow',
+    weaponType: 'bow',
+    minSkill: 5,
+    minSmithRank: 96,
+    blueprintTier: 'Mythical',
+    originLabel: 'Origin: ???',
+    oreCost: 6,
+    woodCost: 8,
+    hideCost: 4,
+    meteoricIronCost: 1,
+    runeSteelCost: 2,
+    dragonBoneCost: 2,
+    baseDamage: 126,
+    baseSell: 82000,
+    weight: 2,
+    description: 'Ancient yew warbow strung with sinew and starlight.',
+  },
+  {
+    id: 'myth_ymir_axe',
+    name: 'Ymir’s Sundering Axe',
+    weaponType: 'axe',
+    minSkill: 5,
+    minSmithRank: 97,
+    blueprintTier: 'Mythical',
+    originLabel: 'Origin: ???',
+    oreCost: 16,
+    woodCost: 8,
+    hideCost: 4,
+    meteoricIronCost: 3,
+    runeSteelCost: 2,
+    dragonBoneCost: 2,
+    baseDamage: 158,
+    baseSell: 118000,
+    weight: 6,
+    description: 'Colossal cleaver quenched in glacier melt and ancient runes.',
+  },
+  {
+    id: 'myth_skofnung',
+    name: 'Skofnung, Sunfire Sovereign',
+    weaponType: 'sword',
+    minSkill: 5,
+    minSmithRank: 98,
+    blueprintTier: 'Mythical',
+    originLabel: 'Origin: ???',
+    oreCost: 14,
+    woodCost: 6,
+    hideCost: 4,
+    meteoricIronCost: 3,
+    runeSteelCost: 3,
+    dragonBoneCost: 2,
+    baseDamage: 148,
+    baseSell: 160000,
+    weight: 4,
+    description: 'Pinnacle Mythical blade forged only by Rank 96–100 grandmasters.',
+  },
 ];
 
 export interface WeaponRarityDef {
@@ -2617,72 +2703,54 @@ export interface MysticalShopWeaponDef {
   description: string;
 }
 
-export const MYSTICAL_SHOP_WEAPONS: MysticalShopWeaponDef[] = [
+// Mythical gear is STRICTLY unbuyable — zero items may ever be sold by any vendor.
+export const MYSTICAL_SHOP_WEAPONS: MysticalShopWeaponDef[] = [];
+
+// World-discovery relic templates (Origin: "???") — dropped only via rare endgame exploration/bosses.
+export const MYTHICAL_RELIC_CATALOG: MysticalShopWeaponDef[] = [
   {
-    id: 'mys_spear',
-    blueprintId: 'spear',
-    name: 'Mystical Iron Spear',
+    id: 'relic_gungnir',
+    blueprintId: 'myth_gungnir',
+    name: 'Gungnir, Oath-Spear',
     weaponType: 'spear',
-    damage: 56,
-    buyCost: 50000,
-    sellValue: 45000,
+    damage: 124,
+    buyCost: 0,
+    sellValue: 65000,
     weight: 3,
     description: 'Rune-bound reach spear steeped in sea-fire',
   },
   {
-    id: 'mys_bow',
-    blueprintId: 'bow',
-    name: 'Mystical Reinforced Bow',
+    id: 'relic_alfheim_bow',
+    blueprintId: 'myth_alfheim_bow',
+    name: 'Starfall Greatbow',
     weaponType: 'bow',
-    damage: 58,
-    buyCost: 95000,
-    sellValue: 68000,
+    damage: 128,
+    buyCost: 0,
+    sellValue: 82000,
     weight: 2,
     description: 'Ancient yew warbow that looses howling shafts',
   },
   {
-    id: 'mys_sword',
-    blueprintId: 'sword',
-    name: 'Mystical Viking Broadsword',
+    id: 'relic_skofnung',
+    blueprintId: 'myth_skofnung',
+    name: 'Skofnung, Sunfire Sovereign',
     weaponType: 'sword',
-    damage: 64,
-    buyCost: 160000,
-    sellValue: 95000,
+    damage: 152,
+    buyCost: 0,
+    sellValue: 160000,
     weight: 4,
-    description: 'Gleaming fjord-steel blade quenched in storm water',
+    description: 'Peak mythical blade — forged of starlight and sky-iron',
   },
   {
-    id: 'mys_axe',
-    blueprintId: 'axe',
-    name: 'Mystical Bearded Dane Axe',
+    id: 'relic_ymir_axe',
+    blueprintId: 'myth_ymir_axe',
+    name: 'Ymir’s Sundering Axe',
     weaponType: 'axe',
-    damage: 106,
-    buyCost: 250000,
+    damage: 162,
+    buyCost: 0,
     sellValue: 128000,
     weight: 6,
     description: 'Titan cleaver capable of rending iron shields',
-  },
-  {
-    id: 'mys_warblade',
-    blueprintId: 'warblade',
-    name: 'Mystical Jarl Warblade',
-    weaponType: 'sword',
-    damage: 92,
-    buyCost: 360000,
-    sellValue: 172000,
-    weight: 4,
-    description: 'Heirloom blade carried by northern High Kings',
-  },
-  {
-    id: 'mys_sunblade',
-    blueprintId: 'sunblade',
-    name: 'Mystical Sunfire Runeblade',
-    weaponType: 'sword',
-    damage: 115,
-    buyCost: 500000,
-    sellValue: 200000,
-    weight: 4,
-    description: 'Peak mythical blade — forged of starlight and sky-iron',
   },
 ];
 
@@ -2944,6 +3012,7 @@ export interface CraftedWeaponItem {
   uniquePerk?: UniquePerkId;
   isUniqueWorldFind?: boolean;
   uniqueFindId?: string;
+  origin?: string;
 }
 
 export const FORGE_RENTAL_COST = 32;
@@ -3955,9 +4024,25 @@ export interface IslandDef {
   hasWalls: boolean;
   isHome?: boolean;
   isCapital?: boolean;
+  regionalPriceMult?: number;
+  factionColor?: number;
   description: string;
   color: number;
 }
+
+export interface TavernLodgingOption {
+  days: 1 | 3 | 7;
+  label: string;
+  costSilver: number;
+  hpRestorePct: number;
+  description: string;
+}
+
+export const TAVERN_LODGING_OPTIONS: TavernLodgingOption[] = [
+  { days: 1, label: '1 Night', costSilver: 25, hpRestorePct: 1, description: 'Full sleep, heal wounds & advance 1 day' },
+  { days: 3, label: '3 Nights', costSilver: 65, hpRestorePct: 1, description: 'Recover deeply & advance 3 days safely' },
+  { days: 7, label: '1 Week', costSilver: 130, hpRestorePct: 1, description: 'Extended lodging & full health/stamina reset' },
+];
 
 export const ISLAND_DEFS: IslandDef[] = [
   {
@@ -3977,6 +4062,8 @@ export const ISLAND_DEFS: IslandDef[] = [
     buildings: 5,
     hasWalls: false,
     isHome: true,
+    regionalPriceMult: 1.0,
+    factionColor: 0x3b82f6,
     description: 'Your sprawling homeland with enclosed homestead, barracks, distant market, deep woods, and harbor',
     color: 0x5c823e,
   },
@@ -3985,18 +4072,20 @@ export const ISLAND_DEFS: IslandDef[] = [
     name: 'Linden Holm',
     x: 680,
     z: 260,
-    radius: 74,
-    maxHeight: 6.2,
+    radius: 122,
+    maxHeight: 7.4,
     dockAngle: Math.PI * 1.15,
     tier: 1,
     initialOwner: 'raider',
-    taxPerMin: 45,
-    chests: 3,
-    chestGold: 75,
-    garrison: { shield: 2, berserker: 1 },
-    buildings: 4,
-    hasWalls: false,
-    description: 'Lightly guarded fishing village with timber docks',
+    taxPerMin: 55,
+    chests: 4,
+    chestGold: 135,
+    garrison: { shield: 3, berserker: 1, archer: 1 },
+    buildings: 6,
+    hasWalls: true,
+    regionalPriceMult: 1.08,
+    factionColor: 0xb91c1c,
+    description: 'Full-scale coastal trading village with timber docks, tavern & town well',
     color: 0x678842,
   },
   {
@@ -4004,18 +4093,20 @@ export const ISLAND_DEFS: IslandDef[] = [
     name: 'Birka Cove',
     x: -700,
     z: 320,
-    radius: 80,
-    maxHeight: 7.4,
+    radius: 130,
+    maxHeight: 8.2,
     dockAngle: -Math.PI * 0.15,
     tier: 2,
     initialOwner: 'raider',
-    taxPerMin: 65,
-    chests: 4,
-    chestGold: 95,
-    garrison: { shield: 2, archer: 2, berserker: 1 },
-    buildings: 5,
-    hasWalls: false,
-    description: 'Merchant cove rich with silver chests',
+    taxPerMin: 80,
+    chests: 5,
+    chestGold: 175,
+    garrison: { shield: 3, archer: 2, berserker: 2 },
+    buildings: 7,
+    hasWalls: true,
+    regionalPriceMult: 0.94,
+    factionColor: 0xd97706,
+    description: 'Bustling merchant cove rich with silver chests & bargain trade goods',
     color: 0x597e43,
   },
   {
@@ -4023,18 +4114,20 @@ export const ISLAND_DEFS: IslandDef[] = [
     name: 'Ironfjord',
     x: 780,
     z: -560,
-    radius: 88,
-    maxHeight: 9.2,
+    radius: 138,
+    maxHeight: 10.2,
     dockAngle: Math.PI * 0.78,
     tier: 2,
     initialOwner: 'raider',
-    taxPerMin: 85,
-    chests: 4,
-    chestGold: 120,
-    garrison: { shield: 3, archer: 2, berserker: 2 },
-    buildings: 5,
+    taxPerMin: 110,
+    chests: 5,
+    chestGold: 225,
+    garrison: { shield: 4, archer: 2, berserker: 2 },
+    buildings: 7,
     hasWalls: true,
-    description: 'Rocky iron settlement defended by bowmen',
+    regionalPriceMult: 1.15,
+    factionColor: 0x991b1b,
+    description: 'Fortified ironworking town defended by watchtowers & smiths',
     color: 0x527143,
   },
   {
@@ -4042,18 +4135,20 @@ export const ISLAND_DEFS: IslandDef[] = [
     name: 'Ravenrock',
     x: -800,
     z: -590,
-    radius: 96,
-    maxHeight: 10.6,
+    radius: 146,
+    maxHeight: 11.4,
     dockAngle: Math.PI * 0.25,
     tier: 3,
     initialOwner: 'kingdom',
-    taxPerMin: 120,
-    chests: 5,
-    chestGold: 160,
-    garrison: { shield: 3, berserker: 2, archer: 2, horseman: 1 },
-    buildings: 6,
+    taxPerMin: 145,
+    chests: 6,
+    chestGold: 290,
+    garrison: { shield: 4, berserker: 3, archer: 2, horseman: 1 },
+    buildings: 8,
     hasWalls: true,
-    description: 'Fortified Jarl town with stone walls and watchtower',
+    regionalPriceMult: 1.18,
+    factionColor: 0x6d28d9,
+    description: 'Walled Jarl stronghold with mead hall, stone ramparts & rich vaults',
     color: 0x4b6a41,
   },
   {
@@ -4061,19 +4156,21 @@ export const ISLAND_DEFS: IslandDef[] = [
     name: 'Valgard',
     x: 0,
     z: -1080,
-    radius: 108,
-    maxHeight: 12.8,
+    radius: 158,
+    maxHeight: 13.6,
     dockAngle: Math.PI * 0.5,
     tier: 4,
     initialOwner: 'kingdom',
-    taxPerMin: 180,
-    chests: 6,
-    chestGold: 220,
-    garrison: { shield: 4, berserker: 3, archer: 3, horseman: 2 },
-    buildings: 7,
+    taxPerMin: 220,
+    chests: 7,
+    chestGold: 380,
+    garrison: { shield: 5, berserker: 3, archer: 3, horseman: 2 },
+    buildings: 9,
     hasWalls: true,
     isCapital: true,
-    description: 'The crowned King seat overlooking the northern sea',
+    regionalPriceMult: 1.25,
+    factionColor: 0xbe123c,
+    description: 'The crowned King seat overlooking the northern fjord — famed for hidden relics',
     color: 0x456040,
   },
 ];
@@ -4170,6 +4267,10 @@ export interface SaveState {
   craftedWeapons: CraftedWeaponItem[];
   equippedCraftedId: string | null;
   claimedUniqueIds?: string[];
+  meteoricIron?: number;
+  runeSteel?: number;
+  dragonBone?: number;
+  lootedShrineIslandIds?: string[];
   crewForgedCount: number; // forged weapons given to crew for bonus ATK
   taxMonth: number;
   taxOwed: number;
@@ -4874,7 +4975,9 @@ export interface ContextPrompt {
     | 'pickup_bundle'
     | 'task_board'
     | 'enter_tavern'
-    | 'exit_tavern';
+    | 'exit_tavern'
+    | 'trigger_raid'
+    | 'loot_shrine';
   targetId?: string;
   plotIndex?: number;
   inspectDetail?: string;
@@ -5025,6 +5128,9 @@ export interface HudSnapshot {
   hasVarangianCloak: boolean;
   exoticIngots: number;
   exoticSpices: number;
+  meteoricIron: number;
+  runeSteel: number;
+  dragonBone: number;
   craftedWeapons: CraftedWeaponItem[];
   equippedCraftedId: string | null;
   crewForgedCount: number;
@@ -5061,6 +5167,9 @@ export interface HudSnapshot {
   activeIslandId: string | null;
   activeIslandName: string | null;
   activeIslandOwner: Faction | null;
+  activeIslandPeaceful: boolean;
+  activeIslandPriceMult: number;
+  arrivalChoiceIslandId: string | null;
   activeIslandEnemies: number;
   activeIslandChests: number;
   ownedCount: number;
