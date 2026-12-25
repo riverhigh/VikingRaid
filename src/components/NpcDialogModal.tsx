@@ -1,6 +1,8 @@
 import { Anchor, Coins, Crown, Landmark, Shield, Sparkles, Store, Swords, X } from 'lucide-react';
 import { CoinDisplay } from './CoinDisplay';
 import {
+  BAKERY_ITEMS,
+  BakeryItemId,
   DAYS_PER_MONTH,
   EARL_CHALLENGE_REPUTATION,
   EARL_RAID_DURATION_MAX_DAYS,
@@ -16,11 +18,13 @@ import {
   EmployeeRole,
   EXOTIC_GOODS,
   ExoticItemId,
+  formatMoney,
   HudSnapshot,
   MARKET_PRICES,
   MAX_DAILY_TRAINING_TOTAL,
   NpcId,
   REPUTATION_GAIN_MULT,
+  SILVER_PER_GOLD,
   VILLAGE_NPCS,
 } from '../game/types';
 
@@ -74,6 +78,7 @@ interface NpcDialogModalProps {
   onAcceptEarlTask?: (taskId: string) => void;
   onCompleteEarlTask?: () => void;
   onAbandonEarlTask?: () => void;
+  onBuyBakeryItem?: (itemId: BakeryItemId) => void;
 }
 
 export function NpcDialogModal({
@@ -96,6 +101,7 @@ export function NpcDialogModal({
   onAcceptEarlTask,
   onCompleteEarlTask,
   onAbandonEarlTask,
+  onBuyBakeryItem,
 }: NpcDialogModalProps) {
   const npc = VILLAGE_NPCS.find((n) => n.id === npcId);
   if (!npc) return null;
@@ -231,6 +237,52 @@ export function NpcDialogModal({
             </div>
           )}
 
+          {/* INGRID: East-Road Village Bakery (6 Freshly Baked Goods) */}
+          {npcId === 'ingrid' && (() => {
+            const totalPurseSilver = hud.gold * SILVER_PER_GOLD + hud.silver;
+            return (
+              <div className="space-y-3 pt-3 border-t border-white/10">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-display font-bold text-sm text-amber-200 flex items-center gap-1.5">
+                    <Store className="w-4 h-4 text-amber-300" />
+                    <span>East-Road Bakery</span>
+                  </span>
+                  <CoinDisplay gold={hud.gold} silver={hud.silver} size="xs" />
+                </div>
+                <p className="text-[11px] text-stone-300">
+                  Freshly baked goods served warm from the stone oven — restores Hunger, HP &amp; Vigor on the spot.
+                </p>
+                <div className="divide-y divide-white/8 border-t border-b border-white/10">
+                  {BAKERY_ITEMS.map((item) => {
+                    const canBuy = totalPurseSilver >= item.priceSilver;
+                    return (
+                      <div key={item.id} className="flex items-center justify-between gap-2.5 py-2.5">
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-stone-100">{item.name}</div>
+                          <p className="text-[10.5px] text-stone-400 mt-0.5 leading-snug tabular-nums">
+                            {item.description} (+{item.hungerRestore} Hunger{item.thirstRestore > 0 ? `, +${item.thirstRestore} Thirst` : ''}, +{item.hpRestore} HP{item.vigorSeconds > 0 ? `, ${item.vigorSeconds}s Vigor` : ''})
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => onBuyBakeryItem?.(item.id)}
+                          disabled={!canBuy}
+                          className={`px-3 py-1.5 rounded text-xs font-semibold tabular-nums whitespace-nowrap shrink-0 cursor-pointer ${
+                            canBuy
+                              ? 'bg-amber-400 text-stone-950 hover:bg-amber-300'
+                              : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                          }`}
+                        >
+                          Buy · {formatMoney(item.priceSilver)}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
+
           {/* CAPTAIN OLAF: Barracks Enlistment & Training Yard Briefing */}
           {isCaptain && (
             <div className="space-y-3 pt-3 border-t border-white/10">
@@ -249,7 +301,7 @@ export function NpcDialogModal({
                 <div className="flex items-center justify-between px-2.5 py-1.5 rounded bg-black/25 border border-white/10 text-[11px] tabular-nums">
                   <span className="text-stone-300">Monthly Salary ({hud.rankInfo.title})</span>
                   <span className={hud.enlisted ? 'font-bold text-emerald-300' : 'text-amber-200'}>
-                    {hud.enlisted ? `${hud.monthlySalary}g / mo` : '10g/mo (lowest) → 100g/mo (highest)'}
+                    {hud.enlisted ? `${hud.monthlySalary}g / mo` : '5g/mo (lowest) → 80g/mo (highest)'}
                   </span>
                 </div>
                 <div className="flex gap-2">

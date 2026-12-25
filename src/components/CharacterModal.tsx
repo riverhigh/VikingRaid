@@ -150,7 +150,7 @@ export function CharacterModal({ hud, onBuyOrEquipGear, onClose }: CharacterModa
                 Garrison Salary
               </span>
               <span className={hud.enlisted ? 'font-bold text-emerald-300' : 'text-stone-400'}>
-                {hud.enlisted ? `${hud.monthlySalary}g / month` : 'Enlist for 10g–100g / mo'}
+                {hud.enlisted ? `${hud.monthlySalary}g / month` : 'Enlist for 5g–80g / mo'}
               </span>
             </div>
 

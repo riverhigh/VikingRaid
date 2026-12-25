@@ -1214,6 +1214,7 @@ export default function App() {
           onAcceptEarlTask={(taskId) => engineRef.current?.acceptEarlTask(taskId)}
           onCompleteEarlTask={() => engineRef.current?.completeEarlTask()}
           onAbandonEarlTask={() => engineRef.current?.abandonEarlTask()}
+          onBuyBakeryItem={(itemId) => engineRef.current?.buyBakeryItem(itemId)}
         />
       )}
 

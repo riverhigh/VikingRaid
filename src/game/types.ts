@@ -443,7 +443,7 @@ export const CROP_DEFS: Record<CropType, CropDef> = {
     type: 'wheat',
     name: 'Wheat',
     seedName: 'Wheat Seeds',
-    seedCost: 6,
+    seedCost: 7,
     sellPrice: 26,
     weight: 2,
     growSeconds: 1080,
@@ -456,7 +456,7 @@ export const CROP_DEFS: Record<CropType, CropDef> = {
     type: 'carrot',
     name: 'Carrots',
     seedName: 'Carrot Seeds',
-    seedCost: 10,
+    seedCost: 11,
     sellPrice: 38,
     weight: 2,
     growSeconds: 2520,
@@ -469,7 +469,7 @@ export const CROP_DEFS: Record<CropType, CropDef> = {
     type: 'barley',
     name: 'Barley',
     seedName: 'Barley Seeds',
-    seedCost: 11,
+    seedCost: 12,
     sellPrice: 42,
     weight: 2,
     growSeconds: 4320,
@@ -482,7 +482,7 @@ export const CROP_DEFS: Record<CropType, CropDef> = {
     type: 'tomato',
     name: 'Tomatoes',
     seedName: 'Tomato Seeds',
-    seedCost: 14,
+    seedCost: 15,
     sellPrice: 56,
     weight: 3,
     growSeconds: 7200,
@@ -495,7 +495,7 @@ export const CROP_DEFS: Record<CropType, CropDef> = {
     type: 'pumpkin',
     name: 'Pumpkins',
     seedName: 'Pumpkin Seeds',
-    seedCost: 21,
+    seedCost: 23,
     sellPrice: 82,
     weight: 4,
     growSeconds: 10800,
@@ -706,7 +706,7 @@ export const EMPLOYEE_DEFS: Record<EmployeeRole, EmployeeRoleDef> = {
     role: 'farmhand',
     name: 'Farmhand',
     signFee: 200,
-    monthlySalary: 112,
+    monthlySalary: 123,
     tunicColor: 0x4d7c43,
     cloakColor: 0x705436,
     description: 'Automatically waters & harvests crops on your homestead.',
@@ -715,7 +715,7 @@ export const EMPLOYEE_DEFS: Record<EmployeeRole, EmployeeRoleDef> = {
     role: 'tender',
     name: 'Livestock Tender',
     signFee: 224,
-    monthlySalary: 128,
+    monthlySalary: 141,
     tunicColor: 0x8a5e32,
     cloakColor: 0x4a3b2a,
     description: 'Automatically feeds & waters pen animals, coop birds, and horses.',
@@ -724,7 +724,7 @@ export const EMPLOYEE_DEFS: Record<EmployeeRole, EmployeeRoleDef> = {
     role: 'barkeep',
     name: 'Barkeep',
     signFee: 360,
-    monthlySalary: 208,
+    monthlySalary: 229,
     tunicColor: 0x7c2d2d,
     cloakColor: 0xd4a442,
     description: 'Serves ale & meals behind the Tavern bar and manages Inn check-ins.',
@@ -1024,6 +1024,88 @@ export const COOKING_RECIPES: CookingRecipeDef[] = [
   },
 ];
 
+export type BakeryItemId =
+  | 'honey_loaf'
+  | 'barley_flatbread'
+  | 'berry_tart'
+  | 'meat_pie'
+  | 'cardamom_bun'
+  | 'harvest_galette';
+
+export interface BakeryItemDef {
+  id: BakeryItemId;
+  name: string;
+  priceSilver: number;
+  hungerRestore: number;
+  thirstRestore: number;
+  hpRestore: number;
+  vigorSeconds: number;
+  description: string;
+}
+
+export const BAKERY_ITEMS: BakeryItemDef[] = [
+  {
+    id: 'barley_flatbread',
+    name: 'Rye & Barley Flatbread',
+    priceSilver: 15,
+    hungerRestore: 26,
+    thirstRestore: 0,
+    hpRestore: 14,
+    vigorSeconds: 0,
+    description: 'Crisp hearth-baked northern flatbread dusted with sea salt.',
+  },
+  {
+    id: 'honey_loaf',
+    name: 'Honey Wheat Loaf',
+    priceSilver: 20,
+    hungerRestore: 32,
+    thirstRestore: 0,
+    hpRestore: 20,
+    vigorSeconds: 0,
+    description: 'Warm golden crust brushed with wild fjord honey.',
+  },
+  {
+    id: 'cardamom_bun',
+    name: 'Warm Cardamom Bun',
+    priceSilver: 24,
+    hungerRestore: 20,
+    thirstRestore: 0,
+    hpRestore: 16,
+    vigorSeconds: 60,
+    description: 'Swirled spiced pastry for brisk mornings on the road.',
+  },
+  {
+    id: 'berry_tart',
+    name: 'Fjord Berry Tart',
+    priceSilver: 29,
+    hungerRestore: 22,
+    thirstRestore: 12,
+    hpRestore: 28,
+    vigorSeconds: 30,
+    description: 'Flaky butter crust filled with tart lingonberries and cream.',
+  },
+  {
+    id: 'meat_pie',
+    name: 'Spiced Meat Pie',
+    priceSilver: 40,
+    hungerRestore: 48,
+    thirstRestore: 0,
+    hpRestore: 42,
+    vigorSeconds: 45,
+    description: 'Savory beef and herb hand-pie baked until bubbling hot.',
+  },
+  {
+    id: 'harvest_galette',
+    name: 'Golden Pumpkin Galette',
+    priceSilver: 46,
+    hungerRestore: 52,
+    thirstRestore: 18,
+    hpRestore: 46,
+    vigorSeconds: 90,
+    description: 'Ingrid’s signature sweet roasted pumpkin and barley pastry.',
+  },
+];
+
 export interface NpcRequest {
   id: string;
   npcId: NpcId;
@@ -1235,9 +1317,9 @@ export const MASTERY_KEYS: WeaponMasteryKey[] = ['sword', 'archery', 'shield'];
 export const INITIAL_MASTERY_LEVELS: WeaponMasteryLevels = { sword: 1, archery: 1, shield: 1 };
 export const MAX_MASTERY_LEVEL = 100;
 export const ARROW_BUNDLE_SIZE = 12;
-export const ARROW_BUNDLE_SILVER = 20;
+export const ARROW_BUNDLE_SILVER = 22;
 export const MAX_ARROWS = 60;
-export const FISHING_ROD_COST_SILVER = 48;
+export const FISHING_ROD_COST_SILVER = 53;
 export const FISHING_ROD_MAX_USES = 20;
 
 export const MASTERY_META: Record<WeaponMasteryKey, { label: string; short: string; desc: string; barColor: string }> = {
@@ -1953,9 +2035,9 @@ export const MAX_PEN_ANIMALS = 12;
 export const MAX_GUARD_DOGS = 3;
 
 export const HORSE_STABLE_BUILD_COST = 144;
-export const HORSE_PRICE = 12; // Working Horse base price (12g)
-export const HORSE_PRICE_SILVER = 1200; // 12g
-export const WARHORSE_PRICE_SILVER = 4500; // 45g (Earl's Steed / Warhorse)
+export const HORSE_PRICE = 14; // Working Horse base price (~14g 40s, +20%)
+export const HORSE_PRICE_SILVER = 1440; // 14g 40s (+20%)
+export const WARHORSE_PRICE_SILVER = 5400; // 54g (+20%, Earl's Steed / Warhorse)
 export const HORSE_GROW_DAYS = 168; // 6 months
 export const MAX_STABLE_HORSES = 4;
 export const HORSE_COATS = [0x6b4426, 0x3b2c22, 0x9c7b52, 0x7a7f85] as const;
@@ -2282,21 +2364,21 @@ export const MERC_DEFS: Record<MercType, MercDef> = {
 };
 
 export const MARKET_PRICES = {
-  seedBuy: 6,
+  seedBuy: 7,
   cropSell: 26,
   meatSell: 32,
-  meatBuy: 30,
+  meatBuy: 33,
   hideSell: 48,
-  hideBuy: 45,
+  hideBuy: 50,
   eggSell: 15,
-  feedBuy: 5,
+  feedBuy: 6,
   feedSell: 3,
   fishSell: 28,
   fishHeal: 35,
-  fingerlingBuy: 11,
-  oreBuy: 18,
+  fingerlingBuy: 12,
+  oreBuy: 20,
   oreSell: 15,
-  woodBuy: 6,
+  woodBuy: 7,
   woodSell: 5,
   meatHeal: 45,
   plunderSell: 1, // direct gold value per unit if traded
@@ -3582,18 +3664,18 @@ export function computeVikingRankInfo(save: SaveState): VikingRankInfo {
 
 export const ENLISTED_RANK_SALARIES: Record<VikingRankId, number> = {
   bondi: 0,
-  drengr: 10,     // lowest enlisted rank: 10g monthly
-  landowner: 25,
-  huskarl: 45,
-  hersir: 70,
-  earl: 85,
-  konungr: 100,   // highest rank: 100g monthly
+  drengr: 5,      // lowest enlisted rank: 5g monthly
+  landowner: 15,
+  huskarl: 30,
+  hersir: 50,
+  earl: 65,
+  konungr: 80,    // highest rank: 80g monthly
 };
 
 export function getEnlistedMonthlySalary(save: SaveState): number {
   if (!save.enlisted) return 0;
   const rank = computeVikingRankInfo(save);
-  return ENLISTED_RANK_SALARIES[rank.id] ?? 10;
+  return ENLISTED_RANK_SALARIES[rank.id] ?? 5;
 }
 
 export interface MinimapSnapshot {

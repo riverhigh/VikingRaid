@@ -97,6 +97,8 @@ import {
   ARROW_BUNDLE_SIZE,
   BattleFormation,
   BattleOrder,
+  BAKERY_ITEMS,
+  BakeryItemId,
   BIRD_DEFS,
   BirdSpecies,
   BLACKSMITH_OWN_COST,
@@ -2132,6 +2134,23 @@ export class FjordfallEngine {
       [7.5, -45.5, 0],
     ];
     for (const [gx, gz, gyaw] of outerGuardPositions) {
+      const gy = islandHeightAt(skagen, gx, gz);
+      const guard = buildStickmanWarrior(this.textures, { ...SKAGEN_GUARD_UNIFORM });
+      guard.group.position.set(gx, gy, gz);
+      guard.group.rotation.y = gyaw;
+      this.skagenTownGroup.add(guard.group);
+    }
+
+    // 6 UNIFIED SKAGEN HARBOR GUARDS stationed along the pier gate, docks & market square
+    const harborGuardPositions: [number, number, number][] = [
+      [-10.5, 194, Math.PI],
+      [10.5, 194, Math.PI],
+      [-15.5, 176, Math.PI * 0.85],
+      [15.5, 176, -Math.PI * 0.85],
+      [-22.0, 160, Math.PI * 0.5],
+      [22.0, 160, -Math.PI * 0.5],
+    ];
+    for (const [gx, gz, gyaw] of harborGuardPositions) {
       const gy = islandHeightAt(skagen, gx, gz);
       const guard = buildStickmanWarrior(this.textures, { ...SKAGEN_GUARD_UNIFORM });
       guard.group.position.set(gx, gy, gz);
@@ -5663,7 +5682,7 @@ export class FjordfallEngine {
     if (this.save.horseStableBuilt) rate += 20;
     if (this.save.ownsBlacksmith) rate += 45;
     if (this.save.ownsTavern) rate += 75;
-    return rate;
+    return Math.round(rate * 1.1);
   }
 
   public payMonthlyTax(): boolean {
@@ -5864,7 +5883,7 @@ export class FjordfallEngine {
       this.audio.playVictoryFanfare();
     }
     this.persistSave();
-    this.showBanner('Enlisted in the Skagen Garrison! Salary: 10g/mo (up to 100g/mo at Konungr).', 'gold', 3.8);
+    this.showBanner('Enlisted in the Skagen Garrison! Salary: 5g/mo (up to 80g/mo at Konungr).', 'gold', 3.8);
     this.emitHud();
   }
 
@@ -6426,6 +6445,33 @@ export class FjordfallEngine {
     this.audio.playCoin();
     const vigorTxt = recipe.vigorSeconds > 0 ? ` · Vigor ${recipe.vigorSeconds}s` : '';
     this.showBanner(`Ate ${recipe.name} (+${recipe.hpRestore} HP, +${recipe.hungerRestore} Hunger${vigorTxt})`, 'gold', 2.8);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public buyBakeryItem(itemId: BakeryItemId): boolean {
+    const item = BAKERY_ITEMS.find((b) => b.id === itemId);
+    if (!item) return false;
+    if (this.getTotalSilver() < item.priceSilver) {
+      this.showBanner(`Need ${formatMoney(item.priceSilver)} for ${item.name}`, 'danger', 2.2);
+      return false;
+    }
+    this.spendSilver(item.priceSilver);
+    this.save.hunger = Math.min(100, (this.save.hunger ?? 100) + item.hungerRestore);
+    this.save.thirst = Math.min(100, (this.save.thirst ?? 100) + item.thirstRestore);
+    this.playerHp = Math.min(this.playerMaxHp, this.playerHp + item.hpRestore);
+    this.playerStamina = this.playerMaxStamina;
+    if (item.vigorSeconds > 0) {
+      this.save.vigorTimer = Math.max(this.save.vigorTimer ?? 0, item.vigorSeconds);
+    }
+    this.audio.playCoin();
+    const vigorTxt = item.vigorSeconds > 0 ? ` · Vigor ${item.vigorSeconds}s` : '';
+    this.showBanner(
+      `Bought & ate ${item.name} (+${item.hpRestore} HP, +${item.hungerRestore} Hunger${vigorTxt})`,
+      'gold',
+      2.8,
+    );
     this.persistSave();
     this.emitHud();
     return true;
@@ -7722,7 +7768,7 @@ export class FjordfallEngine {
           }
         }
 
-        // 3) Enlisted Garrison Monthly Salary (10g at Drengr up to 100g at Konungr)
+        // 3) Enlisted Garrison Monthly Salary (5g at Drengr up to 80g at Konungr)
         if (this.save.enlisted) {
           const salary = getEnlistedMonthlySalary(this.save);
           if (salary > 0) {
