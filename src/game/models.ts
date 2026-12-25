@@ -91,6 +91,56 @@ function makeMat(
   });
 }
 
+const sharedMatCache = new Map<string, THREE.MeshStandardMaterial>();
+function makeSharedMat(
+  color: number,
+  roughness: number,
+  metalness = 0,
+  flatShading = false,
+  side: THREE.Side = THREE.FrontSide,
+): THREE.MeshStandardMaterial {
+  const key = `${color}_${roughness}_${metalness}_${flatShading ? 1 : 0}_${side}`;
+  let mat = sharedMatCache.get(key);
+  if (!mat) {
+    mat = new THREE.MeshStandardMaterial({ color, roughness, metalness, flatShading, side });
+    mat.userData.shared = true;
+    sharedMatCache.set(key, mat);
+  }
+  return mat;
+}
+
+const sharedBasicMatCache = new Map<string, THREE.MeshBasicMaterial>();
+function makeSharedBasicMat(
+  color: number,
+  opacity = 1,
+  side: THREE.Side = THREE.FrontSide,
+): THREE.MeshBasicMaterial {
+  const key = `${color}_${opacity}_${side}`;
+  let mat = sharedBasicMatCache.get(key);
+  if (!mat) {
+    mat = new THREE.MeshBasicMaterial({
+      color,
+      side,
+      transparent: opacity < 1,
+      opacity,
+    });
+    mat.userData.shared = true;
+    sharedBasicMatCache.set(key, mat);
+  }
+  return mat;
+}
+
+const sharedGeoCache = new Map<string, THREE.BufferGeometry>();
+function sharedGeo<T extends THREE.BufferGeometry>(key: string, factory: () => T): T {
+  let g = sharedGeoCache.get(key);
+  if (!g) {
+    g = factory();
+    g.userData.shared = true;
+    sharedGeoCache.set(key, g);
+  }
+  return g as T;
+}
+
 function buildWeaponMeshes(): Partial<Record<WeaponId, THREE.Group>> {
   const iron = makeMat(0xb8c2ca, 0.28, 0.88);
   const darkSteel = makeMat(0x6d7780, 0.34, 0.82);
@@ -1495,9 +1545,10 @@ export function buildStashChest(textures: GameTextures): THREE.Group {
 
 export function buildGrassTuft(colorHex = 0x4d7434): THREE.Group {
   const g = new THREE.Group();
-  const mat = makeMat(colorHex, 0.92, 0);
+  const mat = makeSharedMat(colorHex, 0.92, 0);
   for (let i = 0; i < 3; i++) {
-    const blade = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.42 + (i % 2) * 0.16, 4), mat);
+    const h = 0.42 + (i % 2) * 0.16;
+    const blade = new THREE.Mesh(sharedGeo(`grass_blade_${i % 2}`, () => new THREE.ConeGeometry(0.11, h, 4)), mat);
     blade.position.set((i - 1) * 0.14, 0.2, (i % 2) * 0.1);
     blade.rotation.z = (i - 1) * 0.28;
     g.add(blade);
@@ -1507,10 +1558,10 @@ export function buildGrassTuft(colorHex = 0x4d7434): THREE.Group {
 
 export function buildPebble(scale = 1): THREE.Mesh {
   const m = new THREE.Mesh(
-    new THREE.DodecahedronGeometry(0.32 * scale, 0),
-    makeMat(0x889094, 0.9, 0.02, { flatShading: true }),
+    sharedGeo('pebble_base', () => new THREE.DodecahedronGeometry(0.32, 0)),
+    makeSharedMat(0x889094, 0.9, 0.02, true),
   );
-  m.scale.set(1.2, 0.58, 0.95);
+  m.scale.set(1.2 * scale, 0.58 * scale, 0.95 * scale);
   return m;
 }
 
@@ -1656,18 +1707,18 @@ export function buildBannerPole(owner: Faction): BannerRig {
 
 export function buildPineTree(scale = 1): THREE.Group {
   const g = new THREE.Group();
-  const trunkMat = makeMat(0x5b3e28, 0.9, 0.02);
-  const leafMat = makeMat(0x2f5a30, 0.88, 0.02);
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.34, 2.2, 6), trunkMat);
+  const trunkMat = makeSharedMat(0x5b3e28, 0.9, 0.02);
+  const leafMat = makeSharedMat(0x2f5a30, 0.88, 0.02);
+  const trunk = new THREE.Mesh(sharedGeo('pine_trunk', () => new THREE.CylinderGeometry(0.22, 0.34, 2.2, 6)), trunkMat);
   trunk.position.y = 1.1;
   trunk.castShadow = true;
-  const c1 = new THREE.Mesh(new THREE.ConeGeometry(2.1, 3.0, 7), leafMat);
+  const c1 = new THREE.Mesh(sharedGeo('pine_c1', () => new THREE.ConeGeometry(2.1, 3.0, 7)), leafMat);
   c1.position.y = 2.9;
   c1.castShadow = true;
-  const c2 = new THREE.Mesh(new THREE.ConeGeometry(1.6, 2.6, 7), leafMat);
+  const c2 = new THREE.Mesh(sharedGeo('pine_c2', () => new THREE.ConeGeometry(1.6, 2.6, 7)), leafMat);
   c2.position.y = 4.55;
   c2.castShadow = true;
-  const c3 = new THREE.Mesh(new THREE.ConeGeometry(1.0, 2.1, 7), leafMat);
+  const c3 = new THREE.Mesh(sharedGeo('pine_c3', () => new THREE.ConeGeometry(1.0, 2.1, 7)), leafMat);
   c3.position.y = 6.0;
   c3.castShadow = true;
   g.add(trunk, c1, c2, c3);
@@ -1719,26 +1770,27 @@ export function buildStoneWallSegment(textures: GameTextures, width = 7.5): THRE
 export function buildForestBush(scale = 1, hasBerries = false): THREE.Group {
   const g = new THREE.Group();
   const greens = [0x2e5b2c, 0x3b6d34, 0x264c26];
-  const m1 = makeMat(greens[Math.floor(Math.abs(scale * 10)) % greens.length], 0.9, 0.0);
-  const m2 = makeMat(0x45783a, 0.88, 0.0);
-  const main = new THREE.Mesh(new THREE.DodecahedronGeometry(0.82, 1), m1);
+  const m1 = makeSharedMat(greens[Math.floor(Math.abs(scale * 10)) % greens.length], 0.9, 0.0);
+  const m2 = makeSharedMat(0x45783a, 0.88, 0.0);
+  const main = new THREE.Mesh(sharedGeo('bush_main', () => new THREE.DodecahedronGeometry(0.82, 1)), m1);
   main.scale.set(1.18, 0.78, 1.05);
   main.position.y = 0.48;
   main.castShadow = true;
   main.receiveShadow = true;
-  const sideA = new THREE.Mesh(new THREE.DodecahedronGeometry(0.56, 0), m2);
+  const sideA = new THREE.Mesh(sharedGeo('bush_side_a', () => new THREE.DodecahedronGeometry(0.56, 0)), m2);
   sideA.position.set(0.58, 0.36, 0.25);
   sideA.castShadow = true;
-  const sideB = new THREE.Mesh(new THREE.DodecahedronGeometry(0.5, 0), m1);
+  const sideB = new THREE.Mesh(sharedGeo('bush_side_b', () => new THREE.DodecahedronGeometry(0.5, 0)), m1);
   sideB.position.set(-0.52, 0.32, -0.22);
   g.add(main, sideA, sideB);
   if (hasBerries) {
-    const berryMat = makeMat(0xc43b31, 0.45, 0.05);
+    const berryMat = makeSharedMat(0xc43b31, 0.45, 0.05);
+    const berryGeo = sharedGeo('bush_berry', () => new THREE.SphereGeometry(0.08, 6, 5));
     const coords: [number, number, number][] = [
       [0.3, 0.82, 0.48], [-0.28, 0.74, 0.42], [0.55, 0.56, 0.45], [-0.45, 0.5, 0.1], [0.05, 0.92, -0.2],
     ];
     for (const [bx, by, bz] of coords) {
-      const b = new THREE.Mesh(new THREE.SphereGeometry(0.08, 6, 5), berryMat);
+      const b = new THREE.Mesh(berryGeo, berryMat);
       b.position.set(bx, by, bz);
       g.add(b);
     }
@@ -1749,17 +1801,17 @@ export function buildForestBush(scale = 1, hasBerries = false): THREE.Group {
 
 export function buildForestRock(scale = 1): THREE.Group {
   const g = new THREE.Group();
-  const stone = makeMat(0x6d7678, 0.9, 0.04, { flatShading: true });
-  const moss = makeMat(0x4c6e3d, 0.94, 0.0, { flatShading: true });
-  const main = new THREE.Mesh(new THREE.DodecahedronGeometry(1.1, 0), stone);
+  const stone = makeSharedMat(0x6d7678, 0.9, 0.04, true);
+  const moss = makeSharedMat(0x4c6e3d, 0.94, 0.0, true);
+  const main = new THREE.Mesh(sharedGeo('frock_main', () => new THREE.DodecahedronGeometry(1.1, 0)), stone);
   main.scale.set(1.25, 0.76, 1.0);
   main.position.y = 0.5;
   main.castShadow = true;
   main.receiveShadow = true;
-  const cap = new THREE.Mesh(new THREE.DodecahedronGeometry(0.68, 0), moss);
+  const cap = new THREE.Mesh(sharedGeo('frock_cap', () => new THREE.DodecahedronGeometry(0.68, 0)), moss);
   cap.scale.set(1.3, 0.34, 1.1);
   cap.position.set(0.1, 0.96, -0.05);
-  const chip = new THREE.Mesh(new THREE.DodecahedronGeometry(0.45, 0), stone);
+  const chip = new THREE.Mesh(sharedGeo('frock_chip', () => new THREE.DodecahedronGeometry(0.45, 0)), stone);
   chip.position.set(0.95, 0.25, 0.45);
   g.add(main, cap, chip);
   g.scale.setScalar(scale);
@@ -1768,20 +1820,20 @@ export function buildForestRock(scale = 1): THREE.Group {
 
 export function buildFallenLog(scale = 1): THREE.Group {
   const g = new THREE.Group();
-  const bark = makeMat(0x523722, 0.92, 0.0);
-  const inner = makeMat(0x9a754a, 0.85, 0.0);
-  const moss = makeMat(0x446a34, 0.94, 0.0);
-  const log = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 4.2, 7), bark);
+  const bark = makeSharedMat(0x523722, 0.92, 0.0);
+  const inner = makeSharedMat(0x9a754a, 0.85, 0.0);
+  const moss = makeSharedMat(0x446a34, 0.94, 0.0);
+  const log = new THREE.Mesh(sharedGeo('flog_body', () => new THREE.CylinderGeometry(0.32, 0.36, 4.2, 7)), bark);
   log.rotation.z = Math.PI / 2;
   log.position.y = 0.26;
   log.castShadow = true;
-  const endL = new THREE.Mesh(new THREE.CircleGeometry(0.31, 7), inner);
+  const endL = new THREE.Mesh(sharedGeo('flog_end_l', () => new THREE.CircleGeometry(0.31, 7)), inner);
   endL.rotation.y = -Math.PI / 2;
   endL.position.set(-2.11, 0.26, 0);
-  const endR = new THREE.Mesh(new THREE.CircleGeometry(0.28, 7), inner);
+  const endR = new THREE.Mesh(sharedGeo('flog_end_r', () => new THREE.CircleGeometry(0.28, 7)), inner);
   endR.rotation.y = Math.PI / 2;
   endR.position.set(2.11, 0.26, 0);
-  const patch = new THREE.Mesh(new THREE.SphereGeometry(0.34, 6, 5), moss);
+  const patch = new THREE.Mesh(sharedGeo('flog_moss', () => new THREE.SphereGeometry(0.34, 6, 5)), moss);
   patch.scale.set(1.9, 0.36, 0.85);
   patch.position.set(0.25, 0.56, 0);
   g.add(log, endL, endR, patch);
@@ -2647,48 +2699,55 @@ export function buildNpcCharacter(def: NpcDef): NpcRig {
   const body = new THREE.Group();
   group.add(body);
 
-  const skinMat = makeMat(0xe5c39c, 0.72, 0.02);
-  const tunicMat = makeMat(def.tunicColor, 0.85, 0.02);
-  const cloakMat = makeMat(def.cloakColor, 0.88, 0.0, { side: THREE.DoubleSide });
-  const bootMat = makeMat(0x3a2a1d, 0.9, 0.04);
-  const hairMat = makeMat(def.id === 'halvor' ? 0xd8d2c6 : def.id === 'freya' ? 0xc28a38 : 0x4b3424, 0.85, 0.02);
+  const skinMat = makeSharedMat(0xe5c39c, 0.72, 0.02);
+  const tunicMat = makeSharedMat(def.tunicColor, 0.85, 0.02);
+  const cloakMat = makeSharedMat(def.cloakColor, 0.88, 0.0, false, THREE.DoubleSide);
+  const bootMat = makeSharedMat(0x3a2a1d, 0.9, 0.04);
+  const hairMat = makeSharedMat(def.id === 'halvor' ? 0xd8d2c6 : def.id === 'freya' ? 0xc28a38 : 0x4b3424, 0.85, 0.02);
 
   // Feet / Legs
+  const legGeo = sharedGeo('npc_leg', () => new THREE.CylinderGeometry(0.085, 0.075, 0.78, 7));
   for (const lx of [-0.14, 0.14]) {
-    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.075, 0.78, 7), bootMat);
+    const leg = new THREE.Mesh(legGeo, bootMat);
     leg.position.set(lx, 0.39, 0);
     leg.castShadow = true;
     body.add(leg);
   }
   // Tunic Torso
-  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.33, 0.76, 8), tunicMat);
+  const torso = new THREE.Mesh(sharedGeo('npc_torso', () => new THREE.CylinderGeometry(0.28, 0.33, 0.76, 8)), tunicMat);
   torso.position.y = 1.12;
   torso.castShadow = true;
   // Cloak draped down back
-  const cloak = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.86, 0.09), cloakMat);
+  const cloak = new THREE.Mesh(sharedGeo('npc_cloak', () => new THREE.BoxGeometry(0.54, 0.86, 0.09)), cloakMat);
   cloak.position.set(0, 1.05, -0.24);
   cloak.rotation.x = 0.08;
   // Arms
+  const armGeo = sharedGeo('npc_arm', () => new THREE.CylinderGeometry(0.07, 0.06, 0.62, 6));
+  const handGeo = sharedGeo('npc_hand', () => new THREE.SphereGeometry(0.065, 6, 5));
   for (const ax of [-0.34, 0.34]) {
-    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.06, 0.62, 6), tunicMat);
+    const arm = new THREE.Mesh(armGeo, tunicMat);
     arm.position.set(ax, 1.12, 0.04);
     arm.rotation.z = ax < 0 ? 0.15 : -0.15;
     body.add(arm);
-    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.065, 6, 5), skinMat);
+    const hand = new THREE.Mesh(handGeo, skinMat);
     hand.position.set(ax * 1.12, 0.82, 0.08);
     body.add(hand);
   }
   // Head & expressive eyes/beard/hood
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), skinMat);
+  const head = new THREE.Mesh(sharedGeo('npc_head', () => new THREE.SphereGeometry(0.22, 10, 8)), skinMat);
   head.position.set(0, 1.72, 0);
   head.castShadow = true;
-  const hairCap = new THREE.Mesh(new THREE.SphereGeometry(0.23, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.55), hairMat);
+  const hairCap = new THREE.Mesh(
+    sharedGeo('npc_hair', () => new THREE.SphereGeometry(0.23, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.55)),
+    hairMat,
+  );
   hairCap.position.set(0, 1.75, -0.02);
-  const eyeMat = new THREE.MeshBasicMaterial({ color: 0x1a1e24 });
-  const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.025, 5, 4), eyeMat);
+  const eyeMat = makeSharedBasicMat(0x1a1e24);
+  const eyeGeo = sharedGeo('npc_eye', () => new THREE.SphereGeometry(0.025, 5, 4));
+  const eyeL = new THREE.Mesh(eyeGeo, eyeMat);
   eyeL.position.set(-0.075, 1.73, 0.19);
-  const eyeR = eyeL.clone();
-  eyeR.position.x = 0.075;
+  const eyeR = new THREE.Mesh(eyeGeo, eyeMat);
+  eyeR.position.set(0.075, 1.73, 0.19);
   body.add(torso, cloak, head, hairCap, eyeL, eyeR);
 
   if (
@@ -2702,25 +2761,25 @@ export function buildNpcCharacter(def: NpcDef): NpcRig {
     def.id === 'keld' ||
     def.id === 'thormod'
   ) {
-    const beard = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.28, 7), hairMat);
+    const beard = new THREE.Mesh(sharedGeo('npc_beard', () => new THREE.ConeGeometry(0.16, 0.28, 7)), hairMat);
     beard.rotation.x = Math.PI;
     beard.position.set(0, 1.54, 0.12);
     body.add(beard);
   }
   if (def.isWealthy) {
     // Rich gold belt & shoulder brooch distinguishing Earl, Town Merchant, and rich farmers
-    const goldMat = makeMat(0xe5b842, 0.28, 0.82);
-    const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.305, 0.315, 0.09, 10), goldMat);
+    const goldMat = makeSharedMat(0xe5b842, 0.28, 0.82);
+    const belt = new THREE.Mesh(sharedGeo('npc_belt', () => new THREE.CylinderGeometry(0.305, 0.315, 0.09, 10)), goldMat);
     belt.position.y = 0.88;
-    const brooch = new THREE.Mesh(new THREE.SphereGeometry(0.055, 7, 6), goldMat);
+    const brooch = new THREE.Mesh(sharedGeo('npc_brooch', () => new THREE.SphereGeometry(0.055, 7, 6)), goldMat);
     brooch.position.set(0.12, 1.4, 0.25);
     body.add(belt, brooch);
   }
   if (def.id === 'captain_olaf') {
     // Distinct commander helm with gold-trimmed crimson crest so Olaf never blends into guards
-    const helmMat = makeMat(0x9aa4b0, 0.34, 0.82);
-    const goldMat = makeMat(0xdcb44c, 0.32, 0.8);
-    const crestMat = makeMat(0xb82e24, 0.78, 0.08);
+    const helmMat = makeSharedMat(0x9aa4b0, 0.34, 0.82);
+    const goldMat = makeSharedMat(0xdcb44c, 0.32, 0.8);
+    const crestMat = makeSharedMat(0xb82e24, 0.78, 0.08);
     const helm = new THREE.Mesh(new THREE.SphereGeometry(0.245, 10, 7, 0, Math.PI * 2, 0, Math.PI * 0.56), helmMat);
     helm.position.set(0, 1.76, 0);
     const rim = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.025, 6, 14), goldMat);
@@ -2741,14 +2800,14 @@ export function buildNpcCharacter(def: NpcDef): NpcRig {
   }
 
   // Subtle floor ring marking NPC conversation spot
+  const ringKey = def.id === 'captain_olaf' ? 'npc_ring_capt' : 'npc_ring_std';
   const ring = new THREE.Mesh(
-    new THREE.RingGeometry(def.id === 'captain_olaf' ? 0.72 : 0.65, def.id === 'captain_olaf' ? 0.96 : 0.78, 20),
-    new THREE.MeshBasicMaterial({
-      color: def.isTraveling ? 0x2ec4b6 : def.id === 'captain_olaf' ? 0xffd24c : def.isWealthy ? 0xf5c542 : 0xf2d16b,
-      side: THREE.DoubleSide,
-      transparent: true,
-      opacity: def.id === 'captain_olaf' ? 0.72 : def.isWealthy ? 0.62 : 0.42,
-    }),
+    sharedGeo(ringKey, () => new THREE.RingGeometry(def.id === 'captain_olaf' ? 0.72 : 0.65, def.id === 'captain_olaf' ? 0.96 : 0.78, 20)),
+    makeSharedBasicMat(
+      def.isTraveling ? 0x2ec4b6 : def.id === 'captain_olaf' ? 0xffd24c : def.isWealthy ? 0xf5c542 : 0xf2d16b,
+      def.id === 'captain_olaf' ? 0.72 : def.isWealthy ? 0.62 : 0.42,
+      THREE.DoubleSide,
+    ),
   );
   ring.rotation.x = -Math.PI / 2;
   ring.position.y = 0.08;
@@ -2756,10 +2815,10 @@ export function buildNpcCharacter(def: NpcDef): NpcRig {
 
   // Floating golden "!" marker ONLY visible when NPC has an occasional special request
   const questMarker = new THREE.Group();
-  const markMat = new THREE.MeshBasicMaterial({ color: 0xffd147 });
-  const bar = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.36, 0.11), markMat);
+  const markMat = makeSharedBasicMat(0xffd147);
+  const bar = new THREE.Mesh(sharedGeo('npc_qbar', () => new THREE.BoxGeometry(0.11, 0.36, 0.11)), markMat);
   bar.position.y = 0.22;
-  const dot = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.11, 0.11), markMat);
+  const dot = new THREE.Mesh(sharedGeo('npc_qdot', () => new THREE.BoxGeometry(0.11, 0.11, 0.11)), markMat);
   dot.position.y = -0.06;
   questMarker.add(bar, dot);
   questMarker.position.set(0, 2.55, 0);

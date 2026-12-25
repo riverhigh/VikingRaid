@@ -504,10 +504,10 @@ function islandHeightAt(def: IslandDef, wx: number, wz: number): number {
 }
 
 function angleDiff(a: number, b: number): number {
-  let d = b - a;
-  while (d > Math.PI) d -= Math.PI * 2;
-  while (d < -Math.PI) d += Math.PI * 2;
-  return d;
+  const raw = b - a;
+  if (!Number.isFinite(raw)) return 0;
+  const tau = Math.PI * 2;
+  return (((raw + Math.PI) % tau) + tau) % tau - Math.PI;
 }
 
 export class FjordfallEngine {
@@ -1057,9 +1057,16 @@ export class FjordfallEngine {
       if (typeof parsed.lastPayrollMonth !== 'number') {
         parsed.lastPayrollMonth = Math.max(1, parsed.taxMonth ?? 1);
       }
-      if (typeof parsed.timeOfDay !== 'number') parsed.timeOfDay = 0.34;
-      if (typeof parsed.lastSleptDay !== 'number') parsed.lastSleptDay = 0;
-      if (typeof parsed.totalDaysPassed !== 'number') parsed.totalDaysPassed = 1;
+      if (typeof parsed.timeOfDay !== 'number' || !Number.isFinite(parsed.timeOfDay)) parsed.timeOfDay = 0.34;
+      if (typeof parsed.lastSleptDay !== 'number' || !Number.isFinite(parsed.lastSleptDay)) parsed.lastSleptDay = 0;
+      if (typeof parsed.totalDaysPassed !== 'number' || !Number.isFinite(parsed.totalDaysPassed) || parsed.totalDaysPassed < 1) {
+        parsed.totalDaysPassed = 1;
+      }
+      if (typeof parsed.ageProgress !== 'number' || !Number.isFinite(parsed.ageProgress) || parsed.ageProgress < 0) {
+        parsed.ageProgress = 0;
+      } else if (parsed.ageProgress >= 1) {
+        parsed.ageProgress = parsed.ageProgress % 1;
+      }
       if (!parsed.animalMarket || !parsed.animalMarket.cow || !parsed.animalMarket.warhorse) {
         const calInit = formatCalendarDate(parsed.totalDaysPassed);
         parsed.animalMarket = rollMonthlyAnimalMarket(calInit.month, calInit.month >= 10);
@@ -1135,7 +1142,9 @@ export class FjordfallEngine {
       if (!parsed.statXp) parsed.statXp = { str: 0, def: 0, spd: 0, dex: 0 };
       else {
         for (const k of STAT_KEYS) {
-          if (typeof parsed.statXp[k] !== 'number') parsed.statXp[k] = 0;
+          if (typeof parsed.statXp[k] !== 'number' || !Number.isFinite(parsed.statXp[k]) || parsed.statXp[k] < 0) {
+            parsed.statXp[k] = 0;
+          }
         }
       }
       if (typeof parsed.trainingSessionsToday !== 'number') parsed.trainingSessionsToday = 0;
@@ -1144,13 +1153,17 @@ export class FjordfallEngine {
       if (!parsed.mastery) parsed.mastery = { ...INITIAL_MASTERY_LEVELS };
       else {
         for (const k of MASTERY_KEYS) {
-          if (typeof parsed.mastery[k] !== 'number') parsed.mastery[k] = INITIAL_MASTERY_LEVELS[k];
+          if (typeof parsed.mastery[k] !== 'number' || !Number.isFinite(parsed.mastery[k])) {
+            parsed.mastery[k] = INITIAL_MASTERY_LEVELS[k];
+          }
         }
       }
       if (!parsed.masteryXp) parsed.masteryXp = { sword: 0, archery: 0, shield: 0 };
       else {
         for (const k of MASTERY_KEYS) {
-          if (typeof parsed.masteryXp[k] !== 'number') parsed.masteryXp[k] = 0;
+          if (typeof parsed.masteryXp[k] !== 'number' || !Number.isFinite(parsed.masteryXp[k]) || parsed.masteryXp[k] < 0) {
+            parsed.masteryXp[k] = 0;
+          }
         }
       }
       if (typeof parsed.inventory.arrows !== 'number') parsed.inventory.arrows = 24;
@@ -1391,10 +1404,7 @@ export class FjordfallEngine {
 
     // Position sun, moon, sky, fog, and lanterns before first render (prevents sun/moon sphere sitting at origin on title screen)
     this.updateDayNightCycle(0);
-
-    if (!this.isSoftwareGl) {
-      this.renderer.compile(this.scene, this.camera);
-    }
+    // Avoid synchronous renderer.compile() across the whole town at boot, which can stall the main thread on first load.
   }
 
   private getHelmetForTier(): 'none' | 'cap' | 'steel' | 'horns' | 'crown' {
@@ -5494,10 +5504,15 @@ export class FjordfallEngine {
     // Advance calendar day ONCE when sleeping before midnight (after midnight, rollover already fired at 00:00)
     if (prevTod >= 0.75) {
       this.advanceInGameDay(true);
-      this.save.ageProgress = (this.save.ageProgress ?? 0) + 1 / 364;
-      while (this.save.ageProgress >= 1) {
+      this.save.ageProgress = (Number.isFinite(this.save.ageProgress) ? this.save.ageProgress : 0) + 1 / 364;
+      let ageGuard = 0;
+      while (this.save.ageProgress >= 1 && ageGuard < 10) {
         this.save.ageProgress -= 1;
         this.save.age++;
+        ageGuard++;
+      }
+      if (this.save.ageProgress >= 1 || !Number.isFinite(this.save.ageProgress)) {
+        this.save.ageProgress = 0;
       }
     }
     this.save.lastSleptDay = this.save.totalDaysPassed ?? 1;
@@ -5563,9 +5578,9 @@ export class FjordfallEngine {
 
     this.save.statXp[stat] += xpGained;
     let levelsGained = 0;
-    while (this.save.stats[stat] < MAX_STAT_LEVEL) {
+    while (this.save.stats[stat] < MAX_STAT_LEVEL && levelsGained < MAX_STAT_LEVEL) {
       const need = statXpForNext(this.save.stats[stat]);
-      if (this.save.statXp[stat] < need) break;
+      if (!Number.isFinite(need) || need <= 0 || this.save.statXp[stat] < need) break;
       this.save.statXp[stat] -= need;
       this.save.stats[stat]++;
       levelsGained++;
@@ -5654,9 +5669,9 @@ export class FjordfallEngine {
 
     this.save.masteryXp[mastery] += xpGained;
     let levelsGained = 0;
-    while (this.save.mastery[mastery] < MAX_MASTERY_LEVEL) {
+    while (this.save.mastery[mastery] < MAX_MASTERY_LEVEL && levelsGained < MAX_MASTERY_LEVEL) {
       const need = masteryXpForNext(this.save.mastery[mastery]);
-      if (this.save.masteryXp[mastery] < need) break;
+      if (!Number.isFinite(need) || need <= 0 || this.save.masteryXp[mastery] < need) break;
       this.save.masteryXp[mastery] -= need;
       this.save.mastery[mastery]++;
       levelsGained++;
@@ -7358,13 +7373,18 @@ export class FjordfallEngine {
   }
 
   private advanceMultipleDays(days: number): void {
-    const count = Math.max(1, Math.floor(days));
+    const count = Math.min(365, Math.max(1, Math.floor(Number.isFinite(days) ? days : 1)));
     for (let i = 0; i < count; i++) {
       this.advanceInGameDay(true);
-      this.save.ageProgress = (this.save.ageProgress ?? 0) + 1 / 364;
-      while (this.save.ageProgress >= 1) {
+      this.save.ageProgress = (Number.isFinite(this.save.ageProgress) ? this.save.ageProgress : 0) + 1 / 364;
+      let ageGuard = 0;
+      while (this.save.ageProgress >= 1 && ageGuard < 10) {
         this.save.ageProgress -= 1;
         this.save.age++;
+        ageGuard++;
+      }
+      if (this.save.ageProgress >= 1 || !Number.isFinite(this.save.ageProgress)) {
+        this.save.ageProgress = 0;
       }
     }
   }
@@ -8888,15 +8908,39 @@ export class FjordfallEngine {
 
   private afterDraw(cb: () => void): void {
     const gl = this.renderer.getContext() as WebGL2RenderingContext;
-    const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-    gl.flush();
+    if (!gl || typeof gl.isContextLost === 'function' && gl.isContextLost()) {
+      this.frameId = window.setTimeout(cb, 120);
+      return;
+    }
+    let sync: WebGLSync | null = null;
+    try {
+      sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      gl.flush();
+    } catch {
+      this.frameId = window.setTimeout(cb, 80);
+      return;
+    }
+    let polls = 0;
     const poll = () => {
-      if (this.disposed) return;
-      const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
-      if (state === gl.UNSIGNALED) {
+      if (this.disposed) {
+        if (sync) {
+          try { gl.deleteSync(sync); } catch { /* ignore */ }
+        }
+        return;
+      }
+      polls++;
+      let state: number | null = null;
+      try {
+        state = sync ? (gl.getSyncParameter(sync, gl.SYNC_STATUS) as number) : null;
+      } catch {
+        state = null;
+      }
+      if (state === gl.UNSIGNALED && polls < 30) {
         this.frameId = window.setTimeout(poll, 5);
       } else {
-        if (sync) gl.deleteSync(sync);
+        if (sync) {
+          try { gl.deleteSync(sync); } catch { /* ignore */ }
+        }
         this.frameId = window.setTimeout(cb, 80);
       }
     };
@@ -12306,11 +12350,15 @@ export class FjordfallEngine {
   private disposeObject3D(obj: THREE.Object3D): void {
     obj.traverse((child) => {
       if (child instanceof THREE.Mesh) {
-        child.geometry?.dispose();
+        if (child.geometry && !child.geometry.userData?.shared) {
+          child.geometry.dispose();
+        }
         if (Array.isArray(child.material)) {
-          child.material.forEach((m) => m.dispose());
-        } else {
-          child.material?.dispose();
+          child.material.forEach((m) => {
+            if (m && !m.userData?.shared) m.dispose();
+          });
+        } else if (child.material && !child.material.userData?.shared) {
+          child.material.dispose();
         }
       }
     });
