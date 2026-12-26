@@ -23,6 +23,7 @@ import {
   getTotalSilver,
   getWeaponRepairCost,
   HudSnapshot,
+  isMythicRelicItem,
   isRarityRepairable,
   LEATHER_BAG_BONUS_SLOTS,
   LEATHER_BAG_BONUS_WEIGHT,
@@ -910,6 +911,16 @@ export function BlacksmithView({
                       <span className={`px-1.5 py-0.5 rounded border text-[9.5px] font-bold uppercase tracking-wide ${rDef.badgeClass}`}>
                         {rDef.label}
                       </span>
+                      {isMythicRelicItem(item) && item.sealed && (
+                        <span className="px-1.5 py-0.5 rounded bg-fuchsia-950/75 border border-fuchsia-400/60 text-fuchsia-200 text-[9px] font-extrabold uppercase">
+                          SEALED
+                        </span>
+                      )}
+                      {isMythicRelicItem(item) && !item.sealed && (
+                        <span className="px-1.5 py-0.5 rounded bg-gradient-to-r from-amber-500/30 to-fuchsia-500/30 border border-amber-400/60 text-amber-100 text-[9px] font-extrabold uppercase">
+                          AWAKENED
+                        </span>
+                      )}
                       {broken && <span className="text-[10px] text-rose-400 font-bold">Broken</span>}
                       {isEquipped && <span className="text-[10px] text-emerald-300">Equipped</span>}
                     </div>
@@ -989,7 +1000,7 @@ export function BlacksmithView({
                       >
                         Unequip to Sell
                       </button>
-                    ) : item.isMjolnir ? (
+                    ) : isMythicRelicItem(item) ? (
                       <span className="px-2.5 py-1.5 rounded bg-sky-500/15 border border-sky-400/40 text-sky-200 text-xs font-semibold whitespace-nowrap">
                         Unsellable (1/1)
                       </span>

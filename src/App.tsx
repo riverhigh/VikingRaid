@@ -1674,6 +1674,7 @@ export default function App() {
           }}
           onMergeItem={(rid) => engineRef.current?.mergeItem(rid)}
           onToggleHoldTorch={() => engineRef.current?.toggleHoldTorch()}
+          onUnsealRelic={(id) => engineRef.current?.unsealRelic(id)}
         />
       )}
 
@@ -1906,33 +1907,69 @@ export default function App() {
         </div>
       )}
 
-      {/* TACTICAL TORCH / FIRE ARROW / MJOLNIR CONTROLS */}
+      {/* WORLD OMEN TRANSIENT OVERLAY (Unsealing Ceremony) */}
+      {hud?.activeOmen && (
+        <div
+          className="fixed inset-0 z-40 pointer-events-none flex flex-col items-center justify-start pt-20 sm:pt-24 transition-opacity duration-300"
+          style={{
+            boxShadow: `inset 0 0 90px ${hud.activeOmen.color}66, inset 0 0 18px ${hud.activeOmen.color}aa`,
+            opacity: Math.min(1, hud.activeOmen.remaining / 0.8),
+          }}
+        >
+          <div
+            className="px-5 py-2.5 rounded-xl border text-center shadow-2xl"
+            style={{
+              backgroundColor: 'rgba(10, 12, 18, 0.88)',
+              borderColor: hud.activeOmen.color,
+            }}
+          >
+            <div className="text-[10px] font-extrabold uppercase tracking-[0.22em]" style={{ color: hud.activeOmen.color }}>
+              RELIC AWAKENED
+            </div>
+            <div className="text-base sm:text-lg font-bold text-amber-100">
+              {hud.activeOmen.name}
+            </div>
+            <div className="text-xs text-stone-200/90 mt-0.5">
+              {hud.activeOmen.omenText}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TACTICAL TORCH / FIRE ARROW / MYTHICAL RELIC CONTROLS */}
       {hud &&
         hud.phase === 'playing' &&
-        (hud.mjolnirState.equipped ||
+        (Boolean(hud.activeRelicState?.actionLabel) ||
           hud.torchState.unlit > 0 ||
           hud.torchState.lit > 0 ||
           hud.torchState.holding !== 'none' ||
           hud.arrowIgnited) && (
           <div className="fixed bottom-24 left-3 sm:left-4 z-20 flex flex-col gap-1.5 pointer-events-auto">
-            {hud.mjolnirState.equipped && (
+            {hud.activeRelicState?.actionLabel && (
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() => engineRef.current?.throwOrRecallMjolnir()}
+                  onClick={() => engineRef.current?.triggerActiveRelicSpecial()}
                   className="px-2.5 py-1.5 rounded-lg border border-sky-400/50 text-xs font-bold text-sky-100 shadow cursor-pointer"
                   style={{ backgroundColor: 'rgba(12, 22, 34, 0.92)' }}
                 >
-                  {hud.mjolnirState.thrown ? 'Recall Mjolnir (T)' : 'Throw Mjolnir (T)'}
+                  {hud.activeRelicState.name}:{' '}
+                  {hud.activeRelicState.autonomousTimer > 0
+                    ? `Active (${hud.activeRelicState.autonomousTimer}s)`
+                    : hud.activeRelicState.abilityCd > 0 && hud.activeRelicState.relicId !== 'mjolnir'
+                      ? `${hud.activeRelicState.abilityCd}s`
+                      : hud.activeRelicState.actionLabel}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => engineRef.current?.triggerMjolnirLightning()}
-                  className="px-2.5 py-1.5 rounded-lg border border-amber-400/50 text-xs font-bold text-amber-200 shadow cursor-pointer"
-                  style={{ backgroundColor: 'rgba(20, 18, 12, 0.92)' }}
-                >
-                  {hud.mjolnirState.lightningCd > 0 ? `Bolt ${hud.mjolnirState.lightningCd}s` : 'Lightning (L)'}
-                </button>
+                {hud.activeRelicState.secondaryLabel && (
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.triggerMjolnirLightning()}
+                    className="px-2.5 py-1.5 rounded-lg border border-amber-400/50 text-xs font-bold text-amber-200 shadow cursor-pointer"
+                    style={{ backgroundColor: 'rgba(20, 18, 12, 0.92)' }}
+                  >
+                    {hud.activeRelicState.abilityCd > 0 ? `Bolt ${hud.activeRelicState.abilityCd}s` : hud.activeRelicState.secondaryLabel}
+                  </button>
+                )}
               </div>
             )}
             {(hud.torchState.unlit > 0 || hud.torchState.lit > 0 || hud.torchState.holding !== 'none') && (

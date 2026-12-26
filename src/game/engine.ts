@@ -95,8 +95,12 @@ import {
   buildCaveChamber,
   buildCaveEntrance,
   buildFireTorchMesh,
+  buildGungnirMesh,
+  buildHoverBladeMesh,
   buildLightningBoltMesh,
   buildMjolnirMesh,
+  buildOmenRavensGroup,
+  buildOmenSunbeamMesh,
   BuiltCaveChamber,
   CaveBeastRig,
   createLevelLabelSprite,
@@ -269,6 +273,7 @@ import {
   getWeaponDurabilityDamageMult,
   MERCHANT_STAPLE_ITEMS,
   MerchantStockState,
+  ActiveOmenState,
   CAVE_BEAST_DEFS,
   CAVE_LEGENDARY_DROP_CHANCE,
   CAVE_MYTHICAL_DROP_CHANCE,
@@ -277,12 +282,20 @@ import {
   checkWieldCondition,
   computePlayerBattleLevel,
   createMjolnirItem,
+  createMythicRelicItem,
   getCaveLayersForIsland,
   getThreatColorInfo,
+  isMythicRelicItem,
   MERGE_RECIPES,
   MergeRecipeId,
   MJOLNIR_LIGHTNING_COOLDOWN,
   MJOLNIR_UNIQUE_ID,
+  MYTHIC_BASE_DROP_CHANCE,
+  MYTHIC_RELIC_DEFS,
+  MYTHIC_SOLO_DROP_CHANCE,
+  MythicRelicId,
+  SMITH_RUNE_HINT_RANK,
+  WieldCheckContext,
   MARKET_PRICES,
   MAX_COOP_BIRDS,
   MAX_COOP_EGGS,
@@ -553,6 +566,8 @@ interface Projectile {
   bleed?: boolean;
   isFireArrow?: boolean;
   isCaveHazard?: boolean;
+  isUllrShot?: boolean;
+  isEmberDart?: boolean;
 }
 
 interface Particle {
@@ -847,6 +862,7 @@ export class FjordfallEngine {
   private mjolnirThrown: {
     active: boolean;
     returning: boolean;
+    relicKind: 'mjolnir' | 'gungnir';
     mesh: THREE.Group;
     pos: THREE.Vector3;
     dir: THREE.Vector3;
@@ -855,6 +871,13 @@ export class FjordfallEngine {
     pauseTimer: number;
   } | null = null;
   private lightningFxList: { group: THREE.Group; life: number }[] = [];
+  private caveRunDefeatedKinds: Set<CaveBeastKind> = new Set();
+  private caveEnteredSolo = true;
+  private activeOmen: ActiveOmenState | null = null;
+  private omenFxList: { group: THREE.Object3D; life: number; maxLife: number; kind: MythicRelicId; wings?: THREE.Object3D[] }[] = [];
+  private autonomousBlade: { mesh: THREE.Group; timer: number; attackCd: number; pos: THREE.Vector3 } | null = null;
+  private relicAbilityCd = 0;
+  private hofundPulseTimer = 0;
   private lightPoolCandidates: {
     x: number;
     y: number;
@@ -10435,13 +10458,18 @@ export class FjordfallEngine {
       );
       return false;
     }
-    const statBonuses = computeEquipmentStatBonuses(this.save, item.weaponType);
-    const check = checkWieldCondition(item, {
-      str: (this.save.stats?.str ?? 10) + statBonuses.str,
-      battleLevel: this.getPlayerBattleLevel(),
-      reputation: this.save.reputation ?? 0,
-      smithRank: this.save.smithRank ?? getSmithRankFromXp(this.save.smithXp ?? 0),
-    });
+    if (item.sealed) {
+      const check = checkWieldCondition(item, this.buildWieldCheckContext(item.weaponType));
+      this.showBanner(
+        check.ok
+          ? `${item.name} is still SEALED! Open Inventory to UNSEAL RELIC.`
+          : `${item.name} is SEALED — requires ${check.missing.join(', ')}`,
+        'danger',
+        3.5,
+      );
+      return false;
+    }
+    const check = checkWieldCondition(item, this.buildWieldCheckContext(item.weaponType));
     if (!check.ok) {
       this.showBanner(`Cannot wield ${item.name} — requires ${check.missing.join(', ')}`, 'danger', 3.4);
       return false;
@@ -10558,8 +10586,8 @@ export class FjordfallEngine {
     const idx = this.save.craftedWeapons.findIndex((c) => c.id === id);
     if (idx === -1) return false;
     const item = this.save.craftedWeapons[idx];
-    if (item.isMjolnir || item.uniqueFindId === MJOLNIR_UNIQUE_ID) {
-      this.showBanner("Mjolnir (1/1 Relic) is bound to you and can NEVER be sold!", 'danger', 3.2);
+    if (isMythicRelicItem(item)) {
+      this.showBanner('Bound Mythic Relic — Cannot be Sold (1/1)', 'danger', 3.2);
       return false;
     }
     if (this.save.equippedCraftedId === id) {
@@ -11560,16 +11588,23 @@ export class FjordfallEngine {
       const isCrit = Math.random() < critChance;
       const critMult = isCrit ? 1.45 + (masteryArchery - 1) * 0.008 : 1.0;
 
+      const isUllrBow = equippedCrafted?.relicId === 'bow_of_ullr' && !equippedCrafted.sealed;
+      if (isUllrBow) {
+        this.playerAttackTimer *= 0.68;
+      }
       // True FPV camera aim direction converging cleanly from bow rest onto center crosshair
       this.camera.getWorldDirection(_vecA);
-      const swayAmt = Math.max(0.0012, (0.016 - masteryArchery * 0.00015) * (1 - drawPower * 0.55));
+      const swayBase = Math.max(0.0012, (0.016 - masteryArchery * 0.00015) * (1 - drawPower * 0.55));
+      const swayAmt = isUllrBow ? swayBase * 0.1 : swayBase;
       _vecA.x += (Math.random() - 0.5) * swayAmt;
-      _vecA.y += (Math.random() - 0.5) * swayAmt + 0.028 * (1 - drawPower * 0.35) * rDef.bowGravityMult;
+      _vecA.y += (Math.random() - 0.5) * swayAmt + (isUllrBow ? 0 : 0.028 * (1 - drawPower * 0.35) * rDef.bowGravityMult);
       _vecA.z += (Math.random() - 0.5) * swayAmt;
       _vecA.normalize();
 
-      const arrowSpeed = (16 + drawPower * 42) * rDef.bowSpeedMult;
-      const arrowGravity = Math.max(2.4, (19.5 - drawPower * 7.5 - (masteryArchery - 1) * 0.045) * rDef.bowGravityMult);
+      const arrowSpeed = (16 + drawPower * 42) * rDef.bowSpeedMult * (isUllrBow ? 1.25 : 1.0);
+      const arrowGravity = isUllrBow
+        ? 0.0
+        : Math.max(2.4, (19.5 - drawPower * 7.5 - (masteryArchery - 1) * 0.045) * rDef.bowGravityMult);
       // Spawn cleanly from the FPV bow rest so the arrow leaps visibly out toward the crosshair target
       const targetPt = this.camera.position.clone().addScaledVector(_vecA, 28);
       const origin = this.camera.position.clone().addScaledVector(_vecA, 0.92);
@@ -11599,6 +11634,7 @@ export class FjordfallEngine {
         life: (2.8 + drawPower * 1.1) * rDef.bowRangeMult,
         bleed: perk === 'bleed',
         isFireArrow: fireShot,
+        isUllrShot: isUllrBow,
       });
       this.applyEquippedWeaponWear(1);
       this.emitHud();
@@ -11652,6 +11688,10 @@ export class FjordfallEngine {
     const fwdX = Math.sin(this.playerYaw);
     const fwdZ = Math.cos(this.playerYaw);
 
+    const equippedRelicId = equippedCrafted && !equippedCrafted.sealed ? equippedCrafted.relicId : undefined;
+    const isGungnirHit = equippedRelicId === 'gungnir';
+    const isLaevateinnHit = equippedRelicId === 'laevateinn';
+    const effectiveArmorPen = isGungnirHit ? 1.0 : armorPen;
     let hitAny = false;
     for (const u of this.units) {
       if (u.faction === 'player' || u.dead) continue;
@@ -11668,9 +11708,14 @@ export class FjordfallEngine {
         dmg,
         new THREE.Vector3(dx, 0.3, dz).normalize(),
         def.knockback * (isHeavy ? 1.55 : 1),
-        def.breaksShield || isHeavy || perk === 'shield_break',
-        { armorPen, isHeavy, isHeadshot: isCrit && isHeavy, sourceWeapon: this.weapon, bleed: perk === 'bleed' },
+        def.breaksShield || isHeavy || perk === 'shield_break' || isGungnirHit,
+        { armorPen: effectiveArmorPen, isHeavy, isHeadshot: isCrit && isHeavy, sourceWeapon: this.weapon, bleed: perk === 'bleed' },
       );
+      if (isLaevateinnHit && !u.dead) {
+        u.burnTimer = 4.5;
+        u.burnTickTimer = 0.65;
+        this.spawnParticles(u.pos.clone().add(new THREE.Vector3(0, 1.3, 0)), 0xff4500, 8, 4.5, 0.55);
+      }
     }
 
     for (const a of this.animals) {
@@ -11697,7 +11742,7 @@ export class FjordfallEngine {
         if (dot < Math.cos(def.arc + 0.35)) continue;
         hitAny = true;
         this.combatMeleeHits++;
-        this.damageCaveBeast(cb, dmg, new THREE.Vector3(dx, 0.15, dz).normalize(), this.holdingTorch === 'lit');
+        this.damageCaveBeast(cb, dmg, new THREE.Vector3(dx, 0.15, dz).normalize(), this.holdingTorch === 'lit' || isLaevateinnHit);
       }
       // Bonus lightning strike chance when swinging Mjolnir
       if (this.isMjolnirEquipped() && this.mjolnirLightningCd <= 0 && hitAny) {
@@ -11807,7 +11852,7 @@ export class FjordfallEngine {
     vel: THREE.Vector3,
     faction: Faction,
     damage: number,
-    opts?: { gravity?: number; isPlayerShot?: boolean; drawPower?: number; life?: number; bleed?: boolean; isFireArrow?: boolean; isCaveHazard?: boolean },
+    opts?: { gravity?: number; isPlayerShot?: boolean; drawPower?: number; life?: number; bleed?: boolean; isFireArrow?: boolean; isCaveHazard?: boolean; isUllrShot?: boolean; isEmberDart?: boolean },
   ): void {
     if (this.projectiles.length >= 45) {
       const oldest = this.projectiles.shift();
@@ -11882,6 +11927,8 @@ export class FjordfallEngine {
       bleed: opts?.bleed,
       isFireArrow: opts?.isFireArrow,
       isCaveHazard: opts?.isCaveHazard,
+      isUllrShot: opts?.isUllrShot,
+      isEmberDart: opts?.isEmberDart,
     });
   }
 
@@ -12099,9 +12146,17 @@ export class FjordfallEngine {
         if (attackerUnit && !attackerUnit.dead) {
           attackerUnit.staggerTimer = 1.85;
           attackerUnit.attackTimer = 1.2;
+          if (equippedCrafted?.relicId === 'hofund' && !equippedCrafted.sealed) {
+            const counterDmg = Math.round(amount * 0.8 + 45);
+            this.damageUnit(attackerUnit, counterDmg, new THREE.Vector3(0, 0.3, 0), 7, true, { armorPen: 0.75 });
+            this.spawnParticles(attackerUnit.pos.clone().add(new THREE.Vector3(0, 1.5, 0)), 0xfbbf24, 14, 7.5, 0.65);
+            this.showBanner(`HOFUND COUNTER-PARRY! ${counterDmg} DMG!`, 'gold', 1.8);
+          }
         }
         this.grantMasteryXp('shield', 10);
-        this.showBanner('PERFECT PARRY! Counter-strike!', 'gold', 1.4);
+        if (!(equippedCrafted?.relicId === 'hofund' && !equippedCrafted.sealed)) {
+          this.showBanner('PERFECT PARRY! Counter-strike!', 'gold', 1.4);
+        }
         return;
       }
 
@@ -12191,7 +12246,7 @@ export class FjordfallEngine {
       this.dodge();
     }
     else if (e.code === 'KeyT') {
-      this.throwOrRecallMjolnir();
+      this.triggerActiveRelicSpecial();
     }
     else if (e.code === 'KeyL') {
       this.triggerMjolnirLightning();
@@ -12404,6 +12459,7 @@ export class FjordfallEngine {
       this.updateProjectiles(dt);
       if (this.inCave) this.updateCave(dt);
       this.updateMjolnirAndFx(dt);
+      this.updateRelicSystems(dt);
       this.updateTorchAndBurning(dt);
     }
 
@@ -15530,10 +15586,10 @@ export class FjordfallEngine {
                   sourceWeapon: 'bow',
                   bleed: p.bleed,
                 });
-                if (p.isFireArrow && !u.dead) {
+                if ((p.isFireArrow || p.isEmberDart) && !u.dead) {
                   u.burnTimer = 4.2;
                   u.burnTickTimer = 0.65;
-                  this.spawnParticles(u.pos.clone().add(new THREE.Vector3(0, 1.4, 0)), 0xff6a00, 8, 4.5, 0.6);
+                  this.spawnParticles(u.pos.clone().add(new THREE.Vector3(0, 1.4, 0)), p.isEmberDart ? 0xff2e00 : 0xff6a00, 8, 4.5, 0.6);
                 }
                 if (p.isPlayerShot) {
                   this.grantMasteryXp('archery', isHeadshot ? 12 : 5);
@@ -15551,13 +15607,14 @@ export class FjordfallEngine {
               _vecTmp.y += 1.0;
               if (p.pos.distanceToSquared(_vecTmp) < 2.4) {
                 const isHeadshot = p.pos.y >= a.pos.y + 1.38;
-                const dmg = isHeadshot ? Math.round(p.damage * 1.7) : p.damage;
+                const beastMult = p.isUllrShot ? 1.45 : 1.0;
+                const dmg = Math.round((isHeadshot ? p.damage * 1.7 : p.damage) * beastMult);
                 if (isHeadshot) {
                   this.audio.playHeadshot();
                   this.headshotFlash = 1.0;
                 }
                 this.damageAnimal(a, dmg, _vecB.copy(p.vel).normalize());
-                if (p.isFireArrow && !a.dead) {
+                if ((p.isFireArrow || p.isEmberDart) && !a.dead) {
                   a.burnTimer = 4.0;
                   a.burnTickTimer = 0.7;
                   this.spawnParticles(a.pos.clone().add(new THREE.Vector3(0, 1.0, 0)), 0xff6a00, 8, 4.2, 0.6);
@@ -15575,7 +15632,8 @@ export class FjordfallEngine {
               _vecTmp.y += cb.isBoss ? 2.2 : 1.4;
               const hitRad = cb.isBoss ? 2.8 : 1.7;
               if (p.pos.distanceTo(_vecTmp) < hitRad) {
-                this.damageCaveBeast(cb, p.damage, _vecB.copy(p.vel).normalize(), Boolean(p.isFireArrow));
+                const beastDmg = p.isUllrShot ? Math.round(p.damage * 1.45) : p.damage;
+                this.damageCaveBeast(cb, beastDmg, _vecB.copy(p.vel).normalize(), Boolean(p.isFireArrow || p.isEmberDart));
                 if (p.isPlayerShot) this.grantMasteryXp('archery', 7);
                 remove = true;
                 break;
@@ -17224,9 +17282,14 @@ export class FjordfallEngine {
       mjolnirState: {
         owned: this.save.craftedWeapons.some((c) => c.isMjolnir || c.uniqueFindId === MJOLNIR_UNIQUE_ID),
         equipped: this.isMjolnirEquipped(),
-        thrown: Boolean(this.mjolnirThrown?.active),
+        thrown: Boolean(this.mjolnirThrown?.active && this.mjolnirThrown.relicKind === 'mjolnir'),
         lightningCd: Math.max(0, Number(this.mjolnirLightningCd.toFixed(1))),
       },
+      runicKeys: this.save.runicKeys ?? 0,
+      soloCaveClears: this.save.soloCaveClears ?? 0,
+      awakenedRelicIds: [...(this.save.awakenedRelicIds ?? [])],
+      activeOmen: this.activeOmen ? { ...this.activeOmen } : null,
+      activeRelicState: this.buildActiveRelicHudState(),
       inventorySlotsUsed: getInventorySlotsUsed(this.save),
       inventorySlotsMax: getInventorySlotsMax(this.save),
       overEncumbered: getCargoUsed(this.save.inventory) > this.getEffectiveMaxCargo(),
@@ -17734,6 +17797,8 @@ export class FjordfallEngine {
     this.caveIslandId = islandId;
     this.caveLayerIndex = 0;
     this.caveChestLooted = false;
+    this.caveRunDefeatedKinds.clear();
+    this.caveEnteredSolo = this.units.filter((u) => u.faction === 'player' && !u.dead).length === 0;
     this.inCave = true;
     this.mounted = false;
     this.drivingWagon = false;
@@ -17742,7 +17807,9 @@ export class FjordfallEngine {
     this.caveSavedFog = this.scene.fog as THREE.Fog | THREE.FogExp2 | null;
     this.scene.fog = new THREE.FogExp2(islandId === 'valgard' ? 0x1a0f0c : 0x0f141e, 0.018);
     this.loadCaveLayer(0);
-    this.showBanner(`Entered ${isl.def.name} Forest Cave — Layer 1`, 'gold', 3.0);
+    const smithRank = this.save.smithRank ?? getSmithRankFromXp(this.save.smithXp ?? 0);
+    const hintText = smithRank >= SMITH_RUNE_HINT_RANK ? ` · Rune Sense: ${this.getCaveRuneHint(islandId)}` : '';
+    this.showBanner(`Entered ${isl.def.name} Forest Cave — Layer 1${hintText}`, 'gold', smithRank >= SMITH_RUNE_HINT_RANK ? 4.8 : 3.0);
     this.emitHud();
   }
 
@@ -17886,17 +17953,34 @@ export class FjordfallEngine {
       this.spawnParticles(cb.pos.clone().add(new THREE.Vector3(0, 1.6, 0)), 0xf2c14e, 14, 7.5, 0.9);
       this.audio.playCoin();
 
+      this.caveRunDefeatedKinds.add(cb.kind);
+      let keyNotice = '';
+      if (cb.kind === 'hydra' && Math.random() < 0.18) {
+        this.save.runicKeys = (this.save.runicKeys ?? 0) + 1;
+        keyNotice = ' + 1 RUNIC KEY!';
+      } else if (cb.kind === 'dragon' && Math.random() < 0.35) {
+        this.save.runicKeys = (this.save.runicKeys ?? 0) + 1;
+        keyNotice = ' + 1 RUNIC KEY!';
+      }
       const remaining = this.caveBeasts.filter((b) => !b.dead).length;
       if (remaining === 0) {
         this.caveLayerCleared = true;
         if (this.hasNextCaveLayer()) {
-          this.showBanner(`Layer ${this.caveLayerIndex + 1} cleared! Descend north to the next layer.`, 'gold', 3.6);
+          this.showBanner(`Layer ${this.caveLayerIndex + 1} cleared!${keyNotice} Descend north to the next layer.`, 'gold', 3.6);
         } else {
-          this.showBanner('Guardian defeated! Open the Relic Chest at the north wall!', 'gold', 4.2);
+          if (this.caveEnteredSolo) {
+            this.save.soloCaveClears = (this.save.soloCaveClears ?? 0) + 1;
+          }
+          const isValgard = this.caveIslandId === 'valgard';
+          const smithRank = this.save.smithRank ?? getSmithRankFromXp(this.save.smithXp ?? 0);
+          const extra = isValgard && (this.save.runicKeys ?? 0) <= 0
+            ? (smithRank >= SMITH_RUNE_HINT_RANK ? ' (Underworld Seal: requires Runic Key from Hydra/Dragon!)' : ' (Locked Underworld Chest — needs a Runic Key)')
+            : '';
+          this.showBanner(`Guardian defeated!${keyNotice} Open the Relic Chest at the north wall!${extra}`, 'gold', 4.4);
           if (this.caveChamber) this.caveChamber.chestMesh.visible = true;
         }
       } else {
-        this.showBanner(`Slayed ${cb.name}! Dropped rare forging materials.`, 'gold', 2.4);
+        this.showBanner(`Slayed ${cb.name}! Dropped rare forging materials.${keyNotice}`, 'gold', 2.6);
       }
       this.persistSave();
       this.emitHud();
@@ -17910,26 +17994,95 @@ export class FjordfallEngine {
     this.save.gold += 350;
     this.save.meteoricIron = (this.save.meteoricIron ?? 0) + 4;
     this.save.runeSteel = (this.save.runeSteel ?? 0) + 3;
-    if (this.caveIslandId === 'valgard') this.save.dragonBone = (this.save.dragonBone ?? 0) + 6;
+    let underworldUnlocked = false;
+    if (this.caveIslandId === 'valgard') {
+      this.save.dragonBone = (this.save.dragonBone ?? 0) + 6;
+      if ((this.save.runicKeys ?? 0) > 0) {
+        this.save.runicKeys = Math.max(0, (this.save.runicKeys ?? 0) - 1);
+        underworldUnlocked = true;
+      }
+    }
     this.audio.playVictoryFanfare();
-    const msg = this.rollDeepCaveLoot();
-    this.showBanner(msg, 'gold', 5.0);
+    const msg = this.rollDeepCaveLoot(underworldUnlocked);
+    this.showBanner(msg, 'gold', 5.2);
     this.persistSave();
     this.emitHud();
   }
 
-  private rollDeepCaveLoot(): string {
-    const roll = Math.random();
-    const mjolnirAlreadyOwned =
-      Boolean(this.save.mjolnirClaimed) ||
-      this.save.craftedWeapons.some((c) => c.isMjolnir || c.uniqueFindId === MJOLNIR_UNIQUE_ID);
+  private getClaimedRelicSet(): Set<MythicRelicId> {
+    const claimed = new Set<MythicRelicId>(this.save.claimedRelicIds ?? []);
+    if (this.save.mjolnirClaimed) claimed.add('mjolnir');
+    for (const cw of this.save.craftedWeapons) {
+      if (cw.relicId) claimed.add(cw.relicId);
+      if (cw.isMjolnir || cw.uniqueFindId === MJOLNIR_UNIQUE_ID) claimed.add('mjolnir');
+    }
+    return claimed;
+  }
 
-    // 0.10% Mythical Weapon (or 1/1 Mjolnir if unclaimed!)
-    if (roll < CAVE_MYTHICAL_DROP_CHANCE) {
-      if (!mjolnirAlreadyOwned) {
-        this.save.mjolnirClaimed = true;
-        this.save.craftedWeapons.push(createMjolnirItem());
-        return "MYTHICAL 1/1 DROP! You claimed Mjolnir (Thor's Hammer)!";
+  private getCaveRuneHint(islandId: string): string {
+    const claimed = this.getClaimedRelicSet();
+    if (islandId === 'valgard' && !claimed.has('laevateinn')) return MYTHIC_RELIC_DEFS.laevateinn.runeHint;
+    if (islandId === 'skagen' && !claimed.has('mjolnir')) return MYTHIC_RELIC_DEFS.mjolnir.runeHint;
+    if ((islandId === 'linden' || islandId === 'skagen') && !claimed.has('sumarbrander')) return MYTHIC_RELIC_DEFS.sumarbrander.runeHint;
+    if (!claimed.has('bow_of_ullr')) return MYTHIC_RELIC_DEFS.bow_of_ullr.runeHint;
+    if (!claimed.has('hofund')) return MYTHIC_RELIC_DEFS.hofund.runeHint;
+    if (!claimed.has('gungnir')) return MYTHIC_RELIC_DEFS.gungnir.runeHint;
+    return 'All ancient 1/1 relics have already been claimed in this realm.';
+  }
+
+  private isFarmReadyForSumarbrander(): boolean {
+    return (
+      (this.save.penTier ?? 1) >= 2 ||
+      (this.save.coopTier ?? 1) >= 2 ||
+      (this.save.pondTier ?? 1) >= 2 ||
+      Boolean(this.save.penBuilt && this.save.coopBuilt && this.save.pondBuilt) ||
+      this.save.farmPlots.length >= 6
+    );
+  }
+
+  private rollDeepCaveLoot(underworldUnlocked = false): string {
+    const roll = Math.random();
+    const mythChance = this.caveEnteredSolo ? MYTHIC_SOLO_DROP_CHANCE : MYTHIC_BASE_DROP_CHANCE;
+    const isl = this.islands.find((i) => i.def.id === this.caveIslandId);
+    const tier = isl?.def.tier ?? 1;
+    const claimed = this.getClaimedRelicSet();
+
+    // Build qualifying 1/1 relic pool for this exact cave + run (3-Gate Discovery)
+    const eligible: MythicRelicId[] = [];
+    if (!claimed.has('mjolnir') && (this.caveIslandId === 'skagen' || this.caveRunDefeatedKinds.has('moonlight_golem'))) {
+      eligible.push('mjolnir');
+    }
+    if (!claimed.has('gungnir') && this.caveIslandId !== 'skagen' && tier >= 2) {
+      eligible.push('gungnir');
+    }
+    if (!claimed.has('sumarbrander') && (this.caveIslandId === 'linden' || this.caveIslandId === 'skagen') && this.isFarmReadyForSumarbrander()) {
+      eligible.push('sumarbrander');
+    }
+    if (!claimed.has('hofund') && (this.caveRunDefeatedKinds.has('dragon') || this.caveIslandId !== 'skagen')) {
+      eligible.push('hofund');
+    }
+    if (!claimed.has('laevateinn') && this.caveIslandId === 'valgard' && underworldUnlocked) {
+      eligible.push('laevateinn');
+    }
+    if (
+      !claimed.has('bow_of_ullr') &&
+      this.caveRunDefeatedKinds.has('iron_wolf') &&
+      this.caveRunDefeatedKinds.has('giant_bear')
+    ) {
+      eligible.push('bow_of_ullr');
+    }
+
+    // 0.10% base / 0.15% solo bonus Mythical 1/1 Relic drop
+    if (roll < mythChance) {
+      if (eligible.length > 0) {
+        const picked = eligible[Math.floor(Math.random() * eligible.length)];
+        const relic = createMythicRelicItem(picked, true);
+        if (!this.save.claimedRelicIds) this.save.claimedRelicIds = [];
+        if (!this.save.claimedRelicIds.includes(picked)) this.save.claimedRelicIds.push(picked);
+        if (picked === 'mjolnir') this.save.mjolnirClaimed = true;
+        this.save.craftedWeapons.push(relic);
+        const pctLabel = this.caveEnteredSolo ? '0.15% SOLO' : '0.10%';
+        return `MYTHICAL 1/1 DROP (${pctLabel})! You discovered a SEALED relic: ${MYTHIC_RELIC_DEFS[picked].name}! Check Inventory.`;
       }
       const myth: CraftedWeaponItem = {
         id: `cave_myth_${Date.now()}`,
@@ -17947,10 +18100,10 @@ export class FjordfallEngine {
         wieldReq: { minStr: 18, minLevel: 10, minRep: 1000 },
       };
       this.save.craftedWeapons.push(myth);
-      return 'MYTHICAL DROP (0.10%)! Found Astral World-Cleaver!';
+      return `MYTHICAL DROP (${this.caveEnteredSolo ? '0.15%' : '0.10%'})! Found Astral World-Cleaver!`;
     }
     // 3% Legendary Weapon
-    if (roll < CAVE_MYTHICAL_DROP_CHANCE + CAVE_LEGENDARY_DROP_CHANCE) {
+    if (roll < mythChance + CAVE_LEGENDARY_DROP_CHANCE) {
       const leg: CraftedWeaponItem = {
         id: `cave_leg_${Date.now()}`,
         blueprintId: 'axe',
@@ -17968,6 +18121,12 @@ export class FjordfallEngine {
       };
       this.save.craftedWeapons.push(leg);
       return 'LEGENDARY DROP (3%)! Found Moonforged War-Axe!';
+    }
+    if (this.caveIslandId === 'valgard' && !underworldUnlocked) {
+      return 'Chest Looted! +350g, +6 Dragon Bone. Underworld Seal remains locked (needs a Runic Key).';
+    }
+    if (underworldUnlocked) {
+      return 'Underworld Seal opened with Runic Key! +350g, +4 Meteoric Iron, +3 Rune Steel, +6 Dragon Bone.';
     }
     return 'Chest Looted! +350g, +4 Meteoric Iron, +3 Rune Steel!';
   }
@@ -18055,10 +18214,224 @@ export class FjordfallEngine {
     }
   }
 
-  public isMjolnirEquipped(): boolean {
-    if (!this.save.equippedCraftedId) return false;
+  private buildWieldCheckContext(weaponType?: WeaponId): WieldCheckContext {
+    const statBonuses = computeEquipmentStatBonuses(this.save, weaponType);
+    const s = this.save.stats ?? { str: 10, def: 10, spd: 10, dex: 10 };
+    const m = this.save.mastery ?? { sword: 1, archery: 1, shield: 1 };
+    return {
+      str: s.str + statBonuses.str,
+      def: s.def + statBonuses.def,
+      spd: s.spd + statBonuses.spd,
+      dex: s.dex + statBonuses.dex,
+      battleLevel: this.getPlayerBattleLevel(),
+      reputation: this.save.reputation ?? 0,
+      smithRank: this.save.smithRank ?? getSmithRankFromXp(this.save.smithXp ?? 0),
+      archery: m.archery ?? 1,
+      shield: m.shield ?? 1,
+      sword: m.sword ?? 1,
+      huntsWon: this.save.huntsWon ?? 0,
+      raidsWon: (this.save.raidsWon ?? 0) + (this.save.earlRaidsCompleted ?? 0),
+      soloCaveCleared: (this.save.soloCaveClears ?? 0) > 0,
+      farmReady: this.isFarmReadyForSumarbrander(),
+    };
+  }
+
+  public getEquippedRelic(): CraftedWeaponItem | null {
+    if (!this.save.equippedCraftedId) return null;
     const item = this.save.craftedWeapons.find((c) => c.id === this.save.equippedCraftedId);
-    return Boolean(item?.isMjolnir || item?.uniqueFindId === MJOLNIR_UNIQUE_ID);
+    if (!item || !isMythicRelicItem(item) || item.sealed) return null;
+    return item;
+  }
+
+  private getEquippedRelicId(): MythicRelicId | null {
+    const item = this.getEquippedRelic();
+    if (!item) return null;
+    if (item.relicId) return item.relicId;
+    if (item.isMjolnir || item.uniqueFindId === MJOLNIR_UNIQUE_ID) return 'mjolnir';
+    return null;
+  }
+
+  public unsealRelic(id: string): boolean {
+    const item = this.save.craftedWeapons.find((c) => c.id === id);
+    if (!item || !isMythicRelicItem(item) || !item.sealed) return false;
+    const relicId: MythicRelicId = item.relicId ?? 'mjolnir';
+    const check = checkWieldCondition(item, this.buildWieldCheckContext(item.weaponType));
+    if (!check.ok) {
+      this.showBanner(`Not yet worthy — requires ${check.missing.join(', ')}`, 'danger', 3.4);
+      return false;
+    }
+    item.sealed = false;
+    item.awakened = true;
+    item.origin = MYTHIC_RELIC_DEFS[relicId].originKnown;
+    if (!this.save.awakenedRelicIds) this.save.awakenedRelicIds = [];
+    if (!this.save.awakenedRelicIds.includes(relicId)) this.save.awakenedRelicIds.push(relicId);
+    if (!this.save.claimedRelicIds) this.save.claimedRelicIds = [];
+    if (!this.save.claimedRelicIds.includes(relicId)) this.save.claimedRelicIds.push(relicId);
+    this.triggerRelicOmen(relicId);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  private triggerRelicOmen(relicId: MythicRelicId): void {
+    const def = MYTHIC_RELIC_DEFS[relicId];
+    this.activeOmen = {
+      relicId,
+      name: def.name,
+      title: def.title,
+      omenText: def.omenTitle,
+      color: def.omenColor,
+      remaining: 2.8,
+      duration: 2.8,
+    };
+    this.audio.playRelicOmen(relicId);
+    this.addShake(relicId === 'mjolnir' || relicId === 'laevateinn' ? 0.55 : 0.25, 0.45);
+    this.showBanner(`AWAKENED: ${def.name} — ${def.omenTitle}`, 'gold', 4.5);
+
+    if (relicId === 'mjolnir') {
+      const target = this.playerPos.clone().add(new THREE.Vector3(Math.sin(this.playerYaw) * 5, 0, Math.cos(this.playerYaw) * 5));
+      const bolt = buildLightningBoltMesh(target.clone().add(new THREE.Vector3(0, 22, 0)), target);
+      this.scene.add(bolt);
+      this.lightningFxList.push({ group: bolt, life: 0.75 });
+      this.spawnParticles(this.playerPos.clone().add(new THREE.Vector3(0, 1.5, 0)), 0x38bdf8, 22, 8.5, 0.85);
+    } else if (relicId === 'gungnir') {
+      const ravens = buildOmenRavensGroup();
+      ravens.group.position.copy(this.playerPos).add(new THREE.Vector3(-14, 12, -10));
+      this.scene.add(ravens.group);
+      this.omenFxList.push({ group: ravens.group, life: 2.8, maxLife: 2.8, kind: relicId, wings: ravens.wings });
+    } else if (relicId === 'sumarbrander' || relicId === 'hofund') {
+      const beam = buildOmenSunbeamMesh(relicId === 'sumarbrander' ? 0xfbbf24 : 0xf59e0b);
+      beam.position.copy(this.playerPos).add(new THREE.Vector3(0, 14, 0));
+      this.scene.add(beam);
+      this.omenFxList.push({ group: beam, life: 2.6, maxLife: 2.6, kind: relicId });
+      this.spawnParticles(this.playerPos.clone().add(new THREE.Vector3(0, 1.8, 0)), 0xfbbf24, 24, 7.5, 1.1);
+    } else if (relicId === 'laevateinn') {
+      this.spawnParticles(this.playerPos.clone().add(new THREE.Vector3(0, 1.2, 0)), 0xef4444, 30, 10, 1.0);
+      this.spawnParticles(this.playerPos.clone().add(new THREE.Vector3(0, 1.6, 0)), 0xff8c00, 18, 8.5, 0.9);
+    } else if (relicId === 'bow_of_ullr') {
+      this.spawnParticles(this.playerPos.clone().add(new THREE.Vector3(0, 2.2, 0)), 0xbae6fd, 28, 7.0, 1.2);
+    }
+  }
+
+  private buildActiveRelicHudState(): HudSnapshot['activeRelicState'] {
+    const relicId = this.getEquippedRelicId();
+    if (!relicId) {
+      return {
+        relicId: null,
+        name: null,
+        thrown: false,
+        abilityCd: 0,
+        autonomousTimer: 0,
+        actionLabel: null,
+        secondaryLabel: null,
+      };
+    }
+    const def = MYTHIC_RELIC_DEFS[relicId];
+    if (relicId === 'mjolnir') {
+      return {
+        relicId,
+        name: def.name,
+        thrown: Boolean(this.mjolnirThrown?.active),
+        abilityCd: Math.max(0, Number(this.mjolnirLightningCd.toFixed(1))),
+        autonomousTimer: 0,
+        actionLabel: this.mjolnirThrown?.active ? 'Recall [T]' : 'Throw [T]',
+        secondaryLabel: 'Bolt [L]',
+      };
+    }
+    if (relicId === 'gungnir') {
+      return {
+        relicId,
+        name: def.name,
+        thrown: Boolean(this.mjolnirThrown?.active),
+        abilityCd: 0,
+        autonomousTimer: 0,
+        actionLabel: this.mjolnirThrown?.active ? 'Recall [T]' : 'Homing Throw [T]',
+        secondaryLabel: null,
+      };
+    }
+    if (relicId === 'sumarbrander') {
+      return {
+        relicId,
+        name: def.name,
+        thrown: false,
+        abilityCd: Math.max(0, Number(this.relicAbilityCd.toFixed(1))),
+        autonomousTimer: Math.max(0, Number((this.autonomousBlade?.timer ?? 0).toFixed(1))),
+        actionLabel: this.autonomousBlade ? 'Active' : 'Unleash Blade [T]',
+        secondaryLabel: null,
+      };
+    }
+    if (relicId === 'laevateinn') {
+      return {
+        relicId,
+        name: def.name,
+        thrown: false,
+        abilityCd: Math.max(0, Number(this.relicAbilityCd.toFixed(1))),
+        autonomousTimer: 0,
+        actionLabel: 'Ember Dart [T]',
+        secondaryLabel: null,
+      };
+    }
+    return {
+      relicId,
+      name: def.name,
+      thrown: false,
+      abilityCd: 0,
+      autonomousTimer: 0,
+      actionLabel: null,
+      secondaryLabel: null,
+    };
+  }
+
+  public triggerActiveRelicSpecial(): void {
+    const relicId = this.getEquippedRelicId();
+    if (!relicId) return;
+    if (relicId === 'mjolnir' || relicId === 'gungnir') {
+      this.throwOrRecallMjolnir();
+      return;
+    }
+    if (relicId === 'sumarbrander') {
+      if (this.autonomousBlade) {
+        this.showBanner('Sumarbrander is already unleashed!', 'neutral', 1.2);
+        return;
+      }
+      if (this.relicAbilityCd > 0) {
+        this.showBanner(`Sumarbrander recharging (${this.relicAbilityCd.toFixed(1)}s)`, 'neutral', 1.2);
+        return;
+      }
+      const mesh = buildHoverBladeMesh(0xfbbf24);
+      const pos = this.playerPos.clone().add(new THREE.Vector3(0, 1.8, 0));
+      mesh.position.copy(pos);
+      this.scene.add(mesh);
+      this.autonomousBlade = { mesh, timer: 10.0, attackCd: 0.25, pos };
+      this.relicAbilityCd = 16.0;
+      this.audio.playRelicOmen('sumarbrander');
+      this.showBanner('Sumarbrander flies forth to fight on its own!', 'gold', 2.2);
+      this.emitHud();
+      return;
+    }
+    if (relicId === 'laevateinn') {
+      if (this.relicAbilityCd > 0) {
+        this.showBanner(`Ember Dart recharging (${this.relicAbilityCd.toFixed(1)}s)`, 'neutral', 1.0);
+        return;
+      }
+      this.relicAbilityCd = 1.6;
+      this.camera.getWorldDirection(_vecA);
+      const origin = this.playerPos.clone().add(new THREE.Vector3(0, 1.55, 0)).addScaledVector(_vecA, 0.8);
+      this.spawnArrow(origin, _vecA.clone().normalize().multiplyScalar(38), 'player', 74, {
+        gravity: 2.2,
+        isPlayerShot: true,
+        life: 2.4,
+        isFireArrow: true,
+        isEmberDart: true,
+      });
+      this.audio.playBowShot(0.95);
+      this.spawnParticles(origin, 0xff4500, 10, 5.5, 0.45);
+      this.emitHud();
+    }
+  }
+
+  public isMjolnirEquipped(): boolean {
+    return this.getEquippedRelicId() === 'mjolnir';
   }
 
   public triggerMjolnirLightning(): void {
@@ -18098,19 +18471,20 @@ export class FjordfallEngine {
         hits++;
       }
     }
-    this.showBanner(`⚡ Mjolnir Lightning Strike! (${hits} hit)`, 'gold', 1.8);
+    this.showBanner(`Mjölnir Lightning Strike! (${hits} hit)`, 'gold', 1.8);
     this.emitHud();
   }
 
   public throwOrRecallMjolnir(): void {
-    if (!this.isMjolnirEquipped()) return;
+    const relicId = this.getEquippedRelicId();
+    if (relicId !== 'mjolnir' && relicId !== 'gungnir') return;
     if (this.mjolnirThrown?.active) {
       this.mjolnirThrown.returning = true;
-      this.showBanner('Recalling Mjolnir!', 'gold', 1.2);
+      this.showBanner(`Recalling ${MYTHIC_RELIC_DEFS[this.mjolnirThrown.relicKind].name}!`, 'gold', 1.2);
       this.emitHud();
       return;
     }
-    const mesh = buildMjolnirMesh();
+    const mesh = relicId === 'gungnir' ? buildGungnirMesh() : buildMjolnirMesh();
     const start = this.playerPos.clone().add(new THREE.Vector3(0, 1.5, 0));
     const dir = new THREE.Vector3(Math.sin(this.playerYaw), 0, Math.cos(this.playerYaw)).normalize();
     mesh.position.copy(start);
@@ -18118,19 +18492,46 @@ export class FjordfallEngine {
     this.mjolnirThrown = {
       active: true,
       returning: false,
+      relicKind: relicId,
       mesh,
       pos: start,
       dir,
       traveled: 0,
       hitIds: new Set(),
-      pauseTimer: 0.3,
+      pauseTimer: 0.25,
     };
-    this.showBanner('Mjolnir Thrown! Press T / Recall to summon back.', 'gold', 1.6);
+    this.showBanner(`${MYTHIC_RELIC_DEFS[relicId].name} thrown — homing straight for its mark!`, 'gold', 1.6);
     this.emitHud();
+  }
+
+  private findNearestRelicTarget(fromPos: THREE.Vector3, maxDist: number, skipIds?: Set<number>): { id: number; pos: THREE.Vector3 } | null {
+    let best: { id: number; pos: THREE.Vector3 } | null = null;
+    let bestD = maxDist;
+    if (this.inCave) {
+      for (const cb of this.caveBeasts) {
+        if (cb.dead || (skipIds && skipIds.has(cb.id))) continue;
+        const d = cb.pos.distanceTo(fromPos);
+        if (d < bestD) {
+          bestD = d;
+          best = { id: cb.id, pos: cb.pos.clone().add(new THREE.Vector3(0, cb.isBoss ? 2.0 : 1.3, 0)) };
+        }
+      }
+    } else {
+      for (const u of this.units) {
+        if (u.dead || u.faction === 'player' || (skipIds && skipIds.has(u.id))) continue;
+        const d = u.pos.distanceTo(fromPos);
+        if (d < bestD) {
+          bestD = d;
+          best = { id: u.id, pos: u.pos.clone().add(new THREE.Vector3(0, 1.35, 0)) };
+        }
+      }
+    }
+    return best;
   }
 
   private updateMjolnirAndFx(dt: number): void {
     if (this.mjolnirLightningCd > 0) this.mjolnirLightningCd = Math.max(0, this.mjolnirLightningCd - dt);
+    if (this.relicAbilityCd > 0) this.relicAbilityCd = Math.max(0, this.relicAbilityCd - dt);
     for (let i = this.lightningFxList.length - 1; i >= 0; i--) {
       this.lightningFxList[i].life -= dt;
       if (this.lightningFxList[i].life <= 0) {
@@ -18141,10 +18542,17 @@ export class FjordfallEngine {
     }
     if (this.mjolnirThrown?.active) {
       const m = this.mjolnirThrown;
-      m.mesh.rotation.x += dt * 18;
+      if (m.relicKind === 'mjolnir') m.mesh.rotation.x += dt * 18;
+      else m.mesh.lookAt(m.pos.clone().add(m.dir));
       if (!m.returning) {
-        if (m.traveled < 22) {
-          const step = 34 * dt;
+        // Homing curve guarantees Mjölnir & Gungnir never miss nearby targets
+        const target = this.findNearestRelicTarget(m.pos, 26, m.hitIds);
+        if (target) {
+          const desired = target.pos.sub(m.pos).normalize();
+          m.dir.lerp(desired, Math.min(1, dt * 10)).normalize();
+        }
+        if (m.traveled < 24) {
+          const step = (m.relicKind === 'gungnir' ? 42 : 34) * dt;
           m.pos.addScaledVector(m.dir, step);
           m.traveled += step;
         } else {
@@ -18162,21 +18570,102 @@ export class FjordfallEngine {
           this.emitHud();
           return;
         }
-        m.pos.addScaledVector(toPlayer.normalize(), 38 * dt);
+        m.pos.addScaledVector(toPlayer.normalize(), 40 * dt);
       }
       m.mesh.position.copy(m.pos);
       for (const u of this.units) {
         if (u.dead || u.faction === 'player' || m.hitIds.has(u.id)) continue;
-        if (u.pos.distanceTo(m.pos) < 2.2) {
+        if (u.pos.distanceTo(m.pos) < 2.4) {
           m.hitIds.add(u.id);
-          this.damageUnit(u, 72, m.dir.clone(), 9, true, { armorPen: 0.7 });
+          this.damageUnit(u, m.relicKind === 'gungnir' ? 84 : 76, m.dir.clone(), 9, true, { armorPen: m.relicKind === 'gungnir' ? 1.0 : 0.75 });
+          if (m.relicKind === 'gungnir') m.returning = true;
         }
       }
       for (const cb of this.caveBeasts) {
         if (cb.dead || m.hitIds.has(cb.id)) continue;
-        if (cb.pos.distanceTo(m.pos) < (cb.isBoss ? 3.2 : 2.2)) {
+        if (cb.pos.distanceTo(m.pos) < (cb.isBoss ? 3.2 : 2.3)) {
           m.hitIds.add(cb.id);
-          this.damageCaveBeast(cb, 88, m.dir.clone(), false);
+          this.damageCaveBeast(cb, m.relicKind === 'gungnir' ? 96 : 88, m.dir.clone(), false);
+          if (m.relicKind === 'gungnir') m.returning = true;
+        }
+      }
+    }
+  }
+
+  private updateRelicSystems(dt: number): void {
+    // Active world omen countdown
+    if (this.activeOmen) {
+      this.activeOmen.remaining -= dt;
+      if (this.activeOmen.remaining <= 0) {
+        this.activeOmen = null;
+      }
+    }
+    // Animate transient 3D omen FX (ravens crossing sky, golden sunbeam fading)
+    for (let i = this.omenFxList.length - 1; i >= 0; i--) {
+      const fx = this.omenFxList[i];
+      fx.life -= dt;
+      if (fx.kind === 'gungnir') {
+        fx.group.position.x += dt * 11;
+        fx.group.position.z += dt * 5;
+        if (fx.wings) {
+          for (let w = 0; w < fx.wings.length; w++) {
+            fx.wings[w].rotation.z = (w % 2 === 0 ? 1 : -1) * Math.sin(this.elapsed * 12 + w) * 0.6;
+          }
+        }
+      } else if (fx.kind === 'sumarbrander' || fx.kind === 'hofund') {
+        const mesh = fx.group as THREE.Mesh;
+        const mat = mesh.material as THREE.MeshBasicMaterial;
+        mat.opacity = Math.max(0, (fx.life / fx.maxLife) * 0.42);
+      }
+      if (fx.life <= 0) {
+        this.scene.remove(fx.group);
+        this.disposeObject3D(fx.group);
+        this.omenFxList.splice(i, 1);
+      }
+    }
+    // Autonomous Sumarbrander blade hovering & slashing nearby enemies
+    if (this.autonomousBlade) {
+      const ab = this.autonomousBlade;
+      ab.timer -= dt;
+      ab.attackCd -= dt;
+      const target = this.findNearestRelicTarget(this.playerPos, 18);
+      const orbitPos = this.playerPos.clone().add(new THREE.Vector3(Math.cos(this.elapsed * 3.0) * 2.2, 1.85 + Math.sin(this.elapsed * 4.5) * 0.25, Math.sin(this.elapsed * 3.0) * 2.2));
+      const dest = target ? target.pos.clone().add(new THREE.Vector3(0, 0.2, 0)) : orbitPos;
+      ab.pos.lerp(dest, Math.min(1, dt * 8.5));
+      ab.mesh.position.copy(ab.pos);
+      ab.mesh.rotation.y += dt * 10;
+      if (target && ab.attackCd <= 0 && ab.pos.distanceTo(target.pos) < 2.2) {
+        ab.attackCd = 0.72;
+        if (this.inCave) {
+          const cb = this.caveBeasts.find((b) => b.id === target.id && !b.dead);
+          if (cb) this.damageCaveBeast(cb, 52, new THREE.Vector3(0, 0.2, 0), false);
+        } else {
+          const u = this.units.find((x) => x.id === target.id && !x.dead);
+          if (u) this.damageUnit(u, 48, new THREE.Vector3(0, 0.2, 0), 4, false, { armorPen: 0.45 });
+        }
+        this.spawnParticles(ab.pos.clone(), 0xfbbf24, 6, 4.5, 0.4);
+      }
+      if (ab.timer <= 0) {
+        this.scene.remove(ab.mesh);
+        this.disposeObject3D(ab.mesh);
+        this.autonomousBlade = null;
+      }
+    }
+    // Hofund Watchful Sight highlights nearby enemies & cave beasts through fog/walls
+    if (this.getEquippedRelicId() === 'hofund') {
+      this.hofundPulseTimer -= dt;
+      if (this.hofundPulseTimer <= 0) {
+        this.hofundPulseTimer = 0.55;
+        if (this.inCave) {
+          for (const cb of this.caveBeasts) {
+            if (!cb.dead) this.spawnParticles(cb.pos.clone().add(new THREE.Vector3(0, 2.2, 0)), 0xfbbf24, 2, 1.5, 0.5);
+          }
+        } else {
+          for (const u of this.units) {
+            if (!u.dead && u.faction !== 'player' && u.pos.distanceTo(this.playerPos) < 42) {
+              this.spawnParticles(u.pos.clone().add(new THREE.Vector3(0, 2.3, 0)), 0xfbbf24, 2, 1.4, 0.5);
+            }
+          }
         }
       }
     }

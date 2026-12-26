@@ -480,4 +480,104 @@ export class SoundEngine {
     osc.stop(now + 0.24);
     this.playHit(true);
   }
+
+  public playRelicOmen(relicId: string): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    if (relicId === 'mjolnir') {
+      // Rolling thunderclap + sky snap
+      if (this.noiseBuffer) {
+        const src = ctx.createBufferSource();
+        src.buffer = this.noiseBuffer;
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(920, now);
+        filter.frequency.exponentialRampToValueAtTime(110, now + 1.4);
+        const gain = ctx.createGain();
+        gain.gain.setValueAtTime(0.01, now);
+        gain.gain.linearRampToValueAtTime(0.36, now + 0.04);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 1.6);
+        src.connect(filter).connect(gain).connect(this.out);
+        src.start(now);
+        src.stop(now + 1.7);
+      }
+    } else if (relicId === 'gungnir') {
+      // Deep war-horn blast
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(110, now);
+      osc.frequency.linearRampToValueAtTime(104, now + 1.5);
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 340;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.24, now + 0.18);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 1.7);
+      osc.connect(filter).connect(gain).connect(this.out);
+      osc.start(now);
+      osc.stop(now + 1.8);
+    } else if (relicId === 'sumarbrander') {
+      // Golden solar chord
+      for (const freq of [293.66, 369.99, 440, 587.33]) {
+        const osc = ctx.createOscillator();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, now);
+        const gain = ctx.createGain();
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.09, now + 0.25);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 1.9);
+        osc.connect(gain).connect(this.out);
+        osc.start(now);
+        osc.stop(now + 2.0);
+      }
+    } else if (relicId === 'hofund') {
+      // Resonant watchman's horn + shimmering fifth
+      for (const freq of [196, 293.66, 587.33]) {
+        const osc = ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now);
+        const gain = ctx.createGain();
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.11, now + 0.2);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 1.75);
+        osc.connect(gain).connect(this.out);
+        osc.start(now);
+        osc.stop(now + 1.85);
+      }
+    } else if (relicId === 'laevateinn') {
+      // Low volcanic rumble + cinder crack
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(68, now);
+      osc.frequency.exponentialRampToValueAtTime(34, now + 1.45);
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 180;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.28, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 1.6);
+      osc.connect(filter).connect(gain).connect(this.out);
+      osc.start(now);
+      osc.stop(now + 1.7);
+    } else if (relicId === 'bow_of_ullr' && this.noiseBuffer) {
+      // Crisp icy northern wind sweep
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(420, now);
+      filter.frequency.exponentialRampToValueAtTime(1650, now + 0.8);
+      filter.frequency.exponentialRampToValueAtTime(520, now + 1.7);
+      filter.Q.value = 3.2;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.24, now + 0.35);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 1.8);
+      src.connect(filter).connect(gain).connect(this.out);
+      src.start(now);
+      src.stop(now + 1.9);
+    }
+  }
 }

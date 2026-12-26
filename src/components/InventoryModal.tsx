@@ -48,10 +48,12 @@ import {
   HotbarSlotConfig,
   HudSnapshot,
   InventoryCategory,
+  isMythicRelicItem,
   isRarityRepairable,
   checkWieldCondition,
   MERGE_RECIPES,
   MergeRecipeId,
+  MYTHIC_RELIC_DEFS,
   migrateWeaponRarity,
   OffHandItemId,
   SEED_WEIGHT,
@@ -82,6 +84,7 @@ interface InventoryModalProps {
   onOpenTransfer?: (target: 'chest' | 'wagon') => void;
   onMergeItem?: (recipeId: MergeRecipeId) => void;
   onToggleHoldTorch?: () => void;
+  onUnsealRelic?: (id: string) => void;
 }
 
 interface UnifiedBagItem {
@@ -109,6 +112,12 @@ interface UnifiedBagItem {
   wieldNote?: string;
   wieldLocked?: boolean;
   isMjolnir?: boolean;
+  isRelic?: boolean;
+  sealed?: boolean;
+  awakened?: boolean;
+  relicPassive?: string;
+  canUnseal?: boolean;
+  onUnseal?: () => void;
 }
 
 const CATEGORY_TABS: { id: Exclude<InventoryCategory, 'all'>; label: string }[] = [
@@ -160,6 +169,7 @@ export function InventoryModal({
   onOpenTransfer,
   onMergeItem,
   onToggleHoldTorch,
+  onUnsealRelic,
 }: InventoryModalProps) {
   const [category, setCategory] = useState<Exclude<InventoryCategory, 'all'>>('gear');
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
@@ -188,12 +198,31 @@ export function InventoryModal({
         if (rDef.armorPenBonus > 0) scalingParts.push(`+${Math.round(rDef.armorPenBonus * 100)}% Pen`);
         if (rDef.critBonus > 0) scalingParts.push(`+${Math.round(rDef.critBonus * 100)}% Crit`);
       }
+      const isRelic = isMythicRelicItem(cw);
+      const relicDef = cw.relicId ? MYTHIC_RELIC_DEFS[cw.relicId] : cw.isMjolnir ? MYTHIC_RELIC_DEFS.mjolnir : undefined;
+      const farmReady =
+        (hud.penTier ?? 1) >= 2 ||
+        (hud.coopTier ?? 1) >= 2 ||
+        (hud.pondTier ?? 1) >= 2 ||
+        Boolean(hud.penBuilt && hud.coopBuilt && hud.pondBuilt);
       const wieldCheck = checkWieldCondition(cw, {
         str: hud.stats.str + hud.statBonuses.str,
+        def: hud.stats.def + hud.statBonuses.def,
+        spd: hud.stats.spd + hud.statBonuses.spd,
+        dex: hud.stats.dex + hud.statBonuses.dex,
         battleLevel: hud.playerLevel,
         reputation: hud.reputation,
         smithRank: hud.smithRank,
+        archery: hud.mastery.archery ?? 1,
+        shield: hud.mastery.shield ?? 1,
+        sword: hud.mastery.sword ?? 1,
+        huntsWon: hud.huntsWon ?? 0,
+        raidsWon: (hud.raidsWon ?? 0) + (hud.earlRaidsCompleted ?? 0),
+        soloCaveCleared: (hud.soloCaveClears ?? 0) > 0,
+        farmReady,
       });
+      const isSealed = Boolean(cw.sealed);
+      const isAwakened = Boolean(isRelic && !cw.sealed && (cw.awakened || hud.awakenedRelicIds?.includes(cw.relicId ?? 'mjolnir')));
       list.push({
         key: `crafted:${cw.id}`,
         category: 'gear',
@@ -205,25 +234,35 @@ export function InventoryModal({
           ? repairable
             ? 'Broken — Repair at Smith'
             : 'Shattered'
-          : `${cw.damage} DMG · ${cw.quality}${repairable ? '' : ' · Non-repairable'}`,
+          : isSealed
+            ? `SEALED 1/1 Relic · ${cw.damage} DMG`
+            : `${cw.damage} DMG · ${cw.quality}${repairable ? '' : ' · Non-repairable'}`,
         statsText: formatStatBonusSummary(WEAPON_STAT_BONUSES[cw.weaponType]),
         scalingText: scalingParts.length > 0 ? scalingParts.join(' · ') : undefined,
         perkId: cw.uniquePerk,
-        durabilityText: `${curDur}/${maxDur}`,
-        origin: cw.origin ?? (rarity === 'Mythical' ? '???' : undefined),
-        sellValue: cw.isMjolnir ? 0 : cw.sellValue,
+        durabilityText: isRelic ? 'Indestructible' : `${curDur}/${maxDur}`,
+        origin: isSealed ? '???' : (cw.origin ?? relicDef?.originKnown ?? (rarity === 'Mythical' ? '???' : undefined)),
+        sellValue: isRelic ? 0 : cw.sellValue,
         equipped: isEq,
         unequipSlot: isEq ? 'weapon' : undefined,
         icon: cw.weaponType === 'axe' ? 'axe' : 'sword',
         wieldNote: wieldCheck.req
           ? wieldCheck.ok
-            ? 'Wield Req Met'
+            ? isSealed
+              ? 'All Conditions Met — Ready to Unseal!'
+              : 'Wield Req Met'
             : `Req: ${wieldCheck.missing.join(', ')}`
           : undefined,
         wieldLocked: !wieldCheck.ok,
         isMjolnir: Boolean(cw.isMjolnir),
-        primaryLabel: isEq ? 'UNEQUIP' : broken ? 'Broken' : !wieldCheck.ok ? 'Locked Req' : 'EQUIP',
-        onPrimaryAction: isEq ? () => onUnequip('weapon') : broken ? undefined : () => onEquipCrafted(cw.id),
+        isRelic,
+        sealed: isSealed,
+        awakened: isAwakened,
+        relicPassive: relicDef?.passiveSummary,
+        canUnseal: isSealed && wieldCheck.ok,
+        onUnseal: isSealed && wieldCheck.ok && onUnsealRelic ? () => onUnsealRelic(cw.id) : undefined,
+        primaryLabel: isEq ? 'UNEQUIP' : isSealed ? (wieldCheck.ok ? 'SEALED' : 'Locked Req') : broken ? 'Broken' : !wieldCheck.ok ? 'Locked Req' : 'EQUIP',
+        onPrimaryAction: isEq ? () => onUnequip('weapon') : broken || isSealed ? undefined : () => onEquipCrafted(cw.id),
       });
     }
 
@@ -545,7 +584,7 @@ export function InventoryModal({
     }
 
     return list;
-  }, [hud, onBuyOrEquipArmor, onBuyOrEquipGear, onDrinkWaterskin, onEatBakery, onEatCooked, onEquipCrafted, onEquipOffHand, onSelectWeapon, onUnequip]);
+  }, [hud, onBuyOrEquipArmor, onBuyOrEquipGear, onDrinkWaterskin, onEatBakery, onEatCooked, onEquipCrafted, onEquipOffHand, onSelectWeapon, onUnequip, onUnsealRelic]);
 
   const filtered = items.filter((i) => i.category === category);
   const selected = items.find((i) => i.key === selectedKey) ?? null;
@@ -930,6 +969,7 @@ export function InventoryModal({
                         <span>Arrows: <b className="text-white">{hud.inventory.arrows ?? 0}</b></span>
                         <span>Fire Arrows: <b className="text-orange-300">{hud.fireArrows ?? 0}</b></span>
                         <span>Torches: <b className="text-amber-300">{hud.torchState.unlit} unlit / {hud.torchState.lit} lit</b></span>
+                        <span>Runic Keys: <b className="text-fuchsia-300">{hud.runicKeys ?? 0}</b></span>
                       </div>
                     </div>
                     {onToggleHoldTorch && (hud.torchState.unlit > 0 || hud.torchState.lit > 0 || hud.torchState.holding !== 'none') && (
@@ -1033,6 +1073,16 @@ export function InventoryModal({
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5">
                               <span className="text-xs font-semibold text-stone-100 truncate">{item.name}</span>
+                              {item.awakened && (
+                                <span className="px-1 py-0.2 rounded text-[8.5px] font-extrabold tracking-wide bg-gradient-to-r from-amber-500/30 to-fuchsia-500/30 text-amber-200 border border-amber-400/60 shrink-0">
+                                  AWAKENED
+                                </span>
+                              )}
+                              {item.sealed && (
+                                <span className="px-1 py-0.2 rounded text-[8.5px] font-extrabold tracking-wide bg-fuchsia-950/70 text-fuchsia-300 border border-fuchsia-500/50 shrink-0">
+                                  SEALED
+                                </span>
+                              )}
                               {item.equipped && (
                                 <span className="px-1 py-0.2 rounded text-[9px] font-bold bg-emerald-500/25 text-emerald-200 border border-emerald-400/40 shrink-0">
                                   EQ
@@ -1088,9 +1138,27 @@ export function InventoryModal({
                         ★ {UNIQUE_PERK_DEFS[selected.perkId].name}: {UNIQUE_PERK_DEFS[selected.perkId].description}
                       </div>
                     )}
-                    {selected.isMjolnir && (
-                      <div className="mt-1 px-2 py-1 rounded border border-sky-400/50 bg-sky-500/15 text-[10.5px] text-sky-200 font-semibold">
-                        ⚡ 1/1 Mythical Relic · Unsellable · Press T to Throw/Recall, L for Lightning Strike
+                    {selected.isRelic && (
+                      <div className="mt-1 px-2 py-1 rounded border border-sky-400/50 bg-sky-500/15 text-[10.5px] text-sky-200 font-semibold space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span>1/1 Bound Mythic Relic — Cannot be Sold</span>
+                          {selected.awakened && (
+                            <span className="px-1.5 py-0.2 rounded bg-gradient-to-r from-amber-500/35 to-fuchsia-500/35 border border-amber-400/60 text-amber-100 text-[9px] font-extrabold">
+                              AWAKENED
+                            </span>
+                          )}
+                          {selected.sealed && (
+                            <span className="px-1.5 py-0.2 rounded bg-fuchsia-950/75 border border-fuchsia-400/60 text-fuchsia-200 text-[9px] font-extrabold">
+                              SEALED
+                            </span>
+                          )}
+                        </div>
+                        {selected.relicPassive && (
+                          <div className="text-[10px] text-amber-200/95 font-medium">
+                            {selected.sealed ? 'Dormant Power: ' : 'Living Passive: '}
+                            {selected.relicPassive}
+                          </div>
+                        )}
                       </div>
                     )}
                     {selected.wieldNote && (
@@ -1106,7 +1174,7 @@ export function InventoryModal({
                     )}
                     {selected.rarity === 'Mythical' && (
                       <div className="mt-1 px-2 py-1 rounded border border-fuchsia-400/40 bg-fuchsia-500/10 text-[10.5px] text-fuchsia-200 font-medium">
-                        Origin: {selected.origin ?? '???'} · Found in the far reaches of the world
+                        Origin: {selected.sealed ? '???' : (selected.origin ?? '???')}
                       </div>
                     )}
                   </div>
@@ -1121,6 +1189,15 @@ export function InventoryModal({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5">
+                  {selected.sealed && selected.canUnseal && selected.onUnseal && (
+                    <button
+                      type="button"
+                      onClick={selected.onUnseal}
+                      className="px-3.5 py-1.5 rounded-lg text-xs font-extrabold tracking-wide bg-gradient-to-r from-amber-400 via-yellow-300 to-fuchsia-400 text-stone-950 shadow-[0_0_16px_rgba(251,191,36,0.6)] hover:brightness-110 cursor-pointer"
+                    >
+                      UNSEAL RELIC
+                    </button>
+                  )}
                   {selected.onPrimaryAction && (
                     <button
                       type="button"

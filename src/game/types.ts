@@ -3157,11 +3157,29 @@ export function formatAnimalAge(ageDays = 0): string {
   return rem > 0 ? `${m}m ${rem}d` : `${m}m`;
 }
 
+export type MythicRelicId =
+  | 'mjolnir'
+  | 'gungnir'
+  | 'sumarbrander'
+  | 'hofund'
+  | 'laevateinn'
+  | 'bow_of_ullr';
+
 export interface WieldCondition {
   minStr?: number;
+  minDef?: number;
+  minSpd?: number;
+  minDex?: number;
   minLevel?: number;
   minRep?: number;
   minSmithRank?: number;
+  minArchery?: number;
+  minShield?: number;
+  minSword?: number;
+  minHuntsWon?: number;
+  minRaidsWon?: number;
+  requiresSoloCaveClear?: boolean;
+  requiresFarmBuilt?: boolean;
 }
 
 export interface CraftedWeaponItem {
@@ -3182,18 +3200,36 @@ export interface CraftedWeaponItem {
   origin?: string;
   wieldReq?: WieldCondition;
   isMjolnir?: boolean;
+  relicId?: MythicRelicId;
+  sealed?: boolean;
+  awakened?: boolean;
+}
+
+export function isMythicRelicItem(item: Pick<CraftedWeaponItem, 'isMjolnir' | 'relicId' | 'uniqueFindId'>): boolean {
+  return Boolean(item.isMjolnir || item.relicId || item.uniqueFindId === MJOLNIR_UNIQUE_ID);
 }
 
 export interface WieldCheckContext {
   str: number;
+  def?: number;
+  spd?: number;
+  dex?: number;
   battleLevel: number;
   reputation: number;
   smithRank: number;
+  archery?: number;
+  shield?: number;
+  sword?: number;
+  huntsWon?: number;
+  raidsWon?: number;
+  soloCaveCleared?: boolean;
+  farmReady?: boolean;
 }
 
 export function getDefaultWieldReq(item: CraftedWeaponItem): WieldCondition | undefined {
   if (item.wieldReq) return item.wieldReq;
-  if (item.isMjolnir) return { minStr: 20, minLevel: 12, minRep: 1200 };
+  if (item.relicId) return MYTHIC_RELIC_DEFS[item.relicId].wieldReq;
+  if (item.isMjolnir) return MYTHIC_RELIC_DEFS.mjolnir.wieldReq;
   const r = item.rarity ?? 'Common';
   if (r === 'Mythical') return { minStr: 18, minLevel: 10, minRep: 1000 };
   if (r === 'Legendary') return { minStr: 14, minLevel: 8, minRep: 600 };
@@ -3212,6 +3248,15 @@ export function checkWieldCondition(
   if (req.minStr !== undefined && ctx.str < req.minStr) {
     missing.push(`STR ${ctx.str}/${req.minStr}`);
   }
+  if (req.minDef !== undefined && (ctx.def ?? 0) < req.minDef) {
+    missing.push(`DEF ${ctx.def ?? 0}/${req.minDef}`);
+  }
+  if (req.minSpd !== undefined && (ctx.spd ?? 0) < req.minSpd) {
+    missing.push(`SPD ${ctx.spd ?? 0}/${req.minSpd}`);
+  }
+  if (req.minDex !== undefined && (ctx.dex ?? 0) < req.minDex) {
+    missing.push(`DEX ${ctx.dex ?? 0}/${req.minDex}`);
+  }
   if (req.minLevel !== undefined && ctx.battleLevel < req.minLevel) {
     missing.push(`Lv ${ctx.battleLevel}/${req.minLevel}`);
   }
@@ -3220,6 +3265,27 @@ export function checkWieldCondition(
   }
   if (req.minSmithRank !== undefined && ctx.smithRank < req.minSmithRank) {
     missing.push(`Smith R${ctx.smithRank}/${req.minSmithRank}`);
+  }
+  if (req.minArchery !== undefined && (ctx.archery ?? 1) < req.minArchery) {
+    missing.push(`Archery ${ctx.archery ?? 1}/${req.minArchery}`);
+  }
+  if (req.minShield !== undefined && (ctx.shield ?? 1) < req.minShield) {
+    missing.push(`Shield ${ctx.shield ?? 1}/${req.minShield}`);
+  }
+  if (req.minSword !== undefined && (ctx.sword ?? 1) < req.minSword) {
+    missing.push(`Blade/Spear ${ctx.sword ?? 1}/${req.minSword}`);
+  }
+  if (req.minHuntsWon !== undefined && (ctx.huntsWon ?? 0) < req.minHuntsWon) {
+    missing.push(`Hunts ${ctx.huntsWon ?? 0}/${req.minHuntsWon}`);
+  }
+  if (req.minRaidsWon !== undefined && (ctx.raidsWon ?? 0) < req.minRaidsWon) {
+    missing.push(`Raids ${ctx.raidsWon ?? 0}/${req.minRaidsWon}`);
+  }
+  if (req.requiresSoloCaveClear && !ctx.soloCaveCleared) {
+    missing.push('Solo Cave Clear');
+  }
+  if (req.requiresFarmBuilt && !ctx.farmReady) {
+    missing.push('Built Farm (Pen/Coop/Pond)');
   }
   return { ok: missing.length === 0, missing, req };
 }
@@ -3254,27 +3320,157 @@ export function getThreatColorInfo(
 
 export const MJOLNIR_UNIQUE_ID = 'unique_mjolnir_1of1';
 export const MJOLNIR_LIGHTNING_COOLDOWN = 6.0;
+export const MYTHIC_BASE_DROP_CHANCE = 0.001; // 0.10%
+export const MYTHIC_SOLO_DROP_CHANCE = 0.0015; // 0.15% solo bonus
+export const SMITH_RUNE_HINT_RANK = 96;
 
-export function createMjolnirItem(): CraftedWeaponItem {
-  return {
-    id: `crafted_${MJOLNIR_UNIQUE_ID}`,
-    blueprintId: 'axe',
-    name: "Mjolnir (Thor's Hammer)",
+export interface MythicRelicDef {
+  id: MythicRelicId;
+  name: string;
+  title: string;
+  weaponType: Exclude<WeaponId, 'unarmed'>;
+  damage: number;
+  weight: number;
+  perk: UniquePerkId;
+  originKnown: string;
+  runeHint: string;
+  passiveSummary: string;
+  omenTitle: string;
+  omenColor: string;
+  wieldReq: WieldCondition;
+}
+
+export const MYTHIC_RELIC_DEFS: Record<MythicRelicId, MythicRelicDef> = {
+  mjolnir: {
+    id: 'mjolnir',
+    name: 'Mjölnir',
+    title: "Thor's Storm-Hammer",
     weaponType: 'axe',
+    damage: 98,
+    weight: 4.5,
+    perk: 'shield_break',
+    originKnown: 'Storm Sanctum (Moonlight Golem)',
+    runeHint: 'Runes of thunder sleep where moonlight turns to stone.',
+    passiveSummary: 'Lightning strike on hit/L · Homing throw never misses & auto-returns (T)',
+    omenTitle: 'The sky fractures with thunder!',
+    omenColor: '#38bdf8',
+    wieldReq: { minStr: 16, minDef: 14, minLevel: 10, minRep: 600 },
+  },
+  gungnir: {
+    id: 'gungnir',
+    name: 'Gungnir',
+    title: "Odin's Oath-Spear",
+    weaponType: 'spear',
+    damage: 94,
+    weight: 3.8,
+    perk: 'shield_break',
+    originKnown: 'High-Tier External Island Vault',
+    runeHint: 'Only a lone wolf who walks the deep without mercs may lift the All-Father’s spear.',
+    passiveSummary: 'Unstoppable thrust ignores shields · Homing spear throw never misses (T)',
+    omenTitle: 'A deep war-horn echoes as ravens darken the sky!',
+    omenColor: '#94a3b8',
+    wieldReq: { minSpd: 14, minDex: 14, minSword: 8, requiresSoloCaveClear: true },
+  },
+  sumarbrander: {
+    id: 'sumarbrander',
+    name: 'Sumarbrander',
+    title: 'Sword of Summer (Freyr)',
+    weaponType: 'sword',
+    damage: 92,
+    weight: 3.4,
+    perk: 'quick_draw',
+    originKnown: 'Fertile Summer Cave Vault',
+    runeHint: 'The blade of summer wakes only for a prosperous homestead.',
+    passiveSummary: 'Autonomous blade hovers & slashes nearby foes on its own (T)',
+    omenTitle: 'A golden sunburst sweeps across the fjord!',
+    omenColor: '#fbbf24',
+    wieldReq: { minRep: 1200, minLevel: 8, requiresFarmBuilt: true },
+  },
+  hofund: {
+    id: 'hofund',
+    name: 'Hofund',
+    title: "Heimdall's Watch-Blade",
+    weaponType: 'sword',
+    damage: 90,
+    weight: 3.6,
+    perk: 'parry_guard',
+    originKnown: 'Coastal Watchtower Cave / Dragon Guardian',
+    runeHint: 'Forged to watch the horizon and punish raiders at the gate.',
+    passiveSummary: 'Watchful Sight reveals hidden foes · +80% counter-parry damage',
+    omenTitle: 'A shimmering gold-rainbow flare lights the horizon!',
+    omenColor: '#f59e0b',
+    wieldReq: { minDef: 16, minShield: 8, minRaidsWon: 2 },
+  },
+  laevateinn: {
+    id: 'laevateinn',
+    name: 'Lævateinn',
+    title: "Surtr's Ember-Blade",
+    weaponType: 'sword',
+    damage: 95,
+    weight: 3.5,
+    perk: 'bleed',
+    originKnown: 'Locked Underworld Chest (Valgard Dragon Cave)',
+    runeHint: 'Locked behind an underworld seal — demands a Runic Key from Hydra or Dragon.',
+    passiveSummary: 'Fires scorching ember darts (T) & ignites enemies and wood',
+    omenTitle: 'Crimson sparks erupt as the earth rumbles below!',
+    omenColor: '#ef4444',
+    wieldReq: { minSmithRank: 15, minLevel: 10 },
+  },
+  bow_of_ullr: {
+    id: 'bow_of_ullr',
+    name: 'Bow of Ullr',
+    title: 'Hunter of the Frozen Peaks',
+    weaponType: 'bow',
+    damage: 88,
+    weight: 2.9,
+    perk: 'quick_draw',
+    originKnown: 'Deepest Forest/Frozen Cave (Wolves + Giant Bear)',
+    runeHint: 'Appears after felling Iron-Fang Wolves and the Giant Bear in a single descent.',
+    passiveSummary: 'Zero-gravity flat trajectory · Fast draw · +45% dmg vs beasts',
+    omenTitle: 'An icy northern wind sweeps across the ridges!',
+    omenColor: '#7dd3fc',
+    wieldReq: { minArchery: 8, minHuntsWon: 12 },
+  },
+};
+
+export interface ActiveOmenState {
+  relicId: MythicRelicId;
+  name: string;
+  title: string;
+  omenText: string;
+  color: string;
+  remaining: number;
+  duration: number;
+}
+
+export function createMythicRelicItem(relicId: MythicRelicId, startSealed = true): CraftedWeaponItem {
+  const def = MYTHIC_RELIC_DEFS[relicId];
+  return {
+    id: `crafted_relic_${relicId}`,
+    blueprintId: def.weaponType,
+    name: `${def.name} (${def.title})`,
+    weaponType: def.weaponType,
     quality: 'Masterwork',
     rarity: 'Mythical',
     durability: 9999,
     maxDurability: 9999,
-    damage: 98,
+    damage: def.damage,
     sellValue: 0,
-    weight: 4.5,
-    uniquePerk: 'shield_break',
+    weight: def.weight,
+    uniquePerk: def.perk,
     isUniqueWorldFind: true,
-    uniqueFindId: MJOLNIR_UNIQUE_ID,
-    origin: '1/1 Relic of Asgard',
-    wieldReq: { minStr: 16, minLevel: 10, minRep: 800 },
-    isMjolnir: true,
+    uniqueFindId: relicId === 'mjolnir' ? MJOLNIR_UNIQUE_ID : `unique_relic_${relicId}`,
+    origin: startSealed ? '???' : def.originKnown,
+    wieldReq: { ...def.wieldReq },
+    isMjolnir: relicId === 'mjolnir',
+    relicId,
+    sealed: startSealed,
+    awakened: !startSealed,
   };
+}
+
+export function createMjolnirItem(): CraftedWeaponItem {
+  return createMythicRelicItem('mjolnir', true);
 }
 
 export type CaveBeastKind =
@@ -5055,6 +5251,10 @@ export interface SaveState {
   torchLitTimer?: number;
   fireArrows?: number;
   clearedCaveIslands?: string[];
+  runicKeys?: number;
+  soloCaveClears?: number;
+  claimedRelicIds?: MythicRelicId[];
+  awakenedRelicIds?: MythicRelicId[];
 }
 
 export const SAVE_STORAGE_KEY = 'fjordfall_save_v4';
@@ -6026,5 +6226,18 @@ export interface HudSnapshot {
     equipped: boolean;
     thrown: boolean;
     lightningCd: number;
+  };
+  runicKeys: number;
+  soloCaveClears: number;
+  awakenedRelicIds: MythicRelicId[];
+  activeOmen: ActiveOmenState | null;
+  activeRelicState: {
+    relicId: MythicRelicId | null;
+    name: string | null;
+    thrown: boolean;
+    abilityCd: number;
+    autonomousTimer: number;
+    actionLabel: string | null;
+    secondaryLabel: string | null;
   };
 }

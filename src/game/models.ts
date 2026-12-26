@@ -8817,4 +8817,81 @@ export function buildLightningBoltMesh(from: THREE.Vector3, to: THREE.Vector3): 
   return group;
 }
 
+export function buildGungnirMesh(): THREE.Group {
+  const g = new THREE.Group();
+  const shaftMat = new THREE.MeshStandardMaterial({ color: 0x5c3c22, roughness: 0.72, metalness: 0.15 });
+  const goldMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.88, roughness: 0.22 });
+  const runeMat = new THREE.MeshStandardMaterial({
+    color: 0xe2e8f0,
+    emissive: 0x94a3b8,
+    emissiveIntensity: 1.5,
+    metalness: 0.9,
+    roughness: 0.18,
+  });
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.045, 2.2, 7), shaftMat);
+  shaft.rotation.x = Math.PI / 2;
+  const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.06, 0.18, 8), goldMat);
+  collar.rotation.x = Math.PI / 2;
+  collar.position.z = 1.08;
+  const tip = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.55, 6), runeMat);
+  tip.rotation.x = Math.PI / 2;
+  tip.position.z = 1.42;
+  g.add(shaft, collar, tip);
+  return g;
+}
+
+export function buildHoverBladeMesh(colorHex = 0xfbbf24): THREE.Group {
+  const g = new THREE.Group();
+  const bladeMat = new THREE.MeshStandardMaterial({
+    color: colorHex,
+    emissive: colorHex,
+    emissiveIntensity: 1.6,
+    metalness: 0.85,
+    roughness: 0.2,
+  });
+  const guardMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.88, roughness: 0.25 });
+  const gripMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.9 });
+  const blade = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.35, 0.04), bladeMat);
+  blade.position.y = 0.65;
+  const tip = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.28, 4), bladeMat);
+  tip.position.y = 1.46;
+  tip.rotation.y = Math.PI / 4;
+  const guard = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.08, 0.1), guardMat);
+  const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.04, 0.34, 6), gripMat);
+  grip.position.y = -0.2;
+  g.add(blade, tip, guard, grip);
+  return g;
+}
+
+export function buildOmenRavensGroup(): { group: THREE.Group; wings: THREE.Object3D[] } {
+  const group = new THREE.Group();
+  const wings: THREE.Object3D[] = [];
+  const mat = new THREE.MeshBasicMaterial({ color: 0x0f172a, side: THREE.DoubleSide });
+  for (let i = 0; i < 7; i++) {
+    const bird = new THREE.Group();
+    bird.position.set((i - 3) * 2.8, 12 + (i % 3) * 1.4, (i % 2) * 2.2 - 1);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.18, 0.65), mat);
+    const wL = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.05, 0.32), mat);
+    wL.position.x = -0.55;
+    const wR = wL.clone();
+    wR.position.x = 0.55;
+    bird.add(body, wL, wR);
+    group.add(bird);
+    wings.push(wL, wR);
+  }
+  return { group, wings };
+}
+
+export function buildOmenSunbeamMesh(colorHex: number): THREE.Mesh {
+  const mat = new THREE.MeshBasicMaterial({
+    color: colorHex,
+    transparent: true,
+    opacity: 0.28,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  return new THREE.Mesh(new THREE.CylinderGeometry(2.2, 6.5, 28, 14, 1, true), mat);
+}
+
+
 
