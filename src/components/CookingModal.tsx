@@ -134,6 +134,8 @@ export const CookingModal: React.FC<CookingModalProps> = ({ hud, onCook, onEat, 
           <div className="text-[11px] text-stone-400">
             Meat <span className="font-semibold text-stone-200">{hud.inventory.meat}</span> ·
             Fish <span className="font-semibold text-stone-200">{hud.inventory.fish}</span> ·
+            Eggs <span className="font-semibold text-amber-200">{hud.inventory.eggs ?? 0}</span> ·
+            Plucked <span className="font-semibold text-orange-200">{hud.inventory.pluckedChickens ?? 0}</span> ·
             Water <span className="font-semibold text-sky-300">{hud.inventory.waterCharges}/6</span>
           </div>
         </div>
@@ -144,13 +146,17 @@ export const CookingModal: React.FC<CookingModalProps> = ({ hud, onCook, onEat, 
             COOKING_RECIPES.map((recipe) => {
               const hasMeat = !recipe.needsMeat || (hud.inventory.meat ?? 0) >= recipe.needsMeat;
               const hasFish = !recipe.needsFish || (hud.inventory.fish ?? 0) >= recipe.needsFish;
+              const hasEggs = !recipe.needsEggs || (hud.inventory.eggs ?? 0) >= recipe.needsEggs;
+              const hasPlucked =
+                !recipe.needsPluckedChicken ||
+                (hud.inventory.pluckedChickens ?? 0) >= recipe.needsPluckedChicken;
               const hasWater = !recipe.needsWater || (hud.inventory.waterCharges ?? 0) >= recipe.needsWater;
               const cropsOk =
                 !recipe.needsCrops ||
                 Object.entries(recipe.needsCrops).every(
                   ([ct, qty]) => !qty || (hud.inventory.cropsByType?.[ct as CropType] ?? 0) >= qty,
                 );
-              const canCook = hasMeat && hasFish && hasWater && cropsOk;
+              const canCook = hasMeat && hasFish && hasEggs && hasPlucked && hasWater && cropsOk;
               const owned = hud.cookedFoods?.[recipe.id] ?? 0;
 
               return (
@@ -175,6 +181,16 @@ export const CookingModal: React.FC<CookingModalProps> = ({ hud, onCook, onEat, 
                       {recipe.needsFish && (
                         <span className={hasFish ? 'text-stone-300' : 'text-rose-400'}>
                           Fish {hud.inventory.fish ?? 0}/{recipe.needsFish}
+                        </span>
+                      )}
+                      {recipe.needsEggs && (
+                        <span className={hasEggs ? 'text-amber-200' : 'text-rose-400'}>
+                          Eggs {hud.inventory.eggs ?? 0}/{recipe.needsEggs}
+                        </span>
+                      )}
+                      {recipe.needsPluckedChicken && (
+                        <span className={hasPlucked ? 'text-orange-200' : 'text-rose-400'}>
+                          Plucked Chicken {hud.inventory.pluckedChickens ?? 0}/{recipe.needsPluckedChicken}
                         </span>
                       )}
                       {recipe.needsWater && (

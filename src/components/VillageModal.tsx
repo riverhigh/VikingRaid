@@ -67,6 +67,8 @@ import {
   HORSE_STABLE_BUILD_COST,
   WARHORSE_PRICE_SILVER,
   MARKET_PRICES,
+  MEAT_DEFS,
+  MEAT_SPECIES_LIST,
   COOP_UPGRADES,
   MAX_GUARD_DOGS,
   MAX_STABLE_HORSES,
@@ -148,6 +150,7 @@ interface VillageModalProps {
   onUpgradeCoop?: () => void;
   onBuyCoopBird: (sp: BirdSpecies, sex: AnimalSex) => void;
   onSellCoopBird: (id: string) => void;
+  onPluckCoopBird?: (id: string) => void;
   onCollectCoopEggs: () => void;
   onBuyTavern: () => void;
   onStockTavern: (kind: 'ale' | 'food', qty?: number) => void;
@@ -301,8 +304,15 @@ export function VillageModal(props: VillageModalProps) {
   const marketConsignments = (hud.consignments ?? []).filter((c) => c.store === 'market');
   const butcherConsignments = (hud.consignments ?? []).filter((c) => c.store === 'butcher');
   const wagonSlots = WAGON_TIERS[hud.wagonTier ?? 0]?.animalSlots ?? 0;
+  const typedMeatSum = MEAT_SPECIES_LIST.reduce((s, sp) => s + (hud.inventory.meatBySpecies?.[sp] ?? 0), 0);
+  const typedMeatSilver = MEAT_SPECIES_LIST.reduce(
+    (s, sp) => s + (hud.inventory.meatBySpecies?.[sp] ?? 0) * MEAT_DEFS[sp].sellPrice,
+    0,
+  );
+  const fallbackMeatSilver = Math.max(0, hud.inventory.meat - typedMeatSum) * MARKET_PRICES.meatSell;
+  const pluckedSilver = (hud.inventory.pluckedChickens ?? 0) * (MARKET_PRICES.pluckedChickenSell ?? 38);
   const butcherGoodsSilver =
-    hud.inventory.meat * MARKET_PRICES.meatSell + hud.inventory.hides * MARKET_PRICES.hideSell;
+    typedMeatSilver + fallbackMeatSilver + pluckedSilver + hud.inventory.hides * MARKET_PRICES.hideSell;
   const missingHp = Math.ceil(hud.shipMaxHp - hud.shipHp);
   const repairCostSilver = missingHp > 0 ? Math.max(15, Math.round(missingHp * 0.35)) : 0;
   const nextShip = !hud.hasShip
@@ -990,9 +1000,12 @@ export function VillageModal(props: VillageModalProps) {
               <div className="space-y-3 pb-4 border-b border-white/10">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <div className="font-semibold text-sm text-[#f4ede1]">Sell Raw Meat &amp; Animal Hides</div>
+                    <div className="font-semibold text-sm text-[#f4ede1]">Sell Raw Meat, Plucked Poultry &amp; Hides</div>
                     <p className="text-xs text-stone-400 mt-0.5 tabular-nums">
-                      Meat {hud.inventory.meat} ({formatMoney(MARKET_PRICES.meatSell)} ea) · Hides {hud.inventory.hides} ({formatMoney(MARKET_PRICES.hideSell)} ea)
+                      Meat {hud.inventory.meat} · Plucked {hud.inventory.pluckedChickens ?? 0} ({formatMoney(MARKET_PRICES.pluckedChickenSell ?? 38)} ea) · Hides {hud.inventory.hides} ({formatMoney(MARKET_PRICES.hideSell)} ea)
+                    </p>
+                    <p className="text-[10.5px] text-amber-200/80 mt-0.5 tabular-nums">
+                      Meat tiers: Goat {MEAT_DEFS.goat.sellPrice}s &lt; Cow {MEAT_DEFS.cow.sellPrice}s &lt; Boar {MEAT_DEFS.boar.sellPrice}s &lt; Wolf {MEAT_DEFS.wolf.sellPrice}s &lt; Bear {MEAT_DEFS.bear.sellPrice}s
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5 shrink-0">
@@ -1554,12 +1567,22 @@ export function VillageModal(props: VillageModalProps) {
                                 </span>
                                 <MarketTrendBadge entry={trend} />
                               </span>
-                              <button
-                                onClick={() => props.onSellCoopBird(b.id)}
-                                className="px-2.5 py-1 rounded bg-white/12 hover:bg-white/20 text-stone-100 cursor-pointer shrink-0"
-                              >
-                                Sell {formatMoney(sellSilver)}
-                              </button>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                {b.stage === 'adult' && props.onPluckCoopBird && (
+                                  <button
+                                    onClick={() => props.onPluckCoopBird?.(b.id)}
+                                    className="px-2.5 py-1 rounded bg-orange-500/85 hover:bg-orange-400 text-stone-950 font-semibold cursor-pointer"
+                                  >
+                                    Pluck (+{b.species === 'turkey' ? 2 : 1})
+                                  </button>
+                                )}
+                                <button
+                                  onClick={() => props.onSellCoopBird(b.id)}
+                                  className="px-2.5 py-1 rounded bg-white/12 hover:bg-white/20 text-stone-100 cursor-pointer"
+                                >
+                                  Sell {formatMoney(sellSilver)}
+                                </button>
+                              </div>
                             </div>
                           );
                         })}

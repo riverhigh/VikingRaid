@@ -216,6 +216,7 @@ import {
   getHouseMaxStorage,
   getInventorySlotsMax,
   getInventorySlotsUsed,
+  getStashSlotsUsed,
   getMaxCargo,
   getNpcLevel,
   getMaxCoopBirds,
@@ -380,8 +381,12 @@ import {
   VikingRankId,
   VikingRankInfo,
   EmployeeRole,
+  FarmhandOrder,
   getTavernMaxStock,
   HiredEmployeeSave,
+  MEAT_DEFS,
+  MEAT_SPECIES_LIST,
+  MeatSpecies,
   INN_BED_DEFS,
   INN_DECOR_DEFS,
   INN_GUEST_NAMES,
@@ -947,8 +952,9 @@ export class FjordfallEngine {
   private streamedCaveEntrancePos: THREE.Vector3 | null = null;
   private caveSavedFog: THREE.Fog | THREE.FogExp2 | null = null;
   private holdingTorch: 'none' | 'unlit' | 'lit' = 'none';
-  private torchMeshRig: { group: THREE.Group; flame: THREE.Mesh; setLit: (lit: boolean) => void } | null = null;
+  private torchMeshRig: { group: THREE.Group; flame: THREE.Mesh; light: THREE.PointLight; setLit: (lit: boolean) => void } | null = null;
   private arrowIgnited = false;
+  private activeEmployeeId: string | null = null;
   private burningTargets: { pos: THREE.Vector3; timer: number; mesh: THREE.Mesh }[] = [];
   private mjolnirLightningCd = 0;
   private mjolnirThrown: {
@@ -1014,7 +1020,7 @@ export class FjordfallEngine {
   private tavernOriginY = 160;
   private tavernInteractables: THREE.Object3D[] = [];
   private barkeepRig: NpcRig | null = null;
-  private employeeNpcs: { id: string; role: EmployeeRole; rig: NpcRig; pos: THREE.Vector3; target: THREE.Vector3; timer: number }[] = [];
+  private employeeNpcs: { id: string; role: EmployeeRole; rig: NpcRig; pos: THREE.Vector3; target: THREE.Vector3; timer: number; hitProxy?: THREE.Mesh }[] = [];
   private employeeWorkTimer = 4;
   private interactables: THREE.Object3D[] = [];
   private raycaster = new THREE.Raycaster();
@@ -1674,7 +1680,16 @@ export class FjordfallEngine {
           pumpkin_broth: 0,
           viking_stew: 0,
           seafood_chowder: 0,
+          boiled_eggs: 0,
+          egg_omelette: 0,
+          roast_chicken: 0,
+          chicken_stew: 0,
         };
+      } else {
+        if (typeof parsed.cookedFoods.boiled_eggs !== 'number') parsed.cookedFoods.boiled_eggs = 0;
+        if (typeof parsed.cookedFoods.egg_omelette !== 'number') parsed.cookedFoods.egg_omelette = 0;
+        if (typeof parsed.cookedFoods.roast_chicken !== 'number') parsed.cookedFoods.roast_chicken = 0;
+        if (typeof parsed.cookedFoods.chicken_stew !== 'number') parsed.cookedFoods.chicken_stew = 0;
       }
       if (!parsed.bakeryItems) {
         parsed.bakeryItems = createEmptyBakeryItems();
@@ -4630,9 +4645,61 @@ export class FjordfallEngine {
   }
 
   private getEffectiveMaxCargo(): number {
-    const { total } = this.getEffectiveStats();
-    const strBonus = Math.max(0, total.str - 10) * 2;
-    return getMaxCargo(this.save) + strBonus;
+    return getInventorySlotsMax(this.save);
+  }
+
+  private getMeatInventoryTotalValueSilver(): number {
+    const inv = this.save.inventory;
+    const bySp = inv.meatBySpecies ?? {};
+    let total = 0;
+    let typedSum = 0;
+    for (const sp of MEAT_SPECIES_LIST) {
+      const q = bySp[sp] ?? 0;
+      if (q > 0) {
+        total += q * MEAT_DEFS[sp].sellPrice;
+        typedSum += q;
+      }
+    }
+    const generic = Math.max(0, (inv.meat ?? 0) - typedSum);
+    total += generic * MARKET_PRICES.meatSell;
+    return total;
+  }
+
+  private syncMeatTotals(): void {
+    const inv = this.save.inventory;
+    if (!inv.meatBySpecies) return;
+    const typedSum = MEAT_SPECIES_LIST.reduce((s, sp) => s + (inv.meatBySpecies?.[sp] ?? 0), 0);
+    if ((inv.meat ?? 0) < typedSum) {
+      inv.meat = typedSum;
+    }
+  }
+
+  private addTypedMeat(species: MeatSpecies, qty: number): void {
+    if (qty <= 0) return;
+    if (!this.save.inventory.meatBySpecies) this.save.inventory.meatBySpecies = {};
+    this.save.inventory.meatBySpecies[species] = (this.save.inventory.meatBySpecies[species] ?? 0) + qty;
+    this.save.inventory.meat = (this.save.inventory.meat ?? 0) + qty;
+  }
+
+  private consumeAnyMeat(qty: number): void {
+    let rem = qty;
+    const bySp = this.save.inventory.meatBySpecies ?? {};
+    // Consume cheapest cuts first so Bear & Wolf meat are preserved for high-value sales!
+    for (const sp of MEAT_SPECIES_LIST) {
+      if (rem <= 0) break;
+      const have = bySp[sp] ?? 0;
+      if (have > 0) {
+        const take = Math.min(have, rem);
+        bySp[sp] = have - take;
+        rem -= take;
+      }
+    }
+    this.save.inventory.meat = Math.max(0, (this.save.inventory.meat ?? 0) - qty);
+  }
+
+  private hasSlotForNewItem(alreadyOwnedQty: number): boolean {
+    if (alreadyOwnedQty > 0) return true; // stacking into an existing slot never needs a new slot!
+    return getInventorySlotsUsed(this.save) < getInventorySlotsMax(this.save);
   }
 
   private recomputePlayerStats(): void {
@@ -5301,6 +5368,15 @@ export class FjordfallEngine {
 
   public triggerContextAction(action?: ContextPrompt['action']): void {
     this.audio.unlock();
+    // Always allow reliable wagon Step Down / Unhitch without requiring crosshair raycast hit!
+    if (action === 'drive_wagon' && this.drivingWagon) {
+      this.stepDownFromWagon();
+      return;
+    }
+    if (action === 'unhitch_horse' && this.save.hitchedHorseId) {
+      this.unhitchHorseFromWagon();
+      return;
+    }
     const prompt = action ? this.findPromptByAction(action) : this.getContextPrompts().primary;
     if (!prompt) return;
 
@@ -5341,8 +5417,8 @@ export class FjordfallEngine {
       const plot = this.save.farmPlots[prompt.plotIndex];
       const cropType: CropType = plot.cropType ?? 'wheat';
       const cropDef = CROP_DEFS[cropType];
-      if (getCargoUsed(this.save.inventory) + cropDef.weight > getMaxCargo(this.save)) {
-        this.showBanner('Bag/Wagon full! Haul goods to market or store in cabin', 'danger', 2.6);
+      if (!this.hasSlotForNewItem(this.save.inventory.cropsByType[cropType] ?? 0)) {
+        this.showBanner('Bag is full! Every item slot is occupied — store or sell goods.', 'danger', 2.6);
         return;
       }
       plot.stage = 'empty';
@@ -5473,6 +5549,8 @@ export class FjordfallEngine {
       this.reelFishingLine();
     } else if (prompt.action === 'talk_npc' && prompt.targetId) {
       this.talkToNpc(prompt.targetId as NpcId);
+    } else if (prompt.action === 'talk_employee' && prompt.targetId) {
+      this.openEmployeeDialog(prompt.targetId);
     } else if (prompt.action === 'enter_house') {
       this.enterHouse();
     } else if (prompt.action === 'exit_house') {
@@ -5683,11 +5761,15 @@ export class FjordfallEngine {
     this.save.livestock.splice(idx, 1);
     if (this.save.leadingAnimalId === id) this.save.leadingAnimalId = null;
     this.save.wagonAnimalIds = this.save.wagonAnimalIds.filter((wid) => wid !== id);
-    this.save.inventory.meat += meatGain;
+    const meatSpecies: MeatSpecies =
+      item.species === 'goat' || item.species === 'cow' || item.species === 'pig' || item.species === 'sheep'
+        ? item.species
+        : 'cow';
+    this.addTypedMeat(meatSpecies, meatGain);
     this.save.inventory.hides += hideGain;
     this.syncLivestockMeshes();
     this.audio.playHit(false);
-    this.showBanner(`Butchered ${item.stage === 'adult' ? def.name : def.babyName}: +${meatGain} Meat, +${hideGain} Hide`, 'gold', 2.8);
+    this.showBanner(`Butchered ${item.stage === 'adult' ? def.name : def.babyName}: +${meatGain} ${MEAT_DEFS[meatSpecies].label}, +${hideGain} Hide`, 'gold', 2.8);
     this.persistSave();
     this.emitHud();
     return true;
@@ -5696,13 +5778,19 @@ export class FjordfallEngine {
   public sellButcherGoods(): number {
     const meat = this.save.inventory.meat;
     const hides = this.save.inventory.hides;
-    const earnSilver = meat * MARKET_PRICES.meatSell + hides * MARKET_PRICES.hideSell;
+    const plucked = this.save.inventory.pluckedChickens ?? 0;
+    const earnSilver =
+      this.getMeatInventoryTotalValueSilver() +
+      hides * MARKET_PRICES.hideSell +
+      plucked * MARKET_PRICES.pluckedChickenSell;
     if (earnSilver <= 0) return 0;
     this.save.inventory.meat = 0;
+    this.save.inventory.meatBySpecies = {};
     this.save.inventory.hides = 0;
+    this.save.inventory.pluckedChickens = 0;
     this.addSilver(earnSilver);
     this.audio.playCoin();
-    this.showBanner(`Sold meat & hides to Bjorn for +${formatMoney(earnSilver)}`, 'gold', 2.4);
+    this.showBanner(`Sold meat, poultry & hides to Bjorn for +${formatMoney(earnSilver)}`, 'gold', 2.4);
     this.persistSave();
     this.emitHud();
     return earnSilver;
@@ -5930,8 +6018,8 @@ export class FjordfallEngine {
     if (this.weapon !== 'axe') {
       this.selectWeapon('axe');
     }
-    if (getCargoUsed(this.save.inventory) + CARGO_WEIGHTS.wood > getMaxCargo(this.save)) {
-      this.showBanner('Bag/Wagon full! Haul timber back first', 'danger', 2.4);
+    if (!this.hasSlotForNewItem(this.save.inventory.wood ?? 0)) {
+      this.showBanner('Bag is full! Free an item slot before chopping timber.', 'danger', 2.4);
       return;
     }
     this.playerSwingAnim = 1.0;
@@ -5947,8 +6035,7 @@ export class FjordfallEngine {
       tree.fallProgress = 0;
       tree.respawnTimer = 110;
       tree.stump.visible = true;
-      const maxFit = Math.floor((getMaxCargo(this.save) - getCargoUsed(this.save.inventory)) / CARGO_WEIGHTS.wood);
-      const gained = Math.min(4, Math.max(1, maxFit));
+      const gained = 4;
       this.save.inventory.wood = (this.save.inventory.wood ?? 0) + gained;
       this.showBanner(`Timber! Felled pine tree (+${gained} wood logs)`, 'gold', 2.6);
       this.persistSave();
@@ -5986,21 +6073,22 @@ export class FjordfallEngine {
   }
 
   public depositToSafeHouse(item: StashItemKey, qty = 1): boolean {
+    if (item === 'pluckedChickens') {
+      return this.depositPluckedChicken('chest', qty);
+    }
     const have = this.save.inventory[item] ?? 0;
     if (have <= 0 || qty <= 0) return false;
-    const weight = CARGO_WEIGHTS[item];
     const maxStore = getHouseMaxStorage(this.save);
-    let moved = 0;
-    const target = Math.min(have, qty);
-    for (let i = 0; i < target; i++) {
-      if (getCargoUsed(this.save.safeHouse) + weight > maxStore) break;
-      this.save.inventory[item] = (this.save.inventory[item] ?? 0) - 1;
-      this.save.safeHouse[item] = (this.save.safeHouse[item] ?? 0) + 1;
-      moved++;
-    }
-    if (moved <= 0) {
-      this.showBanner(`House storage is full (${maxStore} kg)! Buy another chest for ${EXTRA_CHEST_COST.toLocaleString()}g`, 'danger', 2.6);
+    const alreadyInChest = (this.save.safeHouse[item] ?? 0) > 0;
+    if (!alreadyInChest && getStashSlotsUsed(this.save.safeHouse) >= maxStore) {
+      this.showBanner(`House chest is full (${maxStore} slots)! Buy another chest for ${EXTRA_CHEST_COST.toLocaleString()}g`, 'danger', 2.6);
       return false;
+    }
+    const moved = Math.min(have, qty);
+    this.save.inventory[item] = have - moved;
+    this.save.safeHouse[item] = (this.save.safeHouse[item] ?? 0) + moved;
+    if (item === 'meat' && this.save.inventory.meat === 0) {
+      this.save.inventory.meatBySpecies = {};
     }
     this.audio.playCoin();
     this.persistSave();
@@ -6009,22 +6097,56 @@ export class FjordfallEngine {
   }
 
   public withdrawFromSafeHouse(item: StashItemKey, qty = 1): boolean {
+    if (item === 'pluckedChickens') {
+      return this.withdrawPluckedChicken('chest', qty);
+    }
     const have = this.save.safeHouse[item] ?? 0;
     if (have <= 0 || qty <= 0) return false;
-    const weight = CARGO_WEIGHTS[item];
-    const maxBag = this.getEffectiveMaxCargo();
-    let moved = 0;
-    const target = Math.min(have, qty);
-    for (let i = 0; i < target; i++) {
-      if (getCargoUsed(this.save.inventory) + weight > maxBag) break;
-      this.save.safeHouse[item] = (this.save.safeHouse[item] ?? 0) - 1;
-      this.save.inventory[item] = (this.save.inventory[item] ?? 0) + 1;
-      moved++;
-    }
-    if (moved <= 0) {
-      this.showBanner('Your bag is full! Free weight or buy a Leather Bag', 'danger', 2.4);
+    const alreadyInBag = (this.save.inventory[item] ?? 0) > 0;
+    if (!alreadyInBag && !this.hasSlotForNewItem(0)) {
+      this.showBanner('Your bag is full! Free a slot or buy a Leather Bag', 'danger', 2.4);
       return false;
     }
+    const moved = Math.min(have, qty);
+    this.save.safeHouse[item] = have - moved;
+    this.save.inventory[item] = (this.save.inventory[item] ?? 0) + moved;
+    this.audio.playCoin();
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public depositPluckedChicken(target: 'chest' | 'wagon', qty = 1): boolean {
+    const t = this.getStashTarget(target);
+    if (!t || qty <= 0) return false;
+    const have = this.save.inventory.pluckedChickens ?? 0;
+    if (have <= 0) return false;
+    const alreadyStored = (t.store.pluckedChickens ?? 0) > 0;
+    if (!alreadyStored && getStashSlotsUsed(t.store) >= t.max) {
+      this.showBanner(`${t.label} is full (${t.max} slots)!`, 'danger', 2.4);
+      return false;
+    }
+    const moved = Math.min(have, qty);
+    this.save.inventory.pluckedChickens = have - moved;
+    t.store.pluckedChickens = (t.store.pluckedChickens ?? 0) + moved;
+    this.audio.playCoin();
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public withdrawPluckedChicken(target: 'chest' | 'wagon', qty = 1): boolean {
+    const t = this.getStashTarget(target);
+    if (!t || qty <= 0) return false;
+    const have = t.store.pluckedChickens ?? 0;
+    if (have <= 0) return false;
+    if (!this.hasSlotForNewItem(this.save.inventory.pluckedChickens ?? 0)) {
+      this.showBanner('Your bag is full! Free an item slot first', 'danger', 2.4);
+      return false;
+    }
+    const moved = Math.min(have, qty);
+    t.store.pluckedChickens = have - moved;
+    this.save.inventory.pluckedChickens = (this.save.inventory.pluckedChickens ?? 0) + moved;
     this.audio.playCoin();
     this.persistSave();
     this.emitHud();
@@ -6034,28 +6156,31 @@ export class FjordfallEngine {
   public depositAllToSafeHouse(): number {
     let moved = 0;
     const maxStore = getHouseMaxStorage(this.save);
-    const keys: StashItemKey[] = ['crops', 'meat', 'hides', 'eggs', 'feed', 'fish', 'ore', 'wood', 'plunder'];
+    const keys: Exclude<StashItemKey, 'pluckedChickens'>[] = ['crops', 'meat', 'hides', 'eggs', 'feed', 'fish', 'ore', 'wood', 'plunder'];
     for (const k of keys) {
-      while (
-        (this.save.inventory[k] ?? 0) > 0 &&
-        getCargoUsed(this.save.safeHouse) + CARGO_WEIGHTS[k] <= maxStore
-      ) {
-        this.save.inventory[k] = (this.save.inventory[k] ?? 0) - 1;
-        this.save.safeHouse[k] = (this.save.safeHouse[k] ?? 0) + 1;
-        moved++;
-      }
+      const have = this.save.inventory[k] ?? 0;
+      if (have <= 0) continue;
+      if ((this.save.safeHouse[k] ?? 0) <= 0 && getStashSlotsUsed(this.save.safeHouse) >= maxStore) continue;
+      this.save.inventory[k] = 0;
+      this.save.safeHouse[k] = (this.save.safeHouse[k] ?? 0) + have;
+      if (k === 'meat') this.save.inventory.meatBySpecies = {};
+      moved += have;
+    }
+    const plucked = this.save.inventory.pluckedChickens ?? 0;
+    if (plucked > 0 && ((this.save.safeHouse.pluckedChickens ?? 0) > 0 || getStashSlotsUsed(this.save.safeHouse) < maxStore)) {
+      this.save.inventory.pluckedChickens = 0;
+      this.save.safeHouse.pluckedChickens = (this.save.safeHouse.pluckedChickens ?? 0) + plucked;
+      moved += plucked;
     }
     if (this.save.inventory.seedsByCrop) {
       if (!this.save.safeHouse.seedsByCrop) this.save.safeHouse.seedsByCrop = {};
       for (const ct of CROP_TYPES_LIST) {
-        while (
-          (this.save.inventory.seedsByCrop[ct] ?? 0) > 0 &&
-          getCargoUsed(this.save.safeHouse) + SEED_WEIGHT <= maxStore + 0.001
-        ) {
-          this.save.inventory.seedsByCrop[ct] = (this.save.inventory.seedsByCrop[ct] ?? 0) - 1;
-          this.save.safeHouse.seedsByCrop[ct] = (this.save.safeHouse.seedsByCrop[ct] ?? 0) + 1;
-          moved++;
-        }
+        const have = this.save.inventory.seedsByCrop[ct] ?? 0;
+        if (have <= 0) continue;
+        if ((this.save.safeHouse.seedsByCrop[ct] ?? 0) <= 0 && getStashSlotsUsed(this.save.safeHouse) >= maxStore) continue;
+        this.save.inventory.seedsByCrop[ct] = 0;
+        this.save.safeHouse.seedsByCrop[ct] = (this.save.safeHouse.seedsByCrop[ct] ?? 0) + have;
+        moved += have;
       }
       this.syncSeedTotals();
     }
@@ -6070,24 +6195,25 @@ export class FjordfallEngine {
 
   public depositToWagon(item: StashItemKey, qty = 1): boolean {
     if ((this.save.wagonTier ?? 0) <= 0) {
-      this.showBanner('Buy a wagon at Gunnar\'s Stable first', 'danger', 2.4);
+      this.showBanner("Buy a wagon at Gunnar's Stable first", 'danger', 2.4);
       return false;
+    }
+    if (item === 'pluckedChickens') {
+      return this.depositPluckedChicken('wagon', qty);
     }
     const have = this.save.inventory[item] ?? 0;
     if (have <= 0 || qty <= 0) return false;
-    const weight = CARGO_WEIGHTS[item];
     const maxWagon = getWagonStorageMax(this.save);
-    let moved = 0;
-    const target = Math.min(have, qty);
-    for (let i = 0; i < target; i++) {
-      if (getCargoUsed(this.save.wagonStorage) + weight > maxWagon) break;
-      this.save.inventory[item] = (this.save.inventory[item] ?? 0) - 1;
-      this.save.wagonStorage[item] = (this.save.wagonStorage[item] ?? 0) + 1;
-      moved++;
-    }
-    if (moved <= 0) {
-      this.showBanner(`Wagon cargo is full (${maxWagon} kg)!`, 'danger', 2.4);
+    const alreadyInWagon = (this.save.wagonStorage[item] ?? 0) > 0;
+    if (!alreadyInWagon && getStashSlotsUsed(this.save.wagonStorage) >= maxWagon) {
+      this.showBanner(`Wagon storage is full (${maxWagon} slots)!`, 'danger', 2.4);
       return false;
+    }
+    const moved = Math.min(have, qty);
+    this.save.inventory[item] = have - moved;
+    this.save.wagonStorage[item] = (this.save.wagonStorage[item] ?? 0) + moved;
+    if (item === 'meat' && this.save.inventory.meat === 0) {
+      this.save.inventory.meatBySpecies = {};
     }
     this.audio.playCoin();
     this.persistSave();
@@ -6096,22 +6222,18 @@ export class FjordfallEngine {
   }
 
   public withdrawFromWagon(item: StashItemKey, qty = 1): boolean {
+    if (item === 'pluckedChickens') {
+      return this.withdrawPluckedChicken('wagon', qty);
+    }
     const have = this.save.wagonStorage[item] ?? 0;
     if (have <= 0 || qty <= 0) return false;
-    const weight = CARGO_WEIGHTS[item];
-    const maxBag = this.getEffectiveMaxCargo();
-    let moved = 0;
-    const target = Math.min(have, qty);
-    for (let i = 0; i < target; i++) {
-      if (getCargoUsed(this.save.inventory) + weight > maxBag) break;
-      this.save.wagonStorage[item] = (this.save.wagonStorage[item] ?? 0) - 1;
-      this.save.inventory[item] = (this.save.inventory[item] ?? 0) + 1;
-      moved++;
-    }
-    if (moved <= 0) {
-      this.showBanner('Your bag is full! Free weight first', 'danger', 2.4);
+    if (!this.hasSlotForNewItem(this.save.inventory[item] ?? 0)) {
+      this.showBanner('Your bag is full! Free an item slot first', 'danger', 2.4);
       return false;
     }
+    const moved = Math.min(have, qty);
+    this.save.wagonStorage[item] = have - moved;
+    this.save.inventory[item] = (this.save.inventory[item] ?? 0) + moved;
     this.audio.playCoin();
     this.persistSave();
     this.emitHud();
@@ -6122,28 +6244,31 @@ export class FjordfallEngine {
     if ((this.save.wagonTier ?? 0) <= 0) return 0;
     let moved = 0;
     const maxWagon = getWagonStorageMax(this.save);
-    const keys: StashItemKey[] = ['crops', 'meat', 'hides', 'eggs', 'feed', 'fish', 'ore', 'wood', 'plunder'];
+    const keys: Exclude<StashItemKey, 'pluckedChickens'>[] = ['crops', 'meat', 'hides', 'eggs', 'feed', 'fish', 'ore', 'wood', 'plunder'];
     for (const k of keys) {
-      while (
-        (this.save.inventory[k] ?? 0) > 0 &&
-        getCargoUsed(this.save.wagonStorage) + CARGO_WEIGHTS[k] <= maxWagon
-      ) {
-        this.save.inventory[k] = (this.save.inventory[k] ?? 0) - 1;
-        this.save.wagonStorage[k] = (this.save.wagonStorage[k] ?? 0) + 1;
-        moved++;
-      }
+      const have = this.save.inventory[k] ?? 0;
+      if (have <= 0) continue;
+      if ((this.save.wagonStorage[k] ?? 0) <= 0 && getStashSlotsUsed(this.save.wagonStorage) >= maxWagon) continue;
+      this.save.inventory[k] = 0;
+      this.save.wagonStorage[k] = (this.save.wagonStorage[k] ?? 0) + have;
+      if (k === 'meat') this.save.inventory.meatBySpecies = {};
+      moved += have;
+    }
+    const plucked = this.save.inventory.pluckedChickens ?? 0;
+    if (plucked > 0 && ((this.save.wagonStorage.pluckedChickens ?? 0) > 0 || getStashSlotsUsed(this.save.wagonStorage) < maxWagon)) {
+      this.save.inventory.pluckedChickens = 0;
+      this.save.wagonStorage.pluckedChickens = (this.save.wagonStorage.pluckedChickens ?? 0) + plucked;
+      moved += plucked;
     }
     if (this.save.inventory.seedsByCrop) {
       if (!this.save.wagonStorage.seedsByCrop) this.save.wagonStorage.seedsByCrop = {};
       for (const ct of CROP_TYPES_LIST) {
-        while (
-          (this.save.inventory.seedsByCrop[ct] ?? 0) > 0 &&
-          getCargoUsed(this.save.wagonStorage) + SEED_WEIGHT <= maxWagon + 0.001
-        ) {
-          this.save.inventory.seedsByCrop[ct] = (this.save.inventory.seedsByCrop[ct] ?? 0) - 1;
-          this.save.wagonStorage.seedsByCrop[ct] = (this.save.wagonStorage.seedsByCrop[ct] ?? 0) + 1;
-          moved++;
-        }
+        const have = this.save.inventory.seedsByCrop[ct] ?? 0;
+        if (have <= 0) continue;
+        if ((this.save.wagonStorage.seedsByCrop[ct] ?? 0) <= 0 && getStashSlotsUsed(this.save.wagonStorage) >= maxWagon) continue;
+        this.save.inventory.seedsByCrop[ct] = 0;
+        this.save.wagonStorage.seedsByCrop[ct] = (this.save.wagonStorage.seedsByCrop[ct] ?? 0) + have;
+        moved += have;
       }
       this.syncSeedTotals();
     }
@@ -6161,18 +6286,13 @@ export class FjordfallEngine {
     if (have <= 0 || qty <= 0) return false;
     const maxStore = getHouseMaxStorage(this.save);
     if (!this.save.safeHouse.seedsByCrop) this.save.safeHouse.seedsByCrop = {};
-    let moved = 0;
-    const target = Math.min(have, qty);
-    for (let i = 0; i < target; i++) {
-      if (getCargoUsed(this.save.safeHouse) + SEED_WEIGHT > maxStore + 0.001) break;
-      this.save.inventory.seedsByCrop[crop] = (this.save.inventory.seedsByCrop[crop] ?? 0) - 1;
-      this.save.safeHouse.seedsByCrop[crop] = (this.save.safeHouse.seedsByCrop[crop] ?? 0) + 1;
-      moved++;
-    }
-    if (moved <= 0) {
-      this.showBanner(`House storage is full (${maxStore} kg)!`, 'danger', 2.4);
+    if ((this.save.safeHouse.seedsByCrop[crop] ?? 0) <= 0 && getStashSlotsUsed(this.save.safeHouse) >= maxStore) {
+      this.showBanner(`House chest is full (${maxStore} slots)!`, 'danger', 2.4);
       return false;
     }
+    const moved = Math.min(have, qty);
+    this.save.inventory.seedsByCrop[crop] = have - moved;
+    this.save.safeHouse.seedsByCrop[crop] = (this.save.safeHouse.seedsByCrop[crop] ?? 0) + moved;
     this.syncSeedTotals();
     this.audio.playCoin();
     this.persistSave();
@@ -6183,19 +6303,13 @@ export class FjordfallEngine {
   public withdrawSeedFromSafeHouse(crop: CropType, qty = 1): boolean {
     const have = this.save.safeHouse.seedsByCrop?.[crop] ?? 0;
     if (have <= 0 || qty <= 0) return false;
-    const maxBag = this.getEffectiveMaxCargo();
-    let moved = 0;
-    const target = Math.min(have, qty);
-    for (let i = 0; i < target; i++) {
-      if (getCargoUsed(this.save.inventory) + SEED_WEIGHT > maxBag + 0.001) break;
-      this.save.safeHouse.seedsByCrop![crop] = (this.save.safeHouse.seedsByCrop![crop] ?? 0) - 1;
-      this.save.inventory.seedsByCrop[crop] = (this.save.inventory.seedsByCrop[crop] ?? 0) + 1;
-      moved++;
-    }
-    if (moved <= 0) {
-      this.showBanner('Your bag is full! Free weight first', 'danger', 2.4);
+    if (!this.hasSlotForNewItem(this.save.inventory.seedsByCrop?.[crop] ?? 0)) {
+      this.showBanner('Your bag is full! Free an item slot first', 'danger', 2.4);
       return false;
     }
+    const moved = Math.min(have, qty);
+    this.save.safeHouse.seedsByCrop![crop] = have - moved;
+    this.save.inventory.seedsByCrop[crop] = (this.save.inventory.seedsByCrop[crop] ?? 0) + moved;
     this.syncSeedTotals();
     this.audio.playCoin();
     this.persistSave();
@@ -6212,18 +6326,13 @@ export class FjordfallEngine {
     if (have <= 0 || qty <= 0) return false;
     const maxWagon = getWagonStorageMax(this.save);
     if (!this.save.wagonStorage.seedsByCrop) this.save.wagonStorage.seedsByCrop = {};
-    let moved = 0;
-    const target = Math.min(have, qty);
-    for (let i = 0; i < target; i++) {
-      if (getCargoUsed(this.save.wagonStorage) + SEED_WEIGHT > maxWagon + 0.001) break;
-      this.save.inventory.seedsByCrop[crop] = (this.save.inventory.seedsByCrop[crop] ?? 0) - 1;
-      this.save.wagonStorage.seedsByCrop[crop] = (this.save.wagonStorage.seedsByCrop[crop] ?? 0) + 1;
-      moved++;
-    }
-    if (moved <= 0) {
-      this.showBanner(`Wagon cargo is full (${maxWagon} kg)!`, 'danger', 2.4);
+    if ((this.save.wagonStorage.seedsByCrop[crop] ?? 0) <= 0 && getStashSlotsUsed(this.save.wagonStorage) >= maxWagon) {
+      this.showBanner(`Wagon storage is full (${maxWagon} slots)!`, 'danger', 2.4);
       return false;
     }
+    const moved = Math.min(have, qty);
+    this.save.inventory.seedsByCrop[crop] = have - moved;
+    this.save.wagonStorage.seedsByCrop[crop] = (this.save.wagonStorage.seedsByCrop[crop] ?? 0) + moved;
     this.syncSeedTotals();
     this.audio.playCoin();
     this.persistSave();
@@ -6234,19 +6343,13 @@ export class FjordfallEngine {
   public withdrawSeedFromWagon(crop: CropType, qty = 1): boolean {
     const have = this.save.wagonStorage.seedsByCrop?.[crop] ?? 0;
     if (have <= 0 || qty <= 0) return false;
-    const maxBag = this.getEffectiveMaxCargo();
-    let moved = 0;
-    const target = Math.min(have, qty);
-    for (let i = 0; i < target; i++) {
-      if (getCargoUsed(this.save.inventory) + SEED_WEIGHT > maxBag + 0.001) break;
-      this.save.wagonStorage.seedsByCrop![crop] = (this.save.wagonStorage.seedsByCrop![crop] ?? 0) - 1;
-      this.save.inventory.seedsByCrop[crop] = (this.save.inventory.seedsByCrop[crop] ?? 0) + 1;
-      moved++;
-    }
-    if (moved <= 0) {
-      this.showBanner('Your bag is full! Free weight first', 'danger', 2.4);
+    if (!this.hasSlotForNewItem(this.save.inventory.seedsByCrop?.[crop] ?? 0)) {
+      this.showBanner('Your bag is full! Free an item slot first', 'danger', 2.4);
       return false;
     }
+    const moved = Math.min(have, qty);
+    this.save.wagonStorage.seedsByCrop![crop] = have - moved;
+    this.save.inventory.seedsByCrop[crop] = (this.save.inventory.seedsByCrop[crop] ?? 0) + moved;
     this.syncSeedTotals();
     this.audio.playCoin();
     this.persistSave();
@@ -6263,6 +6366,11 @@ export class FjordfallEngine {
     const have = this.save.inventory.fingerlingsBySpecies?.[species] ?? 0;
     if (have <= 0 || qty <= 0) return false;
     if (!this.save.safeHouse.fingerlingsBySpecies) this.save.safeHouse.fingerlingsBySpecies = {};
+    const maxStore = getHouseMaxStorage(this.save);
+    if ((this.save.safeHouse.fingerlingsBySpecies[species] ?? 0) <= 0 && getStashSlotsUsed(this.save.safeHouse) >= maxStore) {
+      this.showBanner(`House chest is full (${maxStore} slots)!`, 'danger', 2.4);
+      return false;
+    }
     const moved = Math.min(have, qty);
     this.save.inventory.fingerlingsBySpecies[species] = have - moved;
     this.save.safeHouse.fingerlingsBySpecies[species] = (this.save.safeHouse.fingerlingsBySpecies[species] ?? 0) + moved;
@@ -6276,12 +6384,11 @@ export class FjordfallEngine {
   public withdrawFryFromSafeHouse(species: FishSpecies, qty = 1): boolean {
     const have = this.save.safeHouse.fingerlingsBySpecies?.[species] ?? 0;
     if (have <= 0 || qty <= 0) return false;
-    const freeSlots = Math.max(0, getInventorySlotsMax(this.save) - getInventorySlotsUsed(this.save));
-    if (freeSlots <= 0) {
+    if (!this.hasSlotForNewItem(this.save.inventory.fingerlingsBySpecies?.[species] ?? 0)) {
       this.showBanner('Your bag has no free item slots!', 'danger', 2.4);
       return false;
     }
-    const moved = Math.min(have, qty, freeSlots);
+    const moved = Math.min(have, qty);
     this.save.safeHouse.fingerlingsBySpecies![species] = have - moved;
     this.save.inventory.fingerlingsBySpecies[species] = (this.save.inventory.fingerlingsBySpecies[species] ?? 0) + moved;
     this.syncFingerlingTotals();
@@ -6299,6 +6406,11 @@ export class FjordfallEngine {
     const have = this.save.inventory.fingerlingsBySpecies?.[species] ?? 0;
     if (have <= 0 || qty <= 0) return false;
     if (!this.save.wagonStorage.fingerlingsBySpecies) this.save.wagonStorage.fingerlingsBySpecies = {};
+    const maxWagon = getWagonStorageMax(this.save);
+    if ((this.save.wagonStorage.fingerlingsBySpecies[species] ?? 0) <= 0 && getStashSlotsUsed(this.save.wagonStorage) >= maxWagon) {
+      this.showBanner(`Wagon storage is full (${maxWagon} slots)!`, 'danger', 2.4);
+      return false;
+    }
     const moved = Math.min(have, qty);
     this.save.inventory.fingerlingsBySpecies[species] = have - moved;
     this.save.wagonStorage.fingerlingsBySpecies[species] = (this.save.wagonStorage.fingerlingsBySpecies[species] ?? 0) + moved;
@@ -6312,12 +6424,11 @@ export class FjordfallEngine {
   public withdrawFryFromWagon(species: FishSpecies, qty = 1): boolean {
     const have = this.save.wagonStorage.fingerlingsBySpecies?.[species] ?? 0;
     if (have <= 0 || qty <= 0) return false;
-    const freeSlots = Math.max(0, getInventorySlotsMax(this.save) - getInventorySlotsUsed(this.save));
-    if (freeSlots <= 0) {
+    if (!this.hasSlotForNewItem(this.save.inventory.fingerlingsBySpecies?.[species] ?? 0)) {
       this.showBanner('Your bag has no free item slots!', 'danger', 2.4);
       return false;
     }
-    const moved = Math.min(have, qty, freeSlots);
+    const moved = Math.min(have, qty);
     this.save.wagonStorage.fingerlingsBySpecies![species] = have - moved;
     this.save.inventory.fingerlingsBySpecies[species] = (this.save.inventory.fingerlingsBySpecies[species] ?? 0) + moved;
     this.syncFingerlingTotals();
@@ -6330,20 +6441,14 @@ export class FjordfallEngine {
   public depositMiscToSafeHouse(key: MiscStashKey, qty = 1): boolean {
     const have = this.save[key] ?? 0;
     if (have <= 0 || qty <= 0) return false;
-    const weight = MISC_STASH_WEIGHTS[key];
     const maxStore = getHouseMaxStorage(this.save);
-    let moved = 0;
-    const target = Math.min(have, qty);
-    for (let i = 0; i < target; i++) {
-      if (getCargoUsed(this.save.safeHouse) + weight > maxStore + 0.001) break;
-      this.save[key] = (this.save[key] ?? 0) - 1;
-      this.save.safeHouse[key] = (this.save.safeHouse[key] ?? 0) + 1;
-      moved++;
-    }
-    if (moved <= 0) {
-      this.showBanner(`House storage is full (${maxStore} kg)!`, 'danger', 2.4);
+    if ((this.save.safeHouse[key] ?? 0) <= 0 && getStashSlotsUsed(this.save.safeHouse) >= maxStore) {
+      this.showBanner(`House chest is full (${maxStore} slots)!`, 'danger', 2.4);
       return false;
     }
+    const moved = Math.min(have, qty);
+    this.save[key] = have - moved;
+    this.save.safeHouse[key] = (this.save.safeHouse[key] ?? 0) + moved;
     this.audio.playCoin();
     this.persistSave();
     this.emitHud();
@@ -6353,20 +6458,13 @@ export class FjordfallEngine {
   public withdrawMiscFromSafeHouse(key: MiscStashKey, qty = 1): boolean {
     const have = this.save.safeHouse[key] ?? 0;
     if (have <= 0 || qty <= 0) return false;
-    const weight = MISC_STASH_WEIGHTS[key];
-    const maxBag = this.getEffectiveMaxCargo();
-    let moved = 0;
-    const target = Math.min(have, qty);
-    for (let i = 0; i < target; i++) {
-      if (getCargoUsed(this.save.inventory) + weight > maxBag + 0.001) break;
-      this.save.safeHouse[key] = (this.save.safeHouse[key] ?? 0) - 1;
-      this.save[key] = (this.save[key] ?? 0) + 1;
-      moved++;
-    }
-    if (moved <= 0) {
-      this.showBanner('Your bag is full! Free weight first', 'danger', 2.4);
+    if (!this.hasSlotForNewItem(this.save[key] ?? 0)) {
+      this.showBanner('Your bag is full! Free an item slot first', 'danger', 2.4);
       return false;
     }
+    const moved = Math.min(have, qty);
+    this.save.safeHouse[key] = have - moved;
+    this.save[key] = (this.save[key] ?? 0) + moved;
     this.audio.playCoin();
     this.persistSave();
     this.emitHud();
@@ -6380,20 +6478,14 @@ export class FjordfallEngine {
     }
     const have = this.save[key] ?? 0;
     if (have <= 0 || qty <= 0) return false;
-    const weight = MISC_STASH_WEIGHTS[key];
     const maxWagon = getWagonStorageMax(this.save);
-    let moved = 0;
-    const target = Math.min(have, qty);
-    for (let i = 0; i < target; i++) {
-      if (getCargoUsed(this.save.wagonStorage) + weight > maxWagon + 0.001) break;
-      this.save[key] = (this.save[key] ?? 0) - 1;
-      this.save.wagonStorage[key] = (this.save.wagonStorage[key] ?? 0) + 1;
-      moved++;
-    }
-    if (moved <= 0) {
-      this.showBanner(`Wagon cargo is full (${maxWagon} kg)!`, 'danger', 2.4);
+    if ((this.save.wagonStorage[key] ?? 0) <= 0 && getStashSlotsUsed(this.save.wagonStorage) >= maxWagon) {
+      this.showBanner(`Wagon storage is full (${maxWagon} slots)!`, 'danger', 2.4);
       return false;
     }
+    const moved = Math.min(have, qty);
+    this.save[key] = have - moved;
+    this.save.wagonStorage[key] = (this.save.wagonStorage[key] ?? 0) + moved;
     this.audio.playCoin();
     this.persistSave();
     this.emitHud();
@@ -6403,20 +6495,13 @@ export class FjordfallEngine {
   public withdrawMiscFromWagon(key: MiscStashKey, qty = 1): boolean {
     const have = this.save.wagonStorage[key] ?? 0;
     if (have <= 0 || qty <= 0) return false;
-    const weight = MISC_STASH_WEIGHTS[key];
-    const maxBag = this.getEffectiveMaxCargo();
-    let moved = 0;
-    const target = Math.min(have, qty);
-    for (let i = 0; i < target; i++) {
-      if (getCargoUsed(this.save.inventory) + weight > maxBag + 0.001) break;
-      this.save.wagonStorage[key] = (this.save.wagonStorage[key] ?? 0) - 1;
-      this.save[key] = (this.save[key] ?? 0) + 1;
-      moved++;
-    }
-    if (moved <= 0) {
-      this.showBanner('Your bag is full! Free weight first', 'danger', 2.4);
+    if (!this.hasSlotForNewItem(this.save[key] ?? 0)) {
+      this.showBanner('Your bag is full! Free an item slot first', 'danger', 2.4);
       return false;
     }
+    const moved = Math.min(have, qty);
+    this.save.wagonStorage[key] = have - moved;
+    this.save[key] = (this.save[key] ?? 0) + moved;
     this.audio.playCoin();
     this.persistSave();
     this.emitHud();
@@ -6432,7 +6517,7 @@ export class FjordfallEngine {
       if (!this.save.wagonStorage) {
         this.save.wagonStorage = { crops: 0, meat: 0, hides: 0, eggs: 0, feed: 0, fish: 0, ore: 0, wood: 0, plunder: 0 };
       }
-      return { store: this.save.wagonStorage, max: getWagonStorageMax(this.save), label: 'Wagon cargo' };
+      return { store: this.save.wagonStorage, max: getWagonStorageMax(this.save), label: 'Wagon storage' };
     }
     return { store: this.save.safeHouse, max: getHouseMaxStorage(this.save), label: 'House chest' };
   }
@@ -6447,9 +6532,8 @@ export class FjordfallEngine {
     const idx = this.save.craftedWeapons.findIndex((c) => c.id === weaponId);
     if (idx < 0) return false;
     const item = this.save.craftedWeapons[idx];
-    const wt = Number.isFinite(item.weight) ? item.weight : 2.5;
-    if (getCargoUsed(t.store) + wt > t.max + 0.001) {
-      this.showBanner(`${t.label} is full (${t.max} kg)!`, 'danger', 2.4);
+    if (getStashSlotsUsed(t.store) >= t.max) {
+      this.showBanner(`${t.label} is full (${t.max} slots)!`, 'danger', 2.4);
       return false;
     }
     if (!Array.isArray(t.store.weapons)) t.store.weapons = [];
@@ -6468,9 +6552,8 @@ export class FjordfallEngine {
     const idx = t.store.weapons.findIndex((c) => c.id === weaponId);
     if (idx < 0) return false;
     const item = t.store.weapons[idx];
-    const wt = Number.isFinite(item.weight) ? item.weight : 2.5;
-    if (getCargoUsed(this.save.inventory) + wt > this.getEffectiveMaxCargo() + 0.001) {
-      this.showBanner('Your bag is full! Free weight first', 'danger', 2.4);
+    if (!this.hasSlotForNewItem(0)) {
+      this.showBanner('Your bag is full! Free an item slot first', 'danger', 2.4);
       return false;
     }
     t.store.weapons.splice(idx, 1);
@@ -6492,8 +6575,8 @@ export class FjordfallEngine {
     }
     const idx = this.save.unlockedWeapons.indexOf(wId);
     if (idx < 0) return false;
-    if (getCargoUsed(t.store) + STANDARD_WEAPON_STASH_WEIGHT > t.max + 0.001) {
-      this.showBanner(`${t.label} is full (${t.max} kg)!`, 'danger', 2.4);
+    if (getStashSlotsUsed(t.store) >= t.max) {
+      this.showBanner(`${t.label} is full (${t.max} slots)!`, 'danger', 2.4);
       return false;
     }
     if (!Array.isArray(t.store.standardWeapons)) t.store.standardWeapons = [];
@@ -6511,8 +6594,8 @@ export class FjordfallEngine {
     if (!t || !Array.isArray(t.store.standardWeapons)) return false;
     const idx = t.store.standardWeapons.indexOf(wId);
     if (idx < 0) return false;
-    if (getCargoUsed(this.save.inventory) + STANDARD_WEAPON_STASH_WEIGHT > this.getEffectiveMaxCargo() + 0.001) {
-      this.showBanner('Your bag is full! Free weight first', 'danger', 2.4);
+    if (!this.hasSlotForNewItem(0)) {
+      this.showBanner('Your bag is full! Free an item slot first', 'danger', 2.4);
       return false;
     }
     t.store.standardWeapons.splice(idx, 1);
@@ -6527,23 +6610,16 @@ export class FjordfallEngine {
   public depositSupply(target: 'chest' | 'wagon', key: StashSupplyKey, qty = 1): boolean {
     const t = this.getStashTarget(target);
     if (!t || qty <= 0) return false;
-    const def = STASH_SUPPLY_ITEMS.find((i) => i.key === key);
-    if (!def) return false;
     const have = key === 'arrows' ? (this.save.inventory.arrows ?? 0) : (this.save[key] ?? 0);
     if (have <= 0) return false;
-    let moved = 0;
-    const goal = Math.min(have, qty);
-    for (let i = 0; i < goal; i++) {
-      if (getCargoUsed(t.store) + def.weight > t.max + 0.001) break;
-      if (key === 'arrows') this.save.inventory.arrows = (this.save.inventory.arrows ?? 0) - 1;
-      else this.save[key] = (this.save[key] ?? 0) - 1;
-      t.store[key] = (t.store[key] ?? 0) + 1;
-      moved++;
-    }
-    if (moved <= 0) {
-      this.showBanner(`${t.label} is full (${t.max} kg)!`, 'danger', 2.4);
+    if ((t.store[key] ?? 0) <= 0 && getStashSlotsUsed(t.store) >= t.max) {
+      this.showBanner(`${t.label} is full (${t.max} slots)!`, 'danger', 2.4);
       return false;
     }
+    const moved = Math.min(have, qty);
+    if (key === 'arrows') this.save.inventory.arrows = have - moved;
+    else this.save[key] = have - moved;
+    t.store[key] = (t.store[key] ?? 0) + moved;
     this.audio.playCoin();
     this.persistSave();
     this.emitHud();
@@ -6553,24 +6629,17 @@ export class FjordfallEngine {
   public withdrawSupply(target: 'chest' | 'wagon', key: StashSupplyKey, qty = 1): boolean {
     const t = this.getStashTarget(target);
     if (!t || qty <= 0) return false;
-    const def = STASH_SUPPLY_ITEMS.find((i) => i.key === key);
-    if (!def) return false;
     const have = t.store[key] ?? 0;
     if (have <= 0) return false;
-    const maxBag = this.getEffectiveMaxCargo();
-    let moved = 0;
-    const goal = Math.min(have, qty);
-    for (let i = 0; i < goal; i++) {
-      if (getCargoUsed(this.save.inventory) + def.weight > maxBag + 0.001) break;
-      t.store[key] = (t.store[key] ?? 0) - 1;
-      if (key === 'arrows') this.save.inventory.arrows = (this.save.inventory.arrows ?? 0) + 1;
-      else this.save[key] = (this.save[key] ?? 0) + 1;
-      moved++;
-    }
-    if (moved <= 0) {
-      this.showBanner('Your bag is full! Free weight first', 'danger', 2.4);
+    const bagHave = key === 'arrows' ? (this.save.inventory.arrows ?? 0) : (this.save[key] ?? 0);
+    if (!this.hasSlotForNewItem(bagHave)) {
+      this.showBanner('Your bag is full! Free an item slot first', 'danger', 2.4);
       return false;
     }
+    const moved = Math.min(have, qty);
+    t.store[key] = have - moved;
+    if (key === 'arrows') this.save.inventory.arrows = bagHave + moved;
+    else this.save[key] = bagHave + moved;
     this.audio.playCoin();
     this.persistSave();
     this.emitHud();
@@ -6583,18 +6652,13 @@ export class FjordfallEngine {
     const have = this.save.cookedFoods?.[foodId] ?? 0;
     if (have <= 0) return false;
     if (!t.store.cookedFoods) t.store.cookedFoods = {};
-    let moved = 0;
-    const goal = Math.min(have, qty);
-    for (let i = 0; i < goal; i++) {
-      if (getCargoUsed(t.store) + COOKED_FOOD_STASH_WEIGHT > t.max + 0.001) break;
-      this.save.cookedFoods![foodId] = (this.save.cookedFoods![foodId] ?? 0) - 1;
-      t.store.cookedFoods[foodId] = (t.store.cookedFoods[foodId] ?? 0) + 1;
-      moved++;
-    }
-    if (moved <= 0) {
-      this.showBanner(`${t.label} is full (${t.max} kg)!`, 'danger', 2.4);
+    if ((t.store.cookedFoods[foodId] ?? 0) <= 0 && getStashSlotsUsed(t.store) >= t.max) {
+      this.showBanner(`${t.label} is full (${t.max} slots)!`, 'danger', 2.4);
       return false;
     }
+    const moved = Math.min(have, qty);
+    this.save.cookedFoods![foodId] = have - moved;
+    t.store.cookedFoods[foodId] = (t.store.cookedFoods[foodId] ?? 0) + moved;
     this.audio.playCoin();
     this.persistSave();
     this.emitHud();
@@ -6607,21 +6671,26 @@ export class FjordfallEngine {
     const have = t.store.cookedFoods?.[foodId] ?? 0;
     if (have <= 0) return false;
     if (!this.save.cookedFoods) {
-      this.save.cookedFoods = { roasted_meat: 0, grilled_fish: 0, carrot_soup: 0, pumpkin_broth: 0, viking_stew: 0, seafood_chowder: 0 };
+      this.save.cookedFoods = {
+        roasted_meat: 0,
+        grilled_fish: 0,
+        carrot_soup: 0,
+        pumpkin_broth: 0,
+        viking_stew: 0,
+        seafood_chowder: 0,
+        boiled_eggs: 0,
+        egg_omelette: 0,
+        roast_chicken: 0,
+        chicken_stew: 0,
+      };
     }
-    const maxBag = this.getEffectiveMaxCargo();
-    let moved = 0;
-    const goal = Math.min(have, qty);
-    for (let i = 0; i < goal; i++) {
-      if (getCargoUsed(this.save.inventory) + COOKED_FOOD_STASH_WEIGHT > maxBag + 0.001) break;
-      t.store.cookedFoods![foodId] = (t.store.cookedFoods![foodId] ?? 0) - 1;
-      this.save.cookedFoods[foodId] = (this.save.cookedFoods[foodId] ?? 0) + 1;
-      moved++;
-    }
-    if (moved <= 0) {
-      this.showBanner('Your bag is full! Free weight first', 'danger', 2.4);
+    if (!this.hasSlotForNewItem(this.save.cookedFoods[foodId] ?? 0)) {
+      this.showBanner('Your bag is full! Free an item slot first', 'danger', 2.4);
       return false;
     }
+    const moved = Math.min(have, qty);
+    t.store.cookedFoods![foodId] = have - moved;
+    this.save.cookedFoods[foodId] = (this.save.cookedFoods[foodId] ?? 0) + moved;
     this.audio.playCoin();
     this.persistSave();
     this.emitHud();
@@ -6634,18 +6703,13 @@ export class FjordfallEngine {
     const have = this.save.bakeryItems?.[itemId] ?? 0;
     if (have <= 0) return false;
     if (!t.store.bakeryItems) t.store.bakeryItems = {};
-    let moved = 0;
-    const goal = Math.min(have, qty);
-    for (let i = 0; i < goal; i++) {
-      if (getCargoUsed(t.store) + BAKERY_ITEM_STASH_WEIGHT > t.max + 0.001) break;
-      this.save.bakeryItems![itemId] = (this.save.bakeryItems![itemId] ?? 0) - 1;
-      t.store.bakeryItems[itemId] = (t.store.bakeryItems[itemId] ?? 0) + 1;
-      moved++;
-    }
-    if (moved <= 0) {
-      this.showBanner(`${t.label} is full (${t.max} kg)!`, 'danger', 2.4);
+    if ((t.store.bakeryItems[itemId] ?? 0) <= 0 && getStashSlotsUsed(t.store) >= t.max) {
+      this.showBanner(`${t.label} is full (${t.max} slots)!`, 'danger', 2.4);
       return false;
     }
+    const moved = Math.min(have, qty);
+    this.save.bakeryItems![itemId] = have - moved;
+    t.store.bakeryItems[itemId] = (t.store.bakeryItems[itemId] ?? 0) + moved;
     this.audio.playCoin();
     this.persistSave();
     this.emitHud();
@@ -6658,19 +6722,13 @@ export class FjordfallEngine {
     const have = t.store.bakeryItems?.[itemId] ?? 0;
     if (have <= 0) return false;
     if (!this.save.bakeryItems) this.save.bakeryItems = createEmptyBakeryItems();
-    const maxBag = this.getEffectiveMaxCargo();
-    let moved = 0;
-    const goal = Math.min(have, qty);
-    for (let i = 0; i < goal; i++) {
-      if (getCargoUsed(this.save.inventory) + BAKERY_ITEM_STASH_WEIGHT > maxBag + 0.001) break;
-      t.store.bakeryItems![itemId] = (t.store.bakeryItems![itemId] ?? 0) - 1;
-      this.save.bakeryItems[itemId] = (this.save.bakeryItems[itemId] ?? 0) + 1;
-      moved++;
-    }
-    if (moved <= 0) {
-      this.showBanner('Your bag is full! Free weight first', 'danger', 2.4);
+    if (!this.hasSlotForNewItem(this.save.bakeryItems[itemId] ?? 0)) {
+      this.showBanner('Your bag is full! Free an item slot first', 'danger', 2.4);
       return false;
     }
+    const moved = Math.min(have, qty);
+    t.store.bakeryItems![itemId] = have - moved;
+    this.save.bakeryItems[itemId] = (this.save.bakeryItems[itemId] ?? 0) + moved;
     this.audio.playCoin();
     this.persistSave();
     this.emitHud();
@@ -6691,7 +6749,7 @@ export class FjordfallEngine {
     this.save.extraLeatherBags = 1;
     this.audio.playCoin();
     this.showBanner(
-      `Bought Leather Pack! +${LEATHER_BAG_BONUS_SLOTS} slots & +${LEATHER_BAG_BONUS_WEIGHT} kg`,
+      `Bought Leather Pack! +${LEATHER_BAG_BONUS_SLOTS} bag slots`,
       'gold',
       2.8,
     );
@@ -6718,7 +6776,7 @@ export class FjordfallEngine {
     this.save.horseSaddlebags = owned + 1;
     this.audio.playCoin();
     this.showBanner(
-      `Attached Horse Saddlebag ${owned + 1}/2! +${SADDLEBAG_BONUS_SLOTS} slots & +${SADDLEBAG_BONUS_WEIGHT} kg`,
+      `Attached Horse Saddlebag ${owned + 1}/2! +${SADDLEBAG_BONUS_SLOTS} bag slots`,
       'gold',
       3.0,
     );
@@ -7169,6 +7227,7 @@ export class FjordfallEngine {
         ore: 'Iron Ore',
         wood: 'Timber Wood',
         plunder: 'Plunder Goods',
+        pluckedChickens: 'Plucked Chicken',
       };
       label = names[k] ?? k;
     }
@@ -7249,13 +7308,12 @@ export class FjordfallEngine {
 
   public buyMarketExtra(kind: 'feed' | 'fingerlings', qty = 3): boolean {
     const priceSilver = (kind === 'feed' ? MARKET_PRICES.feedBuy : MARKET_PRICES.fingerlingBuy) * qty;
-    const wt = kind === 'feed' ? CARGO_WEIGHTS.feed * qty : 0;
     if (this.getTotalSilver() < priceSilver) {
       this.showBanner(`Need ${formatMoney(priceSilver)} for ${qty} ${kind}`, 'danger', 2.2);
       return false;
     }
-    if (wt > 0 && getCargoUsed(this.save.inventory) + wt > getMaxCargo(this.save)) {
-      this.showBanner('Bag full! Free cargo space before buying feed', 'danger', 2.4);
+    if (!this.hasSlotForNewItem(this.save.inventory[kind] ?? 0)) {
+      this.showBanner('Bag full! Free an item slot before buying', 'danger', 2.4);
       return false;
     }
     this.spendSilver(priceSilver);
@@ -7489,6 +7547,10 @@ export class FjordfallEngine {
           pumpkin_broth: 0,
           viking_stew: 0,
           seafood_chowder: 0,
+          boiled_eggs: 0,
+          egg_omelette: 0,
+          roast_chicken: 0,
+          chicken_stew: 0,
         };
       }
       this.save.cookedFoods.roasted_meat = (this.save.cookedFoods.roasted_meat ?? 0) + 2;
@@ -7749,7 +7811,8 @@ export class FjordfallEngine {
   public harvestFishPond(): void {
     const idx = this.save.pondFish.findIndex((f) => f.stage === 'grown');
     if (idx === -1) return;
-    if (getCargoUsed(this.save.inventory) + CARGO_WEIGHTS.fish > getMaxCargo(this.save)) {
+    const spPreview: FishSpecies = this.save.pondFish[idx].species ?? 'trout';
+    if (!this.hasSlotForNewItem(this.save.inventory.fishBySpecies?.[spPreview] ?? 0)) {
       this.showBanner('Bag full! Sell or store fish first', 'danger', 2.4);
       return;
     }
@@ -7786,11 +7849,6 @@ export class FjordfallEngine {
       this.emitHud();
       return;
     }
-    if (getCargoUsed(this.save.inventory) + CARGO_WEIGHTS.fish > getMaxCargo(this.save)) {
-      this.showBanner('Cargo full! Sell goods or store fish in your house', 'danger', 2.4);
-      this.emitHud();
-      return;
-    }
     // Deep ocean sailing yields RARE ocean species exclusively!
     const r = Math.random();
     const sp: FishSpecies =
@@ -7798,6 +7856,11 @@ export class FjordfallEngine {
         : r < 0.74 ? 'pike'
           : r < 0.92 ? 'sturgeon'
             : 'moonfin';
+    if (!this.hasSlotForNewItem(this.save.inventory.fishBySpecies?.[sp] ?? 0)) {
+      this.showBanner('Bag full! Free an item slot before fishing', 'danger', 2.4);
+      this.emitHud();
+      return;
+    }
     this.save.inventory.fishBySpecies[sp] = (this.save.inventory.fishBySpecies[sp] ?? 0) + 1;
     this.syncFishTotals();
     const broke = this.consumeFishingRodUse();
@@ -8613,14 +8676,11 @@ export class FjordfallEngine {
     const stored = kind === 'meat' ? curMeat : curHides;
     const move = Math.min(Math.max(1, Math.floor(qty)), stored);
     if (move <= 0) return false;
-    const weight = CARGO_WEIGHTS[kind];
-    const maxCargo = this.getEffectiveMaxCargo();
-    const roomCount = Math.floor(Math.max(0, maxCargo - getCargoUsed(this.save.inventory)) / Math.max(0.1, weight));
-    const take = Math.min(move, roomCount);
-    if (take <= 0) {
-      this.showBanner('Pack is full — free cargo space first.', 'danger', 2.2);
+    if (!this.hasSlotForNewItem(this.save.inventory[kind] ?? 0)) {
+      this.showBanner('Pack is full — free an item slot first.', 'danger', 2.2);
       return false;
     }
+    const take = move;
     if (kind === 'meat') {
       this.save.hunterStorageMeat = curMeat - take;
       this.save.inventory.meat += take;
@@ -9160,6 +9220,14 @@ export class FjordfallEngine {
       this.showBanner(`Need ${recipe.needsFish} raw fish`, 'danger', 2.0);
       return false;
     }
+    if (recipe.needsEggs && (this.save.inventory.eggs ?? 0) < recipe.needsEggs) {
+      this.showBanner(`Need ${recipe.needsEggs} fresh eggs`, 'danger', 2.0);
+      return false;
+    }
+    if (recipe.needsPluckedChicken && (this.save.inventory.pluckedChickens ?? 0) < recipe.needsPluckedChicken) {
+      this.showBanner(`Need ${recipe.needsPluckedChicken} plucked chicken (pluck an adult bird in Coop!)`, 'danger', 2.4);
+      return false;
+    }
     if (recipe.needsWater && (this.save.inventory.waterCharges ?? 0) < recipe.needsWater) {
       this.showBanner(`Need water from the Well (${recipe.needsWater} charge)`, 'danger', 2.2);
       return false;
@@ -9173,7 +9241,7 @@ export class FjordfallEngine {
       }
     }
 
-    if (recipe.needsMeat) this.save.inventory.meat -= recipe.needsMeat;
+    if (recipe.needsMeat) this.consumeAnyMeat(recipe.needsMeat);
     if (recipe.needsFish) {
       let rem = recipe.needsFish;
       for (const sp of FISH_SPECIES_LIST) {
@@ -9187,6 +9255,10 @@ export class FjordfallEngine {
       }
       this.syncFishTotals();
     }
+    if (recipe.needsEggs) this.save.inventory.eggs = Math.max(0, (this.save.inventory.eggs ?? 0) - recipe.needsEggs);
+    if (recipe.needsPluckedChicken) {
+      this.save.inventory.pluckedChickens = Math.max(0, (this.save.inventory.pluckedChickens ?? 0) - recipe.needsPluckedChicken);
+    }
     if (recipe.needsWater) this.save.inventory.waterCharges -= recipe.needsWater;
     if (recipe.needsCrops) {
       for (const [ct, qty] of Object.entries(recipe.needsCrops)) {
@@ -9196,7 +9268,18 @@ export class FjordfallEngine {
     }
 
     if (!this.save.cookedFoods) {
-      this.save.cookedFoods = { roasted_meat: 0, grilled_fish: 0, carrot_soup: 0, pumpkin_broth: 0, seafood_chowder: 0, viking_stew: 0 };
+      this.save.cookedFoods = {
+        roasted_meat: 0,
+        grilled_fish: 0,
+        carrot_soup: 0,
+        pumpkin_broth: 0,
+        viking_stew: 0,
+        seafood_chowder: 0,
+        boiled_eggs: 0,
+        egg_omelette: 0,
+        roast_chicken: 0,
+        chicken_stew: 0,
+      };
     }
     this.save.cookedFoods[id] = (this.save.cookedFoods[id] ?? 0) + 1;
     this.audio.playSplash();
@@ -9321,14 +9404,14 @@ export class FjordfallEngine {
       this.emitHud();
       return null;
     }
-    if (getCargoUsed(this.save.inventory) + CARGO_WEIGHTS.fish > getMaxCargo(this.save)) {
-      this.showBanner('Bag full! Sell or store fish first', 'danger', 2.4);
-      this.emitHud();
-      return null;
-    }
     // Pier fishing strictly yields COMMON coastal species (perch, trout, salmon)
     const r = Math.random();
     const sp: FishSpecies = r < 0.45 ? 'perch' : r < 0.8 ? 'trout' : 'salmon';
+    if (!this.hasSlotForNewItem(this.save.inventory.fishBySpecies?.[sp] ?? 0)) {
+      this.showBanner('Bag full! Free an item slot first', 'danger', 2.4);
+      this.emitHud();
+      return null;
+    }
     this.save.inventory.fishBySpecies[sp] = (this.save.inventory.fishBySpecies[sp] ?? 0) + 1;
     this.syncFishTotals();
     const broke = this.consumeFishingRodUse();
@@ -9719,11 +9802,21 @@ export class FjordfallEngine {
   public sellButcherGoodsMode(consign = false): number {
     const meat = this.save.inventory.meat;
     const hides = this.save.inventory.hides;
-    const fullSilver = meat * MARKET_PRICES.meatSell + hides * MARKET_PRICES.hideSell;
+    const plucked = this.save.inventory.pluckedChickens ?? 0;
+    const fullSilver =
+      this.getMeatInventoryTotalValueSilver() +
+      hides * MARKET_PRICES.hideSell +
+      plucked * MARKET_PRICES.pluckedChickenSell;
     if (fullSilver <= 0) return 0;
-    const label = [meat > 0 ? `${meat} Meat` : '', hides > 0 ? `${hides} Hides` : ''].filter(Boolean).join(', ');
+    const label = [
+      meat > 0 ? `${meat} Meat` : '',
+      plucked > 0 ? `${plucked} Plucked Chicken` : '',
+      hides > 0 ? `${hides} Hides` : '',
+    ].filter(Boolean).join(', ');
     this.save.inventory.meat = 0;
+    this.save.inventory.meatBySpecies = {};
     this.save.inventory.hides = 0;
+    this.save.inventory.pluckedChickens = 0;
     if (consign) {
       this.createConsignment('butcher', label, fullSilver);
     } else {
@@ -9739,17 +9832,17 @@ export class FjordfallEngine {
 
   public buyButcherItem(kind: 'meat' | 'hide'): boolean {
     const costSilver = kind === 'meat' ? MARKET_PRICES.meatBuy : MARKET_PRICES.hideBuy;
-    const wt = kind === 'meat' ? CARGO_WEIGHTS.meat : CARGO_WEIGHTS.hides;
     if (this.getTotalSilver() < costSilver) {
       this.showBanner(`Need ${formatMoney(costSilver)}`, 'danger', 2.0);
       return false;
     }
-    if (getCargoUsed(this.save.inventory) + wt > getMaxCargo(this.save)) {
-      this.showBanner('Bag/Wagon full! Store goods or upgrade your wagon', 'danger', 2.2);
+    const existingQty = kind === 'meat' ? (this.save.inventory.meat ?? 0) : (this.save.inventory.hides ?? 0);
+    if (!this.hasSlotForNewItem(existingQty)) {
+      this.showBanner('Bag full! Free an item slot before buying', 'danger', 2.2);
       return false;
     }
     this.spendSilver(costSilver);
-    if (kind === 'meat') this.save.inventory.meat++;
+    if (kind === 'meat') this.addTypedMeat('cow', 1);
     else this.save.inventory.hides++;
     this.audio.playCoin();
     this.showBanner(`Bought 1 ${kind === 'meat' ? 'Raw Meat Cut' : 'Animal Hide'} (${formatMoney(costSilver)})`, 'gold', 2.0);
@@ -9927,12 +10020,11 @@ export class FjordfallEngine {
       this.showBanner('No eggs in the nesting boxes yet', 'neutral', 2.0);
       return;
     }
-    const freeWt = getMaxCargo(this.save) - getCargoUsed(this.save.inventory);
-    const take = Math.min(this.save.coopEggs, Math.max(0, freeWt));
-    if (take <= 0) {
-      this.showBanner('Bag/Wagon full! Store goods or visit market', 'danger', 2.2);
+    if (!this.hasSlotForNewItem(this.save.inventory.eggs ?? 0)) {
+      this.showBanner('Bag full! Free an item slot first', 'danger', 2.2);
       return;
     }
+    const take = this.save.coopEggs;
     this.save.coopEggs -= take;
     this.save.inventory.eggs = (this.save.inventory.eggs ?? 0) + take;
     this.coopRig?.setState(this.save.coopWater, this.save.coopFeed, this.save.coopEggs);
@@ -9988,6 +10080,30 @@ export class FjordfallEngine {
     this.syncBirdMeshes();
     this.audio.playCoin();
     this.showBanner(`Sold ${bird.stage === 'adult' ? def.name : def.babyName} for ${formatMoney(payoutSilver)}`, 'gold', 2.0);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public pluckCoopBird(id: string): boolean {
+    const idx = this.save.coopBirds.findIndex((b) => b.id === id);
+    if (idx === -1) return false;
+    const bird = this.save.coopBirds[idx];
+    if (bird.stage !== 'adult') {
+      this.showBanner('Wait until the bird matures before plucking!', 'danger', 2.2);
+      return false;
+    }
+    const curPlucked = this.save.inventory.pluckedChickens ?? 0;
+    if (!this.hasSlotForNewItem(curPlucked)) {
+      this.showBanner('Bag is full! Free a slot before plucking.', 'danger', 2.2);
+      return false;
+    }
+    const yieldQty = bird.species === 'turkey' ? 2 : 1;
+    this.save.coopBirds.splice(idx, 1);
+    this.save.inventory.pluckedChickens = curPlucked + yieldQty;
+    this.syncBirdMeshes();
+    this.audio.playHit(false);
+    this.showBanner(`Plucked ${BIRD_DEFS[bird.species].name} → +${yieldQty} Plucked Chicken (ready to cook!)`, 'gold', 2.6);
     this.persistSave();
     this.emitHud();
     return true;
@@ -10366,21 +10482,16 @@ export class FjordfallEngine {
     }
     let collected = 0;
     let remainingSlots = Math.max(0, getInventorySlotsMax(this.save) - getInventorySlotsUsed(this.save));
-    let remainingWeight = Math.max(0, getMaxCargo(this.save) - getCargoUsed(this.save.inventory));
     const bag = this.save.cropBasketItems ?? {};
     for (const ct of CROP_TYPES_LIST) {
       const avail = bag[ct] ?? 0;
       if (avail <= 0) continue;
-      const unitWt = CROP_DEFS[ct]?.weight ?? CARGO_WEIGHTS.crops;
-      const fitByWt = unitWt > 0 ? Math.floor(remainingWeight / unitWt) : avail;
-      const take = Math.max(0, Math.min(avail, remainingSlots, fitByWt));
-      if (take <= 0) continue;
-      bag[ct] = avail - take;
-      if ((bag[ct] ?? 0) <= 0) delete bag[ct];
-      this.save.inventory.cropsByType[ct] = (this.save.inventory.cropsByType[ct] ?? 0) + take;
-      remainingSlots -= take;
-      remainingWeight -= take * unitWt;
-      collected += take;
+      const alreadyOwned = (this.save.inventory.cropsByType[ct] ?? 0) > 0;
+      if (!alreadyOwned && remainingSlots <= 0) continue;
+      if (!alreadyOwned) remainingSlots -= 1;
+      delete bag[ct];
+      this.save.inventory.cropsByType[ct] = (this.save.inventory.cropsByType[ct] ?? 0) + avail;
+      collected += avail;
     }
     this.syncCropTotals();
     const left = getCropBasketTotal(this.save);
@@ -10408,15 +10519,12 @@ export class FjordfallEngine {
       this.showBanner(`Straw Egg Basket is empty (0/${BASKET_MAX_ITEMS})`, 'neutral', 1.8);
       return;
     }
-    const remainingSlots = Math.max(0, getInventorySlotsMax(this.save) - getInventorySlotsUsed(this.save));
-    const remainingWeight = Math.max(0, getMaxCargo(this.save) - getCargoUsed(this.save.inventory));
-    const fitByWt = CARGO_WEIGHTS.eggs > 0 ? Math.floor(remainingWeight / CARGO_WEIGHTS.eggs) : avail;
-    const take = Math.max(0, Math.min(avail, remainingSlots, fitByWt));
-    if (take <= 0) {
+    if (!this.hasSlotForNewItem(this.save.inventory.eggs ?? 0)) {
       this.showBanner('Bag is full! Make space before collecting eggs.', 'danger', 2.4);
       return;
     }
-    this.save.eggBasketCount = avail - take;
+    const take = avail;
+    this.save.eggBasketCount = 0;
     this.save.inventory.eggs = (this.save.inventory.eggs ?? 0) + take;
     this.eggBasketRig?.setCount(this.save.eggBasketCount, BASKET_MAX_ITEMS);
     this.audio.playCoin();
@@ -10474,10 +10582,76 @@ export class FjordfallEngine {
     });
   }
 
+  public openEmployeeDialog(id: string): void {
+    const emp = (this.save.employees ?? []).find((e) => e.id === id && e.active);
+    if (!emp) return;
+    this.activeEmployeeId = id;
+    this.emitHud();
+  }
+
+  public closeEmployeeDialog(): void {
+    if (this.activeEmployeeId === null) return;
+    this.activeEmployeeId = null;
+    this.emitHud();
+  }
+
+  public setFarmhandOrder(id: string, order: FarmhandOrder, targetCrop?: CropType): void {
+    const emp = (this.save.employees ?? []).find((e) => e.id === id);
+    if (!emp) return;
+    emp.order = order;
+    if (order === 'plant_only_crop') {
+      emp.targetCrop = targetCrop ?? emp.targetCrop ?? 'wheat';
+    }
+    const label =
+      order === 'harvest_only'
+        ? 'Harvest Only'
+        : order === 'plant_only_crop'
+          ? `Plant Only ${CROP_DEFS[emp.targetCrop ?? 'wheat'].name}`
+          : 'Plant Any Crop';
+    this.showBanner(`${emp.name}: Order set to ${label}`, 'gold', 2.4);
+    this.persistSave();
+    this.emitHud();
+  }
+
+  public giveFarmhandMoney(id: string, silverAmount: number): boolean {
+    const emp = (this.save.employees ?? []).find((e) => e.id === id);
+    if (!emp) return false;
+    const amt = Math.max(1, Math.round(silverAmount));
+    if (this.getTotalSilver() < amt) {
+      this.showBanner(`Need ${formatMoney(amt)} to give ${emp.name}`, 'danger', 2.2);
+      return false;
+    }
+    this.spendSilver(amt);
+    emp.seedFundSilver = Math.max(0, Math.round(emp.seedFundSilver ?? 0)) + amt;
+    this.audio.playCoin();
+    this.showBanner(`Gave ${formatMoney(amt)} to ${emp.name} for seeds`, 'gold', 2.2);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public withdrawFarmhandMoney(id: string): boolean {
+    const emp = (this.save.employees ?? []).find((e) => e.id === id);
+    if (!emp) return false;
+    const amt = Math.max(0, Math.round(emp.seedFundSilver ?? 0));
+    if (amt <= 0) return false;
+    emp.seedFundSilver = 0;
+    this.addSilver(amt);
+    this.audio.playCoin();
+    this.showBanner(`Took back ${formatMoney(amt)} from ${emp.name}`, 'neutral', 2.2);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
   private syncEmployeeEntities(): void {
-    // Clear old farmhand/tender meshes
+    // Clear old farmhand/tender meshes & hitProxies
     for (const e of this.employeeNpcs) {
       this.scene.remove(e.rig.group);
+      if (e.hitProxy) {
+        this.scene.remove(e.hitProxy);
+        this.interactables = this.interactables.filter((o) => o !== e.hitProxy);
+      }
     }
     this.employeeNpcs = [];
     if (this.barkeepRig && this.tavernInterior) {
@@ -10510,6 +10684,21 @@ export class FjordfallEngine {
         const sy = walkSurfaceHeightAt(skagen, startX, startZ);
         rig.group.position.set(startX, sy, startZ);
         this.scene.add(rig.group);
+        const hitProxy = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.9, 0.9, 2.3, 8),
+          new THREE.MeshBasicMaterial({ visible: false }),
+        );
+        hitProxy.position.set(startX, sy + 1.15, startZ);
+        hitProxy.userData = {
+          action: 'talk_employee',
+          targetId: emp.id,
+          key: 'E',
+          label: emp.role === 'farmhand' ? `Give Orders · ${emp.name}` : `Speak · ${emp.name}`,
+          shortLabel: emp.role === 'farmhand' ? 'Orders' : emp.name,
+          maxDist: 6.5,
+        };
+        this.scene.add(hitProxy);
+        this.interactables.push(hitProxy);
         this.employeeNpcs.push({
           id: emp.id,
           role: emp.role,
@@ -10517,6 +10706,7 @@ export class FjordfallEngine {
           pos: new THREE.Vector3(startX, sy, startZ),
           target: new THREE.Vector3(startX, sy, startZ),
           timer: 1,
+          hitProxy,
         });
       }
     }
@@ -10570,10 +10760,11 @@ export class FjordfallEngine {
       } else if (ent.timer <= 0) {
         ent.timer = 4.2 + Math.random() * 4.0;
         if (ent.role === 'farmhand' && this.farmPlots.length > 0) {
-          if (this.save.cropBasketBuilt && Math.random() < 0.38) {
+          if (this.save.cropBasketBuilt && Math.random() < 0.32) {
             ent.target.set(this.cropBasketPos.x + (Math.random() - 0.5) * 1.4, 0, this.cropBasketPos.z + (Math.random() - 0.5) * 1.4);
           } else {
-            const plot = this.farmPlots[Math.floor(Math.random() * this.farmPlots.length)];
+            const emptyIdx = this.save.farmPlots.findIndex((p) => p.stage === 'empty' || p.stage === 'ready');
+            const plot = emptyIdx >= 0 ? this.farmPlots[emptyIdx] : this.farmPlots[Math.floor(Math.random() * this.farmPlots.length)];
             ent.target.set(plot.pos.x + (Math.random() - 0.5) * 1.4, 0, plot.pos.z + (Math.random() - 0.5) * 1.4);
           }
         } else {
@@ -10590,6 +10781,9 @@ export class FjordfallEngine {
       }
       ent.pos.y = walkSurfaceHeightAt(skagen, ent.pos.x, ent.pos.z);
       ent.rig.group.position.copy(ent.pos);
+      if (ent.hitProxy) {
+        ent.hitProxy.position.set(ent.pos.x, ent.pos.y + 1.15, ent.pos.z);
+      }
       ent.rig.setWalkAnim(moving, this.elapsed + i * 1.37, 0.95);
     }
 
@@ -10598,15 +10792,48 @@ export class FjordfallEngine {
     if (this.employeeWorkTimer <= 0) {
       this.employeeWorkTimer = 6.0;
       if ((this.save.wagesOwed ?? 0) > 0) return;
-      const hasFarmhand = (this.save.employees ?? []).some((e) => e.role === 'farmhand' && e.active);
+      const farmhands = (this.save.employees ?? []).filter((e) => e.role === 'farmhand' && e.active);
       const hasTender = (this.save.employees ?? []).some((e) => e.role === 'tender' && e.active);
       let changed = false;
 
-      if (hasFarmhand) {
+      if (farmhands.length > 0) {
         if (!this.save.cropBasketItems) this.save.cropBasketItems = {};
+        if (!this.save.inventory.seedsByCrop) {
+          this.save.inventory.seedsByCrop = { wheat: 0, carrot: 0, barley: 0, tomato: 0, pumpkin: 0 };
+        }
+        const fh = farmhands[0];
+        const order: FarmhandOrder = fh.order ?? 'plant_any';
+        const pickSeedToPlant = (): { crop: CropType; paidFromFund: boolean } | null => {
+          if (order === 'harvest_only') return null;
+          const candidates: CropType[] =
+            order === 'plant_only_crop'
+              ? [fh.targetCrop ?? 'wheat']
+              : CROP_TYPES_LIST;
+          // 1) Buy seeds using farmhand's own seed money if available
+          const fund = Math.max(0, Math.round(fh.seedFundSilver ?? 0));
+          for (const ct of candidates) {
+            const cost = CROP_DEFS[ct].seedCost;
+            if (fund >= cost) {
+              fh.seedFundSilver = fund - cost;
+              return { crop: ct, paidFromFund: true };
+            }
+          }
+          // 2) Fallback to seeds in the player's bag
+          for (const ct of candidates) {
+            if ((this.save.inventory.seedsByCrop[ct] ?? 0) > 0) {
+              this.save.inventory.seedsByCrop[ct] -= 1;
+              this.syncSeedTotals();
+              return { crop: ct, paidFromFund: false };
+            }
+          }
+          return null;
+        };
+
+        let plantedThisTick = 0;
+        const maxPlantsPerTick = Math.max(1, farmhands.length * 2);
         this.save.farmPlots.forEach((plot, idx) => {
           if (plot.stage === 'ready') {
-            // Farmhands only harvest crops into the placed Crop Basket (strictly crops, max 200 items)
+            // Farmhands harvest crops into the placed Crop Basket (strictly crops, max 200 items)
             if (!this.save.cropBasketBuilt) return;
             const currentTotal = getCropBasketTotal(this.save);
             if (currentTotal >= BASKET_MAX_ITEMS) return;
@@ -10620,6 +10847,16 @@ export class FjordfallEngine {
             this.farmPlots[idx]?.rig.setStage('empty', 0, ct);
             this.cropBasketRig?.setCount(getCropBasketTotal(this.save), BASKET_MAX_ITEMS);
             changed = true;
+          } else if (plot.stage === 'empty' && order !== 'harvest_only' && plantedThisTick < maxPlantsPerTick) {
+            const choice = pickSeedToPlant();
+            if (choice) {
+              plot.cropType = choice.crop;
+              plot.stage = 'planted';
+              plot.progress = 0.05;
+              this.farmPlots[idx]?.rig.setStage('planted', 0.05, choice.crop);
+              plantedThisTick++;
+              changed = true;
+            }
           } else if (plot.stage === 'planted') {
             plot.stage = 'watered';
             this.farmPlots[idx]?.rig.setStage('watered', plot.progress, plot.cropType ?? 'wheat');
@@ -11154,15 +11391,13 @@ export class FjordfallEngine {
   private mineOreNode(nodeId: string): void {
     const node = this.oreNodes.find((n) => n.id === nodeId);
     if (!node || node.respawnTimer > 0) return;
-    const cap = this.getEffectiveMaxCargo();
-    if (getCargoUsed(this.save.inventory) + CARGO_WEIGHTS.ore > cap) {
-      this.showBanner('Bag full! Store ore at your Safe House or sell goods', 'danger', 2.4);
+    if (!this.hasSlotForNewItem(this.save.inventory.ore ?? 0)) {
+      this.showBanner('Bag full! Free an item slot first', 'danger', 2.4);
       return;
     }
     const { total } = this.getEffectiveStats();
     const bonus = total.str >= 22 && Math.random() < 0.35 ? 1 : 0;
-    const maxFit = Math.floor((cap - getCargoUsed(this.save.inventory)) / CARGO_WEIGHTS.ore);
-    const gained = Math.min(2 + bonus, Math.max(1, maxFit));
+    const gained = 2 + bonus;
     this.save.inventory.ore = (this.save.inventory.ore ?? 0) + gained;
     node.respawnTimer = 60;
     node.mesh.scale.setScalar(0.55);
@@ -11176,15 +11411,13 @@ export class FjordfallEngine {
   private chopWoodNode(nodeId: string): void {
     const node = this.woodNodes.find((n) => n.id === nodeId);
     if (!node || node.respawnTimer > 0) return;
-    const cap = this.getEffectiveMaxCargo();
-    if (getCargoUsed(this.save.inventory) + CARGO_WEIGHTS.wood > cap) {
-      this.showBanner('Bag full! Store wood or sell goods', 'danger', 2.4);
+    if (!this.hasSlotForNewItem(this.save.inventory.wood ?? 0)) {
+      this.showBanner('Bag full! Free an item slot first', 'danger', 2.4);
       return;
     }
     const { total } = this.getEffectiveStats();
     const bonus = total.str >= 18 && Math.random() < 0.45 ? 1 : 0;
-    const maxFit = Math.floor((cap - getCargoUsed(this.save.inventory)) / CARGO_WEIGHTS.wood);
-    const gained = Math.min(3 + bonus, Math.max(1, maxFit));
+    const gained = 3 + bonus;
     this.save.inventory.wood = (this.save.inventory.wood ?? 0) + gained;
     node.respawnTimer = 40;
     node.mesh.scale.setScalar(0.6);
@@ -11260,13 +11493,12 @@ export class FjordfallEngine {
 
   public buyMaterial(kind: 'ore' | 'wood', qty = 1): boolean {
     const priceSilver = (kind === 'ore' ? MARKET_PRICES.oreBuy : MARKET_PRICES.woodBuy) * qty;
-    const wt = CARGO_WEIGHTS[kind] * qty;
     if (this.getTotalSilver() < priceSilver) {
       this.showBanner(`Need ${formatMoney(priceSilver)} for ${qty} ${kind}`, 'danger', 2.0);
       return false;
     }
-    if (getCargoUsed(this.save.inventory) + wt > getMaxCargo(this.save)) {
-      this.showBanner('Bag full! Free space before buying materials', 'danger', 2.4);
+    if (!this.hasSlotForNewItem(this.save.inventory[kind] ?? 0)) {
+      this.showBanner('Bag full! Free an item slot before buying materials', 'danger', 2.4);
       return false;
     }
     this.spendSilver(priceSilver);
@@ -12641,7 +12873,26 @@ export class FjordfallEngine {
     this.emitHud();
   }
 
+  public stepDownFromWagon(): void {
+    if (!this.drivingWagon) return;
+    this.drivingWagon = false;
+    this.mounted = false;
+    this.fpvHands?.setDrivingReins(false);
+    this.fpvHands?.setWeapon(this.weapon);
+    this.playerPos.set(
+      this.wagonPos.x + Math.cos(this.wagonYaw) * 2.4,
+      this.wagonPos.y,
+      this.wagonPos.z - Math.sin(this.wagonYaw) * 2.4,
+    );
+    this.showBanner('Stepped down from wagon seat', 'neutral', 1.8);
+    this.emitHud();
+  }
+
   private toggleDriveWagon(): void {
+    if (this.drivingWagon) {
+      this.stepDownFromWagon();
+      return;
+    }
     if ((this.save.wagonTier ?? 0) <= 0) {
       this.showBanner('Buy a wagon from Gunnar first!', 'danger', 2.4);
       return;
@@ -12654,23 +12905,12 @@ export class FjordfallEngine {
       }
       return;
     }
-    this.drivingWagon = !this.drivingWagon;
-    if (this.drivingWagon) {
-      this.mounted = false;
-      this.playerYaw = this.wagonYaw;
-      this.playerPos.copy(this.wagonPos);
-      this.fpvHands?.setDrivingReins(true);
-      this.showBanner('Driving hitched wagon — steer with WASD or joystick', 'gold', 2.6);
-    } else {
-      this.fpvHands?.setDrivingReins(false);
-      this.fpvHands?.setWeapon(this.weapon);
-      this.playerPos.set(
-        this.wagonPos.x + Math.cos(this.wagonYaw) * 2.4,
-        this.wagonPos.y,
-        this.wagonPos.z - Math.sin(this.wagonYaw) * 2.4,
-      );
-      this.showBanner('Stepped down from wagon seat', 'neutral', 1.8);
-    }
+    this.drivingWagon = true;
+    this.mounted = false;
+    this.playerYaw = this.wagonYaw;
+    this.playerPos.copy(this.wagonPos);
+    this.fpvHands?.setDrivingReins(true);
+    this.showBanner('Driving hitched wagon — steer with WASD or joystick', 'gold', 2.6);
     this.emitHud();
   }
 
@@ -12833,11 +13073,9 @@ export class FjordfallEngine {
       if (this.arrowIgnited) {
         fireShot = true;
         this.arrowIgnited = false;
-      } else if ((this.save.fireArrows ?? 0) > 0) {
-        fireShot = true;
-        this.save.fireArrows = Math.max(0, (this.save.fireArrows ?? 0) - 1);
       }
-      this.spawnArrow(origin, shotDir.multiplyScalar(arrowSpeed), 'player', finalDmg + (fireShot ? 8 : 0), {
+      const arrowDamage = fireShot ? Math.round(finalDmg * 2) : finalDmg;
+      this.spawnArrow(origin, shotDir.multiplyScalar(arrowSpeed), 'player', arrowDamage, {
         gravity: arrowGravity,
         isPlayerShot: true,
         drawPower,
@@ -13000,20 +13238,21 @@ export class FjordfallEngine {
       this.save.huntsWon++;
       const meatDrop = a.kind === 'bear' ? 4 : a.kind === 'boar' ? 2 : 1;
       const hideDrop = a.kind === 'bear' ? 3 : a.kind === 'deer' ? 2 : 1;
-      const maxCargo = getMaxCargo(this.save);
       let gainedMeat = 0;
       let gainedHide = 0;
-      for (let i = 0; i < meatDrop; i++) {
-        if (getCargoUsed(this.save.inventory) + CARGO_WEIGHTS.meat <= maxCargo) {
-          this.save.inventory.meat++;
-          gainedMeat++;
-        }
+      const meatSpecies: MeatSpecies =
+        a.kind === 'bear' ? 'bear'
+          : a.kind === 'wolf' ? 'wolf'
+            : a.kind === 'boar' ? 'boar'
+              : a.kind === 'deer' ? 'deer'
+                : 'goat';
+      if (this.hasSlotForNewItem(this.save.inventory.meat ?? 0)) {
+        this.addTypedMeat(meatSpecies, meatDrop);
+        gainedMeat = meatDrop;
       }
-      for (let i = 0; i < hideDrop; i++) {
-        if (getCargoUsed(this.save.inventory) + CARGO_WEIGHTS.hides <= maxCargo) {
-          this.save.inventory.hides++;
-          gainedHide++;
-        }
+      if (this.hasSlotForNewItem(this.save.inventory.hides ?? 0)) {
+        this.save.inventory.hides += hideDrop;
+        gainedHide = hideDrop;
       }
       this.save.renown += a.kind === 'bear' ? 28 : a.kind === 'wolf' ? 12 : 6;
       const animalRating = a.kind === 'bear' ? 42 : a.kind === 'wolf' ? 18 : a.kind === 'boar' ? 14 : 9;
@@ -14196,7 +14435,7 @@ export class FjordfallEngine {
     if (!skagen || !this.wagonRig) return;
     const tier = this.save.wagonTier ?? 0;
     const wagonAnimalCount = (this.save.wagonAnimalIds ?? []).length;
-    const cargoRatio = tier > 0 ? Math.min(1, getCargoUsed(this.save.inventory) / Math.max(1, getMaxCargo(this.save))) : 0;
+    const cargoRatio = tier > 0 ? Math.min(1, getStashSlotsUsed(this.save.wagonStorage ?? { crops: 0, meat: 0, hides: 0, eggs: 0, feed: 0, fish: 0, ore: 0, wood: 0, plunder: 0 }) / Math.max(1, getWagonStorageMax(this.save))) : 0;
     const wagonSig = `${tier}|${Math.round(cargoRatio * 10)}|${wagonAnimalCount}`;
     if (wagonSig !== this.lastWagonSig) {
       this.lastWagonSig = wagonSig;
@@ -15982,8 +16221,7 @@ export class FjordfallEngine {
             this.playerStamina = Math.max(0, this.playerStamina - dt * 2.8);
           }
         } else {
-          const overEnc = getCargoUsed(this.save.inventory) > this.getEffectiveMaxCargo();
-          baseSpeed = overEnc ? 5.2 : sprinting ? 14.5 : 10.2;
+          baseSpeed = sprinting ? 14.5 : 10.2;
         }
         const { total: effStats } = this.getEffectiveStats();
         const spdStatBonus = Math.min(0.65, Math.max(0, effStats.spd - 10) * 0.018);
@@ -18532,6 +18770,9 @@ export class FjordfallEngine {
       safeHouseMax: getHouseMaxStorage(this.save),
       safeHouse: {
         ...this.save.safeHouse,
+        pluckedChickens: this.save.safeHouse.pluckedChickens ?? 0,
+        cropsByType: { ...(this.save.safeHouse.cropsByType ?? {}) },
+        meatBySpecies: { ...(this.save.safeHouse.meatBySpecies ?? {}) },
         seedsByCrop: { ...(this.save.safeHouse.seedsByCrop ?? {}) },
         fingerlingsBySpecies: { ...(this.save.safeHouse.fingerlingsBySpecies ?? {}) },
         exoticIngots: this.save.safeHouse.exoticIngots ?? 0,
@@ -18636,6 +18877,8 @@ export class FjordfallEngine {
       maxCrew: getMaxCrew(this.save),
       inventory: {
         ...this.save.inventory,
+        pluckedChickens: this.save.inventory.pluckedChickens ?? 0,
+        meatBySpecies: { ...(this.save.inventory.meatBySpecies ?? {}) },
         seedsByCrop: { ...(this.save.inventory.seedsByCrop ?? { wheat: 0, carrot: 0, barley: 0, tomato: 0, pumpkin: 0 }) },
         cropsByType: { ...(this.save.inventory.cropsByType ?? { wheat: 0, carrot: 0, barley: 0, tomato: 0, pumpkin: 0 }) },
         fishBySpecies: { ...(this.save.inventory.fishBySpecies ?? { perch: 0, trout: 0, salmon: 0, char: 0, pike: 0, sturgeon: 0, moonfin: 0 }) },
@@ -18819,13 +19062,18 @@ export class FjordfallEngine {
       eagleState: this.buildEagleHudState(),
       inventorySlotsUsed: getInventorySlotsUsed(this.save),
       inventorySlotsMax: getInventorySlotsMax(this.save),
-      overEncumbered: getCargoUsed(this.save.inventory) > this.getEffectiveMaxCargo(),
+      overEncumbered: false,
+      nearFireSource: this.isNearFireSource(),
+      activeEmployeeId: this.activeEmployeeId,
       offHand: this.save.offHand ?? 'waterskin',
       hasFishingRod: Boolean(this.save.hasFishingRod && (this.save.fishingRodDurability ?? 0) > 0),
       fishingRodDurability: Math.max(0, Math.round(this.save.fishingRodDurability ?? 0)),
       normalWeaponDurability: { ...(this.save.normalWeaponDurability ?? {}) },
       wagonStorage: {
         ...(this.save.wagonStorage ?? { crops: 0, meat: 0, hides: 0, eggs: 0, feed: 0, fish: 0, ore: 0, wood: 0, plunder: 0 }),
+        pluckedChickens: this.save.wagonStorage?.pluckedChickens ?? 0,
+        cropsByType: { ...(this.save.wagonStorage?.cropsByType ?? {}) },
+        meatBySpecies: { ...(this.save.wagonStorage?.meatBySpecies ?? {}) },
         seedsByCrop: { ...(this.save.wagonStorage?.seedsByCrop ?? {}) },
         fingerlingsBySpecies: { ...(this.save.wagonStorage?.fingerlingsBySpecies ?? {}) },
         exoticIngots: this.save.wagonStorage?.exoticIngots ?? 0,
@@ -20351,14 +20599,15 @@ export class FjordfallEngine {
       inv.wood -= 1;
       this.save.oilCount = (this.save.oilCount ?? 0) - 1;
       this.save.clothCount = (this.save.clothCount ?? 0) - 1;
-      this.save.unlitTorches = (this.save.unlitTorches ?? 0) + 1;
-      this.showBanner('Merged Fire Torch (Unlit)! Light it at any street lamp, campfire, or hearth.', 'gold', 3.0);
+      this.save.litTorches = (this.save.litTorches ?? 0) + 1;
+      this.save.torchLitTimer = 180;
+      this.showBanner('Crafted a lit Fire Torch! Equip it from the Weapon Wheel to light up the night.', 'gold', 3.0);
     } else if (recipeId === 'animal_oil') {
       if ((inv.meat ?? 0) < 1) {
         this.showBanner('Need 1 Meat to render Oil', 'danger', 2.2);
         return false;
       }
-      inv.meat -= 1;
+      this.consumeAnyMeat(1);
       this.save.oilCount = (this.save.oilCount ?? 0) + 2;
       this.showBanner('Rendered +2 Oil!', 'gold', 2.0);
     } else if (recipeId === 'cloth_rag') {
@@ -20369,16 +20618,6 @@ export class FjordfallEngine {
       inv.hides -= 1;
       this.save.clothCount = (this.save.clothCount ?? 0) + 2;
       this.showBanner('Crafted +2 Cloth Rags!', 'gold', 2.0);
-    } else if (recipeId === 'fire_arrows') {
-      if ((inv.arrows ?? 0) < 5 || (this.save.oilCount ?? 0) < 1 || (this.save.clothCount ?? 0) < 1) {
-        this.showBanner('Need 5 Arrows + 1 Oil + 1 Cloth', 'danger', 2.4);
-        return false;
-      }
-      inv.arrows = Math.max(0, (inv.arrows ?? 0) - 5);
-      this.save.oilCount = (this.save.oilCount ?? 0) - 1;
-      this.save.clothCount = (this.save.clothCount ?? 0) - 1;
-      this.save.fireArrows = (this.save.fireArrows ?? 0) + 5;
-      this.showBanner('Crafted +5 Fire Arrows!', 'gold', 2.4);
     } else {
       return false;
     }
@@ -20391,16 +20630,28 @@ export class FjordfallEngine {
   public toggleHoldTorch(): void {
     if (this.holdingTorch !== 'none') {
       this.holdingTorch = 'none';
-      if (this.torchMeshRig) this.torchMeshRig.group.visible = false;
+      if (this.torchMeshRig) {
+        this.torchMeshRig.group.visible = false;
+        this.torchMeshRig.setLit(false);
+      }
       this.emitHud();
       return;
     }
     if ((this.save.litTorches ?? 0) > 0) {
       this.holdingTorch = 'lit';
+      if ((this.save.torchLitTimer ?? 0) <= 0) this.save.torchLitTimer = 180;
     } else if ((this.save.unlitTorches ?? 0) > 0) {
-      this.holdingTorch = 'unlit';
+      if (this.isNearFireSource()) {
+        this.save.unlitTorches = Math.max(0, (this.save.unlitTorches ?? 0) - 1);
+        this.save.litTorches = (this.save.litTorches ?? 0) + 1;
+        this.save.torchLitTimer = 180;
+        this.holdingTorch = 'lit';
+        this.showBanner('Torch lit! Walk anywhere to illuminate the dark.', 'gold', 2.4);
+      } else {
+        this.holdingTorch = 'unlit';
+      }
     } else {
-      this.showBanner('No Fire Torch in bag — craft one in Inventory → Merge!', 'neutral', 2.6);
+      this.showBanner('No Fire Torch — craft one from Weapon Wheel → Craft / Merge!', 'neutral', 2.8);
       return;
     }
     if (!this.torchMeshRig) {
@@ -20479,25 +20730,33 @@ export class FjordfallEngine {
 
   private updateTorchAndBurning(dt: number): void {
     if (this.holdingTorch !== 'none' && this.torchMeshRig) {
-      const sideX = Math.cos(this.playerYaw) * -0.58;
-      const sideZ = -Math.sin(this.playerYaw) * -0.58;
-      const fwdX = Math.sin(this.playerYaw) * 0.45;
-      const fwdZ = Math.cos(this.playerYaw) * 0.45;
-      this.torchMeshRig.group.position.set(
-        this.playerPos.x + sideX + fwdX,
-        this.playerPos.y + 0.9,
-        this.playerPos.z + sideZ + fwdZ,
-      );
+      const fwd = _vecA.set(0, 0, -1).applyQuaternion(this.camera.quaternion).normalize();
+      const right = _vecB.set(1, 0, 0).applyQuaternion(this.camera.quaternion).normalize();
+      const up = _vecC.set(0, 1, 0).applyQuaternion(this.camera.quaternion).normalize();
+      this.torchMeshRig.group.position
+        .copy(this.camera.position)
+        .addScaledVector(fwd, 0.72)
+        .addScaledVector(right, -0.44)
+        .addScaledVector(up, -0.28);
+      this.torchMeshRig.group.quaternion.copy(this.camera.quaternion);
+      this.torchMeshRig.group.rotateX(0.28);
       if (this.holdingTorch === 'lit') {
-        this.torchMeshRig.flame.scale.setScalar(0.88 + Math.sin(this.elapsed * 14) * 0.14);
+        const flicker = Math.sin(this.elapsed * 14) * 0.14 + Math.cos(this.elapsed * 23) * 0.06;
+        this.torchMeshRig.flame.scale.setScalar(0.92 + flicker);
+        if (this.torchMeshRig.light) {
+          this.torchMeshRig.light.intensity = 4.5 + flicker * 5.2;
+        }
         this.save.torchLitTimer = Math.max(0, (this.save.torchLitTimer ?? 0) - dt);
         if (this.save.torchLitTimer <= 0) {
           this.save.litTorches = Math.max(0, (this.save.litTorches ?? 0) - 1);
           this.holdingTorch = 'none';
           this.torchMeshRig.group.visible = false;
+          this.torchMeshRig.setLit(false);
           this.showBanner('Your Fire Torch burned out.', 'neutral', 2.2);
           this.emitHud();
         }
+      } else if (this.torchMeshRig.light) {
+        this.torchMeshRig.light.intensity = 0;
       }
     }
     for (let i = this.burningTargets.length - 1; i >= 0; i--) {

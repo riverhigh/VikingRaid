@@ -708,68 +708,81 @@ export function buildHorse(textures: GameTextures, coatColor = 0x5f432c): HorseR
     neckInner.add(tuft);
   }
 
-  // Sculpted equine head group at the tip of the neck
+  // Sculpted equine head group at the tip of the neck (solid, broad, smooth proportions)
   const headGroup = new THREE.Group();
   headGroup.position.set(0, 0.84, 0.08);
-  headGroup.rotation.x = 0.68; // bends naturally downward from neck line
+  headGroup.rotation.x = 0.66; // bends naturally downward from neck line
   neckInner.add(headGroup);
 
-  const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.21, 10, 8), coat);
-  cranium.scale.set(0.82, 0.9, 1.15);
+  const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.245, 14, 12), coat);
+  cranium.scale.set(0.98, 0.96, 1.18);
   cranium.castShadow = true;
   headGroup.add(cranium);
 
-  const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.17, 8, 7), coat);
-  cheek.position.set(0, -0.05, 0.04);
-  cheek.scale.set(0.92, 0.92, 1.05);
+  const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.215, 12, 10), coat);
+  cheek.position.set(0, -0.06, 0.05);
+  cheek.scale.set(1.06, 0.96, 1.08);
   headGroup.add(cheek);
 
-  const snout = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.17, 0.5, 9), coat);
+  // Smooth bridge/forehead connecting cranium into the snout
+  const bridge = new THREE.Mesh(new THREE.CapsuleGeometry(0.145, 0.34, 6, 12), coat);
+  bridge.rotation.x = Math.PI * 0.52;
+  bridge.position.set(0, 0.01, 0.25);
+  bridge.scale.set(1.06, 1.0, 0.88);
+  headGroup.add(bridge);
+
+  const snout = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.2, 0.48, 12), coat);
   snout.rotation.x = Math.PI * 0.52;
-  snout.position.set(0, -0.02, 0.32);
-  snout.scale.set(0.88, 1.0, 0.92);
+  snout.position.set(0, -0.03, 0.33);
+  snout.scale.set(1.05, 1.0, 0.96);
   headGroup.add(snout);
 
-  const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.115, 8, 7), muzzleMat);
-  muzzle.position.set(0, -0.03, 0.56);
-  muzzle.scale.set(0.92, 0.88, 1.0);
+  // Fuller lower jaw so profile looks grounded and natural
+  const jaw = new THREE.Mesh(new THREE.SphereGeometry(0.155, 10, 8), coat);
+  jaw.position.set(0, -0.1, 0.22);
+  jaw.scale.set(0.98, 0.72, 1.45);
+  headGroup.add(jaw);
+
+  const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.15, 12, 10), muzzleMat);
+  muzzle.position.set(0, -0.04, 0.55);
+  muzzle.scale.set(1.08, 0.92, 1.04);
   headGroup.add(muzzle);
 
   // Subtle nostrils, glossy dark eyes & alert curved ears
   for (const s of [-1, 1]) {
-    const nostril = new THREE.Mesh(new THREE.SphereGeometry(0.026, 5, 5), eyeMat);
-    nostril.position.set(s * 0.055, -0.015, 0.65);
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.033, 6, 6), eyeMat);
-    eye.position.set(s * 0.155, 0.06, 0.12);
-    const earOuter = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.24, 6), coat);
-    earOuter.position.set(s * 0.11, 0.23, -0.06);
+    const nostril = new THREE.Mesh(new THREE.SphereGeometry(0.029, 7, 7), eyeMat);
+    nostril.position.set(s * 0.072, -0.02, 0.67);
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.036, 8, 8), eyeMat);
+    eye.position.set(s * 0.195, 0.065, 0.12);
+    const earOuter = new THREE.Mesh(new THREE.ConeGeometry(0.062, 0.24, 8), coat);
+    earOuter.position.set(s * 0.132, 0.245, -0.06);
     earOuter.rotation.set(-0.32, 0, s * -0.18);
-    const earTip = new THREE.Mesh(new THREE.ConeGeometry(0.032, 0.12, 5), coatDark);
-    earTip.position.set(s * 0.122, 0.28, -0.08);
+    const earTip = new THREE.Mesh(new THREE.ConeGeometry(0.036, 0.12, 6), coatDark);
+    earTip.position.set(s * 0.146, 0.295, -0.08);
     earTip.rotation.set(-0.32, 0, s * -0.18);
     headGroup.add(nostril, eye, earOuter, earTip);
   }
 
   // Forelock tuft between ears
-  const forelock = new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.24, 6), mane);
-  forelock.position.set(0, 0.16, 0.16);
+  const forelock = new THREE.Mesh(new THREE.ConeGeometry(0.078, 0.24, 8), mane);
+  forelock.position.set(0, 0.19, 0.17);
   forelock.rotation.x = 0.88;
   headGroup.add(forelock);
 
-  // Fitted leather bridle (noseband, browband, cheek straps, brass bit rings)
-  const noseband = new THREE.Mesh(new THREE.TorusGeometry(0.132, 0.018, 6, 12), leatherMat);
-  noseband.position.set(0, -0.025, 0.42);
-  noseband.scale.set(0.92, 0.96, 1.0);
-  const headstall = new THREE.Mesh(new THREE.TorusGeometry(0.195, 0.016, 5, 12), leatherMat);
+  // Fitted leather bridle (widened noseband, browband, cheek straps, brass bit rings)
+  const noseband = new THREE.Mesh(new THREE.TorusGeometry(0.165, 0.02, 6, 14), leatherMat);
+  noseband.position.set(0, -0.03, 0.42);
+  noseband.scale.set(1.06, 0.96, 1.0);
+  const headstall = new THREE.Mesh(new THREE.TorusGeometry(0.235, 0.018, 6, 14), leatherMat);
   headstall.position.set(0, 0.02, -0.02);
-  headstall.scale.set(0.9, 1.04, 1.0);
+  headstall.scale.set(1.02, 1.04, 1.0);
   headGroup.add(noseband, headstall);
   for (const s of [-1, 1]) {
-    const bit = new THREE.Mesh(new THREE.TorusGeometry(0.036, 0.01, 5, 10), gold);
-    bit.position.set(s * 0.13, -0.04, 0.48);
+    const bit = new THREE.Mesh(new THREE.TorusGeometry(0.04, 0.011, 5, 10), gold);
+    bit.position.set(s * 0.168, -0.05, 0.48);
     bit.rotation.y = Math.PI / 2;
-    const cheekStrap = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.028, 0.46), leatherMat);
-    cheekStrap.position.set(s * 0.148, -0.005, 0.22);
+    const cheekStrap = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.03, 0.46), leatherMat);
+    cheekStrap.position.set(s * 0.188, -0.01, 0.22);
     headGroup.add(bit, cheekStrap);
   }
 
@@ -9924,30 +9937,38 @@ export function buildMjolnirMesh(): THREE.Group {
 export function buildFireTorchMesh(): {
   group: THREE.Group;
   flame: THREE.Mesh;
+  light: THREE.PointLight;
   setLit: (lit: boolean) => void;
 } {
   const group = new THREE.Group();
   const wood = new THREE.MeshStandardMaterial({ color: 0x6b4423, roughness: 0.92 });
   const rag = new THREE.MeshStandardMaterial({ color: 0xa89f91, roughness: 0.96 });
-  const flameMat = new THREE.MeshStandardMaterial({
-    color: 0xffd166,
-    emissive: 0xff5a12,
-    emissiveIntensity: 2.4,
-    roughness: 0.2,
-  });
-  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 0.85, 6), wood);
-  shaft.position.set(0, 0.42, 0);
-  const wrap = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.06, 0.24, 7), rag);
+  const iron = new THREE.MeshStandardMaterial({ color: 0x3b3d42, roughness: 0.55, metalness: 0.7 });
+  const flameMat = new THREE.MeshBasicMaterial({ color: 0xff8c1a });
+  const coreMat = new THREE.MeshBasicMaterial({ color: 0xfff3b0 });
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.04, 0.78, 7), wood);
+  shaft.position.set(0, 0.36, 0);
+  const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.048, 0.08, 7), iron);
+  collar.position.set(0, 0.72, 0);
+  const wrap = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.058, 0.2, 8), rag);
   wrap.position.set(0, 0.82, 0);
-  const flame = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.34, 7), flameMat);
-  flame.position.set(0, 1.08, 0);
+  const flame = new THREE.Mesh(new THREE.ConeGeometry(0.115, 0.36, 8), flameMat);
+  flame.position.set(0, 1.05, 0);
+  const core = new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.2, 7), coreMat);
+  core.position.set(0, -0.04, 0);
+  flame.add(core);
   flame.visible = false;
-  group.add(shaft, wrap, flame);
+  // Real dynamic point light so carrying a lit torch illuminates night scenes & caves!
+  const light = new THREE.PointLight(0xff9b3d, 0, 28, 1.25);
+  light.position.set(0, 1.12, 0);
+  group.add(shaft, collar, wrap, flame, light);
   return {
     group,
     flame,
+    light,
     setLit: (lit: boolean) => {
       flame.visible = lit;
+      light.intensity = lit ? 4.8 : 0;
       rag.color.setHex(lit ? 0x3b2c20 : 0xa89f91);
     },
   };

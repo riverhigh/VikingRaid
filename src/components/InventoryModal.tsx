@@ -51,6 +51,8 @@ import {
   isMythicRelicItem,
   isRarityRepairable,
   checkWieldCondition,
+  MEAT_DEFS,
+  MEAT_SPECIES_LIST,
   MERGE_RECIPES,
   MergeRecipeId,
   MYTHIC_RELIC_DEFS,
@@ -85,6 +87,7 @@ interface InventoryModalProps {
   onMergeItem?: (recipeId: MergeRecipeId) => void;
   onToggleHoldTorch?: () => void;
   onUnsealRelic?: (id: string) => void;
+  initialCategory?: Exclude<InventoryCategory, 'all'>;
 }
 
 interface UnifiedBagItem {
@@ -170,8 +173,9 @@ export function InventoryModal({
   onMergeItem,
   onToggleHoldTorch,
   onUnsealRelic,
+  initialCategory,
 }: InventoryModalProps) {
-  const [category, setCategory] = useState<Exclude<InventoryCategory, 'all'>>('gear');
+  const [category, setCategory] = useState<Exclude<InventoryCategory, 'all'>>(initialCategory ?? 'gear');
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [mobileView, setMobileView] = useState<'bag' | 'equip'>('bag');
 
@@ -459,25 +463,60 @@ export function InventoryModal({
       });
     }
 
-    // Raw Food & Produce
-    if (hud.inventory.meat > 0) {
+    // Raw Food & Produce (tiered meat hierarchy + plucked chicken)
+    const meatBySp = hud.inventory.meatBySpecies ?? {};
+    const hasTypedMeat = MEAT_SPECIES_LIST.some((sp) => (meatBySp[sp] ?? 0) > 0);
+    if (hasTypedMeat) {
+      for (const sp of MEAT_SPECIES_LIST) {
+        const q = meatBySp[sp] ?? 0;
+        if (q <= 0) continue;
+        const def = MEAT_DEFS[sp];
+        list.push({
+          key: `meat:${sp}`,
+          category: 'food',
+          name: def.label,
+          qty: q,
+          weightEach: 0,
+          slotsEach: 1,
+          rarity: sp === 'bear' ? 'Rare' : sp === 'wolf' || sp === 'boar' ? 'Uncommon' : 'Common',
+          subtitle: 'Cook over campfire or sell at Butcher',
+          icon: 'food',
+          dropKey: 'meat',
+          sellValue: def.sellPrice,
+        });
+      }
+    } else if (hud.inventory.meat > 0) {
       list.push({
         key: 'inv:meat', category: 'food', name: 'Raw Meat', qty: hud.inventory.meat,
-        weightEach: CARGO_WEIGHTS.meat, slotsEach: 1, rarity: 'Common', subtitle: 'Cook over campfire',
-        icon: 'food', dropKey: 'meat', sellValue: 32,
+        weightEach: 0, slotsEach: 1, rarity: 'Common', subtitle: 'Cook over campfire',
+        icon: 'food', dropKey: 'meat', sellValue: 34,
+      });
+    }
+    if ((hud.inventory.pluckedChickens ?? 0) > 0) {
+      list.push({
+        key: 'inv:pluckedChickens',
+        category: 'food',
+        name: 'Plucked Chicken',
+        qty: hud.inventory.pluckedChickens ?? 0,
+        weightEach: 0,
+        slotsEach: 1,
+        rarity: 'Common',
+        subtitle: 'Roast at campfire or sell at Butcher',
+        icon: 'food',
+        sellValue: 38,
       });
     }
     if ((hud.inventory.eggs ?? 0) > 0) {
       list.push({
         key: 'inv:eggs', category: 'food', name: 'Fresh Eggs', qty: hud.inventory.eggs,
-        weightEach: CARGO_WEIGHTS.eggs, slotsEach: 1, rarity: 'Common', subtitle: 'Market or tavern goods',
+        weightEach: 0, slotsEach: 1, rarity: 'Common', subtitle: 'Cook omelette/boiled or sell',
         icon: 'egg', dropKey: 'eggs', sellValue: 15,
       });
     }
     if (hud.inventory.fish > 0) {
       list.push({
         key: 'inv:fish', category: 'food', name: 'Fresh Fish', qty: hud.inventory.fish,
-        weightEach: CARGO_WEIGHTS.fish, slotsEach: 1, rarity: 'Common', subtitle: 'Cook or sell at harbor',
+        weightEach: 0, slotsEach: 1, rarity: 'Common', subtitle: 'Cook or sell at harbor',
         icon: 'fish', dropKey: 'fish', sellValue: 28,
       });
     }
@@ -522,7 +561,7 @@ export function InventoryModal({
       if (q > 0) {
         list.push({
           key: `inv:${m.k}`, category: 'materials', name: m.name, qty: q,
-          weightEach: CARGO_WEIGHTS[m.k], slotsEach: 1, rarity: m.k === 'hides' ? 'Uncommon' : 'Common',
+          weightEach: 0, slotsEach: 1, rarity: m.k === 'hides' ? 'Uncommon' : 'Common',
           subtitle: m.sub, icon: m.icon, dropKey: m.k, sellValue: m.sell,
         });
       }
@@ -556,8 +595,65 @@ export function InventoryModal({
         weightEach: 0,
         slotsEach: 0,
         rarity: 'Common',
-        subtitle: 'Ammo for bows (0 slots, 0 kg)',
+        subtitle: 'Ignite with a lit torch for 2× DMG',
         icon: 'sword',
+      });
+    }
+
+    // Torches & Crafting Supplies
+    const totalTorches = (hud.torchState?.lit ?? 0) + (hud.torchState?.unlit ?? 0);
+    if (totalTorches > 0) {
+      list.push({
+        key: 'inv:torches',
+        category: 'misc',
+        name: 'Fire Torch',
+        qty: totalTorches,
+        weightEach: 0,
+        slotsEach: 1,
+        rarity: 'Uncommon',
+        subtitle: `${hud.torchState.lit} lit · Equip from Weapon Wheel`,
+        icon: 'gem',
+        primaryLabel: hud.torchState.holding !== 'none' ? 'Stow' : 'Hold',
+        onPrimaryAction: onToggleHoldTorch,
+      });
+    }
+    if ((hud.oilCount ?? 0) > 0) {
+      list.push({
+        key: 'inv:oil',
+        category: 'materials',
+        name: 'Rendered Oil',
+        qty: hud.oilCount ?? 0,
+        weightEach: 0,
+        slotsEach: 1,
+        rarity: 'Common',
+        subtitle: 'Used to craft Fire Torches',
+        icon: 'water',
+      });
+    }
+    if ((hud.clothCount ?? 0) > 0) {
+      list.push({
+        key: 'inv:cloth',
+        category: 'materials',
+        name: 'Cloth Rags',
+        qty: hud.clothCount ?? 0,
+        weightEach: 0,
+        slotsEach: 1,
+        rarity: 'Common',
+        subtitle: 'Used to craft Fire Torches',
+        icon: 'hide',
+      });
+    }
+    if ((hud.runicKeys ?? 0) > 0) {
+      list.push({
+        key: 'inv:runicKeys',
+        category: 'misc',
+        name: 'Runic Key',
+        qty: hud.runicKeys ?? 0,
+        weightEach: 0,
+        slotsEach: 1,
+        rarity: 'Rare',
+        subtitle: 'Opens locked cave vaults',
+        icon: 'gem',
       });
     }
 
@@ -565,21 +661,21 @@ export function InventoryModal({
     if (hud.exoticIngots > 0) {
       list.push({
         key: 'exotic:sky_ingot', category: 'misc', name: 'Sky-Iron Ingot', qty: hud.exoticIngots,
-        weightEach: 2, slotsEach: 1, rarity: 'Mythical', subtitle: 'Boosts forge rarity odds',
+        weightEach: 0, slotsEach: 1, rarity: 'Mythical', subtitle: 'Boosts forge rarity odds',
         icon: 'gem', sellValue: 110,
       });
     }
     if (hud.exoticSpices > 0) {
       list.push({
         key: 'exotic:spice', category: 'misc', name: 'Saffron & Silk Dyes', qty: hud.exoticSpices,
-        weightEach: 1, slotsEach: 1, rarity: 'Rare', subtitle: 'Luxury trade cargo',
+        weightEach: 0, slotsEach: 1, rarity: 'Rare', subtitle: 'Luxury trade cargo',
         icon: 'gem', sellValue: 185,
       });
     }
     if (hud.hasVarangianCloak) {
       list.push({
         key: 'exotic:cloak', category: 'misc', name: 'Varangian Mantle', qty: 1,
-        weightEach: 2, slotsEach: 0, rarity: 'Legendary', subtitle: '+20 Max HP · +3 DEF · +2 SPD · +2 DEX',
+        weightEach: 0, slotsEach: 0, rarity: 'Legendary', subtitle: '+20 Max HP · +3 DEF · +2 SPD · +2 DEX',
         equipped: true, icon: 'shield',
       });
     }
@@ -590,7 +686,6 @@ export function InventoryModal({
   const filtered = items.filter((i) => i.category === category);
   const selected = items.find((i) => i.key === selectedKey) ?? null;
 
-  const weightPct = Math.min(100, (hud.cargoUsed / Math.max(1, hud.cargoMax)) * 100);
   const slotPct = Math.min(100, (hud.inventorySlotsUsed / Math.max(1, hud.inventorySlotsMax)) * 100);
 
   const equippedCrafted = hud.equippedCraftedId
@@ -777,49 +872,31 @@ export function InventoryModal({
           </div>
         </div>
 
-        {/* Weight & Slot Meters */}
-        <div className="px-4 py-2.5 border-b border-white/10 grid grid-cols-2 gap-3 shrink-0 bg-black/20">
+        {/* Slot Meter (Pure Slot Stacking) */}
+        <div className="px-4 py-2.5 border-b border-white/10 space-y-2 shrink-0 bg-black/20">
           <div>
             <div className="flex justify-between text-[11px] mb-1 tabular-nums">
-              <span className={hud.overEncumbered ? 'text-red-300 font-bold' : 'text-stone-300'}>
-                Weight
-              </span>
-              <span className={hud.overEncumbered ? 'text-red-300 font-bold' : 'text-stone-100'}>
-                {hud.cargoUsed} / {hud.cargoMax} kg
+              <span className="text-stone-300 font-semibold">Bag Slots</span>
+              <span className={hud.inventorySlotsUsed >= hud.inventorySlotsMax ? 'text-red-300 font-bold' : 'text-stone-100'}>
+                {hud.inventorySlotsUsed} / {hud.inventorySlotsMax} slots · Identical items stack into 1 slot
               </span>
             </div>
             <div className="h-1.5 rounded bg-black/60 overflow-hidden">
               <div
                 className="h-full transition-all duration-150"
                 style={{
-                  width: `${weightPct}%`,
-                  backgroundColor: hud.overEncumbered ? '#ef4444' : weightPct > 80 ? '#f59e0b' : '#34d399',
+                  width: `${slotPct}%`,
+                  backgroundColor: hud.inventorySlotsUsed >= hud.inventorySlotsMax ? '#ef4444' : slotPct > 80 ? '#f59e0b' : '#38bdf8',
                 }}
               />
             </div>
           </div>
-          <div>
-            <div className="flex justify-between text-[11px] mb-1 tabular-nums">
-              <span className="text-stone-300">Item Slots</span>
-              <span className="text-stone-100">
-                {hud.inventorySlotsUsed} / {hud.inventorySlotsMax}
-              </span>
-            </div>
-            <div className="h-1.5 rounded bg-black/60 overflow-hidden">
-              <div
-                className="h-full bg-sky-400 transition-all duration-150"
-                style={{ width: `${slotPct}%` }}
-              />
-            </div>
-          </div>
-          {/* Live Space Breakdown by Category */}
-          <div className="col-span-2 flex flex-wrap items-center gap-1.5 pt-1 text-[10px] tabular-nums">
-            <span className="text-stone-400 font-semibold mr-0.5">Space used:</span>
+          {/* Live Slot Breakdown by Category */}
+          <div className="flex flex-wrap items-center gap-1.5 text-[10px] tabular-nums">
+            <span className="text-stone-400 font-semibold mr-0.5">Slots used:</span>
             {CATEGORY_TABS.map((t) => {
-              const catItems = items.filter((i) => i.category === t.id);
-              const catSlots = catItems.reduce((s, i) => s + (i.slotsEach ?? 0) * i.qty, 0);
-              const catWt = Math.round(catItems.reduce((s, i) => s + i.weightEach * i.qty, 0) * 10) / 10;
-              if (catSlots <= 0 && catWt <= 0) return null;
+              const catSlots = items.filter((i) => i.category === t.id && (i.slotsEach ?? 1) > 0).length;
+              if (catSlots <= 0) return null;
               return (
                 <button
                   key={t.id}
@@ -834,20 +911,12 @@ export function InventoryModal({
                       : 'bg-white/[0.04] border-white/10 text-stone-300 hover:bg-white/10'
                   }`}
                 >
-                  {t.label}: {catSlots > 0 ? `${catSlots} slot${catSlots === 1 ? '' : 's'}` : ''}{catSlots > 0 && catWt > 0 ? ' · ' : ''}{catWt > 0 ? `${catWt} kg` : ''}
+                  {t.label}: {catSlots}
                 </button>
               );
             })}
           </div>
         </div>
-
-        {/* Over-encumbered warning */}
-        {hud.overEncumbered && (
-          <div className="mx-4 mt-2.5 px-3 py-2 rounded-lg border border-red-400/45 bg-red-500/15 flex items-center gap-2 text-xs text-red-200 shrink-0">
-            <AlertTriangle className="w-4 h-4 shrink-0 text-red-300" />
-            <span>Over-encumbered — movement slowed! Store timber, ores, or bulk crops in your House Chest or Wagon.</span>
-          </div>
-        )}
 
         {/* Mobile View Switcher (Bag vs Equipment Paper-Doll) */}
         <div className="flex md:hidden gap-1.5 px-4 pt-2.5 shrink-0">
@@ -934,9 +1003,7 @@ export function InventoryModal({
             {/* Category Filter Tabs (wrapped cleanly so Materials never clips on mobile) */}
             <div className="flex flex-wrap gap-1.5 shrink-0">
               {CATEGORY_TABS.map((t) => {
-                const catSlots = items
-                  .filter((i) => i.category === t.id)
-                  .reduce((s, i) => s + (i.slotsEach ?? 0) * i.qty, 0);
+                const catSlots = items.filter((i) => i.category === t.id && (i.slotsEach ?? 1) > 0).length;
                 return (
                   <button
                     key={t.id}
@@ -968,10 +1035,12 @@ export function InventoryModal({
                         <span>Oil: <b className="text-white">{hud.oilCount ?? 0}</b></span>
                         <span>Cloth: <b className="text-white">{hud.clothCount ?? 0}</b></span>
                         <span>Arrows: <b className="text-white">{hud.inventory.arrows ?? 0}</b></span>
-                        <span>Fire Arrows: <b className="text-orange-300">{hud.fireArrows ?? 0}</b></span>
-                        <span>Torches: <b className="text-amber-300">{hud.torchState.unlit} unlit / {hud.torchState.lit} lit</b></span>
+                        <span>Torches: <b className="text-amber-300">{hud.torchState.lit} lit / {hud.torchState.unlit} unlit</b></span>
                         <span>Runic Keys: <b className="text-fuchsia-300">{hud.runicKeys ?? 0}</b></span>
                       </div>
+                      <p className="text-[10px] text-amber-200/80 pt-0.5">
+                        Hold a lit Fire Torch (Weapon Wheel) to ignite bow arrows on the fly for 2× damage + burn.
+                      </p>
                     </div>
                     {onToggleHoldTorch && (hud.torchState.unlit > 0 || hud.torchState.lit > 0 || hud.torchState.holding !== 'none') && (
                       <button
@@ -1054,7 +1123,7 @@ export function InventoryModal({
                     : 'No items in this category yet.'}
                 </div>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-2">
                   {filtered.map((item) => {
                     const rDef = WEAPON_RARITY_DEFS[item.rarity];
                     const isSel = selectedKey === item.key;
@@ -1063,48 +1132,30 @@ export function InventoryModal({
                         key={item.key}
                         type="button"
                         onClick={() => setSelectedKey(isSel ? null : item.key)}
-                        className={`text-left p-2.5 rounded-lg border transition-all cursor-pointer flex items-start justify-between gap-2 ${rDef.borderClass} ${
-                          isSel ? 'ring-2 ring-amber-400/70 bg-white/[0.08]' : 'bg-white/[0.03] hover:bg-white/[0.06]'
+                        title={item.name}
+                        className={`relative aspect-square p-2 rounded-lg border transition-all cursor-pointer flex flex-col items-center justify-center text-center gap-1 ${rDef.borderClass} ${
+                          isSel ? 'ring-2 ring-amber-400/80 bg-white/[0.11]' : 'bg-white/[0.03] hover:bg-white/[0.07]'
                         }`}
                       >
-                        <div className="flex items-start gap-2 min-w-0">
-                          <div className="mt-0.5 p-1.5 rounded bg-black/40 border border-white/10 shrink-0">
-                            {renderItemIcon(item.icon)}
-                          </div>
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5">
-                              <span className="text-xs font-semibold text-stone-100 truncate">{item.name}</span>
-                              {item.awakened && (
-                                <span className="px-1 py-0.2 rounded text-[8.5px] font-extrabold tracking-wide bg-gradient-to-r from-amber-500/30 to-fuchsia-500/30 text-amber-200 border border-amber-400/60 shrink-0">
-                                  AWAKENED
-                                </span>
-                              )}
-                              {item.sealed && (
-                                <span className="px-1 py-0.2 rounded text-[8.5px] font-extrabold tracking-wide bg-fuchsia-950/70 text-fuchsia-300 border border-fuchsia-500/50 shrink-0">
-                                  SEALED
-                                </span>
-                              )}
-                              {item.equipped && (
-                                <span className="px-1 py-0.2 rounded text-[9px] font-bold bg-emerald-500/25 text-emerald-200 border border-emerald-400/40 shrink-0">
-                                  EQ
-                                </span>
-                              )}
-                            </div>
-                            <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[10px] text-stone-400">
-                              <span className={`px-1 rounded border text-[9px] font-semibold ${rDef.badgeClass}`}>
-                                {rDef.label}
-                              </span>
-                              <span className="truncate">{item.subtitle}</span>
-                            </div>
-                          </div>
+                        <div className="p-2 rounded-md bg-black/45 border border-white/10">
+                          {renderItemIcon(item.icon)}
                         </div>
-                        <div className="text-right shrink-0 tabular-nums">
-                          <div className="text-xs font-bold text-amber-200">×{item.qty}</div>
-                          <div className="text-[10px] text-stone-400">
-                            {(item.slotsEach ?? 0) > 0 ? `${(item.slotsEach ?? 0) * item.qty} sl · ` : ''}
-                            {(Math.round(item.weightEach * item.qty * 10) / 10).toFixed(item.weightEach % 1 === 0 ? 0 : 1)} kg
-                          </div>
-                        </div>
+                        <span className="text-[10.5px] font-semibold text-stone-100 leading-tight line-clamp-2 w-full">
+                          {item.name}
+                        </span>
+                        <span className="absolute top-1 right-1 px-1 py-0.2 rounded bg-black/75 border border-white/15 text-[9.5px] font-bold text-amber-200 tabular-nums leading-none">
+                          ×{item.qty}
+                        </span>
+                        {item.equipped && (
+                          <span className="absolute top-1 left-1 px-1 py-0.2 rounded text-[8px] font-bold bg-emerald-500/30 text-emerald-200 border border-emerald-400/40 leading-none">
+                            EQ
+                          </span>
+                        )}
+                        {item.sealed && !item.equipped && (
+                          <span className="absolute top-1 left-1 px-1 py-0.2 rounded text-[8px] font-bold bg-fuchsia-950/80 text-fuchsia-300 border border-fuchsia-500/50 leading-none">
+                            SEAL
+                          </span>
+                        )}
                       </button>
                     );
                   })}

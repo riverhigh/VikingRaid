@@ -80,6 +80,7 @@ const TRANSFER_ITEMS: { id: StashItemKey; label: string }[] = [
   { id: 'ore', label: 'Iron Ore' },
   { id: 'crops', label: 'Crops' },
   { id: 'meat', label: 'Raw Meat' },
+  { id: 'pluckedChickens', label: 'Plucked Chicken' },
   { id: 'hides', label: 'Animal Hides' },
   { id: 'fish', label: 'Fresh Fish' },
   { id: 'eggs', label: 'Eggs' },
@@ -154,7 +155,7 @@ export function TransferModal({
   const targetUsed = isWagon ? hud.wagonStorageUsed : hud.safeHouseUsed;
   const targetMax = isWagon ? hud.wagonStorageMax : hud.safeHouseMax;
   const targetLabel = isWagon ? 'Wagon' : 'Chest';
-  const bagPct = Math.min(100, (hud.cargoUsed / Math.max(1, hud.cargoMax)) * 100);
+  const bagPct = Math.min(100, (hud.inventorySlotsUsed / Math.max(1, hud.inventorySlotsMax)) * 100);
   const tgtPct = Math.min(100, (targetUsed / Math.max(1, targetMax)) * 100);
 
   const onMoveToTarget = isWagon ? onDepositWagon : onDepositChest;
@@ -233,29 +234,29 @@ export function TransferModal({
           </div>
         </div>
 
-        {/* Two-panel capacity bars */}
+        {/* Two-panel capacity bars (Slots) */}
         <div className="px-4 py-2.5 grid grid-cols-2 gap-3 border-b border-white/10 bg-black/20 shrink-0">
           <div>
             <div className="flex justify-between text-[11px] mb-1 tabular-nums">
               <span className="font-semibold text-amber-200">Player Bag</span>
-              <span className={hud.overEncumbered ? 'text-red-300 font-bold' : 'text-stone-200'}>
-                {hud.cargoUsed}/{hud.cargoMax} kg
+              <span className={hud.inventorySlotsUsed >= hud.inventorySlotsMax ? 'text-red-300 font-bold' : 'text-stone-200'}>
+                {hud.inventorySlotsUsed}/{hud.inventorySlotsMax} slots
               </span>
             </div>
             <div className="h-1.5 rounded bg-black/60 overflow-hidden">
               <div
                 className="h-full transition-all duration-150"
-                style={{ width: `${bagPct}%`, backgroundColor: hud.overEncumbered ? '#ef4444' : '#f59e0b' }}
+                style={{ width: `${bagPct}%`, backgroundColor: hud.inventorySlotsUsed >= hud.inventorySlotsMax ? '#ef4444' : '#f59e0b' }}
               />
             </div>
           </div>
           <div>
             <div className="flex justify-between text-[11px] mb-1 tabular-nums">
               <span className={`font-semibold ${isWagon ? 'text-amber-300' : 'text-emerald-300'}`}>
-                {isWagon ? 'Wagon Cargo' : 'House Chest'}
+                {isWagon ? 'Wagon Storage' : 'House Chest'}
               </span>
               <span className="text-stone-200">
-                {targetUsed}/{targetMax} kg
+                {targetUsed}/{targetMax} slots
               </span>
             </div>
             <div className="h-1.5 rounded bg-black/60 overflow-hidden">
@@ -309,18 +310,17 @@ export function TransferModal({
           {showGoods && (
             <>
               {TRANSFER_ITEMS.map(({ id, label }) => {
-                const wt = CARGO_WEIGHTS[id];
                 const inBag = hud.inventory[id] ?? 0;
                 const inTgt = targetStore[id] ?? 0;
-                const canStore = inBag > 0 && targetUsed + wt <= targetMax + 0.001;
-                const canTake = inTgt > 0 && hud.cargoUsed + wt <= hud.cargoMax + 0.001;
+                const canStore = inBag > 0 && (inTgt > 0 || targetUsed < targetMax);
+                const canTake = inTgt > 0 && (inBag > 0 || hud.inventorySlotsUsed < hud.inventorySlotsMax);
                 return (
                   <div key={id} className="py-2.5 grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] items-center gap-2">
                     <div className="flex items-center justify-between gap-2 bg-white/[0.03] px-2.5 py-2 rounded-lg border border-white/8">
                       <div className="min-w-0">
                         <div className="text-xs font-semibold text-stone-100 truncate">{label}</div>
                         <div className="text-[10px] text-stone-400 tabular-nums">
-                          Bag: <strong className="text-amber-200">{inBag}</strong> · {wt} kg ea
+                          Bag: <strong className="text-amber-200">{inBag}</strong>
                         </div>
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
@@ -392,11 +392,11 @@ export function TransferModal({
                 <Gem className="w-3.5 h-3.5" />
                 <span>Misc &amp; Exotics</span>
               </div>
-              {MISC_STASH_ITEMS.map(({ key, label, weight }) => {
+              {MISC_STASH_ITEMS.map(({ key, label }) => {
                 const inBag = hud[key] ?? 0;
                 const inTgt = targetStore[key] ?? 0;
-                const canStore = inBag > 0 && targetUsed + weight <= targetMax + 0.001;
-                const canTake = inTgt > 0 && hud.cargoUsed + weight <= hud.cargoMax + 0.001;
+                const canStore = inBag > 0 && (inTgt > 0 || targetUsed < targetMax);
+                const canTake = inTgt > 0 && (inBag > 0 || hud.inventorySlotsUsed < hud.inventorySlotsMax);
                 const moveMiscToTarget = isWagon ? onDepositMiscWagon : onDepositMiscChest;
                 const moveMiscToBag = isWagon ? onWithdrawMiscWagon : onWithdrawMiscChest;
                 return (
@@ -405,7 +405,7 @@ export function TransferModal({
                       <div className="min-w-0">
                         <div className="text-xs font-semibold text-stone-100 truncate">{label}</div>
                         <div className="text-[10px] text-stone-400 tabular-nums">
-                          Bag: <strong className="text-amber-200">{inBag}</strong> · {weight} kg ea
+                          Bag: <strong className="text-amber-200">{inBag}</strong>
                         </div>
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
@@ -478,14 +478,14 @@ export function TransferModal({
             <>
               <div className="pt-3 pb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-emerald-300">
                 <Sprout className="w-3.5 h-3.5" />
-                <span>Crop Seeds ({SEED_WEIGHT} kg each)</span>
+                <span>Crop Seeds (1 slot per type)</span>
               </div>
               {CROP_TYPES_LIST.map((ct) => {
                 const label = CROP_DEFS[ct].seedName;
                 const inBag = hud.inventory.seedsByCrop?.[ct] ?? 0;
                 const inTgt = targetStore.seedsByCrop?.[ct] ?? 0;
-                const canStore = inBag > 0 && targetUsed + SEED_WEIGHT <= targetMax + 0.001;
-                const canTake = inTgt > 0 && hud.cargoUsed + SEED_WEIGHT <= hud.cargoMax + 0.001;
+                const canStore = inBag > 0 && (inTgt > 0 || targetUsed < targetMax);
+                const canTake = inTgt > 0 && (inBag > 0 || hud.inventorySlotsUsed < hud.inventorySlotsMax);
                 const moveSeedToTarget = isWagon ? onDepositSeedWagon : onDepositSeedChest;
                 const moveSeedToBag = isWagon ? onWithdrawSeedWagon : onWithdrawSeedChest;
                 return (
@@ -494,7 +494,7 @@ export function TransferModal({
                       <div className="min-w-0">
                         <div className="text-xs font-semibold text-stone-100 truncate">{label}</div>
                         <div className="text-[10px] text-stone-400 tabular-nums">
-                          Bag: <strong className="text-amber-200">{inBag}</strong> · {SEED_WEIGHT} kg ea
+                          Bag: <strong className="text-amber-200">{inBag}</strong>
                         </div>
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
@@ -562,14 +562,14 @@ export function TransferModal({
 
               <div className="pt-3 pb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-sky-300">
                 <Fish className="w-3.5 h-3.5" />
-                <span>Pond Fry / Fingerlings (0 kg · frees bag slots)</span>
+                <span>Pond Fry / Fingerlings (1 slot per species)</span>
               </div>
               {FISH_SPECIES_LIST.map((sp) => {
                 const label = FISH_DEFS[sp].fingerlingName;
                 const inBag = hud.inventory.fingerlingsBySpecies?.[sp] ?? 0;
                 const inTgt = targetStore.fingerlingsBySpecies?.[sp] ?? 0;
-                const canStore = inBag > 0;
-                const canTake = inTgt > 0 && hud.inventorySlotsUsed < hud.inventorySlotsMax;
+                const canStore = inBag > 0 && (inTgt > 0 || targetUsed < targetMax);
+                const canTake = inTgt > 0 && (inBag > 0 || hud.inventorySlotsUsed < hud.inventorySlotsMax);
                 const moveFryToTarget = isWagon ? onDepositFryWagon : onDepositFryChest;
                 const moveFryToBag = isWagon ? onWithdrawFryWagon : onWithdrawFryChest;
                 return (
@@ -578,7 +578,7 @@ export function TransferModal({
                       <div className="min-w-0">
                         <div className="text-xs font-semibold text-stone-100 truncate">{label}</div>
                         <div className="text-[10px] text-stone-400 tabular-nums">
-                          Bag: <strong className="text-amber-200">{inBag}</strong> · 0 kg ea
+                          Bag: <strong className="text-amber-200">{inBag}</strong>
                         </div>
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
@@ -666,8 +666,7 @@ export function TransferModal({
                     </div>
                     {bagCraftedWeapons.map((cw) => {
                       const isEquipped = hud.equippedCraftedId === cw.id;
-                      const wt = Number.isFinite(cw.weight) ? cw.weight : STANDARD_WEAPON_STASH_WEIGHT;
-                      const canStore = !isEquipped && targetUsed + wt <= targetMax + 0.001 && Boolean(onDepositCraftedWeapon);
+                      const canStore = !isEquipped && targetUsed < targetMax && Boolean(onDepositCraftedWeapon);
                       return (
                         <div
                           key={`bag_cw_${cw.id}`}
@@ -678,7 +677,7 @@ export function TransferModal({
                               {cw.name}
                             </div>
                             <div className="text-[10px] text-stone-400 tabular-nums">
-                              {wt} kg{cw.maxDurability ? ` · ${Math.round(cw.durability ?? cw.maxDurability)}/${cw.maxDurability} dur` : ''}
+                              1 slot{cw.maxDurability ? ` · ${Math.round(cw.durability ?? cw.maxDurability)}/${cw.maxDurability} dur` : ''}
                               {cw.sealed ? ' · Sealed' : ''}
                             </div>
                           </div>
@@ -704,10 +703,7 @@ export function TransferModal({
                     {bagStandardWeapons.map((wId) => {
                       const isEquipped = hud.weapon === wId && !hud.equippedCraftedId;
                       const def = WEAPONS[wId];
-                      const canStore =
-                        !isEquipped &&
-                        targetUsed + STANDARD_WEAPON_STASH_WEIGHT <= targetMax + 0.001 &&
-                        Boolean(onDepositStandardWeapon);
+                      const canStore = !isEquipped && targetUsed < targetMax && Boolean(onDepositStandardWeapon);
                       return (
                         <div
                           key={`bag_sw_${wId}`}
@@ -716,7 +712,7 @@ export function TransferModal({
                           <div className="min-w-0">
                             <div className="text-xs font-semibold text-stone-100 truncate">{def.name}</div>
                             <div className="text-[10px] text-stone-400 tabular-nums">
-                              {STANDARD_WEAPON_STASH_WEIGHT} kg · Standard weapon
+                              1 slot · Standard weapon
                             </div>
                           </div>
                           {isEquipped ? (
@@ -749,8 +745,7 @@ export function TransferModal({
                       In {targetLabel}
                     </div>
                     {storedCraftedWeapons.map((cw) => {
-                      const wt = Number.isFinite(cw.weight) ? cw.weight : STANDARD_WEAPON_STASH_WEIGHT;
-                      const canTake = hud.cargoUsed + wt <= hud.cargoMax + 0.001 && Boolean(onWithdrawCraftedWeapon);
+                      const canTake = hud.inventorySlotsUsed < hud.inventorySlotsMax && Boolean(onWithdrawCraftedWeapon);
                       return (
                         <div
                           key={`tgt_cw_${cw.id}`}
@@ -761,7 +756,7 @@ export function TransferModal({
                               {cw.name}
                             </div>
                             <div className="text-[10px] text-stone-400 tabular-nums">
-                              {wt} kg{cw.maxDurability ? ` · ${Math.round(cw.durability ?? cw.maxDurability)}/${cw.maxDurability} dur` : ''}
+                              1 slot{cw.maxDurability ? ` · ${Math.round(cw.durability ?? cw.maxDurability)}/${cw.maxDurability} dur` : ''}
                               {cw.sealed ? ' · Sealed' : ''}
                             </div>
                           </div>
@@ -780,9 +775,7 @@ export function TransferModal({
                     })}
                     {storedStandardWeapons.map((wId) => {
                       const def = WEAPONS[wId];
-                      const canTake =
-                        hud.cargoUsed + STANDARD_WEAPON_STASH_WEIGHT <= hud.cargoMax + 0.001 &&
-                        Boolean(onWithdrawStandardWeapon);
+                      const canTake = hud.inventorySlotsUsed < hud.inventorySlotsMax && Boolean(onWithdrawStandardWeapon);
                       return (
                         <div
                           key={`tgt_sw_${wId}`}
@@ -791,7 +784,7 @@ export function TransferModal({
                           <div className="min-w-0">
                             <div className="text-xs font-semibold text-stone-100 truncate">{def.name}</div>
                             <div className="text-[10px] text-stone-400 tabular-nums">
-                              {STANDARD_WEAPON_STASH_WEIGHT} kg · Standard weapon
+                              1 slot · Standard weapon
                             </div>
                           </div>
                           <button
@@ -826,21 +819,15 @@ export function TransferModal({
               {COOKING_RECIPES.map((rec) => {
                 const inBag = hud.cookedFoods?.[rec.id] ?? 0;
                 const inTgt = targetStore.cookedFoods?.[rec.id] ?? 0;
-                const canStore =
-                  inBag > 0 &&
-                  targetUsed + COOKED_FOOD_STASH_WEIGHT <= targetMax + 0.001 &&
-                  Boolean(onDepositCookedFood);
-                const canTake =
-                  inTgt > 0 &&
-                  hud.cargoUsed + COOKED_FOOD_STASH_WEIGHT <= hud.cargoMax + 0.001 &&
-                  Boolean(onWithdrawCookedFood);
+                const canStore = inBag > 0 && (inTgt > 0 || targetUsed < targetMax) && Boolean(onDepositCookedFood);
+                const canTake = inTgt > 0 && (inBag > 0 || hud.inventorySlotsUsed < hud.inventorySlotsMax) && Boolean(onWithdrawCookedFood);
                 return (
                   <div key={`cook_${rec.id}`} className="py-2 grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] items-center gap-2">
                     <div className="flex items-center justify-between gap-2 bg-orange-500/[0.04] px-2.5 py-2 rounded-lg border border-orange-400/15">
                       <div className="min-w-0">
                         <div className="text-xs font-semibold text-stone-100 truncate">{rec.name}</div>
                         <div className="text-[10px] text-stone-400 tabular-nums">
-                          Bag: <strong className="text-amber-200">{inBag}</strong> · {COOKED_FOOD_STASH_WEIGHT} kg ea
+                          Bag: <strong className="text-amber-200">{inBag}</strong>
                         </div>
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
@@ -909,21 +896,15 @@ export function TransferModal({
               {BAKERY_ITEMS.map((item) => {
                 const inBag = hud.bakeryItems?.[item.id] ?? 0;
                 const inTgt = targetStore.bakeryItems?.[item.id] ?? 0;
-                const canStore =
-                  inBag > 0 &&
-                  targetUsed + BAKERY_ITEM_STASH_WEIGHT <= targetMax + 0.001 &&
-                  Boolean(onDepositBakeryItem);
-                const canTake =
-                  inTgt > 0 &&
-                  hud.cargoUsed + BAKERY_ITEM_STASH_WEIGHT <= hud.cargoMax + 0.001 &&
-                  Boolean(onWithdrawBakeryItem);
+                const canStore = inBag > 0 && (inTgt > 0 || targetUsed < targetMax) && Boolean(onDepositBakeryItem);
+                const canTake = inTgt > 0 && (inBag > 0 || hud.inventorySlotsUsed < hud.inventorySlotsMax) && Boolean(onWithdrawBakeryItem);
                 return (
                   <div key={`bake_${item.id}`} className="py-2 grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] items-center gap-2">
                     <div className="flex items-center justify-between gap-2 bg-amber-500/[0.03] px-2.5 py-2 rounded-lg border border-amber-400/15">
                       <div className="min-w-0">
                         <div className="text-xs font-semibold text-stone-100 truncate">{item.name}</div>
                         <div className="text-[10px] text-stone-400 tabular-nums">
-                          Bag: <strong className="text-amber-200">{inBag}</strong> · {BAKERY_ITEM_STASH_WEIGHT} kg ea
+                          Bag: <strong className="text-amber-200">{inBag}</strong>
                         </div>
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
@@ -993,18 +974,18 @@ export function TransferModal({
                 <Wrench className="w-3.5 h-3.5" />
                 <span>Supplies &amp; Expedition Gear</span>
               </div>
-              {STASH_SUPPLY_ITEMS.map(({ key, label, weight }) => {
+              {STASH_SUPPLY_ITEMS.map(({ key, label }) => {
                 const inBag = getBagSupplyQty(hud, key);
                 const inTgt = targetStore[key] ?? 0;
-                const canStore = inBag > 0 && targetUsed + weight <= targetMax + 0.001 && Boolean(onDepositSupply);
-                const canTake = inTgt > 0 && hud.cargoUsed + weight <= hud.cargoMax + 0.001 && Boolean(onWithdrawSupply);
+                const canStore = inBag > 0 && (inTgt > 0 || targetUsed < targetMax) && Boolean(onDepositSupply);
+                const canTake = inTgt > 0 && (inBag > 0 || hud.inventorySlotsUsed < hud.inventorySlotsMax) && Boolean(onWithdrawSupply);
                 return (
                   <div key={`sup_${key}`} className="py-2 grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] items-center gap-2">
                     <div className="flex items-center justify-between gap-2 bg-white/[0.03] px-2.5 py-2 rounded-lg border border-white/10">
                       <div className="min-w-0">
                         <div className="text-xs font-semibold text-stone-100 truncate">{label}</div>
                         <div className="text-[10px] text-stone-400 tabular-nums">
-                          Bag: <strong className="text-amber-200">{inBag}</strong> · {weight} kg ea
+                          Bag: <strong className="text-amber-200">{inBag}</strong>
                         </div>
                       </div>
                       <div className="flex items-center gap-1 shrink-0">

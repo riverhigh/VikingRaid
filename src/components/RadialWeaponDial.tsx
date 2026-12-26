@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Axe, Hand, Sparkles, Swords } from 'lucide-react';
+import { Axe, Flame, Hammer, Hand, Sparkles, Swords } from 'lucide-react';
 import { NORSE_RITUAL_DEFS, NorseRitualId, WeaponId, WEAPONS } from '../game/types';
 
 export interface RadialWeaponDialProps {
@@ -12,6 +12,9 @@ export interface RadialWeaponDialProps {
   focus?: number;
   maxFocus?: number;
   onCastSpell?: (id: NorseRitualId) => void;
+  onOpenCraft?: () => void;
+  torchState?: { unlit: number; lit: number; holding: 'none' | 'lit' | 'unlit'; litTimer: number };
+  onToggleTorch?: () => void;
   disabled?: boolean;
 }
 
@@ -89,6 +92,9 @@ export function RadialWeaponDial({
   focus = 0,
   maxFocus = 100,
   onCastSpell,
+  onOpenCraft,
+  torchState,
+  onToggleTorch,
   disabled = false,
 }: RadialWeaponDialProps) {
   const [open, setOpen] = useState(false);
@@ -244,6 +250,65 @@ export function RadialWeaponDial({
               style={{ backgroundColor: 'rgba(12, 16, 22, 0.94)' }}
             >
               {activeLabel}
+            </div>
+          )}
+
+          {(onToggleTorch || onOpenCraft) && (
+            <div
+              className="absolute z-30 flex items-center gap-1.5"
+              style={{ transform: 'translate(-118px, -48px)' }}
+              onPointerDown={(e) => e.stopPropagation()}
+            >
+              {onToggleTorch && (() => {
+                const totalTorches = (torchState?.lit ?? 0) + (torchState?.unlit ?? 0);
+                const isLit = torchState?.holding === 'lit';
+                const isHolding = torchState && torchState.holding !== 'none';
+                const label = isLit
+                  ? `${torchState?.litTimer ?? 0}s`
+                  : totalTorches > 0
+                    ? `×${totalTorches}`
+                    : 'None';
+                return (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onToggleTorch();
+                      setOpen(false);
+                      setHovered(null);
+                    }}
+                    title="Toggle Fire Torch"
+                    className={`flex flex-col items-center justify-center w-[46px] h-[46px] rounded-full border shadow-xl transition-transform active:scale-95 cursor-pointer ${
+                      isLit
+                        ? 'bg-orange-500 text-stone-950 border-amber-200 shadow-orange-500/40'
+                        : isHolding
+                          ? 'bg-amber-600/80 text-stone-100 border-amber-300'
+                          : 'text-orange-200 border-orange-400/50 hover:border-orange-300'
+                    }`}
+                    style={isLit || isHolding ? undefined : { backgroundColor: 'rgba(18, 12, 10, 0.94)' }}
+                  >
+                    <Flame className={`w-4 h-4 shrink-0 ${isLit ? 'text-stone-950 animate-pulse' : 'text-orange-400'}`} />
+                    <span className="text-[7.5px] font-bold leading-none mt-0.5 tabular-nums">{label}</span>
+                  </button>
+                );
+              })()}
+              {onOpenCraft && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenCraft();
+                    setOpen(false);
+                    setHovered(null);
+                  }}
+                  title="Open Craft / Merge"
+                  className="flex flex-col items-center justify-center w-[46px] h-[46px] rounded-full border border-amber-400/55 text-amber-200 hover:border-amber-200 shadow-xl transition-transform active:scale-95 cursor-pointer"
+                  style={{ backgroundColor: 'rgba(18, 16, 12, 0.94)' }}
+                >
+                  <Hammer className="w-4 h-4 shrink-0 text-amber-300" />
+                  <span className="text-[7.5px] font-bold leading-none mt-0.5">Craft</span>
+                </button>
+              )}
             </div>
           )}
 

@@ -243,7 +243,7 @@ export function BlacksmithView({
                 <span>Player Leather Bag ({hud.extraLeatherBags}/{MAX_EXTRA_LEATHER_BAGS} max on foot)</span>
               </div>
               <p className="text-xs text-stone-300/90 mt-0.5 tabular-nums">
-                +{LEATHER_BAG_BONUS_SLOTS} slots &amp; +{LEATHER_BAG_BONUS_WEIGHT} kg · Limit 1 personal bag
+                +{LEATHER_BAG_BONUS_SLOTS} bag slots · Limit 1 personal bag
               </p>
             </div>
             {hud.extraLeatherBags < MAX_EXTRA_LEATHER_BAGS ? (
@@ -275,7 +275,7 @@ export function BlacksmithView({
                 <span>Horse Saddlebags ({hud.horseSaddlebags}/{MAX_HORSE_SADDLEBAGS} max)</span>
               </div>
               <p className="text-xs text-stone-300/90 mt-0.5 tabular-nums">
-                +{SADDLEBAG_BONUS_SLOTS} slots &amp; +{SADDLEBAG_BONUS_WEIGHT} kg each ·{' '}
+                +{SADDLEBAG_BONUS_SLOTS} bag slots each ·{' '}
                 {hud.horses.length > 0 || hud.hasHorse ? 'Attached to your horse' : 'Requires owning a horse'}
               </p>
             </div>

@@ -132,7 +132,34 @@ export type BlueprintId =
   | 'myth_alfheim_bow';
 export type FishSpecies = 'perch' | 'trout' | 'salmon' | 'char' | 'pike' | 'sturgeon' | 'moonfin';
 export type HorseGait = 'walk' | 'gallop';
-export type CookedFoodId = 'roasted_meat' | 'grilled_fish' | 'carrot_soup' | 'pumpkin_broth' | 'viking_stew' | 'seafood_chowder';
+export type CookedFoodId =
+  | 'roasted_meat'
+  | 'grilled_fish'
+  | 'carrot_soup'
+  | 'pumpkin_broth'
+  | 'viking_stew'
+  | 'seafood_chowder'
+  | 'boiled_eggs'
+  | 'egg_omelette'
+  | 'roast_chicken'
+  | 'chicken_stew';
+
+export type MeatSpecies = 'goat' | 'cow' | 'boar' | 'wolf' | 'bear' | 'pig' | 'sheep' | 'deer';
+
+export const MEAT_SPECIES_LIST: MeatSpecies[] = ['goat', 'pig', 'sheep', 'cow', 'deer', 'boar', 'wolf', 'bear'];
+
+export const MEAT_DEFS: Record<MeatSpecies, { label: string; sellPrice: number }> = {
+  goat: { label: 'Goat Meat', sellPrice: 22 },
+  pig: { label: 'Pork', sellPrice: 26 },
+  sheep: { label: 'Mutton', sellPrice: 28 },
+  cow: { label: 'Beef', sellPrice: 34 },
+  deer: { label: 'Venison', sellPrice: 40 },
+  boar: { label: 'Boar Meat', sellPrice: 48 },
+  wolf: { label: 'Wolf Meat', sellPrice: 64 },
+  bear: { label: 'Bear Meat', sellPrice: 92 },
+};
+
+export type FarmhandOrder = 'plant_any' | 'harvest_only' | 'plant_only_crop';
 export type ExoticItemId =
   | 'sky_ingot'
   | 'exotic_spice'
@@ -659,7 +686,7 @@ export const CROP_DEFS: Record<CropType, CropDef> = {
     name: 'Wheat',
     seedName: 'Wheat Seeds',
     seedCost: 7,
-    sellPrice: 26,
+    sellPrice: 31,
     weight: 2,
     growSeconds: 1080,
     growDays: 3, // 3 days
@@ -672,7 +699,7 @@ export const CROP_DEFS: Record<CropType, CropDef> = {
     name: 'Carrots',
     seedName: 'Carrot Seeds',
     seedCost: 11,
-    sellPrice: 38,
+    sellPrice: 46,
     weight: 2,
     growSeconds: 2520,
     growDays: 7, // 1 week
@@ -685,7 +712,7 @@ export const CROP_DEFS: Record<CropType, CropDef> = {
     name: 'Barley',
     seedName: 'Barley Seeds',
     seedCost: 12,
-    sellPrice: 42,
+    sellPrice: 50,
     weight: 2,
     growSeconds: 4320,
     growDays: 12, // 12 days
@@ -698,7 +725,7 @@ export const CROP_DEFS: Record<CropType, CropDef> = {
     name: 'Tomatoes',
     seedName: 'Tomato Seeds',
     seedCost: 15,
-    sellPrice: 56,
+    sellPrice: 67,
     weight: 3,
     growSeconds: 7200,
     growDays: 20, // 20 days
@@ -711,7 +738,7 @@ export const CROP_DEFS: Record<CropType, CropDef> = {
     name: 'Pumpkins',
     seedName: 'Pumpkin Seeds',
     seedCost: 23,
-    sellPrice: 82,
+    sellPrice: 98,
     weight: 4,
     growSeconds: 10800,
     growDays: 30, // 30 days
@@ -1002,6 +1029,9 @@ export interface HiredEmployeeSave {
   hiredDay: number;
   active: boolean;
   unpaidMonths: number;
+  order?: FarmhandOrder;
+  targetCrop?: CropType;
+  seedFundSilver?: number;
 }
 
 export const EMPLOYEE_NAMES = [
@@ -1222,6 +1252,8 @@ export interface CookingRecipeDef {
   description: string;
   needsMeat?: number;
   needsFish?: number;
+  needsEggs?: number;
+  needsPluckedChicken?: number;
   needsWater?: number;
   needsCrops?: Partial<Record<CropType, number>>;
   hungerRestore: number;
@@ -1250,6 +1282,51 @@ export const COOKING_RECIPES: CookingRecipeDef[] = [
     thirstRestore: 4,
     hpRestore: 32,
     vigorSeconds: 0,
+  },
+  {
+    id: 'boiled_eggs',
+    name: 'Soft-Boiled Eggs',
+    description: 'Warm farm eggs simmered in spring water. Quick wholesome meal.',
+    needsEggs: 2,
+    needsWater: 1,
+    hungerRestore: 36,
+    thirstRestore: 14,
+    hpRestore: 32,
+    vigorSeconds: 0,
+  },
+  {
+    id: 'egg_omelette',
+    name: 'Farmstead Herb Omelette',
+    description: 'Fluffy folded eggs seared with crisp sweet carrot.',
+    needsEggs: 2,
+    needsCrops: { carrot: 1 },
+    hungerRestore: 52,
+    thirstRestore: 0,
+    hpRestore: 50,
+    vigorSeconds: 75,
+  },
+  {
+    id: 'roast_chicken',
+    name: 'Roast Plucked Chicken',
+    description: 'Whole plucked chicken spit-roasted to golden skin over embers.',
+    needsPluckedChicken: 1,
+    hungerRestore: 64,
+    thirstRestore: 0,
+    hpRestore: 62,
+    vigorSeconds: 95,
+  },
+  {
+    id: 'chicken_stew',
+    name: 'Golden Chicken & Egg Stew',
+    description: 'Rich hearth kettle of plucked chicken, egg, carrot, and spring water.',
+    needsPluckedChicken: 1,
+    needsEggs: 1,
+    needsCrops: { carrot: 1 },
+    needsWater: 1,
+    hungerRestore: 88,
+    thirstRestore: 54,
+    hpRestore: 95,
+    vigorSeconds: 180,
   },
   {
     id: 'carrot_soup',
@@ -1552,7 +1629,7 @@ export function getPondBarrelMax(save: { pondTier?: number }): number {
 }
 
 export const EXTRA_CHEST_COST = 800;
-export const BASE_CHEST_STORAGE = 200;
+export const BASE_CHEST_STORAGE = 300;
 export const EXTRA_CHEST_BONUS = 120;
 
 export interface HouseFurnitureDef {
@@ -1568,7 +1645,7 @@ export const HOUSE_FURNITURE_DEFS: Record<HouseFurnitureType, HouseFurnitureDef>
     type: 'chest',
     name: 'Storage Chest',
     cost: EXTRA_CHEST_COST,
-    description: 'Adds +120 extra storage capacity inside your house',
+    description: 'Adds +120 extra storage slots inside your house',
   },
   bed: {
     type: 'bed',
@@ -3974,13 +4051,13 @@ export const MERGE_RECIPES: MergeRecipeDef[] = [
   {
     id: 'fire_torch',
     name: 'Fire Torch',
-    description: 'Unlit torch. Ignite at street lamps, campfires, or hearths, then light bow arrows!',
+    description: 'Handheld torch that illuminates your surroundings at night. Select from the Weapon Wheel to hold, and ignite bow arrows on the fly for 2× damage!',
     inputs: [
       { label: 'Timber', key: 'wood', qty: 1 },
       { label: 'Oil', key: 'oil', qty: 1 },
       { label: 'Cloth', key: 'cloth', qty: 1 },
     ],
-    outputLabel: 'Unlit Torch',
+    outputLabel: 'Fire Torch',
     outputQty: 1,
   },
   {
@@ -3994,22 +4071,10 @@ export const MERGE_RECIPES: MergeRecipeDef[] = [
   {
     id: 'cloth_rag',
     name: 'Cloth Rags',
-    description: 'Strip hides into wrapped cloth rags for torches and arrows.',
+    description: 'Strip hides into wrapped cloth rags for torches.',
     inputs: [{ label: 'Hides', key: 'hides', qty: 1 }],
     outputLabel: 'Cloth',
     outputQty: 2,
-  },
-  {
-    id: 'fire_arrows',
-    name: 'Oil-Soaked Fire Arrows',
-    description: 'Bind cloth & oil to arrows for instant flaming shots that burn foes & wood.',
-    inputs: [
-      { label: 'Arrows', key: 'arrows', qty: 5 },
-      { label: 'Oil', key: 'oil', qty: 1 },
-      { label: 'Cloth', key: 'cloth', qty: 1 },
-    ],
-    outputLabel: 'Fire Arrows',
-    outputQty: 5,
   },
 ];
 
@@ -4598,12 +4663,13 @@ export const MERC_DEFS: Record<MercType, MercDef> = {
 
 export const MARKET_PRICES = {
   seedBuy: 7,
-  cropSell: 26,
-  meatSell: 32,
-  meatBuy: 33,
+  cropSell: 31,
+  meatSell: 34,
+  meatBuy: 36,
   hideSell: 48,
   hideBuy: 50,
   eggSell: 15,
+  pluckedChickenSell: 38,
   feedBuy: 6,
   feedSell: 3,
   fishSell: 28,
@@ -4617,44 +4683,44 @@ export const MARKET_PRICES = {
   plunderSell: 1, // direct gold value per unit if traded
 };
 
-export const SEED_WEIGHT = 0.2;
+export const SEED_WEIGHT = 0;
 
 export const CARGO_WEIGHTS = {
-  crops: 2,
-  meat: 3,
-  hides: 4,
-  eggs: 1,
-  feed: 1,
-  fish: 2,
-  ore: 3,
-  wood: 1,
-  plunder: 1,
+  crops: 0,
+  meat: 0,
+  hides: 0,
+  eggs: 0,
+  feed: 0,
+  fish: 0,
+  ore: 0,
+  wood: 0,
+  plunder: 0,
 };
 
 export const MISC_STASH_WEIGHTS = {
-  exoticIngots: 2,
-  exoticSpices: 1,
-  meteoricIron: 3,
-  runeSteel: 3,
-  dragonBone: 2,
+  exoticIngots: 0,
+  exoticSpices: 0,
+  meteoricIron: 0,
+  runeSteel: 0,
+  dragonBone: 0,
 } as const;
 
 export type MiscStashKey = keyof typeof MISC_STASH_WEIGHTS;
 
 export const MISC_STASH_ITEMS: { key: MiscStashKey; label: string; weight: number }[] = [
-  { key: 'exoticIngots', label: 'Sky-Iron Ingot', weight: MISC_STASH_WEIGHTS.exoticIngots },
-  { key: 'exoticSpices', label: 'Saffron & Silk Dyes', weight: MISC_STASH_WEIGHTS.exoticSpices },
-  { key: 'meteoricIron', label: 'Meteoric Iron', weight: MISC_STASH_WEIGHTS.meteoricIron },
-  { key: 'runeSteel', label: 'Rune-Steel', weight: MISC_STASH_WEIGHTS.runeSteel },
-  { key: 'dragonBone', label: 'Dragon-Bone', weight: MISC_STASH_WEIGHTS.dragonBone },
+  { key: 'exoticIngots', label: 'Sky-Iron Ingot', weight: 0 },
+  { key: 'exoticSpices', label: 'Saffron & Silk Dyes', weight: 0 },
+  { key: 'meteoricIron', label: 'Meteoric Iron', weight: 0 },
+  { key: 'runeSteel', label: 'Rune-Steel', weight: 0 },
+  { key: 'dragonBone', label: 'Dragon-Bone', weight: 0 },
 ];
 
-export const SAFE_HOUSE_MAX_CARGO = 200;
+export const SAFE_HOUSE_MAX_CARGO = 300;
 
-export const BASE_INVENTORY_SLOTS = 24;
+export const BASE_INVENTORY_SLOTS = 50;
 export const LEATHER_BAG_COST = 144;
 export const LEATHER_BAG_BONUS_SLOTS = 30;
-export const LEATHER_BAG_BONUS_WEIGHT = 15;
+export const LEATHER_BAG_BONUS_WEIGHT = 0;
 export const MAX_EXTRA_LEATHER_BAGS = 1; // Strictly 1 personal player bag on foot
 
 export const MAX_HORSE_SADDLEBAGS = 2; // Up to 2 extra saddlebags attached to an owned horse
@@ -5115,28 +5181,30 @@ export type StashSupplyKey =
   | 'runicKeys';
 
 export const STASH_SUPPLY_ITEMS: { key: StashSupplyKey; label: string; weight: number }[] = [
-  { key: 'arrows', label: 'Arrows', weight: 0.05 },
-  { key: 'fireArrows', label: 'Fire Arrows', weight: 0.08 },
-  { key: 'unlitTorches', label: 'Unlit Torches', weight: 0.4 },
-  { key: 'oilCount', label: 'Animal Oil', weight: 0.3 },
-  { key: 'clothCount', label: 'Cloth Rags', weight: 0.2 },
-  { key: 'runicKeys', label: 'Runic Keys', weight: 0.2 },
+  { key: 'arrows', label: 'Arrows', weight: 0 },
+  { key: 'unlitTorches', label: 'Fire Torches', weight: 0 },
+  { key: 'oilCount', label: 'Animal Oil', weight: 0 },
+  { key: 'clothCount', label: 'Cloth Rags', weight: 0 },
+  { key: 'runicKeys', label: 'Runic Keys', weight: 0 },
 ];
 
-export const COOKED_FOOD_STASH_WEIGHT = 0.6;
-export const BAKERY_ITEM_STASH_WEIGHT = 0.4;
-export const STANDARD_WEAPON_STASH_WEIGHT = 2.5;
+export const COOKED_FOOD_STASH_WEIGHT = 0;
+export const BAKERY_ITEM_STASH_WEIGHT = 0;
+export const STANDARD_WEAPON_STASH_WEIGHT = 0;
 
 export interface StashState {
   crops: number;
   meat: number;
   hides: number;
   eggs?: number;
+  pluckedChickens?: number;
   feed: number;
   fish: number;
   ore: number;
   wood: number;
   plunder: number;
+  cropsByType?: Partial<Record<CropType, number>>;
+  meatBySpecies?: Partial<Record<MeatSpecies, number>>;
   seedsByCrop?: Partial<Record<CropType, number>>;
   fingerlingsBySpecies?: Partial<Record<FishSpecies, number>>;
   exoticIngots?: number;
@@ -5158,6 +5226,8 @@ export interface StashState {
 
 export type StashItemKey = Exclude<
   keyof StashState,
+  | 'cropsByType'
+  | 'meatBySpecies'
   | 'seedsByCrop'
   | 'fingerlingsBySpecies'
   | 'exoticIngots'
@@ -5183,8 +5253,10 @@ export interface InventoryState {
   seedsByCrop: Record<CropType, number>;
   cropsByType: Record<CropType, number>;
   meat: number;
+  meatBySpecies?: Partial<Record<MeatSpecies, number>>;
   hides: number;
   eggs: number;
+  pluckedChickens?: number;
   feed: number;
   fish: number;
   fingerlings: number;
@@ -5793,6 +5865,10 @@ export function createInitialSave(): SaveState {
       pumpkin_broth: 0,
       viking_stew: 0,
       seafood_chowder: 0,
+      boiled_eggs: 0,
+      egg_omelette: 0,
+      roast_chicken: 0,
+      chicken_stew: 0,
     },
     bakeryItems: createEmptyBakeryItems(),
     vigorTimer: 0,
@@ -5873,45 +5949,60 @@ export function createInitialSave(): SaveState {
   };
 }
 
+export function getStashSlotsUsed(inv: StashState): number {
+  let slots = 0;
+  // Base stacked goods (1 slot per distinct item type with qty > 0)
+  const cropTypes = inv.cropsByType ?? {};
+  const hasTypedCrops = Object.values(cropTypes).some((q) => (q ?? 0) > 0);
+  if (hasTypedCrops) {
+    for (const q of Object.values(cropTypes)) if ((q ?? 0) > 0) slots++;
+  } else if ((inv.crops ?? 0) > 0) {
+    slots++;
+  }
+  const meatTypes = inv.meatBySpecies ?? {};
+  const typedMeatSum = Object.values(meatTypes).reduce((s, q) => s + (q ?? 0), 0);
+  for (const q of Object.values(meatTypes)) if ((q ?? 0) > 0) slots++;
+  if ((inv.meat ?? 0) > typedMeatSum) slots++;
+
+  if ((inv.hides ?? 0) > 0) slots++;
+  if ((inv.eggs ?? 0) > 0) slots++;
+  if ((inv.pluckedChickens ?? 0) > 0) slots++;
+  if ((inv.feed ?? 0) > 0) slots++;
+  if ((inv.fish ?? 0) > 0) slots++;
+  if ((inv.ore ?? 0) > 0) slots++;
+  if ((inv.wood ?? 0) > 0) slots++;
+  if ((inv.plunder ?? 0) > 0) slots++;
+
+  // Seeds & fingerlings (1 slot per distinct crop/species)
+  for (const q of Object.values(inv.seedsByCrop ?? {})) if ((q ?? 0) > 0) slots++;
+  for (const q of Object.values(inv.fingerlingsBySpecies ?? {})) if ((q ?? 0) > 0) slots++;
+
+  // Misc & exotics
+  if ((inv.exoticIngots ?? 0) > 0) slots++;
+  if ((inv.exoticSpices ?? 0) > 0) slots++;
+  if ((inv.meteoricIron ?? 0) > 0) slots++;
+  if ((inv.runeSteel ?? 0) > 0) slots++;
+  if ((inv.dragonBone ?? 0) > 0) slots++;
+
+  // Cooked foods & bakery items
+  for (const q of Object.values(inv.cookedFoods ?? {})) if ((q ?? 0) > 0) slots++;
+  for (const q of Object.values(inv.bakeryItems ?? {})) if ((q ?? 0) > 0) slots++;
+
+  // Supplies
+  if ((inv.arrows ?? 0) > 0) slots++;
+  if ((inv.unlitTorches ?? 0) > 0) slots++;
+  if ((inv.oilCount ?? 0) > 0) slots++;
+  if ((inv.clothCount ?? 0) > 0) slots++;
+  if ((inv.runicKeys ?? 0) > 0) slots++;
+
+  // Individual weapons (1 slot per weapon)
+  slots += (inv.weapons ?? []).length;
+  slots += (inv.standardWeapons ?? []).length;
+  return slots;
+}
+
 export function getCargoUsed(inv: StashState): number {
-  const seedQty = Object.values(inv.seedsByCrop ?? {}).reduce((a, b) => a + (b || 0), 0);
-  const miscWeight =
-    (inv.exoticIngots ?? 0) * MISC_STASH_WEIGHTS.exoticIngots +
-    (inv.exoticSpices ?? 0) * MISC_STASH_WEIGHTS.exoticSpices +
-    (inv.meteoricIron ?? 0) * MISC_STASH_WEIGHTS.meteoricIron +
-    (inv.runeSteel ?? 0) * MISC_STASH_WEIGHTS.runeSteel +
-    (inv.dragonBone ?? 0) * MISC_STASH_WEIGHTS.dragonBone;
-  const craftedWeaponsWeight = (inv.weapons ?? []).reduce(
-    (sum, w) => sum + (Number.isFinite(w.weight) ? w.weight : STANDARD_WEAPON_STASH_WEIGHT),
-    0,
-  );
-  const stdWeaponsWeight = (inv.standardWeapons ?? []).length * STANDARD_WEAPON_STASH_WEIGHT;
-  const cookedWeight =
-    Object.values(inv.cookedFoods ?? {}).reduce((a, b) => a + (b || 0), 0) * COOKED_FOOD_STASH_WEIGHT;
-  const bakeryWeight =
-    Object.values(inv.bakeryItems ?? {}).reduce((a, b) => a + (b || 0), 0) * BAKERY_ITEM_STASH_WEIGHT;
-  const suppliesWeight = STASH_SUPPLY_ITEMS.reduce(
-    (sum, def) => sum + (inv[def.key] ?? 0) * def.weight,
-    0,
-  );
-  const total =
-    inv.crops * CARGO_WEIGHTS.crops +
-    inv.meat * CARGO_WEIGHTS.meat +
-    inv.hides * CARGO_WEIGHTS.hides +
-    (inv.eggs ?? 0) * CARGO_WEIGHTS.eggs +
-    (inv.feed ?? 0) * CARGO_WEIGHTS.feed +
-    (inv.fish ?? 0) * CARGO_WEIGHTS.fish +
-    (inv.ore ?? 0) * CARGO_WEIGHTS.ore +
-    (inv.wood ?? 0) * CARGO_WEIGHTS.wood +
-    inv.plunder * CARGO_WEIGHTS.plunder +
-    seedQty * SEED_WEIGHT +
-    miscWeight +
-    craftedWeaponsWeight +
-    stdWeaponsWeight +
-    cookedWeight +
-    bakeryWeight +
-    suppliesWeight;
-  return Math.round(total * 10) / 10;
+  return getStashSlotsUsed(inv);
 }
 
 export function getHouseMaxStorage(save: SaveState): number {
@@ -5933,15 +6024,63 @@ export function getInventorySlotsMax(save: SaveState): number {
 }
 
 export function getInventorySlotsUsed(save: SaveState): number {
-  let count = 0;
+  let slots = 0;
   const inv = save.inventory;
-  count += inv.crops + inv.meat + inv.hides + (inv.eggs ?? 0) + (inv.feed ?? 0) + (inv.fish ?? 0) + (inv.ore ?? 0) + (inv.wood ?? 0) + inv.plunder;
-  count += Object.values(inv.seedsByCrop ?? {}).reduce((a, b) => a + (b || 0), 0);
-  count += Object.values(inv.fingerlingsBySpecies ?? {}).reduce((a, b) => a + (b || 0), 0);
-  count += Object.values(save.cookedFoods ?? {}).reduce((a, b) => a + (b || 0), 0);
-  count += Object.values(save.bakeryItems ?? {}).reduce((a, b) => a + (b || 0), 0);
-  count += (save.exoticIngots ?? 0) + (save.exoticSpices ?? 0);
-  return count;
+
+  // Stacked crops (1 slot per distinct crop type)
+  const cropTypes = inv.cropsByType ?? ({} as Record<CropType, number>);
+  const hasTypedCrops = Object.values(cropTypes).some((q) => (q ?? 0) > 0);
+  if (hasTypedCrops) {
+    for (const q of Object.values(cropTypes)) if ((q ?? 0) > 0) slots++;
+  } else if ((inv.crops ?? 0) > 0) {
+    slots++;
+  }
+
+  // Stacked meats (1 slot per distinct meat species + generic cut if any)
+  const meatTypes = inv.meatBySpecies ?? {};
+  const typedMeatSum = Object.values(meatTypes).reduce((s, q) => s + (q ?? 0), 0);
+  for (const q of Object.values(meatTypes)) if ((q ?? 0) > 0) slots++;
+  if ((inv.meat ?? 0) > typedMeatSum) slots++;
+
+  if ((inv.hides ?? 0) > 0) slots++;
+  if ((inv.eggs ?? 0) > 0) slots++;
+  if ((inv.pluckedChickens ?? 0) > 0) slots++;
+  if ((inv.feed ?? 0) > 0) slots++;
+  if ((inv.ore ?? 0) > 0) slots++;
+  if ((inv.wood ?? 0) > 0) slots++;
+  if ((inv.plunder ?? 0) > 0) slots++;
+
+  // Fish (1 slot per species, or 1 if generic)
+  const fishSpecies = inv.fishBySpecies ?? ({} as Record<FishSpecies, number>);
+  const hasTypedFish = Object.values(fishSpecies).some((q) => (q ?? 0) > 0);
+  if (hasTypedFish) {
+    for (const q of Object.values(fishSpecies)) if ((q ?? 0) > 0) slots++;
+  } else if ((inv.fish ?? 0) > 0) {
+    slots++;
+  }
+
+  // Seeds & fingerlings (1 slot per distinct type)
+  for (const q of Object.values(inv.seedsByCrop ?? {})) if ((q ?? 0) > 0) slots++;
+  for (const q of Object.values(inv.fingerlingsBySpecies ?? {})) if ((q ?? 0) > 0) slots++;
+
+  // Cooked food & bakery (1 slot per recipe stack)
+  for (const q of Object.values(save.cookedFoods ?? {})) if ((q ?? 0) > 0) slots++;
+  for (const q of Object.values(save.bakeryItems ?? {})) if ((q ?? 0) > 0) slots++;
+
+  // Misc, exotic & crafting supplies
+  if ((save.exoticIngots ?? 0) > 0) slots++;
+  if ((save.exoticSpices ?? 0) > 0) slots++;
+  if ((save.meteoricIron ?? 0) > 0) slots++;
+  if ((save.runeSteel ?? 0) > 0) slots++;
+  if ((save.dragonBone ?? 0) > 0) slots++;
+  if ((save.oilCount ?? 0) > 0) slots++;
+  if ((save.clothCount ?? 0) > 0) slots++;
+  if ((save.unlitTorches ?? 0) > 0 || (save.litTorches ?? 0) > 0) slots++;
+  if ((save.runicKeys ?? 0) > 0) slots++;
+
+  // Weapons (1 slot per crafted weapon)
+  slots += (save.craftedWeapons ?? []).length;
+  return slots;
 }
 
 export function getCropBasketTotal(save: Pick<SaveState, 'cropBasketItems'>): number {
@@ -5953,22 +6092,7 @@ export function getWagonStorageMax(save: SaveState): number {
 }
 
 export function getMaxCargo(save: SaveState): number {
-  const wagonBonus = WAGON_TIERS[save.wagonTier ?? 0]?.cargoBonus ?? 0;
-  const playerBagCount = Math.min(MAX_EXTRA_LEATHER_BAGS, save.extraLeatherBags ?? 0);
-  const saddleCount =
-    (save.horses?.length ?? 0) > 0 || save.hasHorse
-      ? Math.min(MAX_HORSE_SADDLEBAGS, save.horseSaddlebags ?? 0)
-      : 0;
-  const bagWeightBonus =
-    playerBagCount * LEATHER_BAG_BONUS_WEIGHT + saddleCount * SADDLEBAG_BONUS_WEIGHT;
-  if (!save.hasShip) return 24 + wagonBonus + bagWeightBonus;
-  const cargoUpgradeBonus = getShipUpgradeBonus('cargo', save.shipCargoUpgrade ?? 0);
-  return (
-    SHIP_TIERS[Math.min(3, Math.max(0, save.shipLevel - 1))].maxCargo +
-    cargoUpgradeBonus +
-    wagonBonus +
-    bagWeightBonus
-  );
+  return getInventorySlotsMax(save);
 }
 
 export function getMaxCrew(save: SaveState): number {
@@ -6326,7 +6450,8 @@ export interface ContextPrompt {
     | 'next_cave_layer'
     | 'light_torch'
     | 'ignite_arrow'
-    | 'loot_cave_chest';
+    | 'loot_cave_chest'
+    | 'talk_employee';
   targetId?: string;
   plotIndex?: number;
   inspectDetail?: string;
@@ -6646,6 +6771,8 @@ export interface HudSnapshot {
   clothCount: number;
   fireArrows: number;
   arrowIgnited: boolean;
+  nearFireSource: boolean;
+  activeEmployeeId: string | null;
   mjolnirState: {
     owned: boolean;
     equipped: boolean;

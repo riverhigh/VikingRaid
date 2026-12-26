@@ -56,6 +56,7 @@ import {
   CROP_TYPES_LIST,
   DEFAULT_GAME_SETTINGS,
   FISHING_ROD_MAX_USES,
+  formatMoney,
   GameSettings,
   HOUSE_FURNITURE_DEFS,
   HudSnapshot,
@@ -79,6 +80,7 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [characterOpen, setCharacterOpen] = useState(false);
   const [inventoryOpen, setInventoryOpen] = useState(false);
+  const [inventoryInitialTab, setInventoryInitialTab] = useState<'gear' | 'merge'>('gear');
   const [transferTarget, setTransferTarget] = useState<'chest' | 'wagon' | null>(null);
   const [taskBoardOpen, setTaskBoardOpen] = useState(false);
   const [hunterStorageOpen, setHunterStorageOpen] = useState(false);
@@ -551,7 +553,7 @@ export default function App() {
                     <div className="flex items-center justify-between mt-1.5 text-xs tabular-nums">
                       <CoinDisplay gold={hud.gold} silver={hud.silver} size="sm" />
                       <span className="text-stone-300 text-[10.5px]">
-                        Cargo {hud.cargoUsed}/{hud.cargoMax}
+                        Slots {hud.cargoUsed}/{hud.cargoMax}
                       </span>
                     </div>
 
@@ -756,12 +758,11 @@ export default function App() {
                     {hud.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
                   </button>
                   <button
-                    onClick={() => setInventoryOpen(true)}
-                    className={`p-1.5 rounded border transition-colors cursor-pointer ${
-                      hud.overEncumbered
-                        ? 'border-red-400/70 text-red-200 animate-pulse'
-                        : 'border-emerald-400/35 text-emerald-200 hover:bg-emerald-500/20'
-                    }`}
+                    onClick={() => {
+                      setInventoryInitialTab('gear');
+                      setInventoryOpen(true);
+                    }}
+                    className="p-1.5 rounded border border-emerald-400/35 text-emerald-200 hover:bg-emerald-500/20 transition-colors cursor-pointer"
                     style={{ backgroundColor: 'rgba(12, 16, 22, 0.9)' }}
                     aria-label="Open inventory bag"
                     title="Pack & Equipment"
@@ -798,20 +799,6 @@ export default function App() {
                 {showMap && <Minimap data={hud.minimap} />}
               </div>
             </div>
-
-            {/* Over-encumbered alert banner */}
-            {hud.overEncumbered && (
-              <div className="flex justify-center">
-                <button
-                  type="button"
-                  onClick={() => setInventoryOpen(true)}
-                  className="pointer-events-auto px-3 py-1 rounded border border-red-400/60 text-red-200 text-[11px] font-semibold cursor-pointer shadow-lg"
-                  style={{ backgroundColor: 'rgba(42, 12, 14, 0.9)' }}
-                >
-                  Over-encumbered ({hud.cargoUsed}/{hud.cargoMax} kg) — Store goods in Chest or Wagon
-                </button>
-              </div>
-            )}
 
             {/* MISSION / EVENT TOAST — Positioned cleanly BELOW top header row so zero overlap! */}
             {hud.banner && (
@@ -1027,6 +1014,12 @@ export default function App() {
                   focus={hud.focus}
                   maxFocus={hud.maxFocus}
                   onCastSpell={(id) => engineRef.current?.castNorseRitual(id)}
+                  onOpenCraft={() => {
+                    setInventoryInitialTab('merge');
+                    setInventoryOpen(true);
+                  }}
+                  torchState={hud.torchState}
+                  onToggleTorch={() => engineRef.current?.toggleHoldTorch()}
                 />
               </div>
             )}
@@ -1216,9 +1209,25 @@ export default function App() {
                     focus={hud.focus}
                     maxFocus={hud.maxFocus}
                     onCastSpell={(id) => engineRef.current?.castNorseRitual(id)}
+                    onOpenCraft={() => {
+                      setInventoryInitialTab('merge');
+                      setInventoryOpen(true);
+                    }}
+                    torchState={hud.torchState}
+                    onToggleTorch={() => engineRef.current?.toggleHoldTorch()}
                   />
                 )}
-                <div className="flex items-center justify-end gap-2">
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  {hud.hitchedHorseId && (
+                    <button
+                      type="button"
+                      onClick={() => engineRef.current?.unhitchHorseFromWagon()}
+                      className="px-3.5 py-2.5 rounded-full border border-rose-300/55 text-rose-200 font-semibold text-xs shadow-lg active:scale-95 transition-transform cursor-pointer whitespace-nowrap"
+                      style={{ backgroundColor: 'rgba(28, 14, 14, 0.9)' }}
+                    >
+                      Unhitch
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => engineRef.current?.leadHitchedHorseFromWagon()}
@@ -1229,7 +1238,7 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => engineRef.current?.triggerContextAction('drive_wagon')}
+                    onClick={() => engineRef.current?.stepDownFromWagon()}
                     className="px-4 py-2.5 rounded-full bg-amber-400 hover:bg-amber-300 text-stone-950 font-bold text-xs shadow-lg active:scale-95 transition-transform cursor-pointer whitespace-nowrap"
                   >
                     Step Down
@@ -1374,6 +1383,29 @@ export default function App() {
                       <span>{hud.shieldDurability < 95 ? `Block ${hud.shieldDurability}%` : 'Block'}</span>
                     </button>
                   )}
+                  {hud.weapon === 'bow' && (hud.arrows ?? 0) > 0 && (hud.arrowIgnited || hud.torchState.holding === 'lit' || hud.nearFireSource) && (
+                    hud.arrowIgnited ? (
+                      <div
+                        className="flex items-center gap-1 px-3 py-2.5 rounded-full border border-orange-400/75 text-orange-200 font-bold text-xs shadow-lg whitespace-nowrap"
+                        style={{ backgroundColor: 'rgba(54, 22, 8, 0.92)' }}
+                      >
+                        <Flame className="w-3.5 h-3.5 text-orange-400 shrink-0" />
+                        <span>Fire Ready (2×)</span>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onPointerUp={(e) => e.stopPropagation()}
+                        onPointerCancel={(e) => e.stopPropagation()}
+                        onClick={() => engineRef.current?.igniteEquippedArrow()}
+                        className="flex items-center gap-1 px-3 py-3 rounded-full bg-orange-500 hover:bg-orange-400 text-stone-950 font-bold text-xs active:scale-95 shadow-lg cursor-pointer whitespace-nowrap"
+                      >
+                        <Flame className="w-3.5 h-3.5 shrink-0" />
+                        <span>Ignite (2×)</span>
+                      </button>
+                    )
+                  )}
                   <button
                     onPointerDown={(e) => {
                       e.stopPropagation();
@@ -1460,6 +1492,7 @@ export default function App() {
           onUpgradeCoop={() => engineRef.current?.upgradeChickenCoop()}
           onBuyCoopBird={(sp, sex) => engineRef.current?.buyCoopBird(sp, sex)}
           onSellCoopBird={(id) => engineRef.current?.sellCoopBird(id)}
+          onPluckCoopBird={(id) => engineRef.current?.pluckCoopBird(id)}
           onCollectCoopEggs={() => engineRef.current?.collectCoopEggs()}
           onBuyTavern={() => engineRef.current?.buyTavern()}
           onStockTavern={(kind, qty) => engineRef.current?.stockTavern(kind, qty)}
@@ -1868,6 +1901,8 @@ export default function App() {
       {/* CATEGORIZED INVENTORY & PAPER-DOLL MODAL */}
       {hud && inventoryOpen && (
         <InventoryModal
+          key={inventoryInitialTab}
+          initialCategory={inventoryInitialTab}
           hud={hud}
           onClose={() => setInventoryOpen(false)}
           onSelectWeapon={(w) => engineRef.current?.selectWeapon(w)}
@@ -2263,77 +2298,164 @@ export default function App() {
         </div>
       )}
 
-      {/* TACTICAL TORCH / FIRE ARROW / MYTHICAL RELIC CONTROLS */}
-      {hud &&
-        hud.phase === 'playing' &&
-        (Boolean(hud.activeRelicState?.actionLabel) ||
-          hud.torchState.unlit > 0 ||
-          hud.torchState.lit > 0 ||
-          hud.torchState.holding !== 'none' ||
-          hud.arrowIgnited) && (
-          <div className="fixed bottom-24 left-3 sm:left-4 z-20 flex flex-col gap-1.5 pointer-events-auto">
-            {hud.activeRelicState?.actionLabel && (
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => engineRef.current?.triggerActiveRelicSpecial()}
-                  className="px-2.5 py-1.5 rounded-lg border border-sky-400/50 text-xs font-bold text-sky-100 shadow cursor-pointer"
-                  style={{ backgroundColor: 'rgba(12, 22, 34, 0.92)' }}
-                >
-                  {hud.activeRelicState.name}:{' '}
-                  {hud.activeRelicState.autonomousTimer > 0
-                    ? `Active (${hud.activeRelicState.autonomousTimer}s)`
-                    : hud.activeRelicState.abilityCd > 0 && hud.activeRelicState.relicId !== 'mjolnir'
-                      ? `${hud.activeRelicState.abilityCd}s`
-                      : hud.activeRelicState.actionLabel}
-                </button>
-                {hud.activeRelicState.secondaryLabel && (
-                  <button
-                    type="button"
-                    onClick={() => engineRef.current?.triggerMjolnirLightning()}
-                    className="px-2.5 py-1.5 rounded-lg border border-amber-400/50 text-xs font-bold text-amber-200 shadow cursor-pointer"
-                    style={{ backgroundColor: 'rgba(20, 18, 12, 0.92)' }}
-                  >
-                    {hud.activeRelicState.abilityCd > 0 ? `Bolt ${hud.activeRelicState.abilityCd}s` : hud.activeRelicState.secondaryLabel}
-                  </button>
-                )}
-              </div>
-            )}
-            {(hud.torchState.unlit > 0 || hud.torchState.lit > 0 || hud.torchState.holding !== 'none') && (
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => engineRef.current?.toggleHoldTorch()}
-                  className="px-2.5 py-1.5 rounded-lg border border-orange-400/50 text-xs font-bold text-orange-100 shadow cursor-pointer"
-                  style={{ backgroundColor: 'rgba(26, 16, 12, 0.92)' }}
-                >
-                  {hud.torchState.holding === 'lit'
-                    ? `Stow Torch (${hud.torchState.litTimer}s)`
-                    : hud.torchState.holding === 'unlit'
-                      ? 'Stow Unlit Torch'
-                      : 'Hold Torch'}
-                </button>
-                {hud.torchState.holding === 'lit' && hud.weapon === 'bow' && !hud.arrowIgnited && (
-                  <button
-                    type="button"
-                    onClick={() => engineRef.current?.igniteEquippedArrow()}
-                    className="px-2.5 py-1.5 rounded-lg bg-orange-500 hover:bg-orange-400 text-stone-950 text-xs font-bold shadow cursor-pointer"
-                  >
-                    Ignite Arrow
-                  </button>
-                )}
-              </div>
-            )}
-            {hud.arrowIgnited && (
-              <div
-                className="px-2 py-1 rounded border border-orange-400/50 text-[10.5px] font-bold text-orange-200"
-                style={{ backgroundColor: 'rgba(36, 16, 8, 0.92)' }}
+      {/* MYTHICAL RELIC CONTROLS (positioned cleanly above left joystick) */}
+      {hud && hud.phase === 'playing' && Boolean(hud.activeRelicState?.actionLabel) && (
+        <div className="fixed bottom-44 sm:bottom-48 left-3 sm:left-4 z-20 flex flex-col gap-1.5 pointer-events-auto">
+          {hud.activeRelicState?.actionLabel && (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => engineRef.current?.triggerActiveRelicSpecial()}
+                className="px-2.5 py-1.5 rounded-lg border border-sky-400/50 text-xs font-bold text-sky-100 shadow cursor-pointer"
+                style={{ backgroundColor: 'rgba(12, 22, 34, 0.92)' }}
               >
-                🔥 Fire Arrow Ready
+                {hud.activeRelicState.name}:{' '}
+                {hud.activeRelicState.autonomousTimer > 0
+                  ? `Active (${hud.activeRelicState.autonomousTimer}s)`
+                  : hud.activeRelicState.abilityCd > 0 && hud.activeRelicState.relicId !== 'mjolnir'
+                    ? `${hud.activeRelicState.abilityCd}s`
+                    : hud.activeRelicState.actionLabel}
+              </button>
+              {hud.activeRelicState.secondaryLabel && (
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.triggerMjolnirLightning()}
+                  className="px-2.5 py-1.5 rounded-lg border border-amber-400/50 text-xs font-bold text-amber-200 shadow cursor-pointer"
+                  style={{ backgroundColor: 'rgba(20, 18, 12, 0.92)' }}
+                >
+                  {hud.activeRelicState.abilityCd > 0 ? `Bolt ${hud.activeRelicState.abilityCd}s` : hud.activeRelicState.secondaryLabel}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* FARMHAND ORDERS & SEED FUND MODAL */}
+      {hud && hud.activeEmployeeId && (() => {
+        const emp = hud.employees.find((e) => e.id === hud.activeEmployeeId);
+        if (!emp) return null;
+        const order = emp.order ?? 'plant_any';
+        const seedFund = emp.seedFundSilver ?? 0;
+        const totalPlayerSilver = hud.gold * 100 + hud.silver;
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-xs"
+            onClick={() => engineRef.current?.closeEmployeeDialog()}
+          >
+            <div
+              className="w-full max-w-sm rounded-xl border border-amber-400/35 p-4 text-stone-100 shadow-2xl space-y-3"
+              style={{ backgroundColor: 'rgba(15, 20, 27, 0.97)' }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-bold text-amber-200 flex items-center gap-1.5">
+                    <Sprout className="w-4 h-4 text-emerald-400" />
+                    <span>{emp.name}</span>
+                  </h2>
+                  <p className="text-[11px] text-stone-400 capitalize">{emp.role} · Seed Fund: <span className="text-amber-300 font-semibold">{formatMoney(seedFund)}</span></p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.closeEmployeeDialog()}
+                  className="p-1 rounded border border-white/15 text-stone-300 hover:bg-white/10 cursor-pointer"
+                  aria-label="Close"
+                >
+                  <X className="w-4 h-4" />
+                </button>
               </div>
-            )}
+
+              {emp.role === 'farmhand' && (
+                <div className="space-y-2 border-t border-white/10 pt-2.5">
+                  <div className="text-[11px] font-semibold text-stone-300">Work Orders</div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => engineRef.current?.setFarmhandOrder(emp.id, 'plant_any')}
+                      className={`px-2.5 py-1.5 rounded text-xs font-semibold border cursor-pointer transition-colors ${
+                        order === 'plant_any'
+                          ? 'bg-emerald-500 text-stone-950 border-emerald-300'
+                          : 'border-white/15 text-stone-200 hover:bg-white/10'
+                      }`}
+                    >
+                      Plant Any
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => engineRef.current?.setFarmhandOrder(emp.id, 'harvest_only')}
+                      className={`px-2.5 py-1.5 rounded text-xs font-semibold border cursor-pointer transition-colors ${
+                        order === 'harvest_only'
+                          ? 'bg-amber-400 text-stone-950 border-amber-200'
+                          : 'border-white/15 text-stone-200 hover:bg-white/10'
+                      }`}
+                    >
+                      Harvest Only
+                    </button>
+                  </div>
+                  <div className="text-[10.5px] text-stone-400 pt-1">Or plant only one crop:</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {CROP_TYPES_LIST.map((ct) => {
+                      const active = order === 'plant_only_crop' && emp.targetCrop === ct;
+                      return (
+                        <button
+                          key={ct}
+                          type="button"
+                          onClick={() => engineRef.current?.setFarmhandOrder(emp.id, 'plant_only_crop', ct)}
+                          className={`px-2.5 py-1 rounded text-[11px] font-semibold border cursor-pointer transition-colors ${
+                            active
+                              ? 'bg-emerald-500 text-stone-950 border-emerald-300'
+                              : 'border-white/15 text-stone-200 hover:border-emerald-400/50'
+                          }`}
+                        >
+                          {CROP_DEFS[ct].name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <div className="space-y-2 border-t border-white/10 pt-2.5">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="font-semibold text-stone-300">Seed Money</span>
+                  <span className="text-stone-400">You: {formatMoney(totalPlayerSilver)}</span>
+                </div>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {[
+                    { label: '+50s', silver: 50 },
+                    { label: '+1g', silver: 100 },
+                    { label: '+5g', silver: 500 },
+                    { label: '+10g', silver: 1000 },
+                  ].map((opt) => (
+                    <button
+                      key={opt.silver}
+                      type="button"
+                      disabled={totalPlayerSilver < opt.silver}
+                      onClick={() => engineRef.current?.giveFarmhandMoney(emp.id, opt.silver)}
+                      className="px-2 py-1.5 rounded border border-amber-400/40 text-amber-200 text-[11px] font-semibold hover:bg-amber-500/20 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+                {seedFund > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.withdrawFarmhandMoney(emp.id)}
+                    className="w-full px-3 py-1.5 rounded border border-white/20 text-stone-200 text-xs font-semibold hover:bg-white/10 cursor-pointer"
+                  >
+                    Withdraw {formatMoney(seedFund)}
+                  </button>
+                )}
+                <p className="text-[10.5px] text-stone-400">
+                  Farmhands buy required seeds using their Seed Fund first, then use seeds from your bag.
+                </p>
+              </div>
+            </div>
           </div>
-        )}
+        );
+      })()}
 
       {/* SETTINGS MODAL */}
       {settingsOpen && (
