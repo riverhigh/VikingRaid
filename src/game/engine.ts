@@ -305,7 +305,9 @@ import {
   EMPLOYEE_DEFS,
   EMPLOYEE_NAMES,
   EMPLOYEE_UNLOCK_REPUTATION,
+  RankUpMilestone,
   VikingRankId,
+  VikingRankInfo,
   EmployeeRole,
   getTavernMaxStock,
   HiredEmployeeSave,
@@ -911,6 +913,8 @@ export class FjordfallEngine {
   private sleepFadeHold = 0;
   private readonly dayLengthSeconds = 900; // 15 real-life minutes = 24 in-game hours
   private lastRankId: VikingRankId | null = null;
+  private lastRankInfo: VikingRankInfo | null = null;
+  private rankUpMilestone: RankUpMilestone | null = null;
   private commandRing!: THREE.Mesh;
   private commandRingTimer = 0;
 
@@ -4160,7 +4164,10 @@ export class FjordfallEngine {
     this.enemyRouting = false;
     this.inShieldWallStance = false;
     this.bloodFlash = 0;
-    this.lastRankId = computeVikingRankInfo(this.save).id;
+    const initRank = computeVikingRankInfo(this.save);
+    this.lastRankId = initRank.id;
+    this.lastRankInfo = initRank;
+    this.rankUpMilestone = null;
     for (const d of this.bloodDecals) this.scene.remove(d.mesh);
     this.bloodDecals = [];
     if (this.houseInterior) this.houseInterior.group.visible = false;
@@ -7357,6 +7364,11 @@ export class FjordfallEngine {
 
   public clearEarlRaidReport(): void {
     this.lastEarlRaidReport = null;
+    this.emitHud();
+  }
+
+  public clearRankUpMilestone(): void {
+    this.rankUpMilestone = null;
     this.emitHud();
   }
 
@@ -14916,21 +14928,21 @@ export class FjordfallEngine {
           // Update flexing upper/lower limbs, dynamic V-string cylinders, nock bead & arrow position
           this.fpvHands.updateBowRig(draw, twangZ, reboundFlex);
 
-          // Arrow visibility & crisp quiver reload / re-nock animation
+          // Arrow visibility & crisp quiver reload / re-nock animation (entire connected arm moves as one chain)
           const hasArrows = (this.save.inventory.arrows ?? 0) > 0;
           if (!hasArrows) {
             this.fpvHands.bowArrow.visible = false;
-            this.fpvHands.bowDrawHand.position.set(0.09, -0.18, 0.20);
-            this.fpvHands.bowDrawHand.rotation.set(0.2, 0.1, -0.2);
+            _vecTmp.set(0.08, -0.14, 0.22);
+            this.fpvHands.updateBowDrawArm(_vecTmp);
           } else if (this.bowReloadActive) {
             const rp = this.bowReloadTimer;
-            const easeOut = 1 - Math.pow(1 - rp, 3);
             if (rp < 0.24) {
-              // Brief pause right after firing before fresh arrow emerges from quiver
+              // Brief pause right after firing as connected arm dips down-right toward quiver
               this.fpvHands.bowArrow.visible = false;
               const dip = rp / 0.24;
-              this.fpvHands.bowDrawHand.position.set(0.05 + dip * 0.12, -0.04 - dip * 0.22, 0.18 + dip * 0.14);
-              this.fpvHands.bowDrawHand.rotation.set(0.25 * dip, 0.12, -0.32 * dip);
+              const curZ = this.fpvHands.bowNockBead.position.z;
+              _vecTmp.set(0.02 + dip * 0.13, 0.01 - dip * 0.19, curZ + 0.02 + dip * 0.16);
+              this.fpvHands.updateBowDrawArm(_vecTmp);
             } else {
               // Pull fresh arrow up from lower-right quiver & smoothly nock it onto the string
               const np = (rp - 0.24) / 0.76;
@@ -14938,35 +14950,25 @@ export class FjordfallEngine {
               this.fpvHands.bowArrow.visible = true;
               const curZ = this.fpvHands.bowNockBead.position.z;
               this.fpvHands.bowArrow.position.set(
-                THREE.MathUtils.lerp(0.18, -0.008, nockEase),
-                THREE.MathUtils.lerp(-0.22, 0.014, nockEase),
-                THREE.MathUtils.lerp(curZ + 0.18, curZ, nockEase),
+                THREE.MathUtils.lerp(0.14, -0.008, nockEase),
+                THREE.MathUtils.lerp(-0.18, 0.014, nockEase),
+                THREE.MathUtils.lerp(curZ + 0.16, curZ, nockEase),
               );
               this.fpvHands.bowArrow.rotation.set(
-                THREE.MathUtils.lerp(-0.55, 0, nockEase),
-                THREE.MathUtils.lerp(0.32, -0.022, nockEase),
-                THREE.MathUtils.lerp(-0.35, 0, nockEase),
+                THREE.MathUtils.lerp(-0.5, 0, nockEase),
+                THREE.MathUtils.lerp(0.28, -0.022, nockEase),
+                THREE.MathUtils.lerp(-0.3, 0, nockEase),
               );
-              this.fpvHands.bowDrawHand.position.set(
-                THREE.MathUtils.lerp(0.17, 0.015, nockEase),
-                THREE.MathUtils.lerp(-0.26, -0.015, nockEase),
-                THREE.MathUtils.lerp(0.32, curZ + 0.02, nockEase),
+              _vecTmp.set(
+                THREE.MathUtils.lerp(0.15, 0.018, nockEase),
+                THREE.MathUtils.lerp(-0.18, 0.01, nockEase),
+                THREE.MathUtils.lerp(curZ + 0.18, curZ + 0.016, nockEase),
               );
-              this.fpvHands.bowDrawHand.rotation.set(
-                THREE.MathUtils.lerp(0.25, 0, easeOut),
-                0,
-                THREE.MathUtils.lerp(-0.32, 0, easeOut),
-              );
+              this.fpvHands.updateBowDrawArm(_vecTmp);
             }
           } else {
             this.fpvHands.bowArrow.visible = true;
-            const nockPos = this.fpvHands.bowNockBead.position;
-            this.fpvHands.bowDrawHand.position.set(
-              THREE.MathUtils.lerp(0.022, 0.008, draw),
-              THREE.MathUtils.lerp(-0.016, 0.002, draw),
-              nockPos.z + 0.018,
-            );
-            this.fpvHands.bowDrawHand.rotation.set(0, 0, draw * 0.08);
+            // updateBowRig already locked the arrow nock & connected draw arm directly to the string midpoint
           }
         }
 
@@ -15807,17 +15809,32 @@ export class FjordfallEngine {
 
     const rankInfo = computeVikingRankInfo(this.save);
     if (this.phase === 'playing') {
+      const prevRank = this.lastRankInfo;
       const prevRankId = this.lastRankId;
       this.lastRankId = rankInfo.id;
+      this.lastRankInfo = rankInfo;
       if (prevRankId !== null && rankInfo.id !== prevRankId) {
-        this.audio.playVictoryFanfare();
-        this.spawnParticles(this.playerPos.clone().add(new THREE.Vector3(0, 1.8, 0)), 0xf2c14e, 14, 7, 0.8);
-        this.banner = {
-          text: `Rank Up! You are now ${rankInfo.title} — ${rankInfo.subtitle}`,
-          tone: 'gold',
-          id: this.bannerId++,
-        };
-        this.bannerTimer = 5.0;
+        const promoted = !prevRank || rankInfo.tierIndex > prevRank.tierIndex;
+        if (promoted) {
+          this.audio.playVictoryFanfare();
+          this.spawnParticles(this.playerPos.clone().add(new THREE.Vector3(0, 1.8, 0)), 0xf2c14e, 18, 7.5, 0.9);
+          this.banner = {
+            text: `Rank Up! You are now ${rankInfo.title} — ${rankInfo.subtitle}`,
+            tone: 'gold',
+            id: this.bannerId++,
+          };
+          this.bannerTimer = 5.0;
+          this.rankUpMilestone = {
+            prevTitle: prevRank?.title ?? 'Bóndi',
+            newTitle: rankInfo.title,
+            newSubtitle: rankInfo.subtitle,
+            perks: rankInfo.perks,
+            tierIndex: rankInfo.tierIndex,
+            monthlySalary: getEnlistedMonthlySalary(this.save),
+            nextTitle: rankInfo.nextTitle,
+            nextSummary: rankInfo.nextSummary,
+          };
+        }
       }
     }
     const battleActive = this.mode === 'land' && (this.earlChallengeActive || activeEnemies > 0);
@@ -16080,6 +16097,7 @@ export class FjordfallEngine {
       activeEarlTaskId: this.save.activeEarlTaskId ?? null,
       completedEarlTaskIds: [...(this.save.completedEarlTaskIds ?? [])],
       earlTaskStartCount: this.save.earlTaskStartCount ?? 0,
+      rankUpMilestone: this.rankUpMilestone ? { ...this.rankUpMilestone } : null,
       inventorySlotsUsed: getInventorySlotsUsed(this.save),
       inventorySlotsMax: getInventorySlotsMax(this.save),
       overEncumbered: getCargoUsed(this.save.inventory) > this.getEffectiveMaxCargo(),

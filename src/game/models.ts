@@ -2786,6 +2786,7 @@ export interface FpvHandsRig {
   setWeapon: (w: WeaponId) => void;
   setDrivingReins: (driving: boolean) => void;
   updateBowRig: (drawPct: number, twangZ: number, limbFlexOverride?: number) => void;
+  updateBowDrawArm: (handPos: THREE.Vector3) => void;
 }
 
 export function buildFpvHands(textures: GameTextures): FpvHandsRig {
@@ -3001,42 +3002,19 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
   bowArrow.add(aShaftBow, aNock, aCollar, aTipBow, fWrap);
   bow.add(bowArrow);
 
-  // Subtle grip hand wrapped cleanly around the leather bow riser
-  const bowGripHand = new THREE.Group();
-  const bgFist = new THREE.Mesh(new THREE.SphereGeometry(0.044, 8, 7), skinMat);
-  bgFist.scale.set(0.95, 1.05, 1.15);
-  const bgBracer = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.046, 0.16, 7), bracerMat);
-  bgBracer.rotation.set(Math.PI * 0.32, -0.22, -0.45);
-  bgBracer.position.set(-0.04, -0.07, 0.07);
-  const bgSleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.056, 0.22, 7), sleeveMat);
-  bgSleeve.rotation.set(Math.PI * 0.34, -0.24, -0.45);
-  bgSleeve.position.set(-0.09, -0.16, 0.17);
-  bowGripHand.add(bgFist, bgBracer, bgSleeve);
-  bowGripHand.position.set(0.012, -0.022, -0.052);
-  bow.add(bowGripHand);
-
-  // Subtle draw hand gripping the string nock & pulling back toward the camera
-  const bowDrawHand = new THREE.Group();
-  const bdFist = new THREE.Mesh(new THREE.SphereGeometry(0.036, 8, 7), skinMat);
-  bdFist.scale.set(0.88, 0.96, 1.18);
-  const bdBracer = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.044, 0.16, 7), bracerMat);
-  bdBracer.rotation.set(Math.PI * 0.45, 0.18, 0.28);
-  bdBracer.position.set(0.055, -0.035, 0.095);
-  const bdSleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.054, 0.24, 7), sleeveMat);
-  bdSleeve.rotation.set(Math.PI * 0.45, 0.18, 0.28);
-  bdSleeve.position.set(0.11, -0.075, 0.22);
-  bowDrawHand.add(bdFist, bdBracer, bdSleeve);
-  bow.add(bowDrawHand);
-
-  // Reusable scratch vectors for zero-allocation dynamic string updates
+  // Reusable scratch vectors for zero-allocation dynamic string & connected arm updates
   const _upY = new THREE.Vector3(0, 1, 0);
   const _tipTop = new THREE.Vector3();
   const _tipBot = new THREE.Vector3();
   const _nock = new THREE.Vector3();
   const _segDir = new THREE.Vector3();
   const _quat = new THREE.Quaternion();
+  const _wrist = new THREE.Vector3();
+  const _elbow = new THREE.Vector3();
+  const _shoulder = new THREE.Vector3();
+  const _defaultDrawHand = new THREE.Vector3();
 
-  const positionStringSeg = (mesh: THREE.Mesh, a: THREE.Vector3, b: THREE.Vector3) => {
+  const positionSegment = (mesh: THREE.Mesh, a: THREE.Vector3, b: THREE.Vector3) => {
     _segDir.subVectors(b, a);
     const len = Math.max(0.001, _segDir.length());
     mesh.position.addVectors(a, b).multiplyScalar(0.5);
@@ -3044,6 +3022,69 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
     _segDir.divideScalar(len);
     _quat.setFromUnitVectors(_upY, _segDir);
     mesh.quaternion.copy(_quat);
+  };
+
+  // Shared slimmed, tapered arm geometries (10 radial segments for crisp Viking silhouette)
+  const bracerSegGeo = new THREE.CylinderGeometry(0.029, 0.021, 1, 10);
+  const sleeveSegGeo = new THREE.CylinderGeometry(0.043, 0.031, 1, 10);
+  const cuffRingGeo = new THREE.CylinderGeometry(0.032, 0.030, 0.022, 10);
+  const wristJointGeo = new THREE.SphereGeometry(0.021, 8, 7);
+  const elbowJointGeo = new THREE.SphereGeometry(0.031, 8, 7);
+
+  // Connected Left Arm (Bow-Holding Arm: Shoulder → Sleeve → Elbow → Bracer → Wrist → Grip Fist)
+  const bowGripHand = new THREE.Group();
+  const bgHandPos = new THREE.Vector3(0.0, -0.024, -0.056);
+  const bgWristPos = new THREE.Vector3(-0.014, -0.056, -0.024);
+  const bgElbowPos = new THREE.Vector3(-0.115, -0.225, 0.185);
+  const bgShoulderPos = new THREE.Vector3(-0.265, -0.455, 0.455);
+
+  const bgFist = new THREE.Mesh(new THREE.SphereGeometry(0.029, 10, 8), skinMat);
+  bgFist.scale.set(1.08, 0.96, 1.08);
+  bgFist.position.copy(bgHandPos);
+  // Subtle leather knuckle wrap / curled fingers gripping front of bow riser
+  const bgFingers = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.044, 0.036), skinMat);
+  bgFingers.position.set(bgHandPos.x + 0.024, bgHandPos.y + 0.002, bgHandPos.z - 0.012);
+  const bgThumb = new THREE.Mesh(new THREE.SphereGeometry(0.014, 7, 6), skinMat);
+  bgThumb.scale.set(0.9, 1.0, 1.5);
+  bgThumb.position.set(bgHandPos.x - 0.018, bgHandPos.y + 0.024, bgHandPos.z - 0.004);
+  const bgWristJoint = new THREE.Mesh(wristJointGeo, skinMat);
+  bgWristJoint.position.copy(bgWristPos);
+  const bgBracer = new THREE.Mesh(bracerSegGeo, bracerMat);
+  positionSegment(bgBracer, bgWristPos, bgElbowPos);
+  const bgCuff = new THREE.Mesh(cuffRingGeo, leatherMat);
+  bgCuff.position.copy(bgElbowPos);
+  bgCuff.quaternion.copy(bgBracer.quaternion);
+  const bgElbowJoint = new THREE.Mesh(elbowJointGeo, sleeveMat);
+  bgElbowJoint.position.copy(bgElbowPos);
+  const bgSleeve = new THREE.Mesh(sleeveSegGeo, sleeveMat);
+  positionSegment(bgSleeve, bgElbowPos, bgShoulderPos);
+  bowGripHand.add(bgFist, bgFingers, bgThumb, bgWristJoint, bgBracer, bgCuff, bgElbowJoint, bgSleeve);
+  bow.add(bowGripHand);
+
+  // Connected Right Arm (Draw/String Arm: dynamically connects Hand → Wrist → Bracer → Elbow → Sleeve)
+  const bowDrawHand = new THREE.Group();
+  const bdFist = new THREE.Mesh(new THREE.SphereGeometry(0.026, 10, 8), skinMat);
+  bdFist.scale.set(0.86, 0.94, 1.24);
+  const bdWristJoint = new THREE.Mesh(wristJointGeo, skinMat);
+  const bdBracer = new THREE.Mesh(bracerSegGeo, bracerMat);
+  const bdCuff = new THREE.Mesh(cuffRingGeo, leatherMat);
+  const bdElbowJoint = new THREE.Mesh(elbowJointGeo, sleeveMat);
+  const bdSleeve = new THREE.Mesh(sleeveSegGeo, sleeveMat);
+  bowDrawHand.add(bdFist, bdWristJoint, bdBracer, bdCuff, bdElbowJoint, bdSleeve);
+  bow.add(bowDrawHand);
+
+  const updateBowDrawArm = (handPos: THREE.Vector3) => {
+    bdFist.position.copy(handPos);
+    _wrist.set(handPos.x + 0.018, handPos.y - 0.014, handPos.z + 0.028);
+    _elbow.set(handPos.x + 0.165, handPos.y - 0.155, handPos.z + 0.215);
+    _shoulder.set(handPos.x + 0.34, handPos.y - 0.38, handPos.z + 0.44);
+
+    bdWristJoint.position.copy(_wrist);
+    positionSegment(bdBracer, _wrist, _elbow);
+    bdCuff.position.copy(_elbow);
+    bdCuff.quaternion.copy(bdBracer.quaternion);
+    bdElbowJoint.position.copy(_elbow);
+    positionSegment(bdSleeve, _elbow, _shoulder);
   };
 
   const updateBowRig = (drawPct: number, twangZ: number, limbFlexOverride?: number) => {
@@ -3074,13 +3115,17 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
     const nockZ = restZ + draw * 0.265 + twangZ;
     _nock.set(0, nockY, nockZ);
 
-    positionStringSeg(bowStringTop, _tipTop, _nock);
-    positionStringSeg(bowStringBot, _tipBot, _nock);
+    positionSegment(bowStringTop, _tipTop, _nock);
+    positionSegment(bowStringBot, _tipBot, _nock);
     bowNockBead.position.copy(_nock);
 
     // Lock arrow nock directly to string midpoint vertex (resting against inward arrow shelf)
     bowArrow.position.set(-0.008 * (1 - draw * 0.4), nockY, nockZ);
     bowArrow.rotation.set(0, -0.022, 0);
+
+    // Keep the entire connected draw arm anchored cleanly behind the arrow nock
+    _defaultDrawHand.set(0.018, nockY - 0.004, nockZ + 0.016);
+    updateBowDrawArm(_defaultDrawHand);
   };
 
   updateBowRig(0, 0, 0);
@@ -3168,6 +3213,7 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
     reinL,
     reinR,
     updateBowRig,
+    updateBowDrawArm,
     setWeapon(w: WeaponId) {
       const isBow = w === 'bow';
       (Object.keys(fpvWeapons) as WeaponId[]).forEach((k) => {

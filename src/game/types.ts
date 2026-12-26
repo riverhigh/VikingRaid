@@ -4939,6 +4939,17 @@ export function getEnlistedMonthlySalary(save: SaveState): number {
   return ENLISTED_RANK_SALARIES[rank.id] ?? 5;
 }
 
+export interface RankUpMilestone {
+  prevTitle: string;
+  newTitle: string;
+  newSubtitle: string;
+  perks: string;
+  tierIndex: number;
+  monthlySalary: number;
+  nextTitle: string | null;
+  nextSummary: string | null;
+}
+
 export interface MinimapSnapshot {
   playerX: number;
   playerZ: number;
@@ -5349,4 +5360,5 @@ export interface HudSnapshot {
   activeEarlTaskId: string | null;
   completedEarlTaskIds: string[];
   earlTaskStartCount: number;
+  rankUpMilestone: RankUpMilestone | null;
 }

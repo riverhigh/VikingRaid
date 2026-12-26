@@ -1746,6 +1746,71 @@ export default function App() {
         </div>
       )}
 
+      {/* MILITARY RANK-UP MILESTONE POPUP */}
+      {hud && hud.rankUpMilestone && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center p-4"
+          style={{ backgroundColor: 'rgba(6, 10, 15, 0.84)' }}
+          onClick={() => engineRef.current?.clearRankUpMilestone()}
+        >
+          <div
+            className="w-full max-w-sm rounded-xl border border-amber-400/70 p-6 text-[#f2ede4] shadow-2xl space-y-4 text-center"
+            style={{
+              background:
+                'radial-gradient(circle at top, rgba(217, 119, 6, 0.22) 0%, rgba(16, 22, 29, 0.98) 62%)',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mx-auto w-14 h-14 rounded-full bg-amber-400/15 border border-amber-300/60 flex items-center justify-center shadow-lg">
+              <Crown className="w-7 h-7 text-amber-300" />
+            </div>
+            <div>
+              <div className="text-[11px] font-bold uppercase tracking-[0.22em] text-amber-300/90">
+                Milestone Reached · Ranked Up!
+              </div>
+              <h2 className="font-display text-3xl font-bold text-amber-200 mt-1 leading-tight">
+                {hud.rankUpMilestone.newTitle}
+              </h2>
+              <p className="text-xs font-semibold text-stone-300 mt-0.5">
+                {hud.rankUpMilestone.newSubtitle}
+              </p>
+            </div>
+            <div className="flex items-center justify-center gap-2 text-xs font-semibold py-2 px-3 rounded-lg bg-white/[0.04] border border-white/10">
+              <span className="text-stone-400">{hud.rankUpMilestone.prevTitle}</span>
+              <span className="text-amber-400">→</span>
+              <span className="text-amber-200">{hud.rankUpMilestone.newTitle}</span>
+            </div>
+            <div className="text-left p-3 rounded-lg border border-amber-300/25 bg-black/25 space-y-1.5">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300/90">
+                Rank Perks Unlocked
+              </div>
+              <p className="text-xs text-stone-200 leading-relaxed">
+                {hud.rankUpMilestone.perks}
+              </p>
+              {hud.rankUpMilestone.monthlySalary > 0 && (
+                <div className="pt-1 flex items-center gap-1.5 text-xs font-semibold text-emerald-300 tabular-nums">
+                  <Coins className="w-3.5 h-3.5" />
+                  <span>Military Salary: {hud.rankUpMilestone.monthlySalary}g / month</span>
+                </div>
+              )}
+            </div>
+            {hud.rankUpMilestone.nextTitle && (
+              <div className="text-[11px] text-stone-400">
+                Next Rank: <strong className="text-stone-200">{hud.rankUpMilestone.nextTitle}</strong>
+                {hud.rankUpMilestone.nextSummary ? ` · ${hud.rankUpMilestone.nextSummary}` : ''}
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => engineRef.current?.clearRankUpMilestone()}
+              className="w-full py-2.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-stone-950 font-bold text-sm tracking-wide cursor-pointer shadow-lg"
+            >
+              Claim Rank
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* SETTINGS MODAL */}
       {settingsOpen && (
         <SettingsModal
