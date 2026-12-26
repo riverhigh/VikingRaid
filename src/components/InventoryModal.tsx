@@ -152,15 +152,16 @@ export function InventoryModal({
   const items = useMemo<UnifiedBagItem[]>(() => {
     const list: UnifiedBagItem[] = [];
 
-    // Crafted Weapons
+    // Crafted Weapons (leave the bag while equipped — shown on Equipment paper-doll)
     for (const cw of hud.craftedWeapons ?? []) {
+      const isEq = hud.equippedCraftedId === cw.id;
+      if (isEq) continue;
       const rarity = migrateWeaponRarity(cw.rarity);
       const rDef = WEAPON_RARITY_DEFS[rarity];
       const maxDur = cw.maxDurability ?? rDef.durability;
       const curDur = cw.durability ?? maxDur;
       const broken = curDur <= 0;
       const repairable = isRarityRepairable(rarity);
-      const isEq = hud.equippedCraftedId === cw.id;
       const scalingParts: string[] = [];
       if (cw.weaponType === 'bow') {
         scalingParts.push(`Vel ×${rDef.bowSpeedMult.toFixed(2)}`);
@@ -197,11 +198,12 @@ export function InventoryModal({
       });
     }
 
-    // Standard Unlocked Weapons (Common tier — low durability, non-repairable)
+    // Standard Unlocked Weapons (Common tier — low durability, non-repairable; leave bag when equipped)
     for (const wId of hud.unlockedWeapons) {
       if (wId === 'unarmed') continue;
-      const w = WEAPONS[wId];
       const isEq = hud.weapon === wId && !hud.equippedCraftedId;
+      if (isEq) continue;
+      const w = WEAPONS[wId];
       const maxDur = WEAPON_RARITY_DEFS.Common.durability;
       const curDur = hud.normalWeaponDurability?.[wId] ?? maxDur;
       list.push({
@@ -223,11 +225,12 @@ export function InventoryModal({
       });
     }
 
-    // Armors
+    // Armors (leave bag when equipped)
     for (const aId of hud.ownedArmors) {
       if (aId === 'none') continue;
-      const a = ARMOR_DEFS[aId];
       const isEq = hud.armor === aId;
+      if (isEq) continue;
+      const a = ARMOR_DEFS[aId];
       list.push({
         key: `armor:${aId}`,
         category: 'gear',
@@ -246,11 +249,12 @@ export function InventoryModal({
       });
     }
 
-    // Helmets / Boots / Gauntlets
+    // Helmets / Boots / Gauntlets (leave bag when equipped)
     for (const hId of hud.ownedHelmets) {
       if (hId === 'none') continue;
-      const h = HELMET_DEFS[hId as HelmetId];
       const isEq = hud.helmet === hId;
+      if (isEq) continue;
+      const h = HELMET_DEFS[hId as HelmetId];
       list.push({
         key: `helm:${hId}`,
         category: 'gear',
@@ -261,17 +265,17 @@ export function InventoryModal({
         subtitle: 'Headgear',
         statsText: formatStatBonusSummary(h.bonuses),
         sellValue: Math.round(h.cost * 0.55),
-        equipped: isEq,
-        unequipSlot: isEq ? 'helmet' : undefined,
+        equipped: false,
         icon: 'helm',
-        primaryLabel: isEq ? 'UNEQUIP' : 'EQUIP',
-        onPrimaryAction: isEq ? () => onUnequip('helmet') : () => onBuyOrEquipGear('helmet', hId),
+        primaryLabel: 'EQUIP',
+        onPrimaryAction: () => onBuyOrEquipGear('helmet', hId),
       });
     }
     for (const bId of hud.ownedBoots) {
       if (bId === 'none') continue;
-      const b = BOOTS_DEFS[bId as BootsId];
       const isEq = hud.boots === bId;
+      if (isEq) continue;
+      const b = BOOTS_DEFS[bId as BootsId];
       list.push({
         key: `boots:${bId}`,
         category: 'gear',
@@ -282,17 +286,17 @@ export function InventoryModal({
         subtitle: 'Footwear',
         statsText: formatStatBonusSummary(b.bonuses),
         sellValue: Math.round(b.cost * 0.55),
-        equipped: isEq,
-        unequipSlot: isEq ? 'boots' : undefined,
+        equipped: false,
         icon: 'boots',
-        primaryLabel: isEq ? 'UNEQUIP' : 'EQUIP',
-        onPrimaryAction: isEq ? () => onUnequip('boots') : () => onBuyOrEquipGear('boots', bId),
+        primaryLabel: 'EQUIP',
+        onPrimaryAction: () => onBuyOrEquipGear('boots', bId),
       });
     }
     for (const gId of hud.ownedGauntlets) {
       if (gId === 'none') continue;
-      const g = GAUNTLETS_DEFS[gId as GauntletsId];
       const isEq = hud.gauntlets === gId;
+      if (isEq) continue;
+      const g = GAUNTLETS_DEFS[gId as GauntletsId];
       list.push({
         key: `gaunt:${gId}`,
         category: 'gear',
@@ -818,7 +822,14 @@ export function InventoryModal({
             <div className="flex-1 min-h-0 overflow-y-auto viking-scroll pr-0.5">
               {filtered.length === 0 ? (
                 <div className="py-10 text-center text-xs text-stone-500">
-                  No items in this category yet.
+                  {category === 'gear' &&
+                  (hud.weapon !== 'unarmed' ||
+                    hud.armor !== 'none' ||
+                    hud.helmet !== 'none' ||
+                    hud.boots !== 'none' ||
+                    hud.gauntlets !== 'none')
+                    ? 'All owned weapons and armor are equipped. Check Equipment & Stats to unequip.'
+                    : 'No items in this category yet.'}
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">

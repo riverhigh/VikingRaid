@@ -933,7 +933,7 @@ export function BlacksmithView({
                         Origin: {item.origin ?? '???'}
                       </div>
                     )}
-                    {rarity === 'Mythical' && isConfirmingSell && (
+                    {rarity === 'Mythical' && isConfirmingSell && !isEquipped && (
                       <div className="text-[10.5px] text-rose-300 mt-1 font-semibold">
                         This Mythical relic cannot be re-purchased—are you sure?
                       </div>
@@ -977,7 +977,16 @@ export function BlacksmithView({
                     >
                       Crew
                     </button>
-                    {(rarity === 'Unique' || rarity === 'Mythical') && isConfirmingSell ? (
+                    {isEquipped ? (
+                      <button
+                        type="button"
+                        disabled
+                        title="Unequip this weapon from your Equipment screen before selling it"
+                        className="px-2.5 py-1.5 rounded bg-white/5 border border-white/10 text-stone-500 text-xs font-semibold cursor-not-allowed whitespace-nowrap"
+                      >
+                        Unequip to Sell
+                      </button>
+                    ) : (rarity === 'Unique' || rarity === 'Mythical') && isConfirmingSell ? (
                       <div className="flex items-center gap-1">
                         <button
                           onClick={() => {

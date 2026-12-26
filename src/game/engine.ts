@@ -9230,18 +9230,11 @@ export class FjordfallEngine {
     const idx = this.save.craftedWeapons.findIndex((c) => c.id === id);
     if (idx === -1) return false;
     const item = this.save.craftedWeapons[idx];
-    this.save.craftedWeapons.splice(idx, 1);
     if (this.save.equippedCraftedId === id) {
-      this.save.equippedCraftedId = null;
-      if (!this.save.unlockedWeapons.includes(item.weaponType)) {
-        this.weapon = 'unarmed';
-        this.playerRig.setWeapon('unarmed');
-        this.playerRig.setShieldVisible(false);
-        this.fpvHands.setWeapon('unarmed');
-      }
-      this.rebuildPlayerRig();
-      this.recomputePlayerStats();
+      this.showBanner(`Unequip ${item.name} before selling it`, 'danger', 2.2);
+      return false;
     }
+    this.save.craftedWeapons.splice(idx, 1);
     this.save.gold += item.sellValue;
     this.audio.playCoin();
     this.showBanner(`Sold ${item.name} for +${item.sellValue}g`, 'gold', 2.4);
