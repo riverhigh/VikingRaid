@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GameTextures } from './textures';
-import { AnimalKind, BirdSpecies, CropStage, CropType, Faction, FISH_DEFS, HouseFurnitureType, LivestockSpecies, NpcDef, PondFishSave, WeaponId } from './types';
+import { AnimalKind, BirdSpecies, CaveBeastKind, CropStage, CropType, Faction, FISH_DEFS, HouseFurnitureType, LivestockSpecies, NpcDef, PondFishSave, WeaponId } from './types';
 
 export interface StickmanRig {
   group: THREE.Group;
@@ -8136,4 +8136,685 @@ export function buildPracticeDummy(textures: GameTextures): THREE.Group {
   group.add(baseA, baseB, post, arms, torso, belt, head, chestRing, chestDot);
   return group;
 }
+
+/* ============================================================================
+ * PROMPT 2: LEVEL SPRITES, FOREST CAVES, CAVE BEASTS, MJOLNIR & FIRE TORCH
+ * ============================================================================ */
+
+export function updateLevelLabelSprite(
+  sprite: THREE.Sprite,
+  level: number,
+  colorHex: string,
+  name?: string,
+): void {
+  const mat = sprite.material as THREE.SpriteMaterial;
+  const key = `${level}|${colorHex}|${name ?? ''}`;
+  if (sprite.userData.labelKey === key) return;
+  sprite.userData.labelKey = key;
+
+  let canvas = sprite.userData.canvas as HTMLCanvasElement | undefined;
+  if (!canvas) {
+    canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 64;
+    sprite.userData.canvas = canvas;
+  }
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  const label = name ? `Lv ${level} ${name}` : `Lv ${level}`;
+  ctx.font = 'bold 26px system-ui, -apple-system, sans-serif';
+  const tw = Math.min(240, ctx.measureText(label).width + 26);
+  const bx = (canvas.width - tw) / 2;
+  ctx.fillStyle = 'rgba(10, 12, 16, 0.78)';
+  ctx.strokeStyle = colorHex;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.roundRect(bx, 10, tw, 42, 10);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = colorHex;
+  ctx.fillText(label, canvas.width / 2, 32, tw - 12);
+
+  if (mat.map) {
+    mat.map.needsUpdate = true;
+  } else {
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    mat.map = tex;
+    mat.needsUpdate = true;
+  }
+}
+
+export function createLevelLabelSprite(
+  level: number,
+  colorHex: string,
+  name?: string,
+): THREE.Sprite {
+  const mat = new THREE.SpriteMaterial({ transparent: true, depthWrite: false, depthTest: false });
+  const sprite = new THREE.Sprite(mat);
+  sprite.scale.set(name ? 3.2 : 1.7, name ? 0.8 : 0.45, 1);
+  sprite.renderOrder = 20;
+  updateLevelLabelSprite(sprite, level, colorHex, name);
+  return sprite;
+}
+
+export function buildCaveEntrance(textures: GameTextures, isDragonCave = false): THREE.Group {
+  const group = new THREE.Group();
+  const rockMat = new THREE.MeshStandardMaterial({
+    color: isDragonCave ? 0x3a2e2c : 0x45494f,
+    map: textures.stone,
+    roughness: 0.94,
+    metalness: 0.05,
+  });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x090b10, roughness: 1.0 });
+  const accentColor = isDragonCave ? 0xf97316 : 0x38bdf8;
+  const runeMat = new THREE.MeshStandardMaterial({
+    color: accentColor,
+    emissive: accentColor,
+    emissiveIntensity: 1.4,
+    roughness: 0.35,
+  });
+
+  // Back rock mound framing the cave mouth
+  const moundL = new THREE.Mesh(new THREE.DodecahedronGeometry(4.2, 1), rockMat);
+  moundL.scale.set(1.0, 1.3, 1.2);
+  moundL.position.set(-4.3, 3.0, -1.6);
+  moundL.castShadow = true;
+  moundL.receiveShadow = true;
+
+  const moundR = new THREE.Mesh(new THREE.DodecahedronGeometry(4.4, 1), rockMat);
+  moundR.scale.set(1.05, 1.35, 1.2);
+  moundR.position.set(4.3, 3.1, -1.6);
+  moundR.castShadow = true;
+  moundR.receiveShadow = true;
+
+  const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(4.5, 1), rockMat);
+  crown.scale.set(1.5, 0.85, 1.1);
+  crown.position.set(0, 6.2, -1.5);
+  crown.castShadow = true;
+
+  // Carved stone pillars framing arch
+  const pillarGeo = new THREE.BoxGeometry(1.15, 5.2, 1.3);
+  const pL = new THREE.Mesh(pillarGeo, rockMat);
+  pL.position.set(-2.6, 2.5, 1.1);
+  pL.castShadow = true;
+  const pR = new THREE.Mesh(pillarGeo, rockMat);
+  pR.position.set(2.6, 2.5, 1.1);
+  pR.castShadow = true;
+  const lintel = new THREE.Mesh(new THREE.BoxGeometry(6.8, 1.25, 1.6), rockMat);
+  lintel.position.set(0, 5.25, 1.1);
+  lintel.castShadow = true;
+
+  // Rune strips
+  const rL = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.8, 0.12), runeMat);
+  rL.position.set(-2.6, 2.6, 1.78);
+  const rR = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.8, 0.12), runeMat);
+  rR.position.set(2.6, 2.6, 1.78);
+
+  // Dark mouth doorway
+  const mouth = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 4.8), darkMat);
+  mouth.position.set(0, 2.4, 0.45);
+
+  // Entrance glowing braziers
+  const ironMat = new THREE.MeshStandardMaterial({ color: 0x26292e, metalness: 0.72, roughness: 0.45 });
+  const flameMat = new THREE.MeshStandardMaterial({
+    color: 0xffa43b,
+    emissive: 0xff5a12,
+    emissiveIntensity: 2.0,
+    roughness: 0.25,
+  });
+  for (const sx of [-3.65, 3.65]) {
+    const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.25, 0.45, 8), ironMat);
+    bowl.position.set(sx, 1.15, 2.4);
+    const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.22, 1.0, 6), ironMat);
+    stand.position.set(sx, 0.5, 2.4);
+    const flame = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.75, 7), flameMat);
+    flame.position.set(sx, 1.65, 2.4);
+    group.add(stand, bowl, flame);
+  }
+
+  group.add(moundL, moundR, crown, pL, pR, lintel, rL, rR, mouth);
+  return group;
+}
+
+export interface BuiltCaveChamber {
+  group: THREE.Group;
+  wallTorches: THREE.Mesh[];
+  exitPortalPos: THREE.Vector3;
+  nextPortalPos: THREE.Vector3;
+  chestPos: THREE.Vector3;
+  nextPortalGlow: THREE.Mesh;
+  chestMesh: THREE.Group;
+}
+
+export function buildCaveChamber(
+  textures: GameTextures,
+  layer: number,
+  isDragonLair: boolean,
+  hasNextLayer: boolean,
+  centerZ: number,
+): BuiltCaveChamber {
+  const group = new THREE.Group();
+  group.position.set(0, 0, centerZ);
+  const radius = isDragonLair ? 30 : 24 + Math.min(6, layer);
+
+  const floorColor = isDragonLair ? 0x2c2220 : layer >= 6 ? 0x222938 : 0x2c3036;
+  const wallColor = isDragonLair ? 0x3b2824 : layer >= 6 ? 0x2a3347 : 0x373c44;
+
+  const floorMat = new THREE.MeshStandardMaterial({
+    color: floorColor,
+    map: textures.stone,
+    roughness: 0.95,
+    metalness: 0.06,
+  });
+  const wallMat = new THREE.MeshStandardMaterial({
+    color: wallColor,
+    map: textures.stone,
+    roughness: 0.94,
+    metalness: 0.05,
+    side: THREE.DoubleSide,
+  });
+  const crystalColor = isDragonLair ? 0xff5a1f : layer === 6 ? 0x93c5fd : layer === 5 ? 0x34d399 : 0x60a5fa;
+  const crystalMat = new THREE.MeshStandardMaterial({
+    color: crystalColor,
+    emissive: crystalColor,
+    emissiveIntensity: 1.5,
+    roughness: 0.25,
+    metalness: 0.15,
+  });
+
+  // Floor disc
+  const floor = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius + 1.5, 1.0, 20), floorMat);
+  floor.position.set(0, -0.5, 0);
+  floor.receiveShadow = true;
+  group.add(floor);
+
+  // Outer cavern wall ring made of jagged boulders & shell
+  const shell = new THREE.Mesh(new THREE.CylinderGeometry(radius + 1.5, radius + 0.5, 15, 20, 1, true), wallMat);
+  shell.position.set(0, 7.0, 0);
+  group.add(shell);
+
+  // Roof dome
+  const roof = new THREE.Mesh(
+    new THREE.SphereGeometry(radius + 1.5, 16, 8, 0, Math.PI * 2, 0, Math.PI * 0.5),
+    wallMat,
+  );
+  roof.scale.set(1, 0.42, 1);
+  roof.position.set(0, 13.5, 0);
+  group.add(roof);
+
+  // Wall rocks, crystals, torches & stalactites
+  const wallTorches: THREE.Mesh[] = [];
+  const woodMat = new THREE.MeshStandardMaterial({ color: 0x5c3c22, roughness: 0.9 });
+  const flameMat = new THREE.MeshStandardMaterial({
+    color: isDragonLair ? 0xff7b29 : 0xffb347,
+    emissive: isDragonLair ? 0xff4500 : 0xff6a00,
+    emissiveIntensity: 2.2,
+    roughness: 0.25,
+  });
+
+  const ringCount = 12;
+  for (let i = 0; i < ringCount; i++) {
+    const a = (i / ringCount) * Math.PI * 2;
+    const rx = Math.cos(a) * (radius - 1.0);
+    const rz = Math.sin(a) * (radius - 1.0);
+
+    const boulder = new THREE.Mesh(new THREE.DodecahedronGeometry(2.6 + (i % 3) * 0.7, 0), wallMat);
+    boulder.position.set(rx, 1.5 + (i % 2) * 0.6, rz);
+    boulder.rotation.set(i * 0.5, i * 0.9, 0);
+    group.add(boulder);
+
+    if (i % 2 === 0) {
+      const crystal = new THREE.Mesh(new THREE.ConeGeometry(0.45, 2.2, 5), crystalMat);
+      crystal.position.set(Math.cos(a) * (radius - 2.6), 1.0, Math.sin(a) * (radius - 2.6));
+      crystal.rotation.z = (i % 4 === 0 ? 1 : -1) * 0.28;
+      group.add(crystal);
+    }
+
+    if (i % 3 === 0) {
+      const tx = Math.cos(a) * (radius - 2.9);
+      const tz = Math.sin(a) * (radius - 2.9);
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 2.3, 6), woodMat);
+      post.position.set(tx, 1.15, tz);
+      const flame = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.65, 6), flameMat);
+      flame.position.set(tx, 2.55, tz);
+      group.add(post, flame);
+      wallTorches.push(flame);
+    }
+
+    // Ceiling stalactite
+    const stal = new THREE.Mesh(new THREE.ConeGeometry(0.85, 3.2 + (i % 3) * 0.8, 6), wallMat);
+    stal.rotation.x = Math.PI;
+    stal.position.set(Math.cos(a) * (radius * 0.52), 14.5, Math.sin(a) * (radius * 0.52));
+    group.add(stal);
+  }
+
+  // Optional lava cracks in Dragon Lair
+  if (isDragonLair) {
+    const lavaMat = new THREE.MeshStandardMaterial({
+      color: 0xff5a12,
+      emissive: 0xff3b00,
+      emissiveIntensity: 2.0,
+      roughness: 0.3,
+    });
+    for (let i = 0; i < 4; i++) {
+      const vein = new THREE.Mesh(new THREE.BoxGeometry(10, 0.08, 1.1), lavaMat);
+      vein.position.set((i % 2 === 0 ? -1 : 1) * 9, 0.02, -4 + i * 3.2);
+      vein.rotation.y = (i - 1.5) * 0.4;
+      group.add(vein);
+    }
+  }
+
+  // Exit Arch (South side)
+  const exitPortalPos = new THREE.Vector3(0, 0, centerZ + radius - 3.6);
+  const exitArch = new THREE.Group();
+  exitArch.position.set(0, 0, radius - 2.2);
+  const eL = new THREE.Mesh(new THREE.BoxGeometry(0.9, 4.2, 1.1), wallMat);
+  eL.position.set(-2.1, 2.1, 0);
+  const eR = new THREE.Mesh(new THREE.BoxGeometry(0.9, 4.2, 1.1), wallMat);
+  eR.position.set(2.1, 2.1, 0);
+  const eTop = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.9, 1.2), wallMat);
+  eTop.position.set(0, 4.3, 0);
+  const eGlow = new THREE.Mesh(
+    new THREE.PlaneGeometry(3.4, 3.8),
+    new THREE.MeshBasicMaterial({ color: 0xfef3c7, transparent: true, opacity: 0.42, side: THREE.DoubleSide }),
+  );
+  eGlow.position.set(0, 1.9, 0);
+  exitArch.add(eL, eR, eTop, eGlow);
+  group.add(exitArch);
+
+  // Descent / Deeper Layer Arch (North side)
+  const nextPortalPos = new THREE.Vector3(0, 0, centerZ - radius + 3.8);
+  const nextArch = new THREE.Group();
+  nextArch.position.set(0, 0, -radius + 2.4);
+  const nL = new THREE.Mesh(new THREE.BoxGeometry(0.9, 4.4, 1.1), wallMat);
+  nL.position.set(-2.2, 2.2, 0);
+  const nR = new THREE.Mesh(new THREE.BoxGeometry(0.9, 4.4, 1.1), wallMat);
+  nR.position.set(2.2, 2.2, 0);
+  const nTop = new THREE.Mesh(new THREE.BoxGeometry(5.5, 0.9, 1.2), wallMat);
+  nTop.position.set(0, 4.5, 0);
+  const nextPortalGlow = new THREE.Mesh(
+    new THREE.PlaneGeometry(3.6, 4.0),
+    new THREE.MeshBasicMaterial({
+      color: hasNextLayer ? 0x38bdf8 : 0x64748b,
+      transparent: true,
+      opacity: hasNextLayer ? 0.55 : 0.15,
+      side: THREE.DoubleSide,
+    }),
+  );
+  nextPortalGlow.position.set(0, 2.0, 0);
+  nextArch.add(nL, nR, nTop, nextPortalGlow);
+  if (hasNextLayer) {
+    group.add(nextArch);
+  }
+
+  // Deepest Treasure Chest (North center)
+  const chestPos = new THREE.Vector3(0, 0, centerZ - radius + 7.5);
+  const chestMesh = new THREE.Group();
+  chestMesh.position.set(0, 0, -radius + 7.5);
+  const goldMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.78, roughness: 0.25 });
+  const cBody = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.85, 1.05), woodMat);
+  cBody.position.set(0, 0.43, 0);
+  const cLid = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.52, 1.62, 10, 1, false, 0, Math.PI), woodMat);
+  cLid.rotation.z = Math.PI / 2;
+  cLid.position.set(0, 0.85, 0);
+  const cBand = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.22, 1.12), goldMat);
+  cBand.position.set(0, 0.65, 0);
+  chestMesh.add(cBody, cLid, cBand);
+  chestMesh.visible = !hasNextLayer;
+  group.add(chestMesh);
+
+  return { group, wallTorches, exitPortalPos, nextPortalPos, chestPos, nextPortalGlow, chestMesh };
+}
+
+export interface CaveBeastRig {
+  group: THREE.Group;
+  body: THREE.Group;
+  limbs: THREE.Object3D[];
+  wings?: THREE.Object3D[];
+  heads?: THREE.Object3D[];
+  hpBar: THREE.Group;
+  hpBarFill: THREE.Mesh;
+  levelSprite: THREE.Sprite;
+  setHitFlash: (active: boolean) => void;
+}
+
+export function buildCaveBeast(
+  textures: GameTextures,
+  kind: CaveBeastKind,
+  level: number,
+  colorHex: string,
+  name: string,
+): CaveBeastRig {
+  const group = new THREE.Group();
+  const body = new THREE.Group();
+  group.add(body);
+  const limbs: THREE.Object3D[] = [];
+  const wings: THREE.Object3D[] = [];
+  const heads: THREE.Object3D[] = [];
+  const flashMats: THREE.MeshStandardMaterial[] = [];
+
+  const mkMat = (color: number, roughness = 0.86, metalness = 0.08, emissive = 0x000000, emissiveIntensity = 0) => {
+    const m = new THREE.MeshStandardMaterial({ color, roughness, metalness, emissive, emissiveIntensity });
+    flashMats.push(m);
+    return m;
+  };
+
+  let topY = 3.0;
+  if (kind === 'troll') {
+    const skin = mkMat(0x526152, 0.92);
+    const stone = mkMat(0x6b7280, 0.95);
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.8, 1.05), skin);
+    torso.position.set(0, 2.0, 0);
+    torso.castShadow = true;
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.78, 0.85), skin);
+    head.position.set(0, 3.2, 0.15);
+    const club = new THREE.Mesh(new THREE.DodecahedronGeometry(0.45, 0), stone);
+    club.position.set(0, -1.0, 0.35);
+    const armL = new THREE.Group();
+    armL.position.set(-1.02, 2.65, 0);
+    const armLMesh = new THREE.Mesh(new THREE.BoxGeometry(0.46, 1.4, 0.46), skin);
+    armLMesh.position.set(0, -0.55, 0);
+    armL.add(armLMesh);
+    const armR = new THREE.Group();
+    armR.position.set(1.02, 2.65, 0);
+    const armRMesh = new THREE.Mesh(new THREE.BoxGeometry(0.46, 1.4, 0.46), skin);
+    armRMesh.position.set(0, -0.55, 0);
+    armR.add(armRMesh, club);
+    const legL = new THREE.Mesh(new THREE.BoxGeometry(0.55, 1.15, 0.58), skin);
+    legL.position.set(-0.42, 0.58, 0);
+    const legR = new THREE.Mesh(new THREE.BoxGeometry(0.55, 1.15, 0.58), skin);
+    legR.position.set(0.42, 0.58, 0);
+    body.add(torso, head, armL, armR, legL, legR);
+    limbs.push(armL, armR, legL, legR);
+    topY = 4.2;
+  } else if (kind === 'golem' || kind === 'moonlight_golem') {
+    const isMoon = kind === 'moonlight_golem';
+    const rock = mkMat(isMoon ? 0x64748b : 0x57534e, 0.9, isMoon ? 0.25 : 0.08);
+    if (isMoon) rock.map = textures.stone;
+    const core = mkMat(
+      isMoon ? 0xbae6fd : 0xf59e0b,
+      0.25,
+      0.2,
+      isMoon ? 0x38bdf8 : 0xd97706,
+      isMoon ? 2.2 : 1.0,
+    );
+    const s = isMoon ? 1.42 : 1.05;
+    const torso = new THREE.Mesh(new THREE.DodecahedronGeometry(1.15 * s, 0), rock);
+    torso.position.set(0, 2.2 * s, 0);
+    torso.castShadow = true;
+    const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.42 * s, 0), core);
+    gem.position.set(0, 2.25 * s, 0.9 * s);
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.85 * s, 0.72 * s, 0.85 * s), rock);
+    head.position.set(0, 3.45 * s, 0);
+    const armL = new THREE.Mesh(new THREE.BoxGeometry(0.62 * s, 1.9 * s, 0.68 * s), rock);
+    armL.position.set(-1.35 * s, 1.9 * s, 0);
+    const armR = new THREE.Mesh(new THREE.BoxGeometry(0.62 * s, 1.9 * s, 0.68 * s), rock);
+    armR.position.set(1.35 * s, 1.9 * s, 0);
+    const legL = new THREE.Mesh(new THREE.BoxGeometry(0.65 * s, 1.2 * s, 0.72 * s), rock);
+    legL.position.set(-0.55 * s, 0.6 * s, 0);
+    const legR = new THREE.Mesh(new THREE.BoxGeometry(0.65 * s, 1.2 * s, 0.72 * s), rock);
+    legR.position.set(0.55 * s, 0.6 * s, 0);
+    body.add(torso, gem, head, armL, armR, legL, legR);
+    limbs.push(armL, armR, legL, legR);
+    topY = (isMoon ? 6.2 : 4.6);
+  } else if (kind === 'iron_wolf') {
+    const fur = mkMat(0x2d333b, 0.88, 0.15);
+    const fang = mkMat(0xe2e8f0, 0.25, 0.85);
+    const eye = mkMat(0xef4444, 0.2, 0.1, 0xef4444, 1.8);
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.72, 1.65), fur);
+    torso.position.set(0, 0.92, 0);
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.52, 0.76), fur);
+    head.position.set(0, 1.15, 0.98);
+    const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.18, 0.42), fang);
+    jaw.position.set(0, 0.92, 1.28);
+    const eyeL = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.09, 0.08), eye);
+    eyeL.position.set(-0.18, 1.24, 1.35);
+    const eyeR = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.09, 0.08), eye);
+    eyeR.position.set(0.18, 1.24, 1.35);
+    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 0.75), fur);
+    tail.position.set(0, 1.0, -1.05);
+    tail.rotation.x = 0.4;
+    for (const [lx, lz] of [[-0.25, 0.58], [0.25, 0.58], [-0.25, -0.58], [0.25, -0.58]]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.72, 0.22), fur);
+      leg.position.set(lx, 0.36, lz);
+      body.add(leg);
+      limbs.push(leg);
+    }
+    body.add(torso, head, jaw, eyeL, eyeR, tail);
+    topY = 2.05;
+  } else if (kind === 'giant_bear') {
+    const fur = mkMat(0x4b3324, 0.95);
+    const claw = mkMat(0xd6d3d1, 0.45, 0.3);
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.55, 2.7), fur);
+    torso.position.set(0, 1.65, 0);
+    torso.castShadow = true;
+    const hump = new THREE.Mesh(new THREE.DodecahedronGeometry(1.05, 0), fur);
+    hump.position.set(0, 2.3, 0.55);
+    const head = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.92, 1.15), fur);
+    head.position.set(0, 2.1, 1.7);
+    const snout = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.44, 0.52), claw);
+    snout.position.set(0, 1.85, 2.35);
+    for (const [lx, lz] of [[-0.65, 0.92], [0.65, 0.92], [-0.65, -0.92], [0.65, -0.92]]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.52, 1.1, 0.58), fur);
+      leg.position.set(lx, 0.55, lz);
+      body.add(leg);
+      limbs.push(leg);
+    }
+    body.add(torso, hump, head, snout);
+    topY = 3.85;
+  } else if (kind === 'hydra') {
+    const scale = mkMat(0x1f5f4e, 0.72, 0.12);
+    const belly = mkMat(0x6ee7b7, 0.8);
+    const eye = mkMat(0xfacc15, 0.2, 0.1, 0xfacc15, 1.6);
+    const torso = new THREE.Mesh(new THREE.DodecahedronGeometry(1.65, 0), scale);
+    torso.scale.set(1.2, 0.82, 1.45);
+    torso.position.set(0, 1.35, 0);
+    torso.castShadow = true;
+    body.add(torso);
+    for (const [hx, hz, hy] of [[-1.1, 0.9, 3.6], [0, 1.3, 4.4], [1.1, 0.9, 3.6], [-0.55, 0.2, 4.1]]) {
+      const neckGrp = new THREE.Group();
+      neckGrp.position.set(hx * 0.45, 1.7, hz * 0.45);
+      const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.36, hy - 1.2, 7), scale);
+      neck.position.set(hx * 0.35, (hy - 1.2) * 0.5, 0.35);
+      neck.rotation.z = -hx * 0.22;
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.52, 0.95), scale);
+      head.position.set(hx * 0.7, hy - 1.2, 0.85);
+      const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.2, 0.82), belly);
+      jaw.position.set(hx * 0.7, hy - 1.45, 0.88);
+      const eL = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.12), eye);
+      eL.position.set(hx * 0.7 - 0.22, hy - 1.05, 1.25);
+      const eR = eL.clone();
+      eR.position.x = hx * 0.7 + 0.22;
+      neckGrp.add(neck, head, jaw, eL, eR);
+      body.add(neckGrp);
+      heads.push(neckGrp);
+    }
+    topY = 5.4;
+  } else {
+    // Dragon boss
+    const hide = mkMat(0x7f1d1d, 0.65, 0.22);
+    const belly = mkMat(0xf59e0b, 0.72, 0.15);
+    const horn = mkMat(0x1e293b, 0.45, 0.45);
+    const fire = mkMat(0xff6a00, 0.2, 0.1, 0xff4500, 2.2);
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.75, 4.1), hide);
+    torso.position.set(0, 2.35, 0);
+    torso.castShadow = true;
+    const chest = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.65, 3.6), belly);
+    chest.position.set(0, 1.48, 0.1);
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.75, 2.4, 8), hide);
+    neck.position.set(0, 3.5, 2.3);
+    neck.rotation.x = 0.55;
+    const head = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.92, 1.95), hide);
+    head.position.set(0, 4.35, 3.25);
+    const maw = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.28, 0.95), fire);
+    maw.position.set(0, 4.02, 4.12);
+    const hornL = new THREE.Mesh(new THREE.ConeGeometry(0.18, 1.15, 6), horn);
+    hornL.position.set(-0.48, 5.15, 2.65);
+    hornL.rotation.x = -0.7;
+    const hornR = hornL.clone();
+    hornR.position.x = 0.48;
+    const tail = new THREE.Mesh(new THREE.ConeGeometry(0.55, 4.2, 7), hide);
+    tail.rotation.x = -Math.PI * 0.55;
+    tail.position.set(0, 1.9, -3.9);
+    for (const sx of [-1, 1]) {
+      const wing = new THREE.Group();
+      wing.position.set(sx * 1.15, 3.1, 0.4);
+      const membrane = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.16, 2.55), hide);
+      membrane.position.set(sx * 2.25, 0.4, -0.35);
+      membrane.rotation.z = sx * 0.22;
+      wing.add(membrane);
+      body.add(wing);
+      wings.push(wing);
+    }
+    for (const [lx, lz] of [[-0.85, 1.3], [0.85, 1.3], [-0.85, -1.3], [0.85, -1.3]]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.6, 1.55, 0.65), hide);
+      leg.position.set(lx, 0.78, lz);
+      body.add(leg);
+      limbs.push(leg);
+    }
+    body.add(torso, chest, neck, head, maw, hornL, hornR, tail);
+    topY = 6.2;
+  }
+
+  // World-space HP bar
+  const hpBar = new THREE.Group();
+  hpBar.position.set(0, topY, 0);
+  const bgW = kind === 'dragon' || kind === 'moonlight_golem' ? 3.2 : 2.1;
+  const bg = new THREE.Mesh(
+    new THREE.PlaneGeometry(bgW, 0.24),
+    new THREE.MeshBasicMaterial({ color: 0x090b10, side: THREE.DoubleSide }),
+  );
+  const hpBarFill = new THREE.Mesh(
+    new THREE.PlaneGeometry(bgW - 0.1, 0.15),
+    new THREE.MeshBasicMaterial({ color: 0xef4444, side: THREE.DoubleSide }),
+  );
+  hpBarFill.position.z = 0.01;
+  hpBar.add(bg, hpBarFill);
+  group.add(hpBar);
+
+  // Floating color-coded Level Label sprite
+  const levelSprite = createLevelLabelSprite(level, colorHex, name);
+  levelSprite.position.set(0, topY + 0.65, 0);
+  group.add(levelSprite);
+
+  const origColors = flashMats.map((m) => m.emissive.getHex());
+  const origIntensities = flashMats.map((m) => m.emissiveIntensity);
+
+  return {
+    group,
+    body,
+    limbs,
+    wings: wings.length > 0 ? wings : undefined,
+    heads: heads.length > 0 ? heads : undefined,
+    hpBar,
+    hpBarFill,
+    levelSprite,
+    setHitFlash: (active: boolean) => {
+      for (let i = 0; i < flashMats.length; i++) {
+        if (active) {
+          flashMats[i].emissive.setHex(0xffffff);
+          flashMats[i].emissiveIntensity = 0.85;
+        } else {
+          flashMats[i].emissive.setHex(origColors[i]);
+          flashMats[i].emissiveIntensity = origIntensities[i];
+        }
+      }
+    },
+  };
+}
+
+export function buildMjolnirMesh(): THREE.Group {
+  const g = new THREE.Group();
+  const uruMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.88, roughness: 0.22 });
+  const goldMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.85, roughness: 0.28 });
+  const gripMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.9 });
+  const glowMat = new THREE.MeshStandardMaterial({
+    color: 0x7dd3fc,
+    emissive: 0x38bdf8,
+    emissiveIntensity: 2.0,
+    roughness: 0.2,
+  });
+
+  const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, 0.72, 8), gripMat);
+  handle.position.set(0, -0.15, 0);
+  const pommel = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.06, 0.09, 8), goldMat);
+  pommel.position.set(0, -0.52, 0);
+  const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.075, 0.08, 8), goldMat);
+  collar.position.set(0, 0.2, 0);
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.34, 0.62), uruMat);
+  head.position.set(0, 0.38, 0);
+  const runeRing = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.07, 0.64), glowMat);
+  runeRing.position.set(0, 0.38, 0);
+  g.add(handle, pommel, collar, head, runeRing);
+  return g;
+}
+
+export function buildFireTorchMesh(): {
+  group: THREE.Group;
+  flame: THREE.Mesh;
+  setLit: (lit: boolean) => void;
+} {
+  const group = new THREE.Group();
+  const wood = new THREE.MeshStandardMaterial({ color: 0x6b4423, roughness: 0.92 });
+  const rag = new THREE.MeshStandardMaterial({ color: 0xa89f91, roughness: 0.96 });
+  const flameMat = new THREE.MeshStandardMaterial({
+    color: 0xffd166,
+    emissive: 0xff5a12,
+    emissiveIntensity: 2.4,
+    roughness: 0.2,
+  });
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 0.85, 6), wood);
+  shaft.position.set(0, 0.42, 0);
+  const wrap = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.06, 0.24, 7), rag);
+  wrap.position.set(0, 0.82, 0);
+  const flame = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.34, 7), flameMat);
+  flame.position.set(0, 1.08, 0);
+  flame.visible = false;
+  group.add(shaft, wrap, flame);
+  return {
+    group,
+    flame,
+    setLit: (lit: boolean) => {
+      flame.visible = lit;
+      rag.color.setHex(lit ? 0x3b2c20 : 0xa89f91);
+    },
+  };
+}
+
+export function buildLightningBoltMesh(from: THREE.Vector3, to: THREE.Vector3): THREE.Group {
+  const group = new THREE.Group();
+  const mat = new THREE.MeshBasicMaterial({ color: 0x7dd3fc });
+  const coreMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const segments = 7;
+  const prev = from.clone();
+  for (let i = 1; i <= segments; i++) {
+    const t = i / segments;
+    const next = new THREE.Vector3().lerpVectors(from, to, t);
+    if (i < segments) {
+      next.x += (Math.random() - 0.5) * 1.4;
+      next.z += (Math.random() - 0.5) * 1.4;
+    }
+    const segVec = new THREE.Vector3().subVectors(next, prev);
+    const len = segVec.length();
+    const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, len, 5), mat);
+    const core = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, len, 5), coreMat);
+    const mid = new THREE.Vector3().addVectors(prev, next).multiplyScalar(0.5);
+    cyl.position.copy(mid);
+    core.position.copy(mid);
+    const up = new THREE.Vector3(0, 1, 0);
+    const q = new THREE.Quaternion().setFromUnitVectors(up, segVec.clone().normalize());
+    cyl.quaternion.copy(q);
+    core.quaternion.copy(q);
+    group.add(cyl, core);
+    prev.copy(next);
+  }
+  return group;
+}
+
 

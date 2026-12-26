@@ -9,6 +9,7 @@ import {
   Droplets,
   Egg,
   Fish,
+  Flame,
   Footprints,
   Gem,
   Hand,
@@ -48,6 +49,9 @@ import {
   HudSnapshot,
   InventoryCategory,
   isRarityRepairable,
+  checkWieldCondition,
+  MERGE_RECIPES,
+  MergeRecipeId,
   migrateWeaponRarity,
   OffHandItemId,
   SEED_WEIGHT,
@@ -76,6 +80,8 @@ interface InventoryModalProps {
   onDropItem: (itemKey: DroppableItemKey, qty: number) => void;
   onSetHotbarSlot: (index: number, slot: HotbarSlotConfig) => void;
   onOpenTransfer?: (target: 'chest' | 'wagon') => void;
+  onMergeItem?: (recipeId: MergeRecipeId) => void;
+  onToggleHoldTorch?: () => void;
 }
 
 interface UnifiedBagItem {
@@ -100,6 +106,9 @@ interface UnifiedBagItem {
   onPrimaryAction?: () => void;
   primaryLabel?: string;
   unequipSlot?: 'weapon' | 'armor' | 'helmet' | 'boots' | 'gauntlets' | 'offHand';
+  wieldNote?: string;
+  wieldLocked?: boolean;
+  isMjolnir?: boolean;
 }
 
 const CATEGORY_TABS: { id: Exclude<InventoryCategory, 'all'>; label: string }[] = [
@@ -107,6 +116,7 @@ const CATEGORY_TABS: { id: Exclude<InventoryCategory, 'all'>; label: string }[] 
   { id: 'food', label: 'Food & Water' },
   { id: 'seeds', label: 'Seeds & Crops' },
   { id: 'materials', label: 'Materials' },
+  { id: 'merge', label: 'Merge' },
   { id: 'misc', label: 'Misc & Fry' },
 ];
 
@@ -148,6 +158,8 @@ export function InventoryModal({
   onDropItem,
   onSetHotbarSlot,
   onOpenTransfer,
+  onMergeItem,
+  onToggleHoldTorch,
 }: InventoryModalProps) {
   const [category, setCategory] = useState<Exclude<InventoryCategory, 'all'>>('gear');
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
@@ -176,6 +188,12 @@ export function InventoryModal({
         if (rDef.armorPenBonus > 0) scalingParts.push(`+${Math.round(rDef.armorPenBonus * 100)}% Pen`);
         if (rDef.critBonus > 0) scalingParts.push(`+${Math.round(rDef.critBonus * 100)}% Crit`);
       }
+      const wieldCheck = checkWieldCondition(cw, {
+        str: hud.stats.str + hud.statBonuses.str,
+        battleLevel: hud.playerLevel,
+        reputation: hud.reputation,
+        smithRank: hud.smithRank,
+      });
       list.push({
         key: `crafted:${cw.id}`,
         category: 'gear',
@@ -193,11 +211,18 @@ export function InventoryModal({
         perkId: cw.uniquePerk,
         durabilityText: `${curDur}/${maxDur}`,
         origin: cw.origin ?? (rarity === 'Mythical' ? '???' : undefined),
-        sellValue: cw.sellValue,
+        sellValue: cw.isMjolnir ? 0 : cw.sellValue,
         equipped: isEq,
         unequipSlot: isEq ? 'weapon' : undefined,
         icon: cw.weaponType === 'axe' ? 'axe' : 'sword',
-        primaryLabel: isEq ? 'UNEQUIP' : broken ? 'Broken' : 'EQUIP',
+        wieldNote: wieldCheck.req
+          ? wieldCheck.ok
+            ? 'Wield Req Met'
+            : `Req: ${wieldCheck.missing.join(', ')}`
+          : undefined,
+        wieldLocked: !wieldCheck.ok,
+        isMjolnir: Boolean(cw.isMjolnir),
+        primaryLabel: isEq ? 'UNEQUIP' : broken ? 'Broken' : !wieldCheck.ok ? 'Locked Req' : 'EQUIP',
         onPrimaryAction: isEq ? () => onUnequip('weapon') : broken ? undefined : () => onEquipCrafted(cw.id),
       });
     }
@@ -889,9 +914,94 @@ export function InventoryModal({
               })}
             </div>
 
-            {/* Item Grid */}
+            {/* Item Grid or Merge Tab */}
             <div className="flex-1 min-h-0 overflow-y-auto viking-scroll pr-0.5">
-              {filtered.length === 0 ? (
+              {category === 'merge' ? (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg bg-amber-950/35 border border-amber-500/30">
+                    <div className="text-[11px] text-amber-100/90 space-y-0.5">
+                      <div className="font-bold flex items-center gap-1.5 text-amber-300">
+                        <Flame className="w-3.5 h-3.5" /> Survival & Tactical Merging
+                      </div>
+                      <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-stone-300 tabular-nums">
+                        <span>Timber: <b className="text-white">{hud.inventory.wood ?? 0}</b></span>
+                        <span>Oil: <b className="text-white">{hud.oilCount ?? 0}</b></span>
+                        <span>Cloth: <b className="text-white">{hud.clothCount ?? 0}</b></span>
+                        <span>Arrows: <b className="text-white">{hud.inventory.arrows ?? 0}</b></span>
+                        <span>Fire Arrows: <b className="text-orange-300">{hud.fireArrows ?? 0}</b></span>
+                        <span>Torches: <b className="text-amber-300">{hud.torchState.unlit} unlit / {hud.torchState.lit} lit</b></span>
+                      </div>
+                    </div>
+                    {onToggleHoldTorch && (hud.torchState.unlit > 0 || hud.torchState.lit > 0 || hud.torchState.holding !== 'none') && (
+                      <button
+                        type="button"
+                        onClick={onToggleHoldTorch}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
+                          hud.torchState.holding === 'lit'
+                            ? 'bg-orange-500 text-stone-950 hover:bg-orange-400'
+                            : 'bg-amber-400 text-stone-950 hover:bg-amber-300'
+                        }`}
+                      >
+                        {hud.torchState.holding !== 'none' ? 'Stow Torch' : 'Hold Torch'}
+                      </button>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {MERGE_RECIPES.map((rec) => {
+                      const getHave = (k: (typeof rec.inputs)[number]['key']) => {
+                        if (k === 'wood') return hud.inventory.wood ?? 0;
+                        if (k === 'oil') return hud.oilCount ?? 0;
+                        if (k === 'cloth') return hud.clothCount ?? 0;
+                        if (k === 'meat') return hud.inventory.meat ?? 0;
+                        if (k === 'hides') return hud.inventory.hides ?? 0;
+                        return hud.inventory.arrows ?? 0;
+                      };
+                      const canCraft = rec.inputs.every((inp) => getHave(inp.key) >= inp.qty);
+                      return (
+                        <div key={rec.id} className="p-2.5 rounded-lg border border-white/15 bg-white/[0.04] flex flex-col justify-between gap-2">
+                          <div>
+                            <div className="text-xs font-bold text-amber-200 flex items-center justify-between gap-1">
+                              <span>{rec.name}</span>
+                              <span className="text-[10px] font-semibold text-emerald-300">→ +{rec.outputQty} {rec.outputLabel}</span>
+                            </div>
+                            <p className="text-[10.5px] text-stone-400 mt-0.5 leading-snug">{rec.description}</p>
+                            <div className="flex flex-wrap gap-1.5 mt-1.5">
+                              {rec.inputs.map((inp) => {
+                                const have = getHave(inp.key);
+                                const ok = have >= inp.qty;
+                                return (
+                                  <span
+                                    key={inp.key}
+                                    className={`px-1.5 py-0.5 rounded text-[10px] tabular-nums border ${
+                                      ok
+                                        ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200'
+                                        : 'border-red-500/40 bg-red-500/10 text-red-200'
+                                    }`}
+                                  >
+                                    {inp.label}: {have}/{inp.qty}
+                                  </span>
+                                );
+                              })}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={!canCraft}
+                            onClick={() => onMergeItem?.(rec.id)}
+                            className={`w-full py-1.5 rounded-md text-xs font-bold cursor-pointer ${
+                              canCraft
+                                ? 'bg-amber-400 hover:bg-amber-300 text-stone-950'
+                                : 'bg-white/10 text-stone-500 cursor-not-allowed'
+                            }`}
+                          >
+                            Merge / Craft
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : filtered.length === 0 ? (
                 <div className="py-10 text-center text-xs text-stone-500">
                   {category === 'gear' &&
                   (hud.weapon !== 'unarmed' ||
@@ -976,6 +1086,22 @@ export function InventoryModal({
                     {selected.perkId && (
                       <div className="mt-1 px-2 py-1 rounded border border-orange-400/35 bg-orange-500/10 text-[10.5px] text-orange-200 font-medium">
                         ★ {UNIQUE_PERK_DEFS[selected.perkId].name}: {UNIQUE_PERK_DEFS[selected.perkId].description}
+                      </div>
+                    )}
+                    {selected.isMjolnir && (
+                      <div className="mt-1 px-2 py-1 rounded border border-sky-400/50 bg-sky-500/15 text-[10.5px] text-sky-200 font-semibold">
+                        ⚡ 1/1 Mythical Relic · Unsellable · Press T to Throw/Recall, L for Lightning Strike
+                      </div>
+                    )}
+                    {selected.wieldNote && (
+                      <div
+                        className={`mt-1 px-2 py-1 rounded border text-[10.5px] font-semibold ${
+                          selected.wieldLocked
+                            ? 'border-red-400/45 bg-red-500/15 text-red-200'
+                            : 'border-emerald-400/35 bg-emerald-500/10 text-emerald-200'
+                        }`}
+                      >
+                        {selected.wieldNote}
                       </div>
                     )}
                     {selected.rarity === 'Mythical' && (

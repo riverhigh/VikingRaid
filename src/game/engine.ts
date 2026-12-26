@@ -91,6 +91,16 @@ import {
   TavernInteriorRig,
   TowerLadderSide,
   WagonRig,
+  buildCaveBeast,
+  buildCaveChamber,
+  buildCaveEntrance,
+  buildFireTorchMesh,
+  buildLightningBoltMesh,
+  buildMjolnirMesh,
+  BuiltCaveChamber,
+  CaveBeastRig,
+  createLevelLabelSprite,
+  updateLevelLabelSprite,
   WatchtowerBuildResult,
 } from './models';
 import { createGameTextures, GameTextures } from './textures';
@@ -259,6 +269,20 @@ import {
   getWeaponDurabilityDamageMult,
   MERCHANT_STAPLE_ITEMS,
   MerchantStockState,
+  CAVE_BEAST_DEFS,
+  CAVE_LEGENDARY_DROP_CHANCE,
+  CAVE_MYTHICAL_DROP_CHANCE,
+  CaveBeastKind,
+  CaveHudState,
+  checkWieldCondition,
+  computePlayerBattleLevel,
+  createMjolnirItem,
+  getCaveLayersForIsland,
+  getThreatColorInfo,
+  MERGE_RECIPES,
+  MergeRecipeId,
+  MJOLNIR_LIGHTNING_COOLDOWN,
+  MJOLNIR_UNIQUE_ID,
   MARKET_PRICES,
   MAX_COOP_BIRDS,
   MAX_COOP_EGGS,
@@ -405,6 +429,10 @@ interface AnimalEntity {
   walkPhase: number;
   dead: boolean;
   respawnTimer: number;
+  level: number;
+  levelSprite?: THREE.Sprite;
+  burnTimer?: number;
+  burnTickTimer?: number;
 }
 
 interface LivestockEntity {
@@ -477,6 +505,8 @@ interface UnitEntity {
   bleedTimer?: number;
   bleedTickTimer?: number;
   bleedDmg?: number;
+  burnTimer?: number;
+  burnTickTimer?: number;
 }
 
 interface TowerStructure {
@@ -521,6 +551,8 @@ interface Projectile {
   isPlayerShot?: boolean;
   drawPower?: number;
   bleed?: boolean;
+  isFireArrow?: boolean;
+  isCaveHazard?: boolean;
 }
 
 interface Particle {
@@ -767,7 +799,62 @@ export class FjordfallEngine {
   private nightWindowMats: THREE.MeshStandardMaterial[] = [];
   private nightLights: THREE.PointLight[] = [];
   private streetTorches: { flameMat: THREE.MeshBasicMaterial; light: THREE.PointLight | null }[] = [];
+  private streetTorchPositions: THREE.Vector3[] = [];
   private dynamicPointLights: THREE.PointLight[] = [];
+  // Prompt 2: Forest Caves, Mjolnir, Torch & Fire Arrows state
+  private inCave = false;
+  private caveIslandId: string | null = null;
+  private caveLayerIndex = 0; // 0-based
+  private readonly caveOriginZ = -2600;
+  private caveChamber: BuiltCaveChamber | null = null;
+  private caveReturnPos = new THREE.Vector3(0, 0, 0);
+  private caveReturnYaw = 0;
+  private caveBeasts: {
+    id: number;
+    kind: CaveBeastKind;
+    name: string;
+    level: number;
+    rig: CaveBeastRig;
+    pos: THREE.Vector3;
+    vel: THREE.Vector3;
+    yaw: number;
+    hp: number;
+    maxHp: number;
+    damage: number;
+    speed: number;
+    attackRange: number;
+    attackCooldown: number;
+    attackTimer: number;
+    hitFlash: number;
+    dead: boolean;
+    ranged: boolean;
+    isBoss: boolean;
+    burnTimer: number;
+    burnTickTimer: number;
+    phase: number;
+  }[] = [];
+  private caveTotalBeastsInLayer = 0;
+  private caveLayerCleared = false;
+  private caveChestLooted = false;
+  private skagenCaveEntrancePos = new THREE.Vector3(-18, 0, -168);
+  private streamedCaveEntrancePos: THREE.Vector3 | null = null;
+  private caveSavedFog: THREE.Fog | THREE.FogExp2 | null = null;
+  private holdingTorch: 'none' | 'unlit' | 'lit' = 'none';
+  private torchMeshRig: { group: THREE.Group; flame: THREE.Mesh; setLit: (lit: boolean) => void } | null = null;
+  private arrowIgnited = false;
+  private burningTargets: { pos: THREE.Vector3; timer: number; mesh: THREE.Mesh }[] = [];
+  private mjolnirLightningCd = 0;
+  private mjolnirThrown: {
+    active: boolean;
+    returning: boolean;
+    mesh: THREE.Group;
+    pos: THREE.Vector3;
+    dir: THREE.Vector3;
+    traveled: number;
+    hitIds: Set<number>;
+    pauseTimer: number;
+  } | null = null;
+  private lightningFxList: { group: THREE.Group; life: number }[] = [];
   private lightPoolCandidates: {
     x: number;
     y: number;
@@ -3356,6 +3443,7 @@ export class FjordfallEngine {
       [-12.8, -20], [12.8, -20], [-85, 20], [27, 146], [63, 78], [-53, -12],
     ];
     this.streetTorches = [];
+    this.streetTorchPositions = [];
     for (let ti = 0; ti < torchCoords.length; ti++) {
       const [tx, tz] = torchCoords[ti];
       const ty = Math.max(0.9, islandHeightAt(skagen, tx, tz));
@@ -3363,6 +3451,7 @@ export class FjordfallEngine {
       tr.group.position.set(tx, ty - 0.06, tz);
       this.skagenTownGroup.add(tr.group);
       this.streetTorches.push({ flameMat: tr.flameMat, light: tr.light });
+      this.streetTorchPositions.push(new THREE.Vector3(tx, ty, tz));
     }
 
     // VISITING NPC BOAT arriving periodically at Skagen south harbor jetty
@@ -3842,6 +3931,12 @@ export class FjordfallEngine {
       rig.group.position.set(ax, ay, az);
       this.scene.add(rig.group);
       const maxHp = kind === 'deer' ? 42 : kind === 'boar' ? 62 : 74;
+      const animalLevel = kind === 'deer' ? 2 : kind === 'boar' ? 4 : 6;
+      const initPlayerLv = this.getPlayerBattleLevel();
+      const tc = getThreatColorInfo(initPlayerLv, animalLevel);
+      const levelSprite = createLevelLabelSprite(animalLevel, tc.hex, kind === 'deer' ? 'Deer' : kind === 'boar' ? 'Boar' : 'Wolf');
+      levelSprite.position.set(0, kind === 'deer' ? 2.55 : 2.1, 0);
+      rig.group.add(levelSprite);
       this.animals.push({
         id: this.nextEntityId++,
         kind,
@@ -3861,8 +3956,17 @@ export class FjordfallEngine {
         walkPhase: Math.random() * 6,
         dead: false,
         respawnTimer: 0,
+        level: animalLevel,
+        levelSprite,
       });
     }
+
+    // Skagen Deep Forest Cave Entrance (smallest layered cave, 6 layers)
+    const caveY = islandHeightAt(skagen, this.skagenCaveEntrancePos.x, this.skagenCaveEntrancePos.z);
+    this.skagenCaveEntrancePos.y = caveY;
+    const skagenCaveMesh = buildCaveEntrance(this.textures, false);
+    skagenCaveMesh.position.set(this.skagenCaveEntrancePos.x, caveY - 0.15, this.skagenCaveEntrancePos.z);
+    this.skagenTownGroup.add(skagenCaveMesh);
   }
 
   private buildSeaRocks(): void {
@@ -4794,6 +4898,18 @@ export class FjordfallEngine {
       this.launchRaidOnCurrentIsland();
     } else if (prompt.action === 'loot_shrine' && prompt.targetId) {
       this.lootHiddenShrine(prompt.targetId);
+    } else if (prompt.action === 'enter_cave') {
+      this.enterCave(prompt.targetId ?? this.activeIslandId ?? 'skagen');
+    } else if (prompt.action === 'exit_cave') {
+      this.exitCave();
+    } else if (prompt.action === 'next_cave_layer') {
+      this.advanceCaveLayer();
+    } else if (prompt.action === 'loot_cave_chest') {
+      this.lootCaveChest();
+    } else if (prompt.action === 'light_torch') {
+      this.lightTorchAtSource();
+    } else if (prompt.action === 'ignite_arrow') {
+      this.igniteEquippedArrow();
     }
   }
 
@@ -10319,6 +10435,17 @@ export class FjordfallEngine {
       );
       return false;
     }
+    const statBonuses = computeEquipmentStatBonuses(this.save, item.weaponType);
+    const check = checkWieldCondition(item, {
+      str: (this.save.stats?.str ?? 10) + statBonuses.str,
+      battleLevel: this.getPlayerBattleLevel(),
+      reputation: this.save.reputation ?? 0,
+      smithRank: this.save.smithRank ?? getSmithRankFromXp(this.save.smithXp ?? 0),
+    });
+    if (!check.ok) {
+      this.showBanner(`Cannot wield ${item.name} — requires ${check.missing.join(', ')}`, 'danger', 3.4);
+      return false;
+    }
     this.save.equippedCraftedId = item.id;
     this.selectWeapon(item.weaponType, { keepCrafted: true });
     this.rebuildPlayerRig();
@@ -10431,6 +10558,10 @@ export class FjordfallEngine {
     const idx = this.save.craftedWeapons.findIndex((c) => c.id === id);
     if (idx === -1) return false;
     const item = this.save.craftedWeapons[idx];
+    if (item.isMjolnir || item.uniqueFindId === MJOLNIR_UNIQUE_ID) {
+      this.showBanner("Mjolnir (1/1 Relic) is bound to you and can NEVER be sold!", 'danger', 3.2);
+      return false;
+    }
     if (this.save.equippedCraftedId === id) {
       this.showBanner(`Unequip ${item.name} before selling it`, 'danger', 2.2);
       return false;
@@ -11453,12 +11584,21 @@ export class FjordfallEngine {
       const finalDmg = Math.round(
         baseDmg * bowDurMult * (1 + (this.save.weaponLevel - 1) * 0.22 + this.save.damageBonus) * dexDmgMult * archMult * powerMult * critMult,
       );
-      this.spawnArrow(origin, shotDir.multiplyScalar(arrowSpeed), 'player', finalDmg, {
+      let fireShot = false;
+      if (this.arrowIgnited) {
+        fireShot = true;
+        this.arrowIgnited = false;
+      } else if ((this.save.fireArrows ?? 0) > 0) {
+        fireShot = true;
+        this.save.fireArrows = Math.max(0, (this.save.fireArrows ?? 0) - 1);
+      }
+      this.spawnArrow(origin, shotDir.multiplyScalar(arrowSpeed), 'player', finalDmg + (fireShot ? 8 : 0), {
         gravity: arrowGravity,
         isPlayerShot: true,
         drawPower,
         life: (2.8 + drawPower * 1.1) * rDef.bowRangeMult,
         bleed: perk === 'bleed',
+        isFireArrow: fireShot,
       });
       this.applyEquippedWeaponWear(1);
       this.emitHud();
@@ -11544,6 +11684,25 @@ export class FjordfallEngine {
       hitAny = true;
       this.combatMeleeHits++;
       this.damageAnimal(a, dmg, new THREE.Vector3(dx, 0.15, dz).normalize());
+    }
+
+    if (this.inCave) {
+      for (const cb of this.caveBeasts) {
+        if (cb.dead) continue;
+        const dx = cb.pos.x - this.playerPos.x;
+        const dz = cb.pos.z - this.playerPos.z;
+        const dist = Math.sqrt(dx * dx + dz * dz);
+        if (dist > def.range + (cb.isBoss ? 2.4 : 1.45)) continue;
+        const dot = (dx * fwdX + dz * fwdZ) / Math.max(0.001, dist);
+        if (dot < Math.cos(def.arc + 0.35)) continue;
+        hitAny = true;
+        this.combatMeleeHits++;
+        this.damageCaveBeast(cb, dmg, new THREE.Vector3(dx, 0.15, dz).normalize(), this.holdingTorch === 'lit');
+      }
+      // Bonus lightning strike chance when swinging Mjolnir
+      if (this.isMjolnirEquipped() && this.mjolnirLightningCd <= 0 && hitAny) {
+        this.triggerMjolnirLightning();
+      }
     }
 
     if (hitAny) {
@@ -11648,27 +11807,55 @@ export class FjordfallEngine {
     vel: THREE.Vector3,
     faction: Faction,
     damage: number,
-    opts?: { gravity?: number; isPlayerShot?: boolean; drawPower?: number; life?: number; bleed?: boolean },
+    opts?: { gravity?: number; isPlayerShot?: boolean; drawPower?: number; life?: number; bleed?: boolean; isFireArrow?: boolean; isCaveHazard?: boolean },
   ): void {
     if (this.projectiles.length >= 45) {
       const oldest = this.projectiles.shift();
       if (oldest) this.scene.remove(oldest.mesh);
     }
     const arrowGroup = new THREE.Group();
-    const shaft = new THREE.Mesh(this.arrowGeo, this.arrowMat);
-    const tip = new THREE.Mesh(this.arrowTipGeo, this.arrowTipMat);
-    tip.position.set(0, 0, 0.68);
-    const fletchA = new THREE.Mesh(this.arrowFletchGeo, this.arrowFletchMat);
-    fletchA.position.set(0, 0, -0.52);
-    const fletchB = new THREE.Mesh(this.arrowFletchGeo, this.arrowFletchMat);
-    fletchB.position.set(0, 0, -0.52);
-    fletchB.rotation.z = Math.PI / 2;
-    arrowGroup.add(shaft, tip, fletchA, fletchB);
+    if (opts?.isCaveHazard) {
+      const boulder = new THREE.Mesh(
+        new THREE.DodecahedronGeometry(0.55, 0),
+        new THREE.MeshStandardMaterial({
+          color: faction === 'raider' ? 0x6b7280 : 0xff5a12,
+          emissive: opts.isFireArrow ? 0xff4500 : 0x000000,
+          emissiveIntensity: opts.isFireArrow ? 1.8 : 0,
+          roughness: 0.9,
+        }),
+      );
+      arrowGroup.add(boulder);
+    } else {
+      const shaft = new THREE.Mesh(this.arrowGeo, this.arrowMat);
+      const tip = new THREE.Mesh(
+        this.arrowTipGeo,
+        opts?.isFireArrow
+          ? new THREE.MeshBasicMaterial({ color: 0xff6a00 })
+          : this.arrowTipMat,
+      );
+      tip.position.set(0, 0, 0.68);
+      const fletchA = new THREE.Mesh(this.arrowFletchGeo, this.arrowFletchMat);
+      fletchA.position.set(0, 0, -0.52);
+      const fletchB = new THREE.Mesh(this.arrowFletchGeo, this.arrowFletchMat);
+      fletchB.position.set(0, 0, -0.52);
+      fletchB.rotation.z = Math.PI / 2;
+      arrowGroup.add(shaft, tip, fletchA, fletchB);
+      if (opts?.isFireArrow) {
+        const flame = new THREE.Mesh(
+          new THREE.ConeGeometry(0.14, 0.42, 6),
+          new THREE.MeshBasicMaterial({ color: 0xff7b29 }),
+        );
+        flame.rotation.x = Math.PI * 0.5;
+        flame.position.set(0, 0, 0.72);
+        arrowGroup.add(flame);
+      }
+    }
 
     let trailMesh: THREE.Mesh | undefined;
-    if (opts?.isPlayerShot) {
+    if (opts?.isPlayerShot || opts?.isFireArrow) {
       const pwr = opts.drawPower ?? 0.6;
       const trailMat = this.arrowTrailMat.clone();
+      if (opts?.isFireArrow) trailMat.color.setHex(0xff7b29);
       trailMat.opacity = 0.25 + pwr * 0.42;
       trailMesh = new THREE.Mesh(this.arrowTrailGeo, trailMat);
       trailMesh.scale.set(0.8 + pwr * 0.45, 0.8 + pwr * 0.45, 0.65 + pwr * 1.15);
@@ -11693,6 +11880,8 @@ export class FjordfallEngine {
       isPlayerShot: opts?.isPlayerShot,
       drawPower: opts?.drawPower,
       bleed: opts?.bleed,
+      isFireArrow: opts?.isFireArrow,
+      isCaveHazard: opts?.isCaveHazard,
     });
   }
 
@@ -12001,6 +12190,12 @@ export class FjordfallEngine {
     else if (e.code === 'KeyR') {
       this.dodge();
     }
+    else if (e.code === 'KeyT') {
+      this.throwOrRecallMjolnir();
+    }
+    else if (e.code === 'KeyL') {
+      this.triggerMjolnirLightning();
+    }
     else if (e.code === 'Digit1') this.selectWeapon('spear');
     else if (e.code === 'Digit2') this.selectWeapon('bow');
     else if (e.code === 'Digit3') this.selectWeapon('sword');
@@ -12151,7 +12346,7 @@ export class FjordfallEngine {
   }
 
   private update(dt: number): void {
-    const indoors = this.insideHouse || this.insideEarlHall || this.insideTavern;
+    const indoors = this.insideHouse || this.insideEarlHall || this.insideTavern || this.inCave;
     if (!indoors) {
       this.updateSeaAndEnvironment(dt);
     }
@@ -12207,6 +12402,9 @@ export class FjordfallEngine {
         this.updateAnimals(dt);
       }
       this.updateProjectiles(dt);
+      if (this.inCave) this.updateCave(dt);
+      this.updateMjolnirAndFx(dt);
+      this.updateTorchAndBurning(dt);
     }
 
     this.updateParticles(dt);
@@ -12338,7 +12536,7 @@ export class FjordfallEngine {
       }
       this.save.timeOfDay = next;
     }
-    if (this.insideHouse || this.insideEarlHall || this.insideTavern) {
+    if (this.insideHouse || this.insideEarlHall || this.insideTavern || this.inCave) {
       // Keep the fixed 4 outdoor PointLights visible (intensity 0) so NUM_POINT_LIGHTS never churns
       for (const pl of this.dynamicPointLights) pl.intensity = 0;
       return;
@@ -14444,6 +14642,19 @@ export class FjordfallEngine {
         this.playerPos.y = this.tavernOriginY + floorOff;
         this.playerVel.y = 0;
         this.playerGrounded = true;
+      } else if (this.inCave) {
+        const layerCfg = this.getCurrentCaveLayerConfig();
+        const maxR = (layerCfg?.isDragonLair ? 28.2 : 22.5);
+        const cz = this.playerPos.z - this.caveOriginZ;
+        const distR = Math.hypot(this.playerPos.x, cz);
+        if (distR > maxR) {
+          const s = maxR / distR;
+          this.playerPos.x *= s;
+          this.playerPos.z = this.caveOriginZ + cz * s;
+        }
+        this.playerPos.y = 0;
+        this.playerVel.y = 0;
+        this.playerGrounded = true;
       } else if (this.activeLadderClimb) {
         const c = this.activeLadderClimb;
         const climbDur = c.tower.platformY > 7 ? 1.55 : 1.25;
@@ -14705,6 +14916,20 @@ export class FjordfallEngine {
       }
       if (a.attackTimer > 0) a.attackTimer -= dt;
       a.rig.hpBar.lookAt(this.camera.position);
+      if (a.levelSprite) {
+        const tc = getThreatColorInfo(this.getPlayerBattleLevel(), a.level);
+        updateLevelLabelSprite(a.levelSprite, a.level, tc.hex, a.kind === 'deer' ? 'Deer' : a.kind === 'boar' ? 'Boar' : 'Wolf');
+      }
+      if ((a.burnTimer ?? 0) > 0) {
+        a.burnTimer = Math.max(0, (a.burnTimer ?? 0) - dt);
+        a.burnTickTimer = (a.burnTickTimer ?? 0.7) - dt;
+        if (a.burnTickTimer <= 0) {
+          a.burnTickTimer = 0.7;
+          this.spawnParticles(a.pos.clone().add(new THREE.Vector3(0, 1.0, 0)), 0xff6a00, 4, 3.0, 0.45);
+          this.damageAnimal(a, 7, new THREE.Vector3(0, 0.1, 0));
+          if (a.dead) continue;
+        }
+      }
 
       const onSkagen = this.phase === 'playing' && this.mode === 'land' && this.activeIslandId === 'skagen';
       const distToPlayer = onSkagen ? a.pos.distanceTo(this.playerPos) : 999;
@@ -14845,6 +15070,16 @@ export class FjordfallEngine {
           const bDmg = Math.max(2, u.bleedDmg ?? 3);
           this.spawnParticles(u.pos.clone().add(new THREE.Vector3(0, 1.35, 0)), 0xb91c1c, 3, 2.2, 0.45);
           this.damageUnit(u, bDmg, new THREE.Vector3(0, 0.1, 0), 0.5, false, { armorPen: 1.0 });
+          if (u.dead) continue;
+        }
+      }
+      if ((u.burnTimer ?? 0) > 0 && !u.dead) {
+        u.burnTimer = Math.max(0, (u.burnTimer ?? 0) - dt);
+        u.burnTickTimer = (u.burnTickTimer ?? 0.65) - dt;
+        if (u.burnTickTimer <= 0) {
+          u.burnTickTimer = 0.65;
+          this.spawnParticles(u.pos.clone().add(new THREE.Vector3(0, 1.4, 0)), 0xff6a00, 4, 3.2, 0.5);
+          this.damageUnit(u, 7, new THREE.Vector3(0, 0.15, 0), 0.4, false, { armorPen: 1.0 });
           if (u.dead) continue;
         }
       }
@@ -15263,10 +15498,17 @@ export class FjordfallEngine {
                 this.audio.playArrowStick();
                 this.spawnParticles(_vecTmp, 0xd8b45c, 6, 4.5, 0.55);
                 this.stickArrowAt(_vecTmp, p.vel, true, true);
+                if (p.isFireArrow) {
+                  this.spawnBurningTargetFlame(_vecTmp.clone());
+                }
                 const archXp = Math.max(2, Math.round(5 + (p.drawPower ?? 0.5) * 6));
                 this.grantMasteryXp('archery', archXp);
                 this.showBanner(
-                  isDummy ? `Dummy Hit! +${archXp} Archery XP` : `Bullseye! +${archXp} Archery XP`,
+                  p.isFireArrow
+                    ? `Ignited ${isDummy ? 'Dummy' : 'Target'}! +${archXp} Archery XP`
+                    : isDummy
+                      ? `Dummy Hit! +${archXp} Archery XP`
+                      : `Bullseye! +${archXp} Archery XP`,
                   'gold',
                   1.5,
                 );
@@ -15288,6 +15530,11 @@ export class FjordfallEngine {
                   sourceWeapon: 'bow',
                   bleed: p.bleed,
                 });
+                if (p.isFireArrow && !u.dead) {
+                  u.burnTimer = 4.2;
+                  u.burnTickTimer = 0.65;
+                  this.spawnParticles(u.pos.clone().add(new THREE.Vector3(0, 1.4, 0)), 0xff6a00, 8, 4.5, 0.6);
+                }
                 if (p.isPlayerShot) {
                   this.grantMasteryXp('archery', isHeadshot ? 12 : 5);
                   if (u.dead) this.stickArrowAt(p.pos, p.vel, true, false);
@@ -15310,7 +15557,26 @@ export class FjordfallEngine {
                   this.headshotFlash = 1.0;
                 }
                 this.damageAnimal(a, dmg, _vecB.copy(p.vel).normalize());
+                if (p.isFireArrow && !a.dead) {
+                  a.burnTimer = 4.0;
+                  a.burnTickTimer = 0.7;
+                  this.spawnParticles(a.pos.clone().add(new THREE.Vector3(0, 1.0, 0)), 0xff6a00, 8, 4.2, 0.6);
+                }
                 if (p.isPlayerShot) this.grantMasteryXp('archery', isHeadshot ? 8 : 4);
+                remove = true;
+                break;
+              }
+            }
+          }
+          if (!remove && this.inCave) {
+            for (const cb of this.caveBeasts) {
+              if (cb.dead) continue;
+              _vecTmp.copy(cb.pos);
+              _vecTmp.y += cb.isBoss ? 2.2 : 1.4;
+              const hitRad = cb.isBoss ? 2.8 : 1.7;
+              if (p.pos.distanceTo(_vecTmp) < hitRad) {
+                this.damageCaveBeast(cb, p.damage, _vecB.copy(p.vel).normalize(), Boolean(p.isFireArrow));
+                if (p.isPlayerShot) this.grantMasteryXp('archery', 7);
                 remove = true;
                 break;
               }
@@ -15944,6 +16210,52 @@ export class FjordfallEngine {
           break;
         }
       }
+    } else if (this.inCave && this.caveChamber) {
+      if (this.playerPos.distanceTo(this.caveChamber.exitPortalPos) < 5.2) {
+        primary = {
+          key: 'E',
+          label: this.caveLayerCleared && !this.hasNextCaveLayer()
+            ? 'Exit Cleared Cave'
+            : 'Exit Cave (Beasts Respawn)',
+          shortLabel: 'Exit Cave',
+          action: 'exit_cave',
+        };
+      } else if (
+        this.hasNextCaveLayer() &&
+        this.playerPos.distanceTo(this.caveChamber.nextPortalPos) < 5.2
+      ) {
+        primary = this.caveLayerCleared
+          ? {
+              key: 'E',
+              label: `Descend to Layer ${this.caveLayerIndex + 2}`,
+              shortLabel: `Layer ${this.caveLayerIndex + 2}`,
+              action: 'next_cave_layer',
+            }
+          : {
+              key: '!',
+              label: 'Defeat all beasts to descend deeper',
+              shortLabel: 'Clear Beasts',
+              action: 'next_cave_layer',
+            };
+      } else if (
+        !this.hasNextCaveLayer() &&
+        !this.caveChestLooted &&
+        this.playerPos.distanceTo(this.caveChamber.chestPos) < 5.0
+      ) {
+        primary = this.caveLayerCleared
+          ? {
+              key: 'E',
+              label: 'Open Deep Cave Relic Chest (3% Leg / 0.10% Myth)',
+              shortLabel: 'Open Chest',
+              action: 'loot_cave_chest',
+            }
+          : {
+              key: '!',
+              label: 'Defeat the Guardian to unlock chest',
+              shortLabel: 'Locked Chest',
+              action: 'loot_cave_chest',
+            };
+      }
     } else if (this.insideTavern) {
       this.raycaster.setFromCamera(this.centerNdc, this.camera);
       const hits = this.raycaster.intersectObjects(this.tavernInteractables, false);
@@ -16446,6 +16758,46 @@ export class FjordfallEngine {
       }
     }
 
+    // Cave entrance & Fire Torch lighting checks outdoors
+    if (!primary && this.mode === 'land' && !this.inCave) {
+      const activeCavePos =
+        this.activeIslandId === 'skagen' ? this.skagenCaveEntrancePos : this.streamedCaveEntrancePos;
+      if (activeCavePos && this.playerPos.distanceTo(activeCavePos) < 6.8) {
+        primary = {
+          key: 'E',
+          label:
+            this.activeIslandId === 'valgard'
+              ? 'Enter Dragon’s Forest Cave (6 Layers)'
+              : 'Enter Deep Forest Cave (6 Layers)',
+          shortLabel: 'Enter Cave',
+          action: 'enter_cave',
+          targetId: this.activeIslandId ?? 'skagen',
+        };
+      } else if (
+        this.isNearFireSource() &&
+        (this.holdingTorch === 'unlit' || (this.save.unlitTorches ?? 0) > 0)
+      ) {
+        secondary = secondary ?? {
+          key: 'E',
+          label: 'Light Fire Torch at Flame',
+          shortLabel: 'Light Torch',
+          action: 'light_torch',
+        };
+      } else if (
+        this.weapon === 'bow' &&
+        !this.arrowIgnited &&
+        (this.holdingTorch === 'lit' || this.isNearFireSource()) &&
+        (this.save.inventory.arrows ?? 0) > 0
+      ) {
+        secondary = secondary ?? {
+          key: 'E',
+          label: 'Ignite Bow Arrow',
+          shortLabel: 'Fire Arrow',
+          action: 'ignite_arrow',
+        };
+      }
+    }
+
     // Check retrievable stuck arrows in front of crosshair or right beside the player (targets, dummies, walls, ground)
     if (!primary && this.mode === 'land' && this.stuckArrows.length > 0) {
       let nearestNearby: StuckArrow | null = null;
@@ -16856,6 +17208,25 @@ export class FjordfallEngine {
       completedEarlTaskIds: [...(this.save.completedEarlTaskIds ?? [])],
       earlTaskStartCount: this.save.earlTaskStartCount ?? 0,
       rankUpMilestone: this.rankUpMilestone ? { ...this.rankUpMilestone } : null,
+      playerLevel: this.getPlayerBattleLevel(),
+      inCave: this.inCave,
+      caveState: this.buildCaveHudState(),
+      torchState: {
+        unlit: this.save.unlitTorches ?? 0,
+        lit: this.save.litTorches ?? 0,
+        holding: this.holdingTorch,
+        litTimer: Math.max(0, Math.round(this.save.torchLitTimer ?? 0)),
+      },
+      oilCount: this.save.oilCount ?? 0,
+      clothCount: this.save.clothCount ?? 0,
+      fireArrows: this.save.fireArrows ?? 0,
+      arrowIgnited: this.arrowIgnited,
+      mjolnirState: {
+        owned: this.save.craftedWeapons.some((c) => c.isMjolnir || c.uniqueFindId === MJOLNIR_UNIQUE_ID),
+        equipped: this.isMjolnirEquipped(),
+        thrown: Boolean(this.mjolnirThrown?.active),
+        lightningCd: Math.max(0, Number(this.mjolnirLightningCd.toFixed(1))),
+      },
       inventorySlotsUsed: getInventorySlotsUsed(this.save),
       inventorySlotsMax: getInventorySlotsMax(this.save),
       overEncumbered: getCargoUsed(this.save.inventory) > this.getEffectiveMaxCargo(),
@@ -17278,8 +17649,710 @@ export class FjordfallEngine {
       this.streamedShrine = { group: shrineGroup, pos: new THREE.Vector3(sx, sy, sz), looted: false, proxy: shrineProxy };
     }
 
+    // 13. Deep Forest Cave Entrance on EVERY outer island (Valgard = Dragon's Cave!)
+    const [cx, cy, cz] = placeOnIsland(def.radius * 0.62, (def.tier % 2 === 0 ? -1 : 1) * 28);
+    const caveMesh = buildCaveEntrance(this.textures, def.id === 'valgard');
+    caveMesh.position.set(cx, cy - 0.15, cz);
+    caveMesh.rotation.y = Math.atan2(-forwardX, -forwardZ);
+    group.add(caveMesh);
+    this.streamedCaveEntrancePos = new THREE.Vector3(cx, cy, cz);
+
     this.streamedTownGroup = group;
     this.scene.add(group);
+  }
+
+  /* ============================================================================
+   * PROMPT 2 METHODS: BATTLE LEVEL, CAVES, MJOLNIR, MERGING, TORCH & FIRE ARROWS
+   * ============================================================================ */
+
+  public getPlayerBattleLevel(): number {
+    const bonuses = computeEquipmentStatBonuses(this.save, this.weapon);
+    const stats = this.save.stats ?? INITIAL_COMBAT_STATS;
+    const mastery = this.save.mastery ?? INITIAL_MASTERY_LEVELS;
+    const smithRank = this.save.smithRank ?? getSmithRankFromXp(this.save.smithXp ?? 0);
+    return computePlayerBattleLevel(stats, bonuses, mastery, this.playerMaxHp, smithRank);
+  }
+
+  private getCurrentCaveLayerConfig() {
+    if (!this.caveIslandId) return null;
+    const isl = this.islands.find((i) => i.def.id === this.caveIslandId);
+    const layers = getCaveLayersForIsland(this.caveIslandId, isl?.def.tier ?? 1);
+    return layers[this.caveLayerIndex] ?? null;
+  }
+
+  private hasNextCaveLayer(): boolean {
+    if (!this.caveIslandId) return false;
+    const isl = this.islands.find((i) => i.def.id === this.caveIslandId);
+    const layers = getCaveLayersForIsland(this.caveIslandId, isl?.def.tier ?? 1);
+    return this.caveLayerIndex < layers.length - 1;
+  }
+
+  private buildCaveHudState(): CaveHudState | null {
+    if (!this.inCave || !this.caveIslandId) return null;
+    const isl = this.islands.find((i) => i.def.id === this.caveIslandId);
+    const layers = getCaveLayersForIsland(this.caveIslandId, isl?.def.tier ?? 1);
+    const cfg = layers[this.caveLayerIndex];
+    const alive = this.caveBeasts.filter((b) => !b.dead);
+    const boss = alive.find((b) => b.isBoss) ?? null;
+    return {
+      islandId: this.caveIslandId,
+      islandName: isl?.def.name ?? this.caveIslandId,
+      layer: this.caveLayerIndex + 1,
+      totalLayers: layers.length,
+      layerTitle: cfg?.title ?? 'Deep Cave',
+      beastsRemaining: alive.length,
+      totalBeastsInLayer: this.caveTotalBeastsInLayer,
+      layerCleared: this.caveLayerCleared,
+      caveCleared: this.caveLayerCleared && this.caveLayerIndex >= layers.length - 1,
+      chestLooted: this.caveChestLooted,
+      isDragonLair: Boolean(cfg?.isDragonLair),
+      bossName: boss?.name ?? null,
+      bossHp: boss ? Math.max(0, Math.round(boss.hp)) : 0,
+      bossMaxHp: boss ? Math.round(boss.maxHp) : 0,
+    };
+  }
+
+  private disposeCaveChamber(): void {
+    if (this.caveChamber) {
+      this.scene.remove(this.caveChamber.group);
+      this.disposeObject3D(this.caveChamber.group);
+      this.caveChamber = null;
+    }
+    for (const b of this.caveBeasts) {
+      this.scene.remove(b.rig.group);
+      this.disposeObject3D(b.rig.group);
+    }
+    this.caveBeasts = [];
+  }
+
+  public enterCave(islandId: string): void {
+    if (this.inCave) return;
+    const isl = this.islands.find((i) => i.def.id === islandId);
+    if (!isl) return;
+    this.caveReturnPos.copy(this.playerPos);
+    this.caveReturnYaw = this.playerYaw;
+    this.caveIslandId = islandId;
+    this.caveLayerIndex = 0;
+    this.caveChestLooted = false;
+    this.inCave = true;
+    this.mounted = false;
+    this.drivingWagon = false;
+    this.skagenTownGroup.visible = false;
+    if (this.streamedTownGroup) this.streamedTownGroup.visible = false;
+    this.caveSavedFog = this.scene.fog as THREE.Fog | THREE.FogExp2 | null;
+    this.scene.fog = new THREE.FogExp2(islandId === 'valgard' ? 0x1a0f0c : 0x0f141e, 0.018);
+    this.loadCaveLayer(0);
+    this.showBanner(`Entered ${isl.def.name} Forest Cave — Layer 1`, 'gold', 3.0);
+    this.emitHud();
+  }
+
+  private loadCaveLayer(layerIdx: number): void {
+    this.disposeCaveChamber();
+    if (!this.caveIslandId) return;
+    const isl = this.islands.find((i) => i.def.id === this.caveIslandId);
+    const tier = isl?.def.tier ?? 1;
+    const layers = getCaveLayersForIsland(this.caveIslandId, tier);
+    const cfg = layers[layerIdx];
+    if (!cfg) return;
+    this.caveLayerIndex = layerIdx;
+    this.caveLayerCleared = false;
+    const hasNext = layerIdx < layers.length - 1;
+    this.caveChamber = buildCaveChamber(this.textures, cfg.layer, Boolean(cfg.isDragonLair), hasNext, this.caveOriginZ);
+    this.scene.add(this.caveChamber.group);
+
+    // Position player near south exit arch facing north toward beasts
+    this.playerPos.set(0, 0, this.caveChamber.exitPortalPos.z - 2.2);
+    this.playerYaw = Math.PI;
+    this.playerVel.set(0, 0, 0);
+
+    // Spawn beasts for this layer
+    const pLv = this.getPlayerBattleLevel();
+    const scaleMult = this.caveIslandId === 'skagen' ? 1.0 : 1.0 + (tier - 1) * 0.28;
+    let total = 0;
+    for (const grp of cfg.beasts) {
+      const def = CAVE_BEAST_DEFS[grp.kind];
+      for (let i = 0; i < grp.count; i++) {
+        total++;
+        const level = Math.max(1, Math.round(def.baseLevel * (this.caveIslandId === 'skagen' ? 1 : 1 + (tier - 1) * 0.22)));
+        const tc = getThreatColorInfo(pLv, level);
+        const rig = buildCaveBeast(this.textures, grp.kind, level, tc.hex, def.name);
+        const angle = (i / Math.max(1, grp.count)) * Math.PI * 0.9 - Math.PI * 0.45;
+        const dist = grp.count === 1 ? 8 : 10 + (i % 2) * 3;
+        const bx = Math.sin(angle) * dist;
+        const bz = this.caveOriginZ - dist * 0.55;
+        rig.group.position.set(bx, 0, bz);
+        this.scene.add(rig.group);
+        const maxHp = Math.round(def.baseHp * scaleMult);
+        this.caveBeasts.push({
+          id: this.nextEntityId++,
+          kind: grp.kind,
+          name: def.name,
+          level,
+          rig,
+          pos: new THREE.Vector3(bx, 0, bz),
+          vel: new THREE.Vector3(),
+          yaw: 0,
+          hp: maxHp,
+          maxHp,
+          damage: Math.round(def.baseDamage * scaleMult),
+          speed: def.speed,
+          attackRange: def.attackRange,
+          attackCooldown: def.attackCooldown,
+          attackTimer: 1.0 + Math.random() * 0.8,
+          hitFlash: 0,
+          dead: false,
+          ranged: Boolean(def.ranged),
+          isBoss: Boolean(def.isBoss),
+          burnTimer: 0,
+          burnTickTimer: 0,
+          phase: Math.random() * Math.PI * 2,
+        });
+      }
+    }
+    this.caveTotalBeastsInLayer = total;
+  }
+
+  public advanceCaveLayer(): void {
+    if (!this.inCave) return;
+    if (!this.caveLayerCleared) {
+      this.showBanner('Defeat all beasts on this layer first!', 'danger', 2.2);
+      return;
+    }
+    if (!this.hasNextCaveLayer()) return;
+    this.loadCaveLayer(this.caveLayerIndex + 1);
+    const cfg = this.getCurrentCaveLayerConfig();
+    this.showBanner(`Layer ${this.caveLayerIndex + 1}: ${cfg?.title ?? 'Deep Cave'}`, 'gold', 3.0);
+    this.emitHud();
+  }
+
+  public exitCave(): void {
+    if (!this.inCave) return;
+    const fullyCleared = this.caveLayerCleared && !this.hasNextCaveLayer();
+    if (!fullyCleared) {
+      this.showBanner('Left cave early — all beasts have respawned on their layers!', 'neutral', 3.2);
+    } else if (this.caveIslandId) {
+      if (!this.save.clearedCaveIslands) this.save.clearedCaveIslands = [];
+      if (!this.save.clearedCaveIslands.includes(this.caveIslandId)) {
+        this.save.clearedCaveIslands.push(this.caveIslandId);
+      }
+    }
+    this.disposeCaveChamber();
+    this.inCave = false;
+    this.caveIslandId = null;
+    this.caveLayerIndex = 0;
+    this.caveLayerCleared = false;
+    if (this.caveSavedFog) this.scene.fog = this.caveSavedFog;
+    if (this.activeIslandId === 'skagen') this.skagenTownGroup.visible = true;
+    else if (this.streamedTownGroup) this.streamedTownGroup.visible = true;
+    this.playerPos.copy(this.caveReturnPos);
+    this.playerYaw = this.caveReturnYaw;
+    this.persistSave();
+    this.emitHud();
+  }
+
+  private damageCaveBeast(
+    cb: (typeof this.caveBeasts)[number],
+    amount: number,
+    knockDir: THREE.Vector3,
+    ignite = false,
+  ): void {
+    if (cb.dead) return;
+    cb.hp -= amount;
+    cb.hitFlash = 0.14;
+    cb.rig.setHitFlash(true);
+    cb.vel.addScaledVector(knockDir, cb.isBoss ? 1.8 : 4.5);
+    if (ignite) {
+      cb.burnTimer = 4.2;
+      cb.burnTickTimer = 0.65;
+    }
+    const ratio = Math.max(0, cb.hp / cb.maxHp);
+    cb.rig.hpBarFill.scale.x = ratio;
+    this.audio.playHit(cb.isBoss);
+    this.spawnParticles(cb.pos.clone().add(new THREE.Vector3(0, 1.5, 0)), ignite ? 0xff6a00 : 0xd6483b, 6, 5, 0.6);
+
+    if (cb.hp <= 0) {
+      cb.dead = true;
+      cb.rig.group.visible = false;
+      const def = CAVE_BEAST_DEFS[cb.kind];
+      this.save.inventory.ore = (this.save.inventory.ore ?? 0) + def.drops.ore;
+      this.save.meteoricIron = (this.save.meteoricIron ?? 0) + def.drops.meteoricIron;
+      this.save.runeSteel = (this.save.runeSteel ?? 0) + def.drops.runeSteel;
+      this.save.dragonBone = (this.save.dragonBone ?? 0) + def.drops.dragonBone;
+      this.save.exoticIngots = (this.save.exoticIngots ?? 0) + def.drops.exoticIngots;
+      this.save.inventory.hides = (this.save.inventory.hides ?? 0) + def.drops.hides;
+      this.save.inventory.meat = (this.save.inventory.meat ?? 0) + def.drops.meat;
+      this.save.renown += cb.isBoss ? 140 : 32;
+      this.awardBattleXp(cb.isBoss ? 95 : 28, `Slayed ${cb.name}`);
+      this.spawnParticles(cb.pos.clone().add(new THREE.Vector3(0, 1.6, 0)), 0xf2c14e, 14, 7.5, 0.9);
+      this.audio.playCoin();
+
+      const remaining = this.caveBeasts.filter((b) => !b.dead).length;
+      if (remaining === 0) {
+        this.caveLayerCleared = true;
+        if (this.hasNextCaveLayer()) {
+          this.showBanner(`Layer ${this.caveLayerIndex + 1} cleared! Descend north to the next layer.`, 'gold', 3.6);
+        } else {
+          this.showBanner('Guardian defeated! Open the Relic Chest at the north wall!', 'gold', 4.2);
+          if (this.caveChamber) this.caveChamber.chestMesh.visible = true;
+        }
+      } else {
+        this.showBanner(`Slayed ${cb.name}! Dropped rare forging materials.`, 'gold', 2.4);
+      }
+      this.persistSave();
+      this.emitHud();
+    }
+  }
+
+  public lootCaveChest(): void {
+    if (!this.inCave || !this.caveLayerCleared || this.hasNextCaveLayer() || this.caveChestLooted) return;
+    this.caveChestLooted = true;
+    if (this.caveChamber) this.caveChamber.chestMesh.visible = false;
+    this.save.gold += 350;
+    this.save.meteoricIron = (this.save.meteoricIron ?? 0) + 4;
+    this.save.runeSteel = (this.save.runeSteel ?? 0) + 3;
+    if (this.caveIslandId === 'valgard') this.save.dragonBone = (this.save.dragonBone ?? 0) + 6;
+    this.audio.playVictoryFanfare();
+    const msg = this.rollDeepCaveLoot();
+    this.showBanner(msg, 'gold', 5.0);
+    this.persistSave();
+    this.emitHud();
+  }
+
+  private rollDeepCaveLoot(): string {
+    const roll = Math.random();
+    const mjolnirAlreadyOwned =
+      Boolean(this.save.mjolnirClaimed) ||
+      this.save.craftedWeapons.some((c) => c.isMjolnir || c.uniqueFindId === MJOLNIR_UNIQUE_ID);
+
+    // 0.10% Mythical Weapon (or 1/1 Mjolnir if unclaimed!)
+    if (roll < CAVE_MYTHICAL_DROP_CHANCE) {
+      if (!mjolnirAlreadyOwned) {
+        this.save.mjolnirClaimed = true;
+        this.save.craftedWeapons.push(createMjolnirItem());
+        return "MYTHICAL 1/1 DROP! You claimed Mjolnir (Thor's Hammer)!";
+      }
+      const myth: CraftedWeaponItem = {
+        id: `cave_myth_${Date.now()}`,
+        blueprintId: 'sword',
+        name: 'Astral World-Cleaver',
+        weaponType: 'sword',
+        quality: 'Masterwork',
+        rarity: 'Mythical',
+        durability: 600,
+        maxDurability: 600,
+        damage: 88,
+        sellValue: 9500,
+        weight: 4.0,
+        origin: 'Deep Forest Cave',
+        wieldReq: { minStr: 18, minLevel: 10, minRep: 1000 },
+      };
+      this.save.craftedWeapons.push(myth);
+      return 'MYTHICAL DROP (0.10%)! Found Astral World-Cleaver!';
+    }
+    // 3% Legendary Weapon
+    if (roll < CAVE_MYTHICAL_DROP_CHANCE + CAVE_LEGENDARY_DROP_CHANCE) {
+      const leg: CraftedWeaponItem = {
+        id: `cave_leg_${Date.now()}`,
+        blueprintId: 'axe',
+        name: 'Moonforged War-Axe',
+        weaponType: 'axe',
+        quality: 'Masterwork',
+        rarity: 'Legendary',
+        durability: 420,
+        maxDurability: 420,
+        damage: 64,
+        sellValue: 2600,
+        weight: 3.8,
+        origin: 'Deep Forest Cave',
+        wieldReq: { minStr: 14, minLevel: 8, minRep: 600 },
+      };
+      this.save.craftedWeapons.push(leg);
+      return 'LEGENDARY DROP (3%)! Found Moonforged War-Axe!';
+    }
+    return 'Chest Looted! +350g, +4 Meteoric Iron, +3 Rune Steel!';
+  }
+
+  private updateCave(dt: number): void {
+    const pLv = this.getPlayerBattleLevel();
+    for (const cb of this.caveBeasts) {
+      if (cb.dead) continue;
+      cb.phase += dt * 3.0;
+      if (cb.hitFlash > 0) {
+        cb.hitFlash -= dt;
+        if (cb.hitFlash <= 0) cb.rig.setHitFlash(false);
+      }
+      if (cb.burnTimer > 0) {
+        cb.burnTimer -= dt;
+        cb.burnTickTimer -= dt;
+        if (cb.burnTickTimer <= 0) {
+          cb.burnTickTimer = 0.65;
+          this.spawnParticles(cb.pos.clone().add(new THREE.Vector3(0, 1.4, 0)), 0xff6a00, 4, 3.0, 0.45);
+          this.damageCaveBeast(cb, 8, new THREE.Vector3(0, 0, 0), false);
+          if (cb.dead) continue;
+        }
+      }
+      cb.rig.hpBar.lookAt(this.camera.position);
+      const tc = getThreatColorInfo(pLv, cb.level);
+      updateLevelLabelSprite(cb.rig.levelSprite, cb.level, tc.hex, cb.name);
+
+      // Idle/animate limbs, wings, hydra heads
+      if (cb.rig.wings) {
+        for (let i = 0; i < cb.rig.wings.length; i++) {
+          cb.rig.wings[i].rotation.z = (i === 0 ? -1 : 1) * Math.sin(cb.phase * 1.4) * 0.35;
+        }
+      }
+      if (cb.rig.heads) {
+        for (let i = 0; i < cb.rig.heads.length; i++) {
+          cb.rig.heads[i].rotation.y = Math.sin(cb.phase * 0.9 + i * 1.4) * 0.25;
+        }
+      }
+
+      const dx = this.playerPos.x - cb.pos.x;
+      const dz = this.playerPos.z - cb.pos.z;
+      const dist = Math.hypot(dx, dz);
+      cb.yaw = Math.atan2(dx, dz);
+      cb.rig.group.rotation.y = cb.yaw;
+
+      if (cb.attackTimer > 0) cb.attackTimer -= dt;
+      if (dist > (cb.ranged ? Math.max(8, cb.attackRange * 0.6) : cb.attackRange * 0.85)) {
+        const s = cb.speed;
+        cb.vel.x = THREE.MathUtils.damp(cb.vel.x, (dx / Math.max(0.1, dist)) * s, 5, dt);
+        cb.vel.z = THREE.MathUtils.damp(cb.vel.z, (dz / Math.max(0.1, dist)) * s, 5, dt);
+        for (let i = 0; i < cb.rig.limbs.length; i++) {
+          cb.rig.limbs[i].rotation.x = Math.sin(cb.phase * 2 + i * Math.PI) * 0.38;
+        }
+      } else {
+        cb.vel.x = THREE.MathUtils.damp(cb.vel.x, 0, 8, dt);
+        cb.vel.z = THREE.MathUtils.damp(cb.vel.z, 0, 8, dt);
+        if (cb.attackTimer <= 0 && dist <= cb.attackRange) {
+          cb.attackTimer = cb.attackCooldown;
+          if (cb.ranged) {
+            const origin = cb.pos.clone().add(new THREE.Vector3(0, cb.isBoss ? 3.2 : 2.3, 0));
+            const target = this.playerPos.clone().add(new THREE.Vector3(0, 1.3, 0));
+            const dir = target.sub(origin).normalize();
+            this.spawnArrow(origin, dir.multiplyScalar(cb.kind === 'dragon' ? 24 : 18), 'raider', cb.damage, {
+              gravity: cb.kind === 'troll' ? 9.5 : 3.5,
+              life: 2.8,
+              isCaveHazard: true,
+              isFireArrow: cb.kind === 'dragon' || cb.kind === 'hydra',
+            });
+          } else {
+            this.damagePlayer(cb.damage, cb.name);
+          }
+        }
+      }
+
+      cb.pos.x += cb.vel.x * dt;
+      cb.pos.z += cb.vel.z * dt;
+      const maxR = 21.5;
+      const cz = cb.pos.z - this.caveOriginZ;
+      const dr = Math.hypot(cb.pos.x, cz);
+      if (dr > maxR) {
+        cb.pos.x *= maxR / dr;
+        cb.pos.z = this.caveOriginZ + cz * (maxR / dr);
+      }
+      cb.rig.group.position.copy(cb.pos);
+    }
+  }
+
+  public isMjolnirEquipped(): boolean {
+    if (!this.save.equippedCraftedId) return false;
+    const item = this.save.craftedWeapons.find((c) => c.id === this.save.equippedCraftedId);
+    return Boolean(item?.isMjolnir || item?.uniqueFindId === MJOLNIR_UNIQUE_ID);
+  }
+
+  public triggerMjolnirLightning(): void {
+    if (!this.isMjolnirEquipped()) return;
+    if (this.mjolnirLightningCd > 0) {
+      this.showBanner(`Lightning recharging (${this.mjolnirLightningCd.toFixed(1)}s)`, 'neutral', 1.2);
+      return;
+    }
+    this.mjolnirLightningCd = MJOLNIR_LIGHTNING_COOLDOWN;
+    const center = this.playerPos.clone().add(new THREE.Vector3(Math.sin(this.playerYaw) * 6, 0, Math.cos(this.playerYaw) * 6));
+    const sky = center.clone().add(new THREE.Vector3(0, 18, 0));
+    const bolt = buildLightningBoltMesh(sky, center);
+    this.scene.add(bolt);
+    this.lightningFxList.push({ group: bolt, life: 0.45 });
+    this.addShake(0.6, 0.25);
+    this.spawnParticles(center.clone().add(new THREE.Vector3(0, 1.0, 0)), 0x7dd3fc, 18, 9, 0.65);
+
+    let hits = 0;
+    for (const u of this.units) {
+      if (u.dead || u.faction === 'player') continue;
+      if (u.pos.distanceTo(center) < 7.5) {
+        this.damageUnit(u, 68, new THREE.Vector3(0, 0.4, 0), 8, true, { armorPen: 0.8 });
+        hits++;
+      }
+    }
+    for (const a of this.animals) {
+      if (a.dead) continue;
+      if (a.pos.distanceTo(center) < 7.5) {
+        this.damageAnimal(a, 68, new THREE.Vector3(0, 0.4, 0));
+        hits++;
+      }
+    }
+    for (const cb of this.caveBeasts) {
+      if (cb.dead) continue;
+      if (cb.pos.distanceTo(center) < 8.5) {
+        this.damageCaveBeast(cb, 85, new THREE.Vector3(0, 0.4, 0), false);
+        hits++;
+      }
+    }
+    this.showBanner(`⚡ Mjolnir Lightning Strike! (${hits} hit)`, 'gold', 1.8);
+    this.emitHud();
+  }
+
+  public throwOrRecallMjolnir(): void {
+    if (!this.isMjolnirEquipped()) return;
+    if (this.mjolnirThrown?.active) {
+      this.mjolnirThrown.returning = true;
+      this.showBanner('Recalling Mjolnir!', 'gold', 1.2);
+      this.emitHud();
+      return;
+    }
+    const mesh = buildMjolnirMesh();
+    const start = this.playerPos.clone().add(new THREE.Vector3(0, 1.5, 0));
+    const dir = new THREE.Vector3(Math.sin(this.playerYaw), 0, Math.cos(this.playerYaw)).normalize();
+    mesh.position.copy(start);
+    this.scene.add(mesh);
+    this.mjolnirThrown = {
+      active: true,
+      returning: false,
+      mesh,
+      pos: start,
+      dir,
+      traveled: 0,
+      hitIds: new Set(),
+      pauseTimer: 0.3,
+    };
+    this.showBanner('Mjolnir Thrown! Press T / Recall to summon back.', 'gold', 1.6);
+    this.emitHud();
+  }
+
+  private updateMjolnirAndFx(dt: number): void {
+    if (this.mjolnirLightningCd > 0) this.mjolnirLightningCd = Math.max(0, this.mjolnirLightningCd - dt);
+    for (let i = this.lightningFxList.length - 1; i >= 0; i--) {
+      this.lightningFxList[i].life -= dt;
+      if (this.lightningFxList[i].life <= 0) {
+        this.scene.remove(this.lightningFxList[i].group);
+        this.disposeObject3D(this.lightningFxList[i].group);
+        this.lightningFxList.splice(i, 1);
+      }
+    }
+    if (this.mjolnirThrown?.active) {
+      const m = this.mjolnirThrown;
+      m.mesh.rotation.x += dt * 18;
+      if (!m.returning) {
+        if (m.traveled < 22) {
+          const step = 34 * dt;
+          m.pos.addScaledVector(m.dir, step);
+          m.traveled += step;
+        } else {
+          m.pauseTimer -= dt;
+          if (m.pauseTimer <= 0) m.returning = true;
+        }
+      } else {
+        const toPlayer = this.playerPos.clone().add(new THREE.Vector3(0, 1.4, 0)).sub(m.pos);
+        const dist = toPlayer.length();
+        if (dist < 1.8) {
+          this.scene.remove(m.mesh);
+          this.disposeObject3D(m.mesh);
+          this.mjolnirThrown = null;
+          this.audio.playAnvilHit(false);
+          this.emitHud();
+          return;
+        }
+        m.pos.addScaledVector(toPlayer.normalize(), 38 * dt);
+      }
+      m.mesh.position.copy(m.pos);
+      for (const u of this.units) {
+        if (u.dead || u.faction === 'player' || m.hitIds.has(u.id)) continue;
+        if (u.pos.distanceTo(m.pos) < 2.2) {
+          m.hitIds.add(u.id);
+          this.damageUnit(u, 72, m.dir.clone(), 9, true, { armorPen: 0.7 });
+        }
+      }
+      for (const cb of this.caveBeasts) {
+        if (cb.dead || m.hitIds.has(cb.id)) continue;
+        if (cb.pos.distanceTo(m.pos) < (cb.isBoss ? 3.2 : 2.2)) {
+          m.hitIds.add(cb.id);
+          this.damageCaveBeast(cb, 88, m.dir.clone(), false);
+        }
+      }
+    }
+  }
+
+  public mergeItem(recipeId: MergeRecipeId): boolean {
+    const inv = this.save.inventory;
+    if (recipeId === 'fire_torch') {
+      if ((inv.wood ?? 0) < 1 || (this.save.oilCount ?? 0) < 1 || (this.save.clothCount ?? 0) < 1) {
+        this.showBanner('Need 1 Timber + 1 Oil + 1 Cloth to craft a Fire Torch', 'danger', 2.4);
+        return false;
+      }
+      inv.wood -= 1;
+      this.save.oilCount = (this.save.oilCount ?? 0) - 1;
+      this.save.clothCount = (this.save.clothCount ?? 0) - 1;
+      this.save.unlitTorches = (this.save.unlitTorches ?? 0) + 1;
+      this.showBanner('Merged Fire Torch (Unlit)! Light it at any street lamp, campfire, or hearth.', 'gold', 3.0);
+    } else if (recipeId === 'animal_oil') {
+      if ((inv.meat ?? 0) < 1) {
+        this.showBanner('Need 1 Meat to render Oil', 'danger', 2.2);
+        return false;
+      }
+      inv.meat -= 1;
+      this.save.oilCount = (this.save.oilCount ?? 0) + 2;
+      this.showBanner('Rendered +2 Oil!', 'gold', 2.0);
+    } else if (recipeId === 'cloth_rag') {
+      if ((inv.hides ?? 0) < 1) {
+        this.showBanner('Need 1 Hide to make Cloth Rags', 'danger', 2.2);
+        return false;
+      }
+      inv.hides -= 1;
+      this.save.clothCount = (this.save.clothCount ?? 0) + 2;
+      this.showBanner('Crafted +2 Cloth Rags!', 'gold', 2.0);
+    } else if (recipeId === 'fire_arrows') {
+      if ((inv.arrows ?? 0) < 5 || (this.save.oilCount ?? 0) < 1 || (this.save.clothCount ?? 0) < 1) {
+        this.showBanner('Need 5 Arrows + 1 Oil + 1 Cloth', 'danger', 2.4);
+        return false;
+      }
+      inv.arrows = Math.max(0, (inv.arrows ?? 0) - 5);
+      this.save.oilCount = (this.save.oilCount ?? 0) - 1;
+      this.save.clothCount = (this.save.clothCount ?? 0) - 1;
+      this.save.fireArrows = (this.save.fireArrows ?? 0) + 5;
+      this.showBanner('Crafted +5 Fire Arrows!', 'gold', 2.4);
+    } else {
+      return false;
+    }
+    this.audio.playAnvilHit(true);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public toggleHoldTorch(): void {
+    if (this.holdingTorch !== 'none') {
+      this.holdingTorch = 'none';
+      if (this.torchMeshRig) this.torchMeshRig.group.visible = false;
+      this.emitHud();
+      return;
+    }
+    if ((this.save.litTorches ?? 0) > 0) {
+      this.holdingTorch = 'lit';
+    } else if ((this.save.unlitTorches ?? 0) > 0) {
+      this.holdingTorch = 'unlit';
+    } else {
+      this.showBanner('No Fire Torch in bag — craft one in Inventory → Merge!', 'neutral', 2.6);
+      return;
+    }
+    if (!this.torchMeshRig) {
+      this.torchMeshRig = buildFireTorchMesh();
+      this.scene.add(this.torchMeshRig.group);
+    }
+    this.torchMeshRig.group.visible = true;
+    this.torchMeshRig.setLit(this.holdingTorch === 'lit');
+    this.emitHud();
+  }
+
+  public isNearFireSource(): boolean {
+    if (this.insideHouse) return true;
+    if (this.activeIslandId === 'skagen') {
+      if (this.playerPos.distanceTo(this.homesteadCampfirePos) < 5.5) return true;
+      if (this.playerPos.distanceTo(this.smithPos) < 6.0) return true;
+      for (const p of this.streetTorchPositions) {
+        if (this.playerPos.distanceTo(p) < 4.5) return true;
+      }
+    }
+    if (this.inCave && this.caveChamber) return true;
+    return false;
+  }
+
+  public lightTorchAtSource(): void {
+    if ((this.save.unlitTorches ?? 0) <= 0 && this.holdingTorch !== 'unlit') {
+      this.showBanner('Craft an unlit Fire Torch in Inventory → Merge first!', 'neutral', 2.5);
+      return;
+    }
+    if (!this.isNearFireSource()) {
+      this.showBanner('Move near a street lamp, campfire, hearth, or forge fire to ignite!', 'neutral', 2.6);
+      return;
+    }
+    if ((this.save.unlitTorches ?? 0) > 0) {
+      this.save.unlitTorches = Math.max(0, (this.save.unlitTorches ?? 0) - 1);
+      this.save.litTorches = (this.save.litTorches ?? 0) + 1;
+    }
+    this.save.torchLitTimer = 180;
+    this.holdingTorch = 'lit';
+    if (!this.torchMeshRig) {
+      this.torchMeshRig = buildFireTorchMesh();
+      this.scene.add(this.torchMeshRig.group);
+    }
+    this.torchMeshRig.group.visible = true;
+    this.torchMeshRig.setLit(true);
+    this.audio.playBellows();
+    this.showBanner('Fire Torch ignited! Equip bow to ignite arrows.', 'gold', 2.8);
+    this.persistSave();
+    this.emitHud();
+  }
+
+  public igniteEquippedArrow(): void {
+    if (this.holdingTorch !== 'lit' && !this.isNearFireSource()) {
+      this.showBanner('Hold a lit Fire Torch or stand near fire to ignite arrows!', 'neutral', 2.5);
+      return;
+    }
+    if ((this.save.inventory.arrows ?? 0) <= 0) {
+      this.showBanner('No arrows left to ignite!', 'danger', 2.0);
+      return;
+    }
+    this.arrowIgnited = true;
+    this.audio.playBellows();
+    this.showBanner('Bow arrow ignited! Next shot burns enemies & wood.', 'gold', 2.4);
+    this.emitHud();
+  }
+
+  private spawnBurningTargetFlame(pos: THREE.Vector3): void {
+    const mesh = new THREE.Mesh(
+      new THREE.ConeGeometry(0.45, 1.15, 7),
+      new THREE.MeshBasicMaterial({ color: 0xff6a00 }),
+    );
+    mesh.position.copy(pos);
+    this.scene.add(mesh);
+    this.burningTargets.push({ pos, timer: 10.0, mesh });
+  }
+
+  private updateTorchAndBurning(dt: number): void {
+    if (this.holdingTorch !== 'none' && this.torchMeshRig) {
+      const sideX = Math.cos(this.playerYaw) * -0.58;
+      const sideZ = -Math.sin(this.playerYaw) * -0.58;
+      const fwdX = Math.sin(this.playerYaw) * 0.45;
+      const fwdZ = Math.cos(this.playerYaw) * 0.45;
+      this.torchMeshRig.group.position.set(
+        this.playerPos.x + sideX + fwdX,
+        this.playerPos.y + 0.9,
+        this.playerPos.z + sideZ + fwdZ,
+      );
+      if (this.holdingTorch === 'lit') {
+        this.torchMeshRig.flame.scale.setScalar(0.88 + Math.sin(this.elapsed * 14) * 0.14);
+        this.save.torchLitTimer = Math.max(0, (this.save.torchLitTimer ?? 0) - dt);
+        if (this.save.torchLitTimer <= 0) {
+          this.save.litTorches = Math.max(0, (this.save.litTorches ?? 0) - 1);
+          this.holdingTorch = 'none';
+          this.torchMeshRig.group.visible = false;
+          this.showBanner('Your Fire Torch burned out.', 'neutral', 2.2);
+          this.emitHud();
+        }
+      }
+    }
+    for (let i = this.burningTargets.length - 1; i >= 0; i--) {
+      const bt = this.burningTargets[i];
+      bt.timer -= dt;
+      bt.mesh.scale.setScalar(0.85 + Math.sin(this.elapsed * 12 + i) * 0.2);
+      if (Math.random() < dt * 4) {
+        this.spawnParticles(bt.pos.clone().add(new THREE.Vector3(0, 0.4, 0)), 0xff7b29, 2, 2.5, 0.5);
+      }
+      if (bt.timer <= 0) {
+        this.scene.remove(bt.mesh);
+        this.burningTargets.splice(i, 1);
+      }
+    }
   }
 
   public dispose(): void {

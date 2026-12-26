@@ -989,6 +989,10 @@ export function BlacksmithView({
                       >
                         Unequip to Sell
                       </button>
+                    ) : item.isMjolnir ? (
+                      <span className="px-2.5 py-1.5 rounded bg-sky-500/15 border border-sky-400/40 text-sky-200 text-xs font-semibold whitespace-nowrap">
+                        Unsellable (1/1)
+                      </span>
                     ) : (rarity === 'Unique' || rarity === 'Mythical') && isConfirmingSell ? (
                       <div className="flex items-center gap-1">
                         <button

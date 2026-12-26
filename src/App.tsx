@@ -463,7 +463,7 @@ export default function App() {
                 <div className="flex items-center justify-between gap-1.5 text-xs">
                   <div className="min-w-0 flex-1 flex items-baseline justify-between gap-1.5">
                     <span className="font-display font-semibold tracking-wide text-[#f6f1e8] truncate">
-                      {hud.mode === 'sail' ? hud.shipName : hud.rankInfo.title}
+                      {hud.mode === 'sail' ? hud.shipName : `${hud.rankInfo.title} · Lv ${hud.playerLevel}`}
                     </span>
                     {!statusCollapsed && (
                       <span className="text-stone-400 tabular-nums whitespace-nowrap text-[10px]">
@@ -1672,6 +1672,8 @@ export default function App() {
             setInventoryOpen(false);
             setTransferTarget(t);
           }}
+          onMergeItem={(rid) => engineRef.current?.mergeItem(rid)}
+          onToggleHoldTorch={() => engineRef.current?.toggleHoldTorch()}
         />
       )}
 
@@ -1854,6 +1856,120 @@ export default function App() {
           </div>
         </div>
       )}
+
+      {/* FOREST CAVE LAYER HUD */}
+      {hud && hud.phase === 'playing' && hud.inCave && hud.caveState && (
+        <div
+          className="fixed top-16 left-1/2 -translate-x-1/2 z-30 w-[min(92vw,420px)] rounded-xl border border-sky-400/45 px-3.5 py-2.5 text-stone-100 shadow-2xl space-y-1.5 pointer-events-auto"
+          style={{ backgroundColor: 'rgba(12, 16, 22, 0.92)' }}
+        >
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="font-bold text-sky-200 truncate">
+              {hud.caveState.islandName} Cave · L{hud.caveState.layer}/{hud.caveState.totalLayers}: {hud.caveState.layerTitle}
+            </span>
+            <span className="text-[11px] font-semibold text-amber-300 tabular-nums whitespace-nowrap">
+              {hud.caveState.beastsRemaining > 0 ? `${hud.caveState.beastsRemaining} left` : 'Cleared'}
+            </span>
+          </div>
+          {hud.caveState.bossName && hud.caveState.bossMaxHp > 0 && (
+            <div className="space-y-0.5">
+              <div className="flex justify-between text-[10px] text-rose-200 font-semibold">
+                <span>{hud.caveState.bossName}</span>
+                <span className="tabular-nums">{hud.caveState.bossHp}/{hud.caveState.bossMaxHp}</span>
+              </div>
+              <div className="w-full h-2 rounded-full bg-white/10 overflow-hidden">
+                <div
+                  className="h-full bg-rose-500 transition-all duration-100"
+                  style={{ width: `${Math.round((hud.caveState.bossHp / hud.caveState.bossMaxHp) * 100)}%` }}
+                />
+              </div>
+            </div>
+          )}
+          <div className="flex items-center justify-end gap-2 pt-0.5">
+            {hud.caveState.layerCleared && hud.caveState.layer < hud.caveState.totalLayers && (
+              <button
+                type="button"
+                onClick={() => engineRef.current?.advanceCaveLayer()}
+                className="px-2.5 py-1 rounded bg-sky-400 hover:bg-sky-300 text-stone-950 font-bold text-[10.5px] cursor-pointer"
+              >
+                Descend Layer {hud.caveState.layer + 1}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => engineRef.current?.exitCave()}
+              className="px-2.5 py-1 rounded bg-white/10 hover:bg-white/20 text-stone-100 font-semibold text-[10.5px] cursor-pointer"
+            >
+              Exit Cave
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* TACTICAL TORCH / FIRE ARROW / MJOLNIR CONTROLS */}
+      {hud &&
+        hud.phase === 'playing' &&
+        (hud.mjolnirState.equipped ||
+          hud.torchState.unlit > 0 ||
+          hud.torchState.lit > 0 ||
+          hud.torchState.holding !== 'none' ||
+          hud.arrowIgnited) && (
+          <div className="fixed bottom-24 left-3 sm:left-4 z-20 flex flex-col gap-1.5 pointer-events-auto">
+            {hud.mjolnirState.equipped && (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.throwOrRecallMjolnir()}
+                  className="px-2.5 py-1.5 rounded-lg border border-sky-400/50 text-xs font-bold text-sky-100 shadow cursor-pointer"
+                  style={{ backgroundColor: 'rgba(12, 22, 34, 0.92)' }}
+                >
+                  {hud.mjolnirState.thrown ? 'Recall Mjolnir (T)' : 'Throw Mjolnir (T)'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.triggerMjolnirLightning()}
+                  className="px-2.5 py-1.5 rounded-lg border border-amber-400/50 text-xs font-bold text-amber-200 shadow cursor-pointer"
+                  style={{ backgroundColor: 'rgba(20, 18, 12, 0.92)' }}
+                >
+                  {hud.mjolnirState.lightningCd > 0 ? `Bolt ${hud.mjolnirState.lightningCd}s` : 'Lightning (L)'}
+                </button>
+              </div>
+            )}
+            {(hud.torchState.unlit > 0 || hud.torchState.lit > 0 || hud.torchState.holding !== 'none') && (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.toggleHoldTorch()}
+                  className="px-2.5 py-1.5 rounded-lg border border-orange-400/50 text-xs font-bold text-orange-100 shadow cursor-pointer"
+                  style={{ backgroundColor: 'rgba(26, 16, 12, 0.92)' }}
+                >
+                  {hud.torchState.holding === 'lit'
+                    ? `Stow Torch (${hud.torchState.litTimer}s)`
+                    : hud.torchState.holding === 'unlit'
+                      ? 'Stow Unlit Torch'
+                      : 'Hold Torch'}
+                </button>
+                {hud.torchState.holding === 'lit' && hud.weapon === 'bow' && !hud.arrowIgnited && (
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.igniteEquippedArrow()}
+                    className="px-2.5 py-1.5 rounded-lg bg-orange-500 hover:bg-orange-400 text-stone-950 text-xs font-bold shadow cursor-pointer"
+                  >
+                    Ignite Arrow
+                  </button>
+                )}
+              </div>
+            )}
+            {hud.arrowIgnited && (
+              <div
+                className="px-2 py-1 rounded border border-orange-400/50 text-[10.5px] font-bold text-orange-200"
+                style={{ backgroundColor: 'rgba(36, 16, 8, 0.92)' }}
+              >
+                🔥 Fire Arrow Ready
+              </div>
+            )}
+          </div>
+        )}
 
       {/* SETTINGS MODAL */}
       {settingsOpen && (

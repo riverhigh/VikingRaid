@@ -3157,6 +3157,13 @@ export function formatAnimalAge(ageDays = 0): string {
   return rem > 0 ? `${m}m ${rem}d` : `${m}m`;
 }
 
+export interface WieldCondition {
+  minStr?: number;
+  minLevel?: number;
+  minRep?: number;
+  minSmithRank?: number;
+}
+
 export interface CraftedWeaponItem {
   id: string;
   blueprintId: BlueprintId;
@@ -3173,7 +3180,360 @@ export interface CraftedWeaponItem {
   isUniqueWorldFind?: boolean;
   uniqueFindId?: string;
   origin?: string;
+  wieldReq?: WieldCondition;
+  isMjolnir?: boolean;
 }
+
+export interface WieldCheckContext {
+  str: number;
+  battleLevel: number;
+  reputation: number;
+  smithRank: number;
+}
+
+export function getDefaultWieldReq(item: CraftedWeaponItem): WieldCondition | undefined {
+  if (item.wieldReq) return item.wieldReq;
+  if (item.isMjolnir) return { minStr: 20, minLevel: 12, minRep: 1200 };
+  const r = item.rarity ?? 'Common';
+  if (r === 'Mythical') return { minStr: 18, minLevel: 10, minRep: 1000 };
+  if (r === 'Legendary') return { minStr: 14, minLevel: 8, minRep: 600 };
+  if (r === 'Unique') return { minStr: 12, minLevel: 6 };
+  if (r === 'Rare') return { minStr: 10, minLevel: 4 };
+  return undefined;
+}
+
+export function checkWieldCondition(
+  item: CraftedWeaponItem,
+  ctx: WieldCheckContext,
+): { ok: boolean; missing: string[]; req?: WieldCondition } {
+  const req = getDefaultWieldReq(item);
+  if (!req) return { ok: true, missing: [] };
+  const missing: string[] = [];
+  if (req.minStr !== undefined && ctx.str < req.minStr) {
+    missing.push(`STR ${ctx.str}/${req.minStr}`);
+  }
+  if (req.minLevel !== undefined && ctx.battleLevel < req.minLevel) {
+    missing.push(`Lv ${ctx.battleLevel}/${req.minLevel}`);
+  }
+  if (req.minRep !== undefined && ctx.reputation < req.minRep) {
+    missing.push(`Rep ${ctx.reputation}/${req.minRep}`);
+  }
+  if (req.minSmithRank !== undefined && ctx.smithRank < req.minSmithRank) {
+    missing.push(`Smith R${ctx.smithRank}/${req.minSmithRank}`);
+  }
+  return { ok: missing.length === 0, missing, req };
+}
+
+export function computePlayerBattleLevel(
+  stats: CombatStats,
+  statBonuses: CombatStats,
+  mastery: WeaponMasteryLevels,
+  maxHp: number,
+  smithRank = 1,
+): number {
+  const totalStats =
+    stats.str + statBonuses.str +
+    stats.def + statBonuses.def +
+    stats.spd + statBonuses.spd +
+    stats.dex + statBonuses.dex;
+  const totalMastery = (mastery.sword ?? 1) + (mastery.archery ?? 1) + (mastery.shield ?? 1);
+  const hpFactor = Math.max(0, maxHp - 100) / 14;
+  const raw = 1 + (totalStats - 40) * 0.28 + (totalMastery - 3) * 0.55 + hpFactor + (smithRank - 1) * 0.1;
+  return Math.max(1, Math.round(raw));
+}
+
+export function getThreatColorInfo(
+  playerLevel: number,
+  entityLevel: number,
+): { label: string; hex: string; tier: 'easy' | 'even' | 'hard' } {
+  const diff = entityLevel - playerLevel;
+  if (diff >= 2) return { label: 'Red', hex: '#ef4444', tier: 'hard' };
+  if (diff <= -2) return { label: 'White', hex: '#f8fafc', tier: 'easy' };
+  return { label: 'Orange', hex: '#fb923c', tier: 'even' };
+}
+
+export const MJOLNIR_UNIQUE_ID = 'unique_mjolnir_1of1';
+export const MJOLNIR_LIGHTNING_COOLDOWN = 6.0;
+
+export function createMjolnirItem(): CraftedWeaponItem {
+  return {
+    id: `crafted_${MJOLNIR_UNIQUE_ID}`,
+    blueprintId: 'axe',
+    name: "Mjolnir (Thor's Hammer)",
+    weaponType: 'axe',
+    quality: 'Masterwork',
+    rarity: 'Mythical',
+    durability: 9999,
+    maxDurability: 9999,
+    damage: 98,
+    sellValue: 0,
+    weight: 4.5,
+    uniquePerk: 'shield_break',
+    isUniqueWorldFind: true,
+    uniqueFindId: MJOLNIR_UNIQUE_ID,
+    origin: '1/1 Relic of Asgard',
+    wieldReq: { minStr: 16, minLevel: 10, minRep: 800 },
+    isMjolnir: true,
+  };
+}
+
+export type CaveBeastKind =
+  | 'troll'
+  | 'golem'
+  | 'iron_wolf'
+  | 'giant_bear'
+  | 'hydra'
+  | 'moonlight_golem'
+  | 'dragon';
+
+export interface CaveBeastDef {
+  kind: CaveBeastKind;
+  name: string;
+  baseLevel: number;
+  baseHp: number;
+  baseDamage: number;
+  speed: number;
+  attackRange: number;
+  attackCooldown: number;
+  scale: number;
+  ranged?: boolean;
+  isBoss?: boolean;
+  drops: {
+    ore: number;
+    meteoricIron: number;
+    runeSteel: number;
+    dragonBone: number;
+    exoticIngots: number;
+    hides: number;
+    meat: number;
+  };
+}
+
+export const CAVE_BEAST_DEFS: Record<CaveBeastKind, CaveBeastDef> = {
+  troll: {
+    kind: 'troll',
+    name: 'Rock Troll',
+    baseLevel: 4,
+    baseHp: 95,
+    baseDamage: 14,
+    speed: 3.1,
+    attackRange: 17,
+    attackCooldown: 2.3,
+    scale: 1.35,
+    ranged: true,
+    drops: { ore: 3, meteoricIron: 0, runeSteel: 0, dragonBone: 0, exoticIngots: 1, hides: 1, meat: 1 },
+  },
+  golem: {
+    kind: 'golem',
+    name: 'Stone Golem',
+    baseLevel: 7,
+    baseHp: 175,
+    baseDamage: 20,
+    speed: 2.4,
+    attackRange: 3.2,
+    attackCooldown: 2.0,
+    scale: 1.5,
+    drops: { ore: 5, meteoricIron: 1, runeSteel: 0, dragonBone: 0, exoticIngots: 1, hides: 0, meat: 0 },
+  },
+  iron_wolf: {
+    kind: 'iron_wolf',
+    name: 'Iron-Fang Wolf',
+    baseLevel: 9,
+    baseHp: 85,
+    baseDamage: 17,
+    speed: 6.9,
+    attackRange: 2.4,
+    attackCooldown: 1.15,
+    scale: 1.12,
+    drops: { ore: 2, meteoricIron: 1, runeSteel: 0, dragonBone: 0, exoticIngots: 0, hides: 3, meat: 2 },
+  },
+  giant_bear: {
+    kind: 'giant_bear',
+    name: 'Giant Bear Beast',
+    baseLevel: 13,
+    baseHp: 340,
+    baseDamage: 30,
+    speed: 4.1,
+    attackRange: 3.6,
+    attackCooldown: 1.85,
+    scale: 1.75,
+    isBoss: true,
+    drops: { ore: 4, meteoricIron: 2, runeSteel: 1, dragonBone: 0, exoticIngots: 1, hides: 5, meat: 4 },
+  },
+  hydra: {
+    kind: 'hydra',
+    name: 'Cave Hydra',
+    baseLevel: 17,
+    baseHp: 460,
+    baseDamage: 34,
+    speed: 3.0,
+    attackRange: 14,
+    attackCooldown: 1.9,
+    scale: 1.85,
+    ranged: true,
+    isBoss: true,
+    drops: { ore: 5, meteoricIron: 2, runeSteel: 2, dragonBone: 1, exoticIngots: 2, hides: 4, meat: 3 },
+  },
+  moonlight_golem: {
+    kind: 'moonlight_golem',
+    name: 'Moonlight Golem',
+    baseLevel: 21,
+    baseHp: 620,
+    baseDamage: 42,
+    speed: 2.8,
+    attackRange: 4.0,
+    attackCooldown: 1.75,
+    scale: 2.05,
+    isBoss: true,
+    drops: { ore: 8, meteoricIron: 4, runeSteel: 3, dragonBone: 2, exoticIngots: 3, hides: 0, meat: 0 },
+  },
+  dragon: {
+    kind: 'dragon',
+    name: 'Elder Frost-Fire Dragon',
+    baseLevel: 28,
+    baseHp: 980,
+    baseDamage: 56,
+    speed: 4.8,
+    attackRange: 20,
+    attackCooldown: 2.0,
+    scale: 2.4,
+    ranged: true,
+    isBoss: true,
+    drops: { ore: 12, meteoricIron: 6, runeSteel: 5, dragonBone: 5, exoticIngots: 4, hides: 6, meat: 6 },
+  },
+};
+
+export interface CaveLayerConfig {
+  layer: number; // 1-based
+  title: string;
+  subtitle: string;
+  beasts: { kind: CaveBeastKind; count: number }[];
+  isDeepest?: boolean;
+  isDragonLair?: boolean;
+}
+
+export const CAVE_LEGENDARY_DROP_CHANCE = 0.03; // 3%
+export const CAVE_MYTHICAL_DROP_CHANCE = 0.001; // 0.10%
+
+export function getCaveLayersForIsland(islandId: string, tier: number): CaveLayerConfig[] {
+  const isHome = islandId === 'skagen';
+  const isDragonIsland = islandId === 'valgard';
+  const layers: CaveLayerConfig[] = [
+    {
+      layer: 1,
+      title: 'Trolls’ Hollow',
+      subtitle: 'Rock-throwing Trolls',
+      beasts: [{ kind: 'troll', count: isHome ? 2 : Math.min(4, 2 + tier - 1) }],
+    },
+    {
+      layer: 2,
+      title: 'Golem Vault',
+      subtitle: 'Heavy Stone Golems',
+      beasts: [{ kind: 'golem', count: isHome ? 2 : Math.min(4, 2 + Math.floor(tier / 2)) }],
+    },
+    {
+      layer: 3,
+      title: 'Iron-Fang Den',
+      subtitle: 'Fast flanking pack',
+      beasts: [{ kind: 'iron_wolf', count: isHome ? 3 : Math.min(5, 3 + Math.floor(tier / 2)) }],
+    },
+    {
+      layer: 4,
+      title: 'Bear Cavern',
+      subtitle: 'Giant Bear Beast',
+      beasts: [{ kind: 'giant_bear', count: 1 }],
+    },
+    {
+      layer: 5,
+      title: 'Hydra Abyss',
+      subtitle: 'Multi-headed serpent',
+      beasts: [{ kind: 'hydra', count: 1 }],
+    },
+    {
+      layer: 6,
+      title: isDragonIsland ? 'Dragon’s Sanctum' : 'Moonlight Sanctum',
+      subtitle: isDragonIsland ? 'Elder Dragon Guardian' : 'Moonlight Golem Guardian',
+      beasts: isDragonIsland
+        ? [{ kind: 'dragon', count: 1 }]
+        : [{ kind: 'moonlight_golem', count: 1 }],
+      isDeepest: true,
+      isDragonLair: isDragonIsland,
+    },
+  ];
+  return layers;
+}
+
+export interface CaveHudState {
+  islandId: string;
+  islandName: string;
+  layer: number;
+  totalLayers: number;
+  layerTitle: string;
+  beastsRemaining: number;
+  totalBeastsInLayer: number;
+  layerCleared: boolean;
+  caveCleared: boolean;
+  chestLooted: boolean;
+  isDragonLair: boolean;
+  bossName: string | null;
+  bossHp: number;
+  bossMaxHp: number;
+}
+
+export type MergeRecipeId = 'fire_torch' | 'animal_oil' | 'cloth_rag' | 'fire_arrows';
+
+export interface MergeRecipeDef {
+  id: MergeRecipeId;
+  name: string;
+  description: string;
+  inputs: { label: string; key: 'wood' | 'oil' | 'cloth' | 'meat' | 'hides' | 'arrows'; qty: number }[];
+  outputLabel: string;
+  outputQty: number;
+}
+
+export const MERGE_RECIPES: MergeRecipeDef[] = [
+  {
+    id: 'fire_torch',
+    name: 'Fire Torch',
+    description: 'Unlit torch. Ignite at street lamps, campfires, or hearths, then light bow arrows!',
+    inputs: [
+      { label: 'Timber', key: 'wood', qty: 1 },
+      { label: 'Oil', key: 'oil', qty: 1 },
+      { label: 'Cloth', key: 'cloth', qty: 1 },
+    ],
+    outputLabel: 'Unlit Torch',
+    outputQty: 1,
+  },
+  {
+    id: 'animal_oil',
+    name: 'Rendered Oil',
+    description: 'Render meat fat into lamp & torch oil.',
+    inputs: [{ label: 'Meat', key: 'meat', qty: 1 }],
+    outputLabel: 'Oil',
+    outputQty: 2,
+  },
+  {
+    id: 'cloth_rag',
+    name: 'Cloth Rags',
+    description: 'Strip hides into wrapped cloth rags for torches and arrows.',
+    inputs: [{ label: 'Hides', key: 'hides', qty: 1 }],
+    outputLabel: 'Cloth',
+    outputQty: 2,
+  },
+  {
+    id: 'fire_arrows',
+    name: 'Oil-Soaked Fire Arrows',
+    description: 'Bind cloth & oil to arrows for instant flaming shots that burn foes & wood.',
+    inputs: [
+      { label: 'Arrows', key: 'arrows', qty: 5 },
+      { label: 'Oil', key: 'oil', qty: 1 },
+      { label: 'Cloth', key: 'cloth', qty: 1 },
+    ],
+    outputLabel: 'Fire Arrows',
+    outputQty: 5,
+  },
+];
+
 
 export const FORGE_RENTAL_COST = 32;
 export const FORGE_RENTAL_DURATION_SEC = 180; // generous 3 real min rental window (~1 full work day)
@@ -4264,6 +4624,7 @@ export type InventoryCategory =
   | 'food'
   | 'seeds'
   | 'materials'
+  | 'merge'
   | 'misc';
 
 export interface StashState {
@@ -4686,6 +5047,14 @@ export interface SaveState {
   activeEarlTaskId: string | null;
   completedEarlTaskIds: string[];
   earlTaskStartCount: number;
+  mjolnirClaimed?: boolean;
+  oilCount?: number;
+  clothCount?: number;
+  unlitTorches?: number;
+  litTorches?: number;
+  torchLitTimer?: number;
+  fireArrows?: number;
+  clearedCaveIslands?: string[];
 }
 
 export const SAVE_STORAGE_KEY = 'fjordfall_save_v4';
@@ -4893,6 +5262,14 @@ export function createInitialSave(): SaveState {
     extraLeatherBags: 0,
     horseSaddlebags: 0,
     activeBoardTaskIds: ['tb_timber_pier', 'tb_ore_smith', 'tb_exotic_spice', 'tb_hide_tanner'],
+    mjolnirClaimed: false,
+    oilCount: 2,
+    clothCount: 2,
+    unlitTorches: 0,
+    litTorches: 0,
+    torchLitTimer: 0,
+    fireArrows: 0,
+    clearedCaveIslands: [],
     completedBoardTasks: [],
     taskBoardDay: 1,
     activeEarlTaskId: null,
@@ -5344,7 +5721,13 @@ export interface ContextPrompt {
     | 'enter_tavern'
     | 'exit_tavern'
     | 'trigger_raid'
-    | 'loot_shrine';
+    | 'loot_shrine'
+    | 'enter_cave'
+    | 'exit_cave'
+    | 'next_cave_layer'
+    | 'light_torch'
+    | 'ignite_arrow'
+    | 'loot_cave_chest';
   targetId?: string;
   plotIndex?: number;
   inspectDetail?: string;
@@ -5625,4 +6008,23 @@ export interface HudSnapshot {
   rankUpMilestone: RankUpMilestone | null;
   merchantStock: MerchantStockState | null;
   earlVoyage: EarlVoyageState | null;
+  playerLevel: number;
+  inCave: boolean;
+  caveState: CaveHudState | null;
+  torchState: {
+    unlit: number;
+    lit: number;
+    holding: 'none' | 'unlit' | 'lit';
+    litTimer: number;
+  };
+  oilCount: number;
+  clothCount: number;
+  fireArrows: number;
+  arrowIgnited: boolean;
+  mjolnirState: {
+    owned: boolean;
+    equipped: boolean;
+    thrown: boolean;
+    lightningCd: number;
+  };
 }
