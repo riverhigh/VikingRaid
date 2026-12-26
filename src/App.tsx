@@ -1424,14 +1424,22 @@ export default function App() {
                       </div>
                     )
                   )}
-                  {hud.weapon === 'bow' && (hud.arrows ?? 0) > 0 && (hud.arrowIgnited || hud.torchState.holding === 'lit' || hud.nearFireSource) && (
+                  {hud.weapon === 'bow' && (hud.arrows ?? 0) > 0 && (hud.arrowIgnited || hud.arrowIgniting || hud.torchState.holding === 'lit' || hud.nearFireSource) && (
                     hud.arrowIgnited ? (
                       <div
                         className="flex items-center gap-1 px-3 py-2.5 rounded-full border border-orange-400/75 text-orange-200 font-bold text-xs shadow-lg whitespace-nowrap"
                         style={{ backgroundColor: 'rgba(54, 22, 8, 0.92)' }}
                       >
                         <Flame className="w-3.5 h-3.5 text-orange-400 shrink-0" />
-                        <span>Fire Ready (2×)</span>
+                        <span>Fire Ready (2.2×)</span>
+                      </div>
+                    ) : hud.arrowIgniting ? (
+                      <div
+                        className="flex items-center gap-1 px-3 py-2.5 rounded-full border border-amber-400/80 text-amber-200 font-bold text-xs shadow-lg whitespace-nowrap"
+                        style={{ backgroundColor: 'rgba(66, 30, 8, 0.92)' }}
+                      >
+                        <Flame className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                        <span>Igniting...</span>
                       </div>
                     ) : (
                       <button
@@ -1443,7 +1451,7 @@ export default function App() {
                         className="flex items-center gap-1 px-3 py-3 rounded-full bg-orange-500 hover:bg-orange-400 text-stone-950 font-bold text-xs active:scale-95 shadow-lg cursor-pointer whitespace-nowrap"
                       >
                         <Flame className="w-3.5 h-3.5 shrink-0" />
-                        <span>Ignite (2×)</span>
+                        <span>{hud.torchState.planted ? 'Light Arrow' : 'Ignite (2.2×)'}</span>
                       </button>
                     )
                   )}

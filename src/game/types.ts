@@ -6986,11 +6986,13 @@ export interface HudSnapshot {
     lit: number;
     holding: 'none' | 'unlit' | 'lit';
     litTimer: number;
+    planted?: boolean;
   };
   oilCount: number;
   clothCount: number;
   fireArrows: number;
   arrowIgnited: boolean;
+  arrowIgniting?: boolean;
   nearFireSource: boolean;
   activeEmployeeId: string | null;
   mjolnirState: {

@@ -98,6 +98,7 @@ import {
   buildCaveChamber,
   buildCaveEntrance,
   buildEaglePostMesh,
+  buildEntityFlameGroup,
   buildFireTorchMesh,
   buildGoldenEagleRig,
   buildGungnirMesh,
@@ -111,6 +112,7 @@ import {
   BuiltCaveChamber,
   CaveBeastRig,
   createLevelLabelSprite,
+  EntityFlameRig,
   GoldenEagleRig,
   updateLevelLabelSprite,
   WatchtowerBuildResult,
@@ -487,6 +489,7 @@ interface AnimalEntity {
   levelSprite?: THREE.Sprite;
   burnTimer?: number;
   burnTickTimer?: number;
+  burnFlame?: EntityFlameRig;
   frozenTimer?: number;
   rearTimer?: number;
   rearCooldown?: number;
@@ -569,6 +572,7 @@ interface UnitEntity {
   bleedDmg?: number;
   burnTimer?: number;
   burnTickTimer?: number;
+  burnFlame?: EntityFlameRig;
   frozenTimer?: number;
 }
 
@@ -615,6 +619,7 @@ interface Projectile {
   drawPower?: number;
   bleed?: boolean;
   isFireArrow?: boolean;
+  fireFlameRig?: EntityFlameRig;
   isCaveHazard?: boolean;
   isUllrShot?: boolean;
   isEmberDart?: boolean;
@@ -955,6 +960,7 @@ export class FjordfallEngine {
     isBoss: boolean;
     burnTimer: number;
     burnTickTimer: number;
+    burnFlame?: EntityFlameRig;
     frozenTimer?: number;
     phase: number;
     throwAnim: number;
@@ -967,10 +973,22 @@ export class FjordfallEngine {
   private streamedCaveEntrancePos: THREE.Vector3 | null = null;
   private caveSavedFog: THREE.Fog | THREE.FogExp2 | null = null;
   private holdingTorch: 'none' | 'unlit' | 'lit' = 'none';
-  private torchMeshRig: { group: THREE.Group; flame: THREE.Mesh; light: THREE.PointLight; setLit: (lit: boolean) => void } | null = null;
+  private torchPlanted = false;
+  private plantedTorchPos = new THREE.Vector3();
+  private plantedTorchYaw = 0;
+  private torchMeshRig: {
+    group: THREE.Group;
+    flame: THREE.Mesh;
+    flameRig: EntityFlameRig;
+    light: THREE.PointLight;
+    setLit: (lit: boolean) => void;
+    animate: (time: number, intensityScale?: number) => void;
+  } | null = null;
   private arrowIgnited = false;
+  private arrowIgnitingTimer = 0;
+  private readonly arrowIgnitingDuration = 0.85;
   private activeEmployeeId: string | null = null;
-  private burningTargets: { pos: THREE.Vector3; timer: number; mesh: THREE.Mesh }[] = [];
+  private burningTargets: { pos: THREE.Vector3; timer: number; flameRig: EntityFlameRig }[] = [];
   private mjolnirLightningCd = 0;
   private mjolnirThrown: {
     active: boolean;
@@ -5376,6 +5394,15 @@ export class FjordfallEngine {
     this.playerRig.setWeapon(w);
     this.playerRig.setShieldVisible(w === 'sword');
     this.fpvHands.setWeapon(w);
+    if (w !== 'bow') {
+      this.arrowIgnitingTimer = 0;
+      this.fpvHands.bowArrowFlame.setVisible(false);
+      if (this.torchPlanted && this.holdingTorch === 'lit') {
+        this.torchPlanted = false;
+      }
+    } else if (this.holdingTorch === 'lit' && !this.torchPlanted) {
+      this.plantTorchInGround();
+    }
     this.emitHud();
   }
 
@@ -13334,8 +13361,10 @@ export class FjordfallEngine {
       if (this.arrowIgnited) {
         fireShot = true;
         this.arrowIgnited = false;
+        this.arrowIgnitingTimer = 0;
+        this.fpvHands.bowArrowFlame.setVisible(false);
       }
-      const arrowDamage = Math.round(finalDmg * arrowDef.dmgMult * (fireShot ? 2 : 1));
+      const arrowDamage = Math.round(finalDmg * arrowDef.dmgMult * (fireShot ? 2.2 : 1));
       this.spawnArrow(origin, shotDir.multiplyScalar(arrowSpeed), 'player', arrowDamage, {
         gravity: arrowGravity,
         isPlayerShot: true,
@@ -13536,6 +13565,8 @@ export class FjordfallEngine {
 
     if (a.hp <= 0) {
       a.dead = true;
+      a.burnTimer = 0;
+      a.burnFlame?.setVisible(false);
       a.respawnTimer = a.kind === 'bear' ? 42 : 26;
       a.rig.group.visible = false;
       this.save.huntsWon++;
@@ -13639,15 +13670,7 @@ export class FjordfallEngine {
       fletchB.position.set(0, 0, -0.52);
       fletchB.rotation.z = Math.PI / 2;
       arrowGroup.add(shaft, tip, fletchA, fletchB);
-      if (opts?.isFireArrow) {
-        const flame = new THREE.Mesh(
-          new THREE.ConeGeometry(0.14, 0.42, 6),
-          new THREE.MeshBasicMaterial({ color: 0xff7b29 }),
-        );
-        flame.rotation.x = Math.PI * 0.5;
-        flame.position.set(0, 0, 0.72);
-        arrowGroup.add(flame);
-      } else if (arrowType === 'ice') {
+      if (arrowType === 'ice' && !opts?.isFireArrow) {
         const shard = new THREE.Mesh(
           new THREE.ConeGeometry(0.12, 0.36, 5),
           new THREE.MeshBasicMaterial({ color: 0x7dd3fc }),
@@ -13657,6 +13680,13 @@ export class FjordfallEngine {
         arrowGroup.add(shard);
       }
     }
+    let fireFlameRig: EntityFlameRig | undefined;
+    if (opts?.isFireArrow && !opts?.isCaveHazard) {
+      fireFlameRig = buildEntityFlameGroup(0.46, false);
+      fireFlameRig.group.position.set(0, 0, 0.72);
+      fireFlameRig.group.rotation.x = Math.PI * 0.5;
+      arrowGroup.add(fireFlameRig.group);
+    }
 
     let trailMesh: THREE.Mesh | undefined;
     if (opts?.isPlayerShot || opts?.isFireArrow) {
@@ -13664,9 +13694,13 @@ export class FjordfallEngine {
       const trailMat = this.arrowTrailMat.clone();
       if (opts?.isFireArrow) trailMat.color.setHex(0xff7b29);
       else if (arrowType !== 'standard') trailMat.color.setHex(ARROW_TYPE_DEFS[arrowType].hex);
-      trailMat.opacity = 0.25 + pwr * 0.42;
+      trailMat.opacity = opts?.isFireArrow ? Math.max(0.55, 0.35 + pwr * 0.48) : 0.25 + pwr * 0.42;
       trailMesh = new THREE.Mesh(this.arrowTrailGeo, trailMat);
-      trailMesh.scale.set(0.8 + pwr * 0.45, 0.8 + pwr * 0.45, 0.65 + pwr * 1.15);
+      trailMesh.scale.set(
+        (opts?.isFireArrow ? 1.2 : 0.8) + pwr * 0.45,
+        (opts?.isFireArrow ? 1.2 : 0.8) + pwr * 0.45,
+        0.65 + pwr * 1.15,
+      );
       trailMesh.position.set(0, 0, -1.15 - pwr * 0.35);
       arrowGroup.add(trailMesh);
     }
@@ -13689,6 +13723,7 @@ export class FjordfallEngine {
       drawPower: opts?.drawPower,
       bleed: opts?.bleed,
       isFireArrow: opts?.isFireArrow,
+      fireFlameRig,
       isCaveHazard: opts?.isCaveHazard,
       isUllrShot: opts?.isUllrShot,
       isEmberDart: opts?.isEmberDart,
@@ -16957,15 +16992,23 @@ export class FjordfallEngine {
         const label = a.kind === 'bear' ? 'Bear' : a.kind === 'deer' ? 'Deer' : a.kind === 'boar' ? 'Boar' : 'Wolf';
         updateLevelLabelSprite(a.levelSprite, a.level, tc.hex, label);
       }
-      if ((a.burnTimer ?? 0) > 0) {
+      if ((a.burnTimer ?? 0) > 0 && !a.dead) {
         a.burnTimer = Math.max(0, (a.burnTimer ?? 0) - dt);
-        a.burnTickTimer = (a.burnTickTimer ?? 0.7) - dt;
+        const fRig = this.ensureEntityFlame(a, a.rig.group, a.kind === 'bear' ? 1.05 : 0.72, a.kind === 'bear' ? 1.8 : 1.25, true);
+        fRig.setVisible(true);
+        fRig.animate(this.elapsed + a.pos.x * 0.7);
+        if (Math.random() < dt * 9) {
+          this.spawnParticles(a.pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.5, 0.9, (Math.random() - 0.5) * 0.5)), 0xff7b29, 1, 2.2, 0.45);
+        }
+        a.burnTickTimer = (a.burnTickTimer ?? 0.6) - dt;
         if (a.burnTickTimer <= 0) {
-          a.burnTickTimer = 0.7;
-          this.spawnParticles(a.pos.clone().add(new THREE.Vector3(0, 1.0, 0)), 0xff6a00, 4, 3.0, 0.45);
-          this.damageAnimal(a, 7, new THREE.Vector3(0, 0.1, 0));
+          a.burnTickTimer = 0.6;
+          this.spawnParticles(a.pos.clone().add(new THREE.Vector3(0, 1.0, 0)), 0xff6a00, 5, 3.2, 0.5);
+          this.damageAnimal(a, 10, new THREE.Vector3(0, 0.1, 0));
           if (a.dead) continue;
         }
+      } else if (a.burnFlame?.group.visible) {
+        a.burnFlame.setVisible(false);
       }
 
       const onSkagen = this.phase === 'playing' && this.mode === 'land' && this.activeIslandId === 'skagen';
@@ -17158,13 +17201,21 @@ export class FjordfallEngine {
       }
       if ((u.burnTimer ?? 0) > 0 && !u.dead) {
         u.burnTimer = Math.max(0, (u.burnTimer ?? 0) - dt);
-        u.burnTickTimer = (u.burnTickTimer ?? 0.65) - dt;
+        const fRig = this.ensureEntityFlame(u, u.rig.group, 0.95, 1.45, true);
+        fRig.setVisible(true);
+        fRig.animate(this.elapsed + u.pos.z * 0.7);
+        if (Math.random() < dt * 9) {
+          this.spawnParticles(u.pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.45, 1.25, (Math.random() - 0.5) * 0.45)), 0xff7b29, 1, 2.4, 0.48);
+        }
+        u.burnTickTimer = (u.burnTickTimer ?? 0.6) - dt;
         if (u.burnTickTimer <= 0) {
-          u.burnTickTimer = 0.65;
-          this.spawnParticles(u.pos.clone().add(new THREE.Vector3(0, 1.4, 0)), 0xff6a00, 4, 3.2, 0.5);
-          this.damageUnit(u, 7, new THREE.Vector3(0, 0.15, 0), 0.4, false, { armorPen: 1.0 });
+          u.burnTickTimer = 0.6;
+          this.spawnParticles(u.pos.clone().add(new THREE.Vector3(0, 1.4, 0)), 0xff6a00, 5, 3.4, 0.52);
+          this.damageUnit(u, 10, new THREE.Vector3(0, 0.15, 0), 0.4, false, { armorPen: 1.0 });
           if (u.dead) continue;
         }
+      } else if (u.burnFlame?.group.visible) {
+        u.burnFlame.setVisible(false);
       }
       if (u.attackTimer > 0) u.attackTimer -= dt;
       if (u.swingAnim > 0) u.swingAnim = Math.max(0, u.swingAnim - dt * 4.5);
@@ -17554,11 +17605,17 @@ export class FjordfallEngine {
       p.pos.addScaledVector(p.vel, dt);
       p.mesh.position.copy(p.pos);
       p.mesh.lookAt(_vecA.copy(p.pos).add(p.vel));
+      if (p.fireFlameRig) {
+        p.fireFlameRig.animate(this.elapsed + i * 0.9, 1.15);
+        if (Math.random() < dt * 18) {
+          this.spawnParticles(p.pos.clone(), 0xff7b29, 1, 1.4, 0.35);
+        }
+      }
       if (p.trailMesh) {
         const tMat = p.trailMesh.material as THREE.MeshBasicMaterial;
         const speedRatio = Math.min(1, p.vel.length() / 52);
         const ageRatio = p.maxLife ? Math.max(0, p.life / p.maxLife) : 1;
-        tMat.opacity = Math.max(0, (0.22 + (p.drawPower ?? 0.5) * 0.44) * speedRatio * Math.min(1, ageRatio * 1.4));
+        tMat.opacity = Math.max(0, ((p.isFireArrow ? 0.38 : 0.22) + (p.drawPower ?? 0.5) * 0.44) * speedRatio * Math.min(1, ageRatio * 1.4));
       }
 
       let remove = p.life <= 0 || p.pos.y < -0.5;
@@ -17624,9 +17681,11 @@ export class FjordfallEngine {
                   bleed: p.bleed,
                 });
                 if ((p.isFireArrow || p.isEmberDart) && !u.dead) {
-                  u.burnTimer = 4.2;
-                  u.burnTickTimer = 0.65;
-                  this.spawnParticles(u.pos.clone().add(new THREE.Vector3(0, 1.4, 0)), p.isEmberDart ? 0xff2e00 : 0xff6a00, 8, 4.5, 0.6);
+                  u.burnTimer = 5.5;
+                  u.burnTickTimer = 0.55;
+                  const fRig = this.ensureEntityFlame(u, u.rig.group, 0.95, 1.45, true);
+                  fRig.setVisible(true);
+                  this.spawnParticles(u.pos.clone().add(new THREE.Vector3(0, 1.4, 0)), p.isEmberDart ? 0xff2e00 : 0xff6a00, 14, 5.2, 0.72);
                 }
                 if (p.arrowType === 'ice' && !u.dead) {
                   u.frozenTimer = 4.0;
@@ -17657,9 +17716,11 @@ export class FjordfallEngine {
                 }
                 this.damageAnimal(a, dmg, _vecB.copy(p.vel).normalize());
                 if ((p.isFireArrow || p.isEmberDart) && !a.dead) {
-                  a.burnTimer = 4.0;
-                  a.burnTickTimer = 0.7;
-                  this.spawnParticles(a.pos.clone().add(new THREE.Vector3(0, 1.0, 0)), 0xff6a00, 8, 4.2, 0.6);
+                  a.burnTimer = 5.5;
+                  a.burnTickTimer = 0.55;
+                  const fRig = this.ensureEntityFlame(a, a.rig.group, a.kind === 'bear' ? 1.05 : 0.72, a.kind === 'bear' ? 1.8 : 1.25, true);
+                  fRig.setVisible(true);
+                  this.spawnParticles(a.pos.clone().add(new THREE.Vector3(0, 1.0, 0)), 0xff6a00, 14, 5.0, 0.72);
                 }
                 if (p.arrowType === 'ice' && !a.dead) {
                   a.frozenTimer = 4.0;
@@ -18039,16 +18100,35 @@ export class FjordfallEngine {
           const recoilKick = twangActive ? Math.sin(Math.min(1, twangPhase * 5.2) * Math.PI) * (0.026 + this.bowLastShotPower * 0.024) : 0;
 
           this.fpvHands.bowGroup.scale.setScalar(bowScale);
+          // When igniting arrow from planted torch / fire, visibly dip bow down-left so arrowhead sits inside the flame
+          let dipPosX = 0;
+          let dipPosY = 0;
+          let dipPosZ = 0;
+          let dipRotX = 0;
+          let dipRotY = 0;
+          let dipRotZ = 0;
+          if (this.arrowIgnitingTimer > 0) {
+            const p = 1 - Math.max(0, this.arrowIgnitingTimer / this.arrowIgnitingDuration);
+            const dipEnv = p < 0.28 ? p / 0.28 : p > 0.78 ? (1 - p) / 0.22 : 1.0;
+            const smooth = dipEnv * dipEnv * (3 - 2 * dipEnv);
+            const wobble = Math.sin(this.elapsed * 22) * 0.006 * smooth;
+            dipPosX = (isPortrait ? -0.145 : -0.26) * smooth + wobble;
+            dipPosY = -0.175 * smooth + Math.cos(this.elapsed * 18) * 0.005 * smooth;
+            dipPosZ = -0.06 * smooth;
+            dipRotX = -0.46 * smooth;
+            dipRotY = 0.42 * smooth;
+            dipRotZ = -0.32 * smooth;
+          }
           this.fpvHands.bowGroup.position.set(
-            THREE.MathUtils.lerp(restX, isPortrait ? 0.095 : 0.20, draw) + swayX * 0.35 + drawSwayX,
-            THREE.MathUtils.lerp(restY, isPortrait ? -0.015 : -0.06, draw) + swayY * 0.35 + idleBreath * 0.6 + drawSwayY,
-            THREE.MathUtils.lerp(restZ, restZ + 0.045, draw) + recoilKick,
+            THREE.MathUtils.lerp(restX, isPortrait ? 0.095 : 0.20, draw) + swayX * 0.35 + drawSwayX + dipPosX,
+            THREE.MathUtils.lerp(restY, isPortrait ? -0.015 : -0.06, draw) + swayY * 0.35 + idleBreath * 0.6 + drawSwayY + dipPosY,
+            THREE.MathUtils.lerp(restZ, restZ + 0.045, draw) + recoilKick + dipPosZ,
           );
           // Natural Viking cant/tilt framing the lower-right side while leaving center crosshair unobstructed
           this.fpvHands.bowGroup.rotation.set(
-            THREE.MathUtils.lerp(0.06, 0.02, draw) + recoilKick * 1.4,
-            THREE.MathUtils.lerp(isPortrait ? 0.14 : 0.26, isPortrait ? 0.08 : 0.16, draw),
-            THREE.MathUtils.lerp(0.24, 0.36, draw),
+            THREE.MathUtils.lerp(0.06, 0.02, draw) + recoilKick * 1.4 + dipRotX,
+            THREE.MathUtils.lerp(isPortrait ? 0.14 : 0.26, isPortrait ? 0.08 : 0.16, draw) + dipRotY,
+            THREE.MathUtils.lerp(0.24, 0.36, draw) + dipRotZ,
           );
 
           // Update flexing upper/lower limbs, dynamic V-string cylinders, nock bead & arrow position
@@ -18058,10 +18138,12 @@ export class FjordfallEngine {
           const hasArrows = (this.save.inventory.arrows ?? 0) > 0;
           if (!hasArrows) {
             this.fpvHands.bowArrow.visible = false;
+            this.fpvHands.bowArrowFlame.setVisible(false);
             _vecTmp.set(0.08, -0.14, 0.22);
             this.fpvHands.updateBowDrawArm(_vecTmp);
           } else if (this.bowReloadActive) {
             const rp = this.bowReloadTimer;
+            this.fpvHands.bowArrowFlame.setVisible(false);
             if (rp < 0.24) {
               // Brief pause right after firing as connected arm dips down-right toward quiver
               this.fpvHands.bowArrow.visible = false;
@@ -18094,6 +18176,13 @@ export class FjordfallEngine {
             }
           } else {
             this.fpvHands.bowArrow.visible = true;
+            if (this.arrowIgnited || (this.arrowIgnitingTimer > 0 && this.arrowIgnitingTimer < this.arrowIgnitingDuration * 0.55)) {
+              this.fpvHands.bowArrowFlame.setVisible(true);
+              const grow = this.arrowIgnited ? 1.0 : Math.min(1, (this.arrowIgnitingDuration * 0.55 - this.arrowIgnitingTimer) / (this.arrowIgnitingDuration * 0.45));
+              this.fpvHands.bowArrowFlame.animate(this.elapsed, 0.65 + grow * 0.55);
+            } else {
+              this.fpvHands.bowArrowFlame.setVisible(false);
+            }
             // updateBowRig already locked the arrow nock & connected draw arm directly to the string midpoint
           }
         }
@@ -19498,11 +19587,13 @@ export class FjordfallEngine {
         lit: this.save.litTorches ?? 0,
         holding: this.holdingTorch,
         litTimer: Math.max(0, Math.round(this.save.torchLitTimer ?? 0)),
+        planted: this.torchPlanted,
       },
       oilCount: this.save.oilCount ?? 0,
       clothCount: this.save.clothCount ?? 0,
       fireArrows: this.save.fireArrows ?? 0,
       arrowIgnited: this.arrowIgnited,
+      arrowIgniting: this.arrowIgnitingTimer > 0,
       mjolnirState: {
         owned: this.save.craftedWeapons.some((c) => c.isMjolnir || c.uniqueFindId === MJOLNIR_UNIQUE_ID),
         equipped: this.isMjolnirEquipped(),
@@ -20210,16 +20301,20 @@ export class FjordfallEngine {
     cb.rig.setHitFlash(true);
     cb.vel.addScaledVector(knockDir, cb.isBoss ? 1.8 : 4.5);
     if (ignite) {
-      cb.burnTimer = 4.2;
-      cb.burnTickTimer = 0.65;
+      cb.burnTimer = 5.5;
+      cb.burnTickTimer = 0.55;
+      const fRig = this.ensureEntityFlame(cb, cb.rig.group, cb.isBoss ? 2.0 : 1.25, cb.isBoss ? 2.4 : 1.75, true);
+      fRig.setVisible(true);
     }
     const ratio = Math.max(0, cb.hp / cb.maxHp);
     cb.rig.hpBarFill.scale.x = ratio;
     this.audio.playHit(cb.isBoss);
-    this.spawnParticles(cb.pos.clone().add(new THREE.Vector3(0, 1.5, 0)), ignite ? 0xff6a00 : 0xd6483b, 6, 5, 0.6);
+    this.spawnParticles(cb.pos.clone().add(new THREE.Vector3(0, 1.5, 0)), ignite ? 0xff6a00 : 0xd6483b, ignite ? 14 : 6, 5.2, ignite ? 0.75 : 0.6);
 
     if (cb.hp <= 0) {
       cb.dead = true;
+      cb.burnTimer = 0;
+      cb.burnFlame?.setVisible(false);
       cb.rig.group.visible = false;
       const def = CAVE_BEAST_DEFS[cb.kind];
       // Rare high-tier cave drops (NO constant plain ore drops; Moon Ore ONLY from Moonlight Golem!)
@@ -20470,15 +20565,23 @@ export class FjordfallEngine {
       if (cb.throwAnim > 0) {
         cb.throwAnim = Math.max(0, cb.throwAnim - dt * 2.6);
       }
-      if (cb.burnTimer > 0) {
+      if (cb.burnTimer > 0 && !cb.dead) {
         cb.burnTimer -= dt;
+        const fRig = this.ensureEntityFlame(cb, cb.rig.group, cb.isBoss ? 2.0 : 1.25, cb.isBoss ? 2.4 : 1.75, true);
+        fRig.setVisible(true);
+        fRig.animate(this.elapsed + cb.phase);
+        if (Math.random() < dt * 10) {
+          this.spawnParticles(cb.pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.7, cb.isBoss ? 1.9 : 1.2, (Math.random() - 0.5) * 0.7)), 0xff7b29, 1, 2.6, 0.5);
+        }
         cb.burnTickTimer -= dt;
         if (cb.burnTickTimer <= 0) {
-          cb.burnTickTimer = 0.65;
-          this.spawnParticles(cb.pos.clone().add(new THREE.Vector3(0, 1.4, 0)), 0xff6a00, 4, 3.0, 0.45);
-          this.damageCaveBeast(cb, 8, new THREE.Vector3(0, 0, 0), false);
+          cb.burnTickTimer = 0.55;
+          this.spawnParticles(cb.pos.clone().add(new THREE.Vector3(0, 1.4, 0)), 0xff6a00, 6, 3.4, 0.52);
+          this.damageCaveBeast(cb, 14, new THREE.Vector3(0, 0, 0), false);
           if (cb.dead) continue;
         }
+      } else if (cb.burnFlame?.group.visible) {
+        cb.burnFlame.setVisible(false);
       }
       cb.rig.hpBar.lookAt(this.camera.position);
       const tc = getThreatColorInfo(pLv, cb.level);
@@ -21192,9 +21295,64 @@ export class FjordfallEngine {
     return true;
   }
 
+  private getTorchGroundY(x: number, z: number): number {
+    if (this.insideHouse || this.inCave) return this.playerPos.y;
+    const isl = this.islands.find((i) => i.def.id === this.activeIslandId) ?? this.islands[0];
+    if (isl) return walkSurfaceHeightAt(isl.def, x, z);
+    return this.playerPos.y;
+  }
+
+  private ensureEntityFlame(
+    entity: { burnFlame?: EntityFlameRig },
+    parent: THREE.Object3D,
+    yOffset: number,
+    scale: number,
+    withLight = false,
+  ): EntityFlameRig {
+    if (!entity.burnFlame) {
+      const rig = buildEntityFlameGroup(scale, withLight);
+      rig.group.position.set(0, yOffset, 0);
+      parent.add(rig.group);
+      entity.burnFlame = rig;
+    }
+    return entity.burnFlame;
+  }
+
+  private plantTorchInGround(silent = false): void {
+    if (!this.torchMeshRig) {
+      this.torchMeshRig = buildFireTorchMesh();
+      this.scene.add(this.torchMeshRig.group);
+    }
+    this.camera.getWorldDirection(_vecA);
+    _vecA.y = 0;
+    if (_vecA.lengthSq() < 0.0001) _vecA.set(0, 0, -1);
+    _vecA.normalize();
+    // Side vector perpendicular to horizontal look direction (place slightly forward-left of player)
+    const sideX = _vecA.z;
+    const sideZ = -_vecA.x;
+    const px = this.playerPos.x + _vecA.x * 1.18 + sideX * 0.34;
+    const pz = this.playerPos.z + _vecA.z * 1.18 + sideZ * 0.34;
+    const py = this.getTorchGroundY(px, pz);
+    this.plantedTorchPos.set(px, py, pz);
+    this.plantedTorchYaw = this.playerYaw;
+    this.torchPlanted = true;
+    this.torchMeshRig.group.visible = true;
+    this.torchMeshRig.group.scale.setScalar(1.12);
+    this.torchMeshRig.group.position.set(px, py - 0.06, pz);
+    this.torchMeshRig.group.rotation.set(0.08, this.plantedTorchYaw, -0.07);
+    this.torchMeshRig.setLit(this.holdingTorch === 'lit');
+    if (!silent) {
+      this.audio.playArrowStick();
+      this.spawnParticles(new THREE.Vector3(px, py + 0.1, pz), 0x8a6d4b, 5, 2.2, 0.38);
+      this.showBanner('Fire Torch stuck in the ground! Dip arrow (Ignite / E) to light it.', 'gold', 2.8);
+    }
+  }
+
   public toggleHoldTorch(): void {
     if (this.holdingTorch !== 'none') {
       this.holdingTorch = 'none';
+      this.torchPlanted = false;
+      this.arrowIgnitingTimer = 0;
       if (this.torchMeshRig) {
         this.torchMeshRig.group.visible = false;
         this.torchMeshRig.setLit(false);
@@ -21225,10 +21383,19 @@ export class FjordfallEngine {
     }
     this.torchMeshRig.group.visible = true;
     this.torchMeshRig.setLit(this.holdingTorch === 'lit');
+    if (this.weapon === 'bow' && this.holdingTorch === 'lit') {
+      this.plantTorchInGround(true);
+      if ((this.save.inventory.arrows ?? 0) > 0 && !this.arrowIgnited) {
+        this.igniteEquippedArrow();
+      } else {
+        this.showBanner('Fire Torch stuck in the ground beside your bow!', 'gold', 2.4);
+      }
+    }
     this.emitHud();
   }
 
   public isNearFireSource(): boolean {
+    if (this.torchPlanted && this.holdingTorch === 'lit' && this.playerPos.distanceTo(this.plantedTorchPos) < 4.8) return true;
     if (this.insideHouse) return true;
     if (this.activeIslandId === 'skagen') {
       if (this.playerPos.distanceTo(this.homesteadCampfirePos) < 5.5) return true;
@@ -21243,7 +21410,7 @@ export class FjordfallEngine {
 
   public lightTorchAtSource(): void {
     if ((this.save.unlitTorches ?? 0) <= 0 && this.holdingTorch !== 'unlit') {
-      this.showBanner('Craft an unlit Fire Torch in Inventory → Merge first!', 'neutral', 2.5);
+      this.showBanner('Craft an unlit Fire Torch in Weapon Wheel → Craft / Merge first!', 'neutral', 2.5);
       return;
     }
     if (!this.isNearFireSource()) {
@@ -21263,58 +21430,102 @@ export class FjordfallEngine {
     this.torchMeshRig.group.visible = true;
     this.torchMeshRig.setLit(true);
     this.audio.playBellows();
-    this.showBanner('Fire Torch ignited! Equip bow to ignite arrows.', 'gold', 2.8);
+    if (this.weapon === 'bow') {
+      this.plantTorchInGround(true);
+      this.showBanner('Torch lit & planted! Tap Ignite (or E) to dip your arrow.', 'gold', 2.8);
+    } else {
+      this.showBanner('Fire Torch ignited! Equip bow to plant it & ignite arrows.', 'gold', 2.8);
+    }
     this.persistSave();
     this.emitHud();
   }
 
   public igniteEquippedArrow(): void {
     if (this.holdingTorch !== 'lit' && !this.isNearFireSource()) {
-      this.showBanner('Hold a lit Fire Torch or stand near fire to ignite arrows!', 'neutral', 2.5);
+      this.showBanner('Equip a lit Fire Torch or stand near fire to ignite arrows!', 'neutral', 2.5);
       return;
     }
     if ((this.save.inventory.arrows ?? 0) <= 0) {
       this.showBanner('No arrows left to ignite!', 'danger', 2.0);
       return;
     }
-    this.arrowIgnited = true;
+    if (this.arrowIgnited || this.arrowIgnitingTimer > 0) return;
+    if (this.holdingTorch === 'lit' && !this.torchPlanted && this.weapon === 'bow') {
+      this.plantTorchInGround(true);
+    }
+    this.arrowIgnitingTimer = this.arrowIgnitingDuration;
     this.audio.playBellows();
-    this.showBanner('Bow arrow ignited! Next shot burns enemies & wood.', 'gold', 2.4);
+    this.showBanner('Dipping arrowhead into the flame...', 'gold', 1.4);
     this.emitHud();
   }
 
   private spawnBurningTargetFlame(pos: THREE.Vector3): void {
-    const mesh = new THREE.Mesh(
-      new THREE.ConeGeometry(0.45, 1.15, 7),
-      new THREE.MeshBasicMaterial({ color: 0xff6a00 }),
-    );
-    mesh.position.copy(pos);
-    this.scene.add(mesh);
-    this.burningTargets.push({ pos, timer: 10.0, mesh });
+    const flameRig = buildEntityFlameGroup(1.15, true);
+    flameRig.group.position.copy(pos).add(new THREE.Vector3(0, -0.1, 0));
+    flameRig.setVisible(true);
+    this.scene.add(flameRig.group);
+    this.burningTargets.push({ pos: pos.clone(), timer: 10.0, flameRig });
   }
 
   private updateTorchAndBurning(dt: number): void {
+    if (this.arrowIgnitingTimer > 0) {
+      this.arrowIgnitingTimer = Math.max(0, this.arrowIgnitingTimer - dt);
+      if (this.weapon === 'bow' && this.fpvHands.bowArrow.visible && Math.random() < dt * 22) {
+        this.fpvHands.bowArrowFlame.group.getWorldPosition(_vecTmp);
+        this.spawnParticles(_vecTmp.clone(), 0xff8c1a, 1, 2.0, 0.35);
+      }
+      if (this.arrowIgnitingTimer <= 0) {
+        if (this.weapon === 'bow' && (this.save.inventory.arrows ?? 0) > 0) {
+          this.arrowIgnited = true;
+          this.fpvHands.bowArrowFlame.setVisible(true);
+          this.audio.playBellows();
+          this.showBanner('Arrow ignited! Shoot to set enemies & animals ablaze (2.2× DMG).', 'gold', 2.4);
+        }
+        this.emitHud();
+      }
+    }
+
     if (this.holdingTorch !== 'none' && this.torchMeshRig) {
-      const fwd = _vecA.set(0, 0, -1).applyQuaternion(this.camera.quaternion).normalize();
-      const right = _vecB.set(1, 0, 0).applyQuaternion(this.camera.quaternion).normalize();
-      const up = _vecC.set(0, 1, 0).applyQuaternion(this.camera.quaternion).normalize();
-      this.torchMeshRig.group.position
-        .copy(this.camera.position)
-        .addScaledVector(fwd, 0.72)
-        .addScaledVector(right, -0.44)
-        .addScaledVector(up, -0.28);
-      this.torchMeshRig.group.quaternion.copy(this.camera.quaternion);
-      this.torchMeshRig.group.rotateX(0.28);
+      if (this.torchPlanted) {
+        if (this.mode !== 'land' || this.playerPos.distanceTo(this.plantedTorchPos) > 5.8) {
+          this.torchPlanted = false;
+          this.showBanner('Picked up your Fire Torch.', 'neutral', 1.6);
+          this.emitHud();
+        } else {
+          this.torchMeshRig.group.visible = true;
+          this.torchMeshRig.group.scale.setScalar(1.12);
+          this.torchMeshRig.group.position.set(this.plantedTorchPos.x, this.plantedTorchPos.y - 0.06, this.plantedTorchPos.z);
+          this.torchMeshRig.group.rotation.set(0.08, this.plantedTorchYaw, -0.07);
+        }
+      } else {
+        // Responsive camera-space framing so BOTH shaft and roaring flame stay clearly visible on mobile portrait & desktop
+        const isPortrait = this.camera.aspect < 1.0;
+        const fwd = _vecA.set(0, 0, -1).applyQuaternion(this.camera.quaternion).normalize();
+        const right = _vecB.set(1, 0, 0).applyQuaternion(this.camera.quaternion).normalize();
+        const up = _vecC.set(0, 1, 0).applyQuaternion(this.camera.quaternion).normalize();
+        const bob = Math.sin(this.elapsed * 3.1) * 0.008;
+        this.torchMeshRig.group.scale.setScalar(isPortrait ? 0.36 : 0.42);
+        this.torchMeshRig.group.position
+          .copy(this.camera.position)
+          .addScaledVector(fwd, 0.72)
+          .addScaledVector(right, isPortrait ? -0.105 : -0.24)
+          .addScaledVector(up, (isPortrait ? -0.34 : -0.36) + bob);
+        this.torchMeshRig.group.quaternion.copy(this.camera.quaternion);
+        this.torchMeshRig.group.rotateX(0.2);
+        this.torchMeshRig.group.rotateZ(-0.14);
+      }
+
       if (this.holdingTorch === 'lit') {
-        const flicker = Math.sin(this.elapsed * 14) * 0.14 + Math.cos(this.elapsed * 23) * 0.06;
-        this.torchMeshRig.flame.scale.setScalar(0.92 + flicker);
-        if (this.torchMeshRig.light) {
-          this.torchMeshRig.light.intensity = 4.5 + flicker * 5.2;
+        this.torchMeshRig.animate(this.elapsed, this.torchPlanted ? 1.12 : 0.95);
+        if (Math.random() < dt * (this.torchPlanted ? 11 : 6)) {
+          this.torchMeshRig.flameRig.group.getWorldPosition(_vecTmp);
+          this.spawnParticles(_vecTmp.clone(), 0xff8c1a, 1, this.torchPlanted ? 2.1 : 1.1, 0.38);
         }
         this.save.torchLitTimer = Math.max(0, (this.save.torchLitTimer ?? 0) - dt);
         if (this.save.torchLitTimer <= 0) {
           this.save.litTorches = Math.max(0, (this.save.litTorches ?? 0) - 1);
           this.holdingTorch = 'none';
+          this.torchPlanted = false;
           this.torchMeshRig.group.visible = false;
           this.torchMeshRig.setLit(false);
           this.showBanner('Your Fire Torch burned out.', 'neutral', 2.2);
@@ -21324,15 +21535,17 @@ export class FjordfallEngine {
         this.torchMeshRig.light.intensity = 0;
       }
     }
+
     for (let i = this.burningTargets.length - 1; i >= 0; i--) {
       const bt = this.burningTargets[i];
       bt.timer -= dt;
-      bt.mesh.scale.setScalar(0.85 + Math.sin(this.elapsed * 12 + i) * 0.2);
-      if (Math.random() < dt * 4) {
-        this.spawnParticles(bt.pos.clone().add(new THREE.Vector3(0, 0.4, 0)), 0xff7b29, 2, 2.5, 0.5);
+      bt.flameRig.animate(this.elapsed + i * 1.1);
+      if (Math.random() < dt * 7) {
+        this.spawnParticles(bt.pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.25, 0.45, (Math.random() - 0.5) * 0.25)), 0xff7b29, 2, 2.5, 0.5);
       }
       if (bt.timer <= 0) {
-        this.scene.remove(bt.mesh);
+        bt.flameRig.setVisible(false);
+        this.scene.remove(bt.flameRig.group);
         this.burningTargets.splice(i, 1);
       }
     }

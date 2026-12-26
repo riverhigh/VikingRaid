@@ -3055,6 +3055,153 @@ export function buildLivestock(textures: GameTextures, species: LivestockSpecies
   return { group, body, legs, tail };
 }
 
+// ---- REUSABLE PROCEDURAL FIRE GLOW & MULTI-TONGUE FLAME CLUSTER ----
+let cachedFireGlowTex: THREE.CanvasTexture | null = null;
+function getFireGlowTexture(): THREE.CanvasTexture {
+  if (cachedFireGlowTex) return cachedFireGlowTex;
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const grad = ctx.createRadialGradient(size / 2, size / 2, 2, size / 2, size / 2, size / 2);
+    grad.addColorStop(0.0, 'rgba(255, 250, 200, 1.0)');
+    grad.addColorStop(0.28, 'rgba(255, 185, 55, 0.85)');
+    grad.addColorStop(0.58, 'rgba(255, 92, 16, 0.36)');
+    grad.addColorStop(1.0, 'rgba(255, 40, 0, 0.0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  cachedFireGlowTex = tex;
+  return tex;
+}
+
+export interface EntityFlameRig {
+  group: THREE.Group;
+  core: THREE.Mesh;
+  tongues: THREE.Mesh[];
+  glow: THREE.Sprite;
+  light?: THREE.PointLight;
+  setVisible: (visible: boolean) => void;
+  animate: (time: number, intensityScale?: number) => void;
+}
+
+export function buildEntityFlameGroup(scale = 1, withLight = false): EntityFlameRig {
+  const group = new THREE.Group();
+  const baseMatOuter = new THREE.MeshBasicMaterial({
+    color: 0xff4500,
+    transparent: true,
+    opacity: 0.9,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const baseMatMid = new THREE.MeshBasicMaterial({
+    color: 0xff8f1a,
+    transparent: true,
+    opacity: 0.95,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const coreMat = new THREE.MeshBasicMaterial({
+    color: 0xfff3b0,
+    transparent: true,
+    opacity: 0.98,
+    depthWrite: false,
+  });
+
+  // Main central glowing core tongue
+  const core = new THREE.Mesh(new THREE.ConeGeometry(0.11 * scale, 0.36 * scale, 7), coreMat);
+  core.position.set(0, 0.16 * scale, 0);
+  group.add(core);
+
+  // Layered flickering flame tongues fanning gently outward
+  const tongues: THREE.Mesh[] = [];
+  const tongueConfigs: Array<{ r: number; h: number; x: number; z: number; rx: number; rz: number; mid: boolean }> = [
+    { r: 0.19, h: 0.56, x: 0, z: 0, rx: 0.04, rz: -0.03, mid: true },
+    { r: 0.15, h: 0.48, x: 0.08, z: 0.04, rx: 0.18, rz: -0.22, mid: false },
+    { r: 0.14, h: 0.44, x: -0.09, z: 0.03, rx: -0.14, rz: 0.24, mid: false },
+    { r: 0.13, h: 0.42, x: 0.02, z: -0.09, rx: -0.22, rz: 0.08, mid: true },
+    { r: 0.12, h: 0.38, x: -0.03, z: 0.09, rx: 0.22, rz: -0.1, mid: false },
+  ];
+  for (const cfg of tongueConfigs) {
+    const mesh = new THREE.Mesh(
+      new THREE.ConeGeometry(cfg.r * scale, cfg.h * scale, 6),
+      cfg.mid ? baseMatMid : baseMatOuter,
+    );
+    mesh.position.set(cfg.x * scale, (cfg.h * 0.46) * scale, cfg.z * scale);
+    mesh.rotation.set(cfg.rx, Math.random() * Math.PI * 2, cfg.rz);
+    mesh.userData = {
+      baseRx: cfg.rx,
+      baseRz: cfg.rz,
+      baseY: mesh.position.y,
+      phase: Math.random() * Math.PI * 2,
+    };
+    group.add(mesh);
+    tongues.push(mesh);
+  }
+
+  // Soft radial additive glow halo so fire reads unmistakably in daylight and night
+  const glowMat = new THREE.SpriteMaterial({
+    map: getFireGlowTexture(),
+    color: 0xffaa44,
+    transparent: true,
+    opacity: 0.78,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const glow = new THREE.Sprite(glowMat);
+  glow.scale.set(0.95 * scale, 1.15 * scale, 1);
+  glow.position.set(0, 0.24 * scale, 0);
+  group.add(glow);
+
+  let light: THREE.PointLight | undefined;
+  if (withLight) {
+    light = new THREE.PointLight(0xff922b, 0, 12 * Math.max(0.8, scale), 1.4);
+    light.position.set(0, 0.36 * scale, 0);
+    group.add(light);
+  }
+
+  return {
+    group,
+    core,
+    tongues,
+    glow,
+    light,
+    setVisible(visible: boolean) {
+      group.visible = visible;
+      if (light && !visible) light.intensity = 0;
+    },
+    animate(time: number, intensityScale = 1.0) {
+      const f = Math.sin(time * 14.5) * 0.14 + Math.cos(time * 23.0) * 0.08;
+      const coreScale = Math.max(0.6, (0.94 + f) * intensityScale);
+      core.scale.set(coreScale, Math.max(0.65, (1.0 + f * 1.4) * intensityScale), coreScale);
+      for (let i = 0; i < tongues.length; i++) {
+        const tm = tongues[i];
+        const ph = (tm.userData.phase as number) ?? i;
+        const w = Math.sin(time * (11.5 + i * 2.1) + ph);
+        const hW = Math.cos(time * (16.0 + i * 1.7) + ph * 1.3);
+        tm.scale.set(
+          (0.9 + w * 0.16) * intensityScale,
+          (0.88 + hW * 0.26) * intensityScale,
+          (0.9 - w * 0.14) * intensityScale,
+        );
+        tm.rotation.x = (tm.userData.baseRx as number) + w * 0.14;
+        tm.rotation.z = (tm.userData.baseRz as number) + hW * 0.16;
+      }
+      const gScale = (0.92 + f * 0.9) * intensityScale;
+      glow.scale.set(0.95 * scale * gScale, 1.15 * scale * (0.95 + f * 1.2) * intensityScale, 1);
+      glowMat.opacity = Math.min(0.96, Math.max(0.45, 0.72 + f * 0.6));
+      if (light) {
+        light.intensity = (3.4 + f * 2.4) * intensityScale;
+      }
+    },
+  };
+}
+
 // ---- FIRST-PERSON VIEWMODEL HANDS (Weapon + Shield mounted to Camera) ----
 export interface FpvHandsRig {
   group: THREE.Group;
@@ -3068,6 +3215,7 @@ export interface FpvHandsRig {
   bowStringBot: THREE.Mesh;
   bowNockBead: THREE.Mesh;
   bowArrow: THREE.Group;
+  bowArrowFlame: EntityFlameRig;
   bowGripHand: THREE.Group;
   bowDrawHand: THREE.Group;
   slashTrail: THREE.Mesh;
@@ -3293,7 +3441,10 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
   const fWrap = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.016, 6), leatherMat);
   fWrap.rotation.x = Math.PI / 2;
   fWrap.position.set(0, 0, -0.118);
-  bowArrow.add(aShaftBow, aNock, aCollar, aTipBow, fWrap);
+  const bowArrowFlame = buildEntityFlameGroup(0.32, false);
+  bowArrowFlame.group.position.set(0, 0, -0.585);
+  bowArrowFlame.setVisible(false);
+  bowArrow.add(aShaftBow, aNock, aCollar, aTipBow, fWrap, bowArrowFlame.group);
   bow.add(bowArrow);
 
   // Reusable scratch vectors for zero-allocation dynamic string & connected arm updates
@@ -3501,6 +3652,7 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
     bowStringBot,
     bowNockBead,
     bowArrow,
+    bowArrowFlame,
     bowGripHand,
     bowDrawHand,
     slashTrail,
@@ -9941,39 +10093,80 @@ export function buildMjolnirMesh(): THREE.Group {
 export function buildFireTorchMesh(): {
   group: THREE.Group;
   flame: THREE.Mesh;
+  flameRig: EntityFlameRig;
   light: THREE.PointLight;
   setLit: (lit: boolean) => void;
+  animate: (time: number, intensityScale?: number) => void;
 } {
   const group = new THREE.Group();
   const wood = new THREE.MeshStandardMaterial({ color: 0x6b4423, roughness: 0.92 });
-  const rag = new THREE.MeshStandardMaterial({ color: 0xa89f91, roughness: 0.96 });
-  const iron = new THREE.MeshStandardMaterial({ color: 0x3b3d42, roughness: 0.55, metalness: 0.7 });
-  const flameMat = new THREE.MeshBasicMaterial({ color: 0xff8c1a });
-  const coreMat = new THREE.MeshBasicMaterial({ color: 0xfff3b0 });
-  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.04, 0.78, 7), wood);
-  shaft.position.set(0, 0.36, 0);
-  const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.048, 0.08, 7), iron);
-  collar.position.set(0, 0.72, 0);
-  const wrap = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.058, 0.2, 8), rag);
-  wrap.position.set(0, 0.82, 0);
-  const flame = new THREE.Mesh(new THREE.ConeGeometry(0.115, 0.36, 8), flameMat);
-  flame.position.set(0, 1.05, 0);
-  const core = new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.2, 7), coreMat);
-  core.position.set(0, -0.04, 0);
-  flame.add(core);
-  flame.visible = false;
-  // Real dynamic point light so carrying a lit torch illuminates night scenes & caves!
-  const light = new THREE.PointLight(0xff9b3d, 0, 28, 1.25);
-  light.position.set(0, 1.12, 0);
-  group.add(shaft, collar, wrap, flame, light);
+  const gripMat = new THREE.MeshStandardMaterial({ color: 0x452b17, roughness: 0.86 });
+  const rag = new THREE.MeshStandardMaterial({
+    color: 0xa89f91,
+    roughness: 0.95,
+    emissive: 0x000000,
+    emissiveIntensity: 0,
+  });
+  const iron = new THREE.MeshStandardMaterial({ color: 0x3b3d42, roughness: 0.45, metalness: 0.78 });
+
+  // Ground-stake tapered tip so planting in dirt/floor looks anchored
+  const stake = new THREE.Mesh(new THREE.ConeGeometry(0.044, 0.14, 7), wood);
+  stake.rotation.x = Math.PI;
+  stake.position.set(0, 0.02, 0);
+
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.044, 0.82, 8), wood);
+  shaft.position.set(0, 0.46, 0);
+
+  // Leather wrapped hand grip near lower half
+  const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.24, 8), gripMat);
+  grip.position.set(0, 0.28, 0);
+
+  // Forged iron fire-basket collar + 4 prongs clutching the oil-soaked rag head
+  const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.048, 0.09, 8), iron);
+  collar.position.set(0, 0.84, 0);
+  for (let i = 0; i < 4; i++) {
+    const ang = (i * Math.PI) / 2;
+    const prong = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.24, 0.018), iron);
+    prong.position.set(Math.cos(ang) * 0.086, 0.96, Math.sin(ang) * 0.086);
+    prong.rotation.z = -Math.cos(ang) * 0.14;
+    prong.rotation.x = Math.sin(ang) * 0.14;
+    group.add(prong);
+  }
+
+  // Oil-soaked wrapped cloth head (glows embers when lit)
+  const wrap = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.072, 0.24, 8), rag);
+  wrap.position.set(0, 0.96, 0);
+  const crown = new THREE.Mesh(new THREE.SphereGeometry(0.084, 8, 6), rag);
+  crown.scale.set(1, 0.72, 1);
+  crown.position.set(0, 1.07, 0);
+
+  // Rich multi-tongue flickering flame rig + additive daylight/night glow halo
+  const flameRig = buildEntityFlameGroup(0.95, false);
+  flameRig.group.position.set(0, 1.04, 0);
+  flameRig.setVisible(false);
+
+  // Real dynamic point light so carrying or planting a lit torch brightly illuminates night & caves
+  const light = new THREE.PointLight(0xff9b3d, 0, 32, 1.2);
+  light.position.set(0, 1.28, 0);
+
+  group.add(stake, shaft, grip, collar, wrap, crown, flameRig.group, light);
   return {
     group,
-    flame,
+    flame: flameRig.core,
+    flameRig,
     light,
     setLit: (lit: boolean) => {
-      flame.visible = lit;
-      light.intensity = lit ? 4.8 : 0;
-      rag.color.setHex(lit ? 0x3b2c20 : 0xa89f91);
+      flameRig.setVisible(lit);
+      light.intensity = lit ? 5.6 : 0;
+      rag.color.setHex(lit ? 0x2f1e14 : 0xa89f91);
+      rag.emissive.setHex(lit ? 0xff4500 : 0x000000);
+      rag.emissiveIntensity = lit ? 0.95 : 0;
+    },
+    animate: (time: number, intensityScale = 1.0) => {
+      flameRig.animate(time, intensityScale);
+      const flicker = Math.sin(time * 14) * 0.16 + Math.cos(time * 23) * 0.08;
+      light.intensity = (5.4 + flicker * 3.6) * intensityScale;
+      rag.emissiveIntensity = 0.8 + flicker * 0.45;
     },
   };
 }
