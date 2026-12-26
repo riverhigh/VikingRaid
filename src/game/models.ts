@@ -28,12 +28,122 @@ export interface HorseRig {
   group: THREE.Group;
   body: THREE.Group;
   neck: THREE.Group;
+  head?: THREE.Group;
   legFL: THREE.Group;
   legFR: THREE.Group;
   legBL: THREE.Group;
   legBR: THREE.Group;
+  lowerFL?: THREE.Group;
+  lowerFR?: THREE.Group;
+  lowerBL?: THREE.Group;
+  lowerBR?: THREE.Group;
   tail: THREE.Mesh;
   riderAnchor: THREE.Object3D;
+}
+
+export function animateHorseGait(
+  rig: HorseRig,
+  phase: number,
+  mode: 'idle' | 'walk' | 'trot' | 'gallop',
+  elapsed: number,
+  seed = 0,
+): void {
+  if (mode === 'idle') {
+    const breath = Math.sin(elapsed * 1.9 + seed);
+    rig.body.position.y = 1.24 + breath * 0.014;
+    rig.body.rotation.x = 0;
+    rig.body.rotation.z = 0;
+    rig.neck.rotation.x = Math.sin(elapsed * 1.35 + seed) * 0.025;
+    if (rig.head) rig.head.rotation.x = 0.66 + Math.sin(elapsed * 1.1 + seed) * 0.02;
+    rig.legFL.rotation.x = 0;
+    rig.legFR.rotation.x = 0;
+    rig.legBL.rotation.x = 0;
+    rig.legBR.rotation.x = 0;
+    if (rig.lowerFL) rig.lowerFL.rotation.x = 0;
+    if (rig.lowerFR) rig.lowerFR.rotation.x = 0;
+    if (rig.lowerBL) rig.lowerBL.rotation.x = 0;
+    if (rig.lowerBR) rig.lowerBR.rotation.x = 0;
+    rig.tail.rotation.x = 0.06;
+    rig.tail.rotation.y = Math.sin(elapsed * 2.1 + seed) * 0.16;
+    rig.tail.rotation.z = Math.sin(elapsed * 1.5 + seed) * 0.08;
+    return;
+  }
+
+  if (mode === 'gallop') {
+    // Authentic asymmetric 4-beat gallop (BL -> BR -> FL -> FR)
+    // Remember horse faces +Z: negative leg rot.x = swing FORWARD, positive = push BACK.
+    // Front knee (carpus) bends BACKWARD (+rot.x); hind hock (tarsus) bends FORWARD (-rot.x).
+    const pBL = phase;
+    const pBR = phase + 0.58;
+    const pFL = phase + 2.55;
+    const pFR = phase + 3.15;
+
+    const swingAmpBack = 0.58;
+    const swingAmpFront = 0.64;
+
+    const flSwing = -Math.sin(pFL) * swingAmpFront;
+    const frSwing = -Math.sin(pFR) * swingAmpFront;
+    const blSwing = -Math.sin(pBL) * swingAmpBack;
+    const brSwing = -Math.sin(pBR) * swingAmpBack;
+
+    rig.legFL.rotation.x = flSwing - 0.08;
+    rig.legFR.rotation.x = frSwing - 0.08;
+    rig.legBL.rotation.x = blSwing + 0.1;
+    rig.legBR.rotation.x = brSwing + 0.1;
+
+    // Tuck lower legs naturally during airborne forward recovery phase
+    if (rig.lowerFL) rig.lowerFL.rotation.x = Math.max(0, Math.cos(pFL)) * 0.88;
+    if (rig.lowerFR) rig.lowerFR.rotation.x = Math.max(0, Math.cos(pFR)) * 0.88;
+    if (rig.lowerBL) rig.lowerBL.rotation.x = -Math.max(0, Math.cos(pBL)) * 0.72;
+    if (rig.lowerBR) rig.lowerBR.rotation.x = -Math.max(0, Math.cos(pBR)) * 0.72;
+
+    // Smooth rocking-horse pitch + flowing suspension arc (no harsh abs(sin) bounce)
+    rig.body.position.y = 1.27 + Math.sin(phase + 0.45) * 0.095;
+    rig.body.rotation.x = Math.cos(phase + 0.25) * 0.075;
+    rig.body.rotation.z = Math.sin(phase * 0.5) * 0.014;
+
+    // Neck stretches forward & counterbalances torso pitch rhythmically
+    rig.neck.rotation.x = 0.16 + Math.cos(phase - 0.25) * 0.14;
+    if (rig.head) rig.head.rotation.x = 0.62 - Math.cos(phase - 0.25) * 0.07;
+
+    // Tail streams back dynamically with the gallop speed
+    rig.tail.rotation.x = 0.62 + Math.sin(phase * 2) * 0.07;
+    rig.tail.rotation.y = Math.sin(elapsed * 5.2 + seed) * 0.12;
+    rig.tail.rotation.z = Math.cos(elapsed * 4.4 + seed) * 0.06;
+    return;
+  }
+
+  // Smooth diagonal 2-beat trot / 4-beat walk with articulated knee & hock flexion
+  const isWalk = mode === 'walk';
+  const amp = isWalk ? 0.30 : 0.44;
+  const kneeAmp = isWalk ? 0.40 : 0.62;
+  const hockAmp = isWalk ? 0.28 : 0.46;
+
+  const pFL = phase;
+  const pBR = phase + (isWalk ? 1.55 : 0.12);
+  const pFR = phase + Math.PI;
+  const pBL = phase + Math.PI + (isWalk ? 1.55 : 0.12);
+
+  rig.legFL.rotation.x = -Math.sin(pFL) * amp;
+  rig.legBR.rotation.x = -Math.sin(pBR) * amp;
+  rig.legFR.rotation.x = -Math.sin(pFR) * amp;
+  rig.legBL.rotation.x = -Math.sin(pBL) * amp;
+
+  if (rig.lowerFL) rig.lowerFL.rotation.x = Math.max(0, Math.cos(pFL)) * kneeAmp;
+  if (rig.lowerFR) rig.lowerFR.rotation.x = Math.max(0, Math.cos(pFR)) * kneeAmp;
+  if (rig.lowerBL) rig.lowerBL.rotation.x = -Math.max(0, Math.cos(pBL)) * hockAmp;
+  if (rig.lowerBR) rig.lowerBR.rotation.x = -Math.max(0, Math.cos(pBR)) * hockAmp;
+
+  rig.body.position.y = 1.24 + (isWalk ? Math.sin(phase * 2) * 0.018 : Math.sin(phase * 2) * 0.045 + 0.02);
+  rig.body.rotation.x = Math.cos(phase * 2) * (isWalk ? 0.01 : 0.022);
+  rig.body.rotation.z = Math.sin(phase) * (isWalk ? 0.008 : 0.012);
+
+  rig.neck.rotation.x = (isWalk ? 0.04 : 0.08) + Math.sin(phase * 2 + 0.4) * (isWalk ? 0.032 : 0.055);
+  if (rig.head) rig.head.rotation.x = 0.66 - Math.sin(phase * 2 + 0.4) * 0.025;
+
+  rig.tail.rotation.x = isWalk ? 0.16 : 0.34;
+  rig.tail.rotation.y = Math.sin(elapsed * (isWalk ? 3.2 : 4.6) + seed) * 0.16;
+  rig.tail.rotation.z = Math.sin(elapsed * 2.4 + seed) * 0.06;
 }
 
 export interface LongshipRig {
@@ -708,10 +818,11 @@ export function buildHorse(textures: GameTextures, coatColor = 0x5f432c): HorseR
     neckInner.add(tuft);
   }
 
-  // Sculpted equine head group at the tip of the neck (solid, broad, smooth proportions)
+  // Sculpted equine head group at the tip of the neck (balanced, refined proportions)
   const headGroup = new THREE.Group();
-  headGroup.position.set(0, 0.84, 0.08);
+  headGroup.position.set(0, 0.80, 0.06);
   headGroup.rotation.x = 0.66; // bends naturally downward from neck line
+  headGroup.scale.set(0.84, 0.85, 0.86);
   neckInner.add(headGroup);
 
   const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.245, 14, 12), coat);
@@ -813,7 +924,7 @@ export function buildHorse(textures: GameTextures, coatColor = 0x5f432c): HorseR
   tailGroup.add(tailStrand, tailTip);
   body.add(tailGroup);
 
-  // Articulated tapered equine legs with shoulder/thigh bulbs, joints, fetlocks & hooves
+  // Articulated tapered equine legs with shoulder/thigh bulbs, hinged knee/hock joints, fetlocks & hooves
   const makeLeg = (x: number, z: number, isBack: boolean) => {
     const leg = new THREE.Group();
     leg.position.set(x, -0.16, z);
@@ -833,37 +944,55 @@ export function buildHorse(textures: GameTextures, coatColor = 0x5f432c): HorseR
     upper.rotation.x = isBack ? 0.12 : -0.04;
     upper.castShadow = true;
 
-    const joint = new THREE.Mesh(new THREE.SphereGeometry(0.074, 7, 6), coatDark);
-    joint.position.set(0, -0.54, isBack ? -0.05 : 0.01);
+    // Articulated knee (front carpus) / hock (rear tarsus) pivot group
+    const lower = new THREE.Group();
+    lower.position.set(0, -0.54, isBack ? -0.05 : 0.01);
 
+    const joint = new THREE.Mesh(new THREE.SphereGeometry(0.074, 7, 6), coatDark);
     const cannon = new THREE.Mesh(
       new THREE.CylinderGeometry(0.066, 0.052, 0.48, 8),
       coatDark,
     );
-    cannon.position.set(0, -0.78, isBack ? -0.03 : 0.02);
+    cannon.position.set(0, -0.24, isBack ? 0.02 : 0.01);
     cannon.rotation.x = isBack ? -0.08 : 0.04;
 
     const fetlock = new THREE.Mesh(new THREE.SphereGeometry(0.056, 6, 5), mane);
-    fetlock.position.set(0, -0.99, isBack ? -0.01 : 0.03);
+    fetlock.position.set(0, -0.45, isBack ? 0.04 : 0.02);
 
     const hoof = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.078, 0.11, 8), hoofMat);
-    hoof.position.set(0, -1.03, isBack ? 0.0 : 0.04);
+    hoof.position.set(0, -0.49, isBack ? 0.05 : 0.03);
 
-    leg.add(muscle, upper, joint, cannon, fetlock, hoof);
+    lower.add(joint, cannon, fetlock, hoof);
+    leg.add(muscle, upper, lower);
     body.add(leg);
-    return leg;
+    return { leg, lower };
   };
 
-  const legFL = makeLeg(-0.24, 0.62, false);
-  const legFR = makeLeg(0.24, 0.62, false);
-  const legBL = makeLeg(-0.25, -0.62, true);
-  const legBR = makeLeg(0.25, -0.62, true);
+  const fl = makeLeg(-0.24, 0.62, false);
+  const fr = makeLeg(0.24, 0.62, false);
+  const bl = makeLeg(-0.25, -0.62, true);
+  const br = makeLeg(0.25, -0.62, true);
 
   const riderAnchor = new THREE.Object3D();
   riderAnchor.position.set(0, 0.44, -0.06);
   body.add(riderAnchor);
 
-  return { group, body, neck, legFL, legFR, legBL, legBR, tail: tailGroup, riderAnchor };
+  return {
+    group,
+    body,
+    neck,
+    head: headGroup,
+    legFL: fl.leg,
+    legFR: fr.leg,
+    legBL: bl.leg,
+    legBR: br.leg,
+    lowerFL: fl.lower,
+    lowerFR: fr.lower,
+    lowerBL: bl.lower,
+    lowerBR: br.lower,
+    tail: tailGroup,
+    riderAnchor,
+  };
 }
 
 export function buildLongship(

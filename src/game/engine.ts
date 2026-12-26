@@ -94,6 +94,7 @@ import {
   TavernInteriorRig,
   TowerLadderSide,
   WagonRig,
+  animateHorseGait,
   buildCaveBeast,
   buildCaveChamber,
   buildCaveEntrance,
@@ -14946,11 +14947,12 @@ export class FjordfallEngine {
         isMoving = wagonSpeed > 0.35;
         animSpeed = 6 + wagonSpeed * 0.85;
       } else if (this.mounted && this.save.activeHorseId === ent.id) {
-        // Physically ridden under the player
+        // Physically ridden under the player — share exact stride phase with rider camera
         ent.pos.copy(this.playerPos);
         ent.yaw = this.playerYaw;
         isMoving = playerSpeed > 0.4;
-        animSpeed = 8 + playerSpeed * 0.55;
+        ent.walkPhase = this.playerWalkPhase;
+        animSpeed = 0;
       } else if (isLed && activeIsl) {
         // Led smoothly slightly ahead-and-right within forward FOV so horse walks visibly beside player!
         const fwdX = Math.sin(this.playerYaw);
@@ -15011,17 +15013,20 @@ export class FjordfallEngine {
       ent.hitProxy.position.set(ent.pos.x, ent.pos.y + 1.15, ent.pos.z);
       ent.hitProxy.rotation.y = ent.yaw;
 
-      if (isMoving) ent.walkPhase += dt * animSpeed;
-      const stride = isMoving ? Math.sin(ent.walkPhase) * 0.62 : 0;
-      ent.rig.legFL.rotation.x = stride;
-      ent.rig.legBR.rotation.x = stride;
-      ent.rig.legFR.rotation.x = -stride;
-      ent.rig.legBL.rotation.x = -stride;
-      ent.rig.body.position.y = 1.24 + (isMoving ? Math.abs(Math.sin(ent.walkPhase)) * 0.11 : Math.sin(this.elapsed * 2 + saveH.homeSlot) * 0.02);
-      ent.rig.neck.rotation.x = isMoving
-        ? Math.sin(ent.walkPhase * (this.horseGait === 'gallop' ? 1.0 : 0.75)) * (this.horseGait === 'gallop' ? 0.13 : 0.06)
-        : Math.sin(this.elapsed * 1.35 + saveH.homeSlot) * 0.03;
-      ent.rig.tail.rotation.y = Math.sin(this.elapsed * (isMoving ? 5.2 : 2.1) + saveH.homeSlot) * 0.25;
+      if (isMoving && animSpeed > 0) ent.walkPhase += dt * animSpeed;
+      const isRiddenNow = this.mounted && this.save.activeHorseId === ent.id;
+      const horseMode: 'idle' | 'walk' | 'trot' | 'gallop' = !isMoving
+        ? 'idle'
+        : isRiddenNow
+          ? this.horseGait === 'gallop' && playerSpeed > 2.2
+            ? 'gallop'
+            : 'trot'
+          : isHitched
+            ? wagonSpeed > 5.0 ? 'trot' : 'walk'
+            : isLed
+              ? playerSpeed > 5.2 ? 'trot' : 'walk'
+              : 'walk';
+      animateHorseGait(ent.rig, ent.walkPhase, horseMode, this.elapsed, saveH.homeSlot * 1.7);
     }
 
     // Dynamic world-space leather control ropes & harness traces attached directly to EVERY hitched horse's bridle & collar!
@@ -15936,14 +15941,7 @@ export class FjordfallEngine {
           p.yaw = Math.atan2(dx, dz);
           p.horse.group.position.copy(p.pos);
           p.horse.group.rotation.y = p.yaw;
-          const sw = Math.sin(this.elapsed * 7.8 + p.speed) * 0.42;
-          p.horse.legFL.rotation.x = sw;
-          p.horse.legBR.rotation.x = sw;
-          p.horse.legFR.rotation.x = -sw;
-          p.horse.legBL.rotation.x = -sw;
-          p.horse.neck.rotation.x = Math.sin(this.elapsed * 7.8 + p.speed) * 0.055;
-          p.horse.tail.rotation.z = Math.sin(this.elapsed * 4.4 + p.speed) * 0.14;
-          p.horse.body.position.y = 1.24 + Math.abs(Math.cos(this.elapsed * 7.8 + p.speed)) * 0.05;
+          animateHorseGait(p.horse, this.elapsed * 6.4 + p.speed, 'trot', this.elapsed, p.speed);
         }
       }
     }
@@ -16843,7 +16841,7 @@ export class FjordfallEngine {
           const targetYaw = Math.atan2(_vecC.x, _vecC.z);
           this.playerYaw += angleDiff(this.playerYaw, targetYaw) * Math.min(1, dt * 13);
         }
-        const gaitRate = this.mounted ? (this.horseGait === 'gallop' ? 14.5 : 7.5) : sprinting ? 14 : 10;
+        const gaitRate = this.mounted ? (this.horseGait === 'gallop' ? 9.4 : 6.4) : sprinting ? 14 : 10;
         this.playerWalkPhase += dt * gaitRate;
       }
 
@@ -16857,16 +16855,12 @@ export class FjordfallEngine {
       if (this.mounted && !hasOwnedEnt) {
         this.playerHorseRig.group.position.copy(this.playerPos);
         this.playerHorseRig.group.rotation.y = this.playerYaw;
-        const gallopAmp = this.horseGait === 'gallop' ? 0.56 : 0.30;
-        const swing = moving ? Math.sin(this.playerWalkPhase) * gallopAmp : 0;
-        this.playerHorseRig.legFL.rotation.x = swing;
-        this.playerHorseRig.legBR.rotation.x = swing;
-        this.playerHorseRig.legFR.rotation.x = -swing;
-        this.playerHorseRig.legBL.rotation.x = -swing;
-        this.playerHorseRig.neck.rotation.x = moving
-          ? Math.sin(this.playerWalkPhase * (this.horseGait === 'gallop' ? 1.5 : 1.0)) * (this.horseGait === 'gallop' ? 0.14 : 0.06)
-          : Math.sin(this.elapsed * 1.4) * 0.03;
-        this.playerHorseRig.tail.rotation.y = Math.sin(this.elapsed * (moving ? 5.2 : 2.1)) * 0.25;
+        const pMode: 'idle' | 'trot' | 'gallop' = !moving
+          ? 'idle'
+          : this.horseGait === 'gallop'
+            ? 'gallop'
+            : 'trot';
+        animateHorseGait(this.playerHorseRig, this.playerWalkPhase, pMode, this.elapsed, 0);
       } else if (!this.mounted) {
         this.playerRig.group.position.copy(this.playerPos);
         this.playerRig.group.rotation.y = this.playerYaw;
@@ -17451,15 +17445,10 @@ export class FjordfallEngine {
       root.position.copy(u.pos);
       root.rotation.y = u.yaw;
 
-      if (moving) u.walkPhase += dt * (u.horseRig ? 11 : 9) * (wounded ? 0.72 : 1);
+      if (moving) u.walkPhase += dt * (u.horseRig ? 9.2 : 9) * (wounded ? 0.72 : 1);
       const legSwing = moving ? Math.sin(u.walkPhase) * 0.65 : 0;
       if (u.horseRig) {
-        u.horseRig.legFL.rotation.x = legSwing;
-        u.horseRig.legBR.rotation.x = legSwing;
-        u.horseRig.legFR.rotation.x = -legSwing;
-        u.horseRig.legBL.rotation.x = -legSwing;
-        u.horseRig.neck.rotation.x = moving ? Math.sin(u.walkPhase) * 0.06 : Math.sin(this.elapsed * 1.4 + u.id) * 0.03;
-        u.horseRig.tail.rotation.z = Math.sin(this.elapsed * 3.8 + u.id) * 0.15;
+        animateHorseGait(u.horseRig, u.walkPhase, moving ? 'gallop' : 'idle', this.elapsed, u.id);
         u.rig.setMountedPose(true);
       } else {
         u.rig.legR.rotation.x = legSwing;
@@ -17956,14 +17945,15 @@ export class FjordfallEngine {
       const bobAmp = this.drivingWagon
         ? Math.min(1, moveSpeed / 9) * 0.045
         : isRiding
-          ? Math.min(1, moveSpeed / 8.5) * (galloping ? 0.115 : 0.058)
+          ? Math.min(1, moveSpeed / 8.5) * (galloping ? 0.068 : 0.028)
           : this.dodgeTimer > 0
             ? 0.03
             : Math.min(1, moveSpeed / 8.4) * 0.07;
+      // Match vertical suspension arc & pitch rocking directly to animateHorseGait's exact phase
       const bobY = isRiding
-        ? Math.sin(this.playerWalkPhase * (galloping ? 1.45 : 1.0)) * bobAmp
+        ? (galloping ? Math.sin(this.playerWalkPhase + 0.45) : Math.sin(this.playerWalkPhase * 2)) * bobAmp
         : Math.sin(this.playerWalkPhase * 2) * bobAmp - (this.dodgeTimer > 0 ? 0.14 : 0);
-      const lateralSway = isRiding && moveSpeed > 0.5 ? Math.cos(this.playerWalkPhase * 0.72) * (galloping ? 0.045 : 0.028) : 0;
+      const lateralSway = isRiding && moveSpeed > 0.5 ? Math.sin(this.playerWalkPhase * 0.5) * (galloping ? 0.018 : 0.012) : 0;
 
       // Centered elevated driving camera behind wagon box looking straight down between shafts over horse's back
       const eyeH = (this.drivingWagon ? 3.72 : isRiding ? 2.74 : 2.22) + bobY;
@@ -17979,16 +17969,16 @@ export class FjordfallEngine {
         Math.cos(this.playerYaw) * (backOff - this.fpvPunchZ) +
         rightZ * lateralSway;
 
-      // Natural turn banking roll & subtle pitch bob while mounted
+      // Natural turn banking roll & smooth gallop rocking pitch synchronized with the horse torso
       const yawDelta = angleDiff(this.lastCamPlayerYaw, this.playerYaw);
       this.lastCamPlayerYaw = this.playerYaw;
       const yawRate = dt > 0.001 ? THREE.MathUtils.clamp(yawDelta / dt, -3.5, 3.5) : 0;
       const targetHorseRoll = isRiding ? -yawRate * 0.024 * Math.min(1, moveSpeed / 6) : 0;
       const targetHorsePitch = isRiding && moveSpeed > 0.5
-        ? Math.cos(this.playerWalkPhase * (galloping ? 1.45 : 1.0)) * (galloping ? 0.02 : 0.009)
+        ? (galloping ? Math.cos(this.playerWalkPhase + 0.25) * 0.014 : Math.cos(this.playerWalkPhase * 2) * 0.005)
         : 0;
-      this.horseRollLean = THREE.MathUtils.damp(this.horseRollLean, targetHorseRoll, 7, dt);
-      this.horsePitchBob = THREE.MathUtils.damp(this.horsePitchBob, targetHorsePitch, 9, dt);
+      this.horseRollLean = THREE.MathUtils.damp(this.horseRollLean, targetHorseRoll, 8, dt);
+      this.horsePitchBob = THREE.MathUtils.damp(this.horsePitchBob, targetHorsePitch, 10, dt);
 
       const bowZoom = this.weapon === 'bow' && !this.drivingWagon ? this.bowDrawPct * 11 : 0;
       const targetFov = THREE.MathUtils.clamp((galloping ? 72.5 : 68) - bowZoom, 58, 76);
