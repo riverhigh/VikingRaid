@@ -3580,16 +3580,19 @@ export interface FpvHandsRig {
   setWeapon: (w: WeaponId) => void;
   setGauntlets: (id: GauntletsId) => void;
   setDrivingReins: (driving: boolean) => void;
+  setHandCurl: (leftCurl: number, rightCurl: number, spread?: number) => void;
   updateBowRig: (drawPct: number, twangZ: number, limbFlexOverride?: number) => void;
   updateBowDrawArm: (handPos: THREE.Vector3) => void;
 }
 
 export function buildFpvHands(textures: GameTextures): FpvHandsRig {
   const group = new THREE.Group();
-  const skinMat = makeMat(0xeedcc8, 0.72, 0.0);
-  const skinShadeMat = makeMat(0xd9bfa5, 0.76, 0.0);
-  const sleeveMat = makeMat(0x9e2f26, 0.84, 0.02);
-  const sleeveTrimMat = makeMat(0x6c1d18, 0.88, 0.02);
+  const skinMat = makeMat(0xd2a984, 0.72, 0.0);
+  const skinShadeMat = makeMat(0xb78b67, 0.78, 0.0);
+  const knuckleMat = makeMat(0xc39470, 0.74, 0.0);
+  const nailMat = makeMat(0xe8d4c3, 0.42, 0.02);
+  const sleeveMat = makeMat(0x8e2b22, 0.86, 0.02);
+  const sleeveTrimMat = makeMat(0x5e1b16, 0.88, 0.02);
   const clothWrapMat = makeMat(0xe2d6be, 0.9, 0.02);
   const hideBracerMat = makeMat(0x55331a, 0.78, 0.06);
   const leatherMat = makeMat(0x3a2414, 0.84, 0.04);
@@ -3624,65 +3627,223 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
     obj.quaternion.copy(_quat);
   };
 
-  // Unified hand + gauntlet geometry builder used identically by sword, shield, spear, axe, AND bow hands!
-  const attachUnifiedHandGear = (parent: THREE.Group, handPos: THREE.Vector3, side: 1 | -1, scale = 1.0) => {
+  interface FingerJointRig {
+    prox: THREE.Group;
+    mid: THREE.Group;
+    dist: THREE.Group;
+    baseSplay: number;
+    lengthScale: number;
+  }
+  interface HandFingerRig {
+    fingers: FingerJointRig[];
+    thumbBase: THREE.Group;
+    thumbDist: THREE.Group;
+    side: 1 | -1;
+    applyCurl: (curl: number, spread?: number) => void;
+  }
+
+  const createFingerRig = (
+    x: number,
+    y: number,
+    z: number,
+    lenScale: number,
+    radScale: number,
+    baseSplay: number,
+  ): { root: THREE.Group; rig: FingerJointRig } => {
+    const r0 = 0.0086 * radScale;
+    const r1 = 0.0074 * radScale;
+    const r2 = 0.0063 * radScale;
+    const l1 = 0.031 * lenScale;
+    const l2 = 0.022 * lenScale;
+    const l3 = 0.017 * lenScale;
+
+    const prox = new THREE.Group();
+    prox.position.set(x, y, z);
+    prox.rotation.y = baseSplay;
+
+    // Knuckle bump
+    const knuckle = new THREE.Mesh(new THREE.SphereGeometry(r0 * 1.12, 7, 6), knuckleMat);
+    knuckle.scale.set(1.0, 0.88, 1.05);
+    prox.add(knuckle);
+
+    // Proximal phalanx pointing forward (-Z)
+    const seg1 = new THREE.Mesh(new THREE.CylinderGeometry(r1, r0, l1, 7), skinMat);
+    seg1.rotation.x = Math.PI / 2;
+    seg1.position.set(0, 0, -l1 * 0.5);
+    prox.add(seg1);
+
+    // Middle phalanx pivot
+    const mid = new THREE.Group();
+    mid.position.set(0, 0, -l1);
+    const pip = new THREE.Mesh(new THREE.SphereGeometry(r1 * 1.06, 6, 5), knuckleMat);
+    mid.add(pip);
+    const seg2 = new THREE.Mesh(new THREE.CylinderGeometry(r2, r1, l2, 7), skinMat);
+    seg2.rotation.x = Math.PI / 2;
+    seg2.position.set(0, 0, -l2 * 0.5);
+    mid.add(seg2);
+
+    // Distal phalanx pivot + rounded fingertip + subtle fingernail
+    const dist = new THREE.Group();
+    dist.position.set(0, 0, -l2);
+    const dip = new THREE.Mesh(new THREE.SphereGeometry(r2 * 1.03, 6, 5), skinShadeMat);
+    dist.add(dip);
+    const seg3 = new THREE.Mesh(new THREE.CylinderGeometry(r2 * 0.82, r2, l3, 7), skinMat);
+    seg3.rotation.x = Math.PI / 2;
+    seg3.position.set(0, 0, -l3 * 0.5);
+    dist.add(seg3);
+    const tip = new THREE.Mesh(new THREE.SphereGeometry(r2 * 0.82, 6, 5), skinShadeMat);
+    tip.position.set(0, 0, -l3);
+    dist.add(tip);
+    const nail = new THREE.Mesh(new THREE.BoxGeometry(r2 * 1.15, 0.0022, l3 * 0.58), nailMat);
+    nail.position.set(0, r2 * 0.72, -l3 * 0.58);
+    dist.add(nail);
+
+    mid.add(dist);
+    prox.add(mid);
+    return { root: prox, rig: { prox, mid, dist, baseSplay, lengthScale: lenScale } };
+  };
+
+  const handFingerRigs: { left: HandFingerRig | null; right: HandFingerRig | null; grip: HandFingerRig | null; draw: HandFingerRig | null } = {
+    left: null,
+    right: null,
+    grip: null,
+    draw: null,
+  };
+
+  // Unified sculpted 5-finger hand + gauntlet layer builder used identically by sword, shield, spear, axe, unarmed, AND bow hands!
+  const attachUnifiedHandGear = (
+    parent: THREE.Group,
+    handPos: THREE.Vector3,
+    side: 1 | -1,
+    scale = 1.0,
+    slot?: 'left' | 'right' | 'grip' | 'draw',
+  ) => {
     const handRoot = new THREE.Group();
     handRoot.position.copy(handPos);
     handRoot.scale.setScalar(scale);
 
-    // Core bare hand (palm + curled fingers + thumb)
-    const fist = new THREE.Mesh(new THREE.SphereGeometry(0.046, 10, 8), skinMat);
-    fist.scale.set(1.0, 0.92, 1.12);
-    const fingers = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.042, 0.044), skinShadeMat);
-    fingers.position.set(0, 0.004, -0.036);
-    const thumb = new THREE.Mesh(new THREE.SphereGeometry(0.02, 7, 6), skinMat);
-    thumb.scale.set(0.9, 1.0, 1.48);
-    thumb.position.set(-side * 0.038, 0.022, -0.012);
-    thumb.rotation.z = side * 0.35;
-    handRoot.add(fist, fingers, thumb);
+    // Sculpted flattened anatomical palm (tapered wrist -> wider knuckle arch)
+    const palmMain = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.024, 0.068), skinMat);
+    palmMain.position.set(0, -0.001, -0.002);
+    const palmPad = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 6), skinShadeMat);
+    palmPad.scale.set(1.06, 0.42, 1.02);
+    palmPad.position.set(0, -0.007, 0.004);
+    const wristBridge = new THREE.Mesh(new THREE.CylinderGeometry(0.027, 0.030, 0.034, 8), skinMat);
+    wristBridge.rotation.x = Math.PI / 2;
+    wristBridge.scale.set(1.12, 1.0, 0.72);
+    wristBridge.position.set(0, -0.002, 0.038);
+    // Subtle dorsal tendon/metacarpal ridge
+    const dorsalArch = new THREE.Mesh(new THREE.BoxGeometry(0.064, 0.011, 0.056), knuckleMat);
+    dorsalArch.position.set(0, 0.0085, -0.004);
+    // Thenar pad (muscle at base of thumb on medial side)
+    const thenar = new THREE.Mesh(new THREE.SphereGeometry(0.019, 7, 6), skinShadeMat);
+    thenar.scale.set(0.86, 0.72, 1.32);
+    thenar.position.set(-side * 0.024, -0.008, 0.014);
+    handRoot.add(palmMain, palmPad, wristBridge, dorsalArch, thenar);
 
-    // Cloth Wraps (Linen Grip Wraps)
+    // 4 anatomically graduated articulated fingers (index on medial side -side, pinky on outer side +side)
+    const fingerSpecs = [
+      { x: -side * 0.0245, z: -0.034, len: 0.96, rad: 0.98, splay: side * 0.075 },  // index
+      { x: -side * 0.0082, z: -0.037, len: 1.08, rad: 1.02, splay: side * 0.018 },  // middle
+      { x: side * 0.0086,  z: -0.035, len: 1.00, rad: 0.96, splay: -side * 0.038 }, // ring
+      { x: side * 0.0242,  z: -0.031, len: 0.80, rad: 0.82, splay: -side * 0.11 },  // pinky
+    ];
+    const fingers: FingerJointRig[] = [];
+    for (const fs of fingerSpecs) {
+      const f = createFingerRig(fs.x, 0.001, fs.z, fs.len, fs.rad, fs.splay);
+      handRoot.add(f.root);
+      fingers.push(f.rig);
+    }
+
+    // Opposable articulated thumb seated diagonally on the medial palm edge (never sticking straight sideways!)
+    const thumbBase = new THREE.Group();
+    thumbBase.position.set(-side * 0.031, -0.004, 0.012);
+    const tMeta = new THREE.Mesh(new THREE.CylinderGeometry(0.0085, 0.0108, 0.028, 7), skinMat);
+    tMeta.rotation.x = Math.PI / 2;
+    tMeta.position.set(0, 0, -0.014);
+    const tJoint = new THREE.Mesh(new THREE.SphereGeometry(0.0092, 6, 5), knuckleMat);
+    tJoint.position.set(0, 0, -0.028);
+    thumbBase.add(tMeta, tJoint);
+
+    const thumbDist = new THREE.Group();
+    thumbDist.position.set(0, 0, -0.028);
+    const tSeg2 = new THREE.Mesh(new THREE.CylinderGeometry(0.0072, 0.0086, 0.023, 7), skinMat);
+    tSeg2.rotation.x = Math.PI / 2;
+    tSeg2.position.set(0, 0, -0.0115);
+    const tTip = new THREE.Mesh(new THREE.SphereGeometry(0.0072, 6, 5), skinShadeMat);
+    tTip.position.set(0, 0, -0.023);
+    const tNail = new THREE.Mesh(new THREE.BoxGeometry(0.0082, 0.0022, 0.010), nailMat);
+    tNail.position.set(0, 0.0062, -0.015);
+    thumbDist.add(tSeg2, tTip, tNail);
+    thumbBase.add(thumbDist);
+    handRoot.add(thumbBase);
+
+    const applyCurl = (rawCurl: number, spread = 0) => {
+      const c = Math.max(0, Math.min(1, rawCurl));
+      for (let i = 0; i < fingers.length; i++) {
+        const f = fingers[i];
+        const stagger = i * 0.055 * (1 - c * 0.55); // natural cascading curl on relaxed hand
+        const fc = Math.max(0, Math.min(1.06, c + stagger));
+        f.prox.rotation.x = -(0.14 + fc * 1.18);
+        f.mid.rotation.x = -(0.18 + fc * 1.28);
+        f.dist.rotation.x = -(0.12 + fc * 0.92);
+        f.prox.rotation.y = f.baseSplay * (1 + spread * 0.8 - c * 0.55);
+      }
+      // Thumb angles forward & slightly inward when relaxed, tucks snugly across fingers in a fist
+      thumbBase.rotation.set(
+        -(0.12 + c * 0.36),
+        side * (0.38 - c * 0.62),
+        side * (0.18 + c * 0.34),
+      );
+      thumbDist.rotation.x = -(0.16 + c * 0.82);
+    };
+    applyCurl(0.42);
+    if (slot) {
+      handFingerRigs[slot] = { fingers, thumbBase, thumbDist, side, applyCurl };
+    }
+
+    // Cloth Wraps (fingerless linen grip wraps around palm & wrist so fingers remain visibly articulated)
     const cg = new THREE.Group();
-    const cwPalm = new THREE.Mesh(new THREE.SphereGeometry(0.0505, 10, 8), clothWrapMat);
-    cwPalm.scale.set(1.03, 0.94, 1.14);
-    const cwBand = new THREE.Mesh(new THREE.BoxGeometry(0.082, 0.048, 0.056), clothWrapMat);
-    cwBand.position.set(0, 0.006, -0.028);
-    const cwTie = new THREE.Mesh(new THREE.TorusGeometry(0.043, 0.007, 6, 10), leatherMat);
-    cwTie.position.set(0, 0, 0.038);
-    cg.add(cwPalm, cwBand, cwTie);
+    const cwPalm = new THREE.Mesh(new THREE.BoxGeometry(0.073, 0.029, 0.056), clothWrapMat);
+    cwPalm.position.set(0, 0, 0.002);
+    const cwTie = new THREE.Mesh(new THREE.TorusGeometry(0.031, 0.006, 6, 10), leatherMat);
+    cwTie.scale.set(1.08, 0.78, 1.0);
+    cwTie.position.set(0, 0, 0.035);
+    cg.add(cwPalm, cwTie);
     handRoot.add(cg);
     gauntletLayers.cloth_wraps.push(cg);
 
-    // Studded Hide Bracers (glove guard)
+    // Studded Hide Bracers (fingerless dorsal leather guard + cuff with gold studs)
     const hg = new THREE.Group();
-    const hhBack = new THREE.Mesh(new THREE.BoxGeometry(0.084, 0.054, 0.078), hideBracerMat);
-    hhBack.position.set(0, 0.016, -0.004);
-    const hhCuff = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.046, 0.036, 9), leatherMat);
+    const hhBack = new THREE.Mesh(new THREE.BoxGeometry(0.076, 0.019, 0.064), hideBracerMat);
+    hhBack.position.set(0, 0.011, 0.0);
+    const hhCuff = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.034, 0.032, 9), leatherMat);
     hhCuff.rotation.x = Math.PI / 2;
+    hhCuff.scale.set(1.12, 1.0, 0.78);
     hhCuff.position.set(0, 0, 0.036);
-    for (const sx of [-0.024, 0, 0.024]) {
-      const stud = new THREE.Mesh(new THREE.SphereGeometry(0.009, 6, 5), gold);
-      stud.position.set(sx, 0.046, -0.02);
+    for (const sx of [-0.022, 0, 0.022]) {
+      const stud = new THREE.Mesh(new THREE.SphereGeometry(0.0065, 6, 5), gold);
+      stud.position.set(sx, 0.022, -0.022);
       hg.add(stud);
     }
     hg.add(hhBack, hhCuff);
     handRoot.add(hg);
     gauntletLayers.hide_bracers.push(hg);
 
-    // Steel War Gauntlets (articulated plate glove + gold knuckle crest)
+    // Steel War Gauntlets (articulated dorsal plate + gold knuckle crest + finger lames)
     const sg = new THREE.Group();
-    const shPlate = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.058, 0.084), steelGauntMat);
-    shPlate.position.set(0, 0.018, -0.006);
-    const shKnuckle = new THREE.Mesh(new THREE.BoxGeometry(0.094, 0.024, 0.036), gold);
-    shKnuckle.position.set(0, 0.03, -0.034);
-    const shFinger1 = new THREE.Mesh(new THREE.BoxGeometry(0.084, 0.032, 0.026), darkSteel);
-    shFinger1.position.set(0, -0.004, -0.052);
-    const shCuff = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.056, 0.042, 10), steelGauntMat);
+    const shPlate = new THREE.Mesh(new THREE.BoxGeometry(0.078, 0.022, 0.068), steelGauntMat);
+    shPlate.position.set(0, 0.012, -0.002);
+    const shKnuckle = new THREE.Mesh(new THREE.BoxGeometry(0.080, 0.016, 0.020), gold);
+    shKnuckle.position.set(0, 0.014, -0.034);
+    const shCuff = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.042, 0.038, 10), steelGauntMat);
     shCuff.rotation.x = Math.PI / 2;
-    shCuff.position.set(0, 0.002, 0.042);
-    const shThumbPlate = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.026, 0.044), steelGauntMat);
-    shThumbPlate.position.set(-side * 0.046, 0.026, -0.01);
-    sg.add(shPlate, shKnuckle, shFinger1, shCuff, shThumbPlate);
+    shCuff.scale.set(1.12, 1.0, 0.80);
+    shCuff.position.set(0, 0, 0.039);
+    const shThumbPlate = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.014, 0.034), steelGauntMat);
+    shThumbPlate.position.set(-side * 0.036, 0.006, 0.002);
+    shThumbPlate.rotation.y = side * 0.34;
+    sg.add(shPlate, shKnuckle, shCuff, shThumbPlate);
     handRoot.add(sg);
     gauntletLayers.steel_gauntlets.push(sg);
 
@@ -3690,13 +3851,13 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
     return handRoot;
   };
 
-  // Shared tapered forearm/vambrace geometries so ALL 4 arms match identically!
-  const foreSegGeo = new THREE.CylinderGeometry(0.046, 0.036, 1, 10);
-  const sleeveSegGeo = new THREE.CylinderGeometry(0.058, 0.048, 1, 10);
-  const cuffRingGeo = new THREE.CylinderGeometry(0.050, 0.048, 0.026, 10);
-  const vambraceGeo = new THREE.CylinderGeometry(0.052, 0.041, 1, 10);
-  const elbowJointGeo = new THREE.SphereGeometry(0.046, 8, 7);
-  const wristJointGeo = new THREE.SphereGeometry(0.034, 8, 7);
+  // Shared sleeker tapered forearm/vambrace geometries so ALL 4 arms look athletic and proportional!
+  const foreSegGeo = new THREE.CylinderGeometry(0.038, 0.029, 1, 10);
+  const sleeveSegGeo = new THREE.CylinderGeometry(0.052, 0.044, 1, 10);
+  const cuffRingGeo = new THREE.CylinderGeometry(0.046, 0.043, 0.024, 10);
+  const vambraceGeo = new THREE.CylinderGeometry(0.044, 0.034, 1, 10);
+  const elbowJointGeo = new THREE.SphereGeometry(0.042, 8, 7);
+  const wristJointGeo = new THREE.SphereGeometry(0.028, 8, 7);
 
   const attachForearmGear = (parent: THREE.Group, wrist: THREE.Vector3, elbow: THREE.Vector3, radiusScale = 1.0) => {
     // Bare skin forearm (shown when gauntlets === 'none')
@@ -3764,8 +3925,9 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
     const elbowPos = new THREE.Vector3(side * 0.068, -0.088, 0.225);
     const shoulderPos = new THREE.Vector3(side * 0.24, -0.30, 0.64);
 
-    attachUnifiedHandGear(hand, handPos, side, 1.0);
+    attachUnifiedHandGear(hand, handPos, side, 1.0, side === 1 ? 'right' : 'left');
     const wristJ = new THREE.Mesh(wristJointGeo, skinMat);
+    wristJ.scale.set(1.06, 0.74, 1.0);
     wristJ.position.copy(wristPos);
     attachForearmGear(hand, wristPos, elbowPos, 1.0);
     const cuff = new THREE.Mesh(cuffRingGeo, sleeveTrimMat);
@@ -4032,7 +4194,7 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
   const bgElbowPos = new THREE.Vector3(-0.135, -0.165, 0.205);
   const bgShoulderPos = new THREE.Vector3(-0.36, -0.49, 0.72);
 
-  attachUnifiedHandGear(bowGripHand, bgHandPos, -1, 0.94);
+  attachUnifiedHandGear(bowGripHand, bgHandPos, -1, 0.94, 'grip');
   const bgWristJoint = new THREE.Mesh(wristJointGeo, skinMat);
   bgWristJoint.position.copy(bgWristPos);
   bgWristJoint.scale.setScalar(0.94);
@@ -4053,7 +4215,7 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
 
   // Connected Right Arm (Draw/String Arm): matches unified hand proportions and anchors solidly past bottom-right edge!
   const bowDrawHand = new THREE.Group();
-  const bdHandRoot = attachUnifiedHandGear(bowDrawHand, new THREE.Vector3(), 1, 0.92);
+  const bdHandRoot = attachUnifiedHandGear(bowDrawHand, new THREE.Vector3(), 1, 0.92, 'draw');
   const bdWristJoint = new THREE.Mesh(wristJointGeo, skinMat);
   bdWristJoint.scale.setScalar(0.92);
   const bdFore = attachForearmGear(bowDrawHand, new THREE.Vector3(0, 0, 0), new THREE.Vector3(0.11, -0.125, 0.235), 0.92);
@@ -4321,6 +4483,10 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
     updateBowRig,
     updateBowDrawArm,
     setGauntlets: applyFpvGauntlets,
+    setHandCurl(leftCurl: number, rightCurl: number, spread = 0) {
+      handFingerRigs.left?.applyCurl(leftCurl, spread);
+      handFingerRigs.right?.applyCurl(rightCurl, spread);
+    },
     setWeapon(w: WeaponId) {
       const isBow = w === 'bow';
       (Object.keys(fpvWeapons) as WeaponId[]).forEach((k) => {
@@ -4331,6 +4497,15 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
       leftHand.visible = w === 'sword' || w === 'unarmed';
       rightHand.visible = !isBow;
       shield.visible = w === 'sword';
+      if (w === 'unarmed') {
+        handFingerRigs.left?.applyCurl(0.38);
+        handFingerRigs.right?.applyCurl(0.38);
+      } else {
+        handFingerRigs.left?.applyCurl(0.92);
+        handFingerRigs.right?.applyCurl(0.98);
+      }
+      handFingerRigs.grip?.applyCurl(0.95);
+      handFingerRigs.draw?.applyCurl(0.76);
     },
     setDrivingReins(driving: boolean) {
       reinsGroup.visible = driving;

@@ -19014,6 +19014,7 @@ export class FjordfallEngine {
       if (this.drivingWagon) {
         // Animate driver's hands visibly gripping & steering the leather wagon reins!
         this.fpvHands.setDrivingReins(true);
+        this.fpvHands.setHandCurl(0.92, 0.92);
         const steer = this.wagonSteerSmooth;
         const trotBob = Math.sin(this.playerWalkPhase * 2) * Math.min(1, moveSpeed / 8) * 0.028;
         const pullL = Math.max(0, -steer) * 0.12;
@@ -19412,10 +19413,89 @@ export class FjordfallEngine {
             }
           }
         }
-        this.fpvHands.slashTrail.visible = showSlash;
-        this.fpvHands.thrustTrail.visible = showThrust;
-        this.fpvHands.rightHand.position.set(rx, ry, rz);
-        this.fpvHands.rightHand.rotation.set(rotX, rotY, rotZ);
+        if (this.weapon === 'unarmed') {
+          // Natural relaxed articulated hands with stride-synced walk swing, athletic run pump, & alternating jab/cross punches!
+          const moveNorm = Math.min(1, moveSpeed / 8.5);
+          const runNorm = THREE.MathUtils.clamp((moveSpeed - 5.2) / 5.2, 0, 1);
+          const stride = Math.sin(this.playerWalkPhase);
+          const oppStride = -stride;
+          const breathL = Math.sin(this.elapsed * 1.9);
+          const breathR = Math.sin(this.elapsed * 1.9 + 0.55);
+
+          // Base relaxed posture (angled gently inward so fingers, knuckles & thumb show clearly)
+          const uBaseX = isPortraitView ? 0.175 : 0.305;
+          const uBaseY = isPortraitView ? -0.268 : -0.275;
+          const uBaseZ = isPortraitView ? -0.59 : -0.54;
+
+          const swingAmpZ = (0.075 + runNorm * 0.095) * moveNorm;
+          const swingAmpY = (0.032 + runNorm * 0.048) * moveNorm;
+          const swingAmpX = (0.022 + runNorm * 0.028) * moveNorm;
+          const runLift = runNorm * 0.048;
+
+          let lx = -uBaseX + Math.max(0, stride) * swingAmpX + breathL * 0.004;
+          let ly = uBaseY + runLift + stride * swingAmpY + Math.abs(stride) * 0.012 * moveNorm + breathL * 0.007;
+          let lz = uBaseZ - stride * swingAmpZ + runNorm * 0.045;
+          let lRotX = -0.20 + stride * (0.28 + runNorm * 0.24) * moveNorm + runNorm * 0.18;
+          let lRotY = -0.28 - stride * 0.14 * moveNorm;
+          let lRotZ = 0.28 + stride * 0.10 * moveNorm + runNorm * 0.14;
+
+          let rux = uBaseX - Math.max(0, oppStride) * swingAmpX - breathR * 0.004;
+          let ruy = uBaseY + runLift + oppStride * swingAmpY + Math.abs(oppStride) * 0.012 * moveNorm + breathR * 0.007;
+          let ruz = uBaseZ - oppStride * swingAmpZ + runNorm * 0.045;
+          let rRotX = -0.20 + oppStride * (0.28 + runNorm * 0.24) * moveNorm + runNorm * 0.18;
+          let rRotY = 0.28 + oppStride * 0.14 * moveNorm;
+          let rRotZ = -0.28 - oppStride * 0.10 * moveNorm - runNorm * 0.14;
+
+          let leftCurl = THREE.MathUtils.lerp(0.36 + breathL * 0.04, 0.46 + Math.max(0, stride) * 0.12, moveNorm);
+          let rightCurl = THREE.MathUtils.lerp(0.36 + breathR * 0.04, 0.46 + Math.max(0, oppStride) * 0.12, moveNorm);
+          leftCurl = THREE.MathUtils.lerp(leftCurl, 0.78 + Math.max(0, stride) * 0.14, runNorm);
+          rightCurl = THREE.MathUtils.lerp(rightCurl, 0.78 + Math.max(0, oppStride) * 0.14, runNorm);
+
+          // Crisp alternating bare-knuckle jab (left) / cross (right) punches!
+          if (this.playerSwingAnim > 0) {
+            const p = 1 - this.playerSwingAnim;
+            const punchAmt = p < 0.26 ? Math.pow(p / 0.26, 0.55) : Math.pow(1 - (p - 0.26) / 0.74, 1.45);
+            const useLeft = this.swordComboStep % 2 === 1;
+            if (useLeft) {
+              lx = THREE.MathUtils.lerp(lx, -0.025, punchAmt);
+              ly = THREE.MathUtils.lerp(ly, -0.14, punchAmt);
+              lz = THREE.MathUtils.lerp(lz, -0.84, punchAmt);
+              lRotX = THREE.MathUtils.lerp(lRotX, -0.04, punchAmt);
+              lRotY = THREE.MathUtils.lerp(lRotY, -0.12, punchAmt);
+              lRotZ = THREE.MathUtils.lerp(lRotZ, -0.18, punchAmt);
+              leftCurl = THREE.MathUtils.lerp(leftCurl, 1.0, Math.min(1, punchAmt * 1.4));
+              // Subtle defensive pull-back on opposite hand
+              ruy = THREE.MathUtils.lerp(ruy, uBaseY + 0.05, punchAmt * 0.5);
+              ruz = THREE.MathUtils.lerp(ruz, uBaseZ + 0.07, punchAmt * 0.5);
+              rightCurl = THREE.MathUtils.lerp(rightCurl, 0.88, punchAmt * 0.6);
+            } else {
+              rux = THREE.MathUtils.lerp(rux, 0.025, punchAmt);
+              ruy = THREE.MathUtils.lerp(ruy, -0.14, punchAmt);
+              ruz = THREE.MathUtils.lerp(ruz, -0.84, punchAmt);
+              rRotX = THREE.MathUtils.lerp(rRotX, -0.04, punchAmt);
+              rRotY = THREE.MathUtils.lerp(rRotY, 0.12, punchAmt);
+              rRotZ = THREE.MathUtils.lerp(rRotZ, 0.18, punchAmt);
+              rightCurl = THREE.MathUtils.lerp(rightCurl, 1.0, Math.min(1, punchAmt * 1.4));
+              ly = THREE.MathUtils.lerp(ly, uBaseY + 0.05, punchAmt * 0.5);
+              lz = THREE.MathUtils.lerp(lz, uBaseZ + 0.07, punchAmt * 0.5);
+              leftCurl = THREE.MathUtils.lerp(leftCurl, 0.88, punchAmt * 0.6);
+            }
+          }
+
+          this.fpvHands.setHandCurl(leftCurl, rightCurl, (1 - moveNorm) * 0.18);
+          this.fpvHands.leftHand.position.set(lx, ly, lz);
+          this.fpvHands.leftHand.rotation.set(lRotX, lRotY, lRotZ);
+          this.fpvHands.rightHand.position.set(rux, ruy, ruz);
+          this.fpvHands.rightHand.rotation.set(rRotX, rRotY, rRotZ);
+          this.fpvHands.slashTrail.visible = false;
+          this.fpvHands.thrustTrail.visible = false;
+        } else {
+          this.fpvHands.setHandCurl(0.92, 0.98);
+          this.fpvHands.slashTrail.visible = showSlash;
+          this.fpvHands.thrustTrail.visible = showThrust;
+          this.fpvHands.rightHand.position.set(rx, ry, rz);
+          this.fpvHands.rightHand.rotation.set(rotX, rotY, rotZ);
+        }
       }
     }
   }
