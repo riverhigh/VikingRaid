@@ -651,15 +651,23 @@ export interface FarmUpgradeTierDef {
   name: string;
   capacity: number;
   bonus?: number;
+  barrelCapacityPct: number;
   costGold: number;
   description: string;
 }
 
+export function getBarrelCapacityMax(tier: 1 | 2 | 3 | 4): number {
+  if (tier >= 4) return 500;
+  if (tier === 3) return 350;
+  if (tier === 2) return 200;
+  return 100;
+}
+
 export const COOP_UPGRADES: Record<1 | 2 | 3 | 4, FarmUpgradeTierDef> = {
-  1: { tier: 1, name: 'Timber Coop', capacity: 6, bonus: 10, costGold: 0, description: 'Basic fenced yard & small A-frame roost' },
-  2: { tier: 2, name: 'Nesting Wing', capacity: 12, bonus: 16, costGold: 200, description: 'Extra side nesting boxes & larger feeder' },
-  3: { tier: 3, name: 'Poultry Barn', capacity: 20, bonus: 24, costGold: 550, description: 'Expanded roofed coop with ridge cupola' },
-  4: { tier: 4, name: 'Grand Aviary', capacity: 30, bonus: 36, costGold: 1200, description: 'Covered run, stone plinth & hanging lanterns' },
+  1: { tier: 1, name: 'Timber Coop', capacity: 6, bonus: 10, barrelCapacityPct: 100, costGold: 0, description: 'Basic fenced yard & 100% starter barrels' },
+  2: { tier: 2, name: 'Nesting Wing', capacity: 12, bonus: 16, barrelCapacityPct: 200, costGold: 200, description: 'Extra side nesting boxes & 200% barrels' },
+  3: { tier: 3, name: 'Poultry Barn', capacity: 20, bonus: 24, barrelCapacityPct: 350, costGold: 550, description: 'Expanded roofed coop & 350% barrels' },
+  4: { tier: 4, name: 'Grand Aviary', capacity: 30, bonus: 36, barrelCapacityPct: 500, costGold: 1200, description: 'Covered run, lanterns & 500% grand barrels' },
 };
 
 export function getCoopTier(save: { coopTier?: number }): 1 | 2 | 3 | 4 {
@@ -673,6 +681,10 @@ export function getMaxCoopBirds(save: { coopTier?: number }): number {
 
 export function getMaxCoopEggs(save: { coopTier?: number }): number {
   return COOP_UPGRADES[getCoopTier(save)].bonus ?? MAX_COOP_EGGS;
+}
+
+export function getCoopBarrelMax(save: { coopTier?: number }): number {
+  return COOP_UPGRADES[getCoopTier(save)].barrelCapacityPct;
 }
 
 export interface CoopBirdSave {
@@ -707,17 +719,17 @@ export const WAGON_TIERS: WagonTierDef[] = [
     tier: 1,
     name: 'Farm Cart',
     cost: 256,
-    cargoBonus: 80,
+    cargoBonus: 150,
     animalSlots: 2,
-    description: '+80 hauling capacity & carries 2 live animals behind your horse',
+    description: '+150 hauling capacity & carries 2 live animals behind your horse',
   },
   {
     tier: 2,
     name: 'Heavy Livestock Wagon',
     cost: 760,
-    cargoBonus: 180,
+    cargoBonus: 260,
     animalSlots: 4,
-    description: '+180 hauling capacity & carries up to 4 live animals to market',
+    description: '+260 hauling capacity & carries up to 4 live animals to market',
   },
 ];
 
@@ -1376,10 +1388,10 @@ export const POND_BUILD_COST = 96;
 export const MAX_POND_FISH = 10;
 
 export const POND_UPGRADES: Record<1 | 2 | 3 | 4, FarmUpgradeTierDef> = {
-  1: { tier: 1, name: 'Dug Pond', capacity: 10, bonus: 1.0, costGold: 0, description: 'Small earthen basin & starter pier' },
-  2: { tier: 2, name: 'Stone-Lined Basin', capacity: 20, bonus: 1.25, costGold: 280, description: 'Reinforced stone bank & wider timber dock' },
-  3: { tier: 3, name: 'Fishery Dock', capacity: 35, bonus: 1.55, costGold: 720, description: 'Expanded pond, railed dock & pier lantern' },
-  4: { tier: 4, name: 'Royal Hatchery', capacity: 50, bonus: 2.0, costGold: 1500, description: 'Stone-coped pond, twin lanterns & 2x growth' },
+  1: { tier: 1, name: 'Dug Pond', capacity: 10, bonus: 1.0, barrelCapacityPct: 100, costGold: 0, description: 'Small earthen basin & 100% feed barrel' },
+  2: { tier: 2, name: 'Stone-Lined Basin', capacity: 20, bonus: 1.25, barrelCapacityPct: 200, costGold: 280, description: 'Reinforced stone bank & 200% feed barrel' },
+  3: { tier: 3, name: 'Fishery Dock', capacity: 35, bonus: 1.55, barrelCapacityPct: 350, costGold: 720, description: 'Expanded pond, pier lantern & 350% barrel' },
+  4: { tier: 4, name: 'Royal Hatchery', capacity: 50, bonus: 2.0, barrelCapacityPct: 500, costGold: 1500, description: 'Stone-coped pond, 2x growth & 500% barrel' },
 };
 
 export function getPondTier(save: { pondTier?: number }): 1 | 2 | 3 | 4 {
@@ -1393,6 +1405,10 @@ export function getMaxPondFish(save: { pondTier?: number }): number {
 
 export function getPondGrowthMult(save: { pondTier?: number }): number {
   return POND_UPGRADES[getPondTier(save)].bonus ?? 1.0;
+}
+
+export function getPondBarrelMax(save: { pondTier?: number }): number {
+  return POND_UPGRADES[getPondTier(save)].barrelCapacityPct;
 }
 
 export const EXTRA_CHEST_COST = 800;
@@ -3137,10 +3153,10 @@ export const MAX_PEN_ANIMALS = 12;
 export const MAX_GUARD_DOGS = 3;
 
 export const PEN_UPGRADES: Record<1 | 2 | 3 | 4, FarmUpgradeTierDef> = {
-  1: { tier: 1, name: 'Split-Rail Pen', capacity: 4, costGold: 0, description: 'Starter wooden paddock for a small herd' },
-  2: { tier: 2, name: 'Braced Paddock', capacity: 8, costGold: 250, description: 'Reinforced double rails & extra hay trough' },
-  3: { tier: 3, name: 'Sheltered Ranch', capacity: 14, costGold: 650, description: 'Covered timber lean-to & stone post caps' },
-  4: { tier: 4, name: 'Jarl’s Homestead', capacity: 20, costGold: 1400, description: 'Fortified ranch pen, gate arch & lanterns' },
+  1: { tier: 1, name: 'Split-Rail Pen', capacity: 4, barrelCapacityPct: 100, costGold: 0, description: 'Starter wooden paddock & 100% barrels' },
+  2: { tier: 2, name: 'Braced Paddock', capacity: 8, barrelCapacityPct: 200, costGold: 250, description: 'Double rails, extra trough & 200% barrels' },
+  3: { tier: 3, name: 'Sheltered Ranch', capacity: 14, barrelCapacityPct: 350, costGold: 650, description: 'Covered timber lean-to & 350% barrels' },
+  4: { tier: 4, name: 'Jarl’s Homestead', capacity: 20, barrelCapacityPct: 500, costGold: 1400, description: 'Fortified ranch pen & 500% grand barrels' },
 };
 
 export function getPenTier(save: { penTier?: number }): 1 | 2 | 3 | 4 {
@@ -3150,6 +3166,10 @@ export function getPenTier(save: { penTier?: number }): 1 | 2 | 3 | 4 {
 
 export function getMaxPenAnimals(save: { penTier?: number }): number {
   return PEN_UPGRADES[getPenTier(save)].capacity;
+}
+
+export function getPenBarrelMax(save: { penTier?: number }): number {
+  return PEN_UPGRADES[getPenTier(save)].barrelCapacityPct;
 }
 
 export const HORSE_STABLE_BUILD_COST = 144;
@@ -5064,6 +5084,7 @@ export interface HudSnapshot {
   livestock: LivestockSave[];
   penWater: number;
   penFeed: number;
+  penBarrelMax: number;
   coopBuilt: boolean;
   coopTier: 1 | 2 | 3 | 4;
   coopMaxBirds: number;
@@ -5071,6 +5092,7 @@ export interface HudSnapshot {
   coopBirds: CoopBirdSave[];
   coopWater: number;
   coopFeed: number;
+  coopBarrelMax: number;
   coopEggs: number;
   wagonTier: WagonTier;
   wagonAnimalIds: string[];
@@ -5096,6 +5118,7 @@ export interface HudSnapshot {
   pondMaxFish: number;
   pondGrowthMult: number;
   pondFeed: number;
+  pondBarrelMax: number;
   pondFish: PondFishSave[];
   fishingState: FishingState;
   insideHouse: boolean;

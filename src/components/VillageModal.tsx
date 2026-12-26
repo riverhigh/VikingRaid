@@ -677,16 +677,16 @@ export function VillageModal(props: VillageModalProps) {
                     </div>
                     <div>
                       <div className="text-stone-400 flex items-center gap-1">
-                        <Droplets className="w-3.5 h-3.5 text-sky-400" /> Water Trough
+                        <Droplets className="w-3.5 h-3.5 text-sky-400" /> Water Barrel
                       </div>
                       <div className={`text-sm font-semibold mt-0.5 ${hud.penWater <= 15 ? 'text-red-300' : 'text-sky-200'}`}>
-                        {hud.penWater}% {hud.penWater <= 1 ? '(Paused)' : ''}
+                        {hud.penWater}/{hud.penBarrelMax}% {hud.penWater <= 1 ? '(Paused)' : ''}
                       </div>
                     </div>
                     <div>
-                      <div className="text-stone-400">Feed Trough</div>
+                      <div className="text-stone-400">Feed Barrel</div>
                       <div className={`text-sm font-semibold mt-0.5 ${hud.penFeed <= 15 ? 'text-red-300' : 'text-amber-200'}`}>
-                        {hud.penFeed}% {hud.penFeed <= 1 ? '(Paused)' : ''}
+                        {hud.penFeed}/{hud.penBarrelMax}% {hud.penFeed <= 1 ? '(Paused)' : ''}
                       </div>
                     </div>
                   </div>
@@ -700,7 +700,7 @@ export function VillageModal(props: VillageModalProps) {
                             Upgrade to T{next.tier} · {next.name}
                           </div>
                           <p className="text-[11px] text-stone-400 tabular-nums">
-                            {next.description} · Max livestock {hud.penMaxAnimals} → {next.capacity}
+                            {next.description} · Livestock {hud.penMaxAnimals} → {next.capacity} · Barrels {hud.penBarrelMax}% → {next.barrelCapacityPct}%
                           </p>
                         </div>
                         <button
@@ -806,7 +806,7 @@ export function VillageModal(props: VillageModalProps) {
                     </div>
                     <p className="text-xs text-stone-400 mt-0.5 tabular-nums">
                       {hud.pondBuilt
-                        ? `${POND_UPGRADES[hud.pondTier].name} · ${hud.pondGrowthMult}x growth · Feed ${hud.pondFeed}% · ${hud.pondFish.filter((f) => f.stage === 'grown').length} ready`
+                        ? `${POND_UPGRADES[hud.pondTier].name} · ${hud.pondGrowthMult}x growth · Feed ${hud.pondFeed}/${hud.pondBarrelMax}% · ${hud.pondFish.filter((f) => f.stage === 'grown').length} ready`
                         : 'Stock with Trout, Salmon, Char, or Pike from Astrid’s Market'}
                     </p>
                   </div>
@@ -840,7 +840,7 @@ export function VillageModal(props: VillageModalProps) {
                           Stock
                         </button>
                       )}
-                      {(hud.inventory.feed ?? 0) > 0 && hud.pondFeed < 90 && props.onFeedPond && (
+                      {(hud.inventory.feed ?? 0) > 0 && hud.pondFeed < hud.pondBarrelMax - 10 && props.onFeedPond && (
                         <button
                           type="button"
                           onClick={props.onFeedPond}
@@ -862,7 +862,7 @@ export function VillageModal(props: VillageModalProps) {
                           Upgrade to T{next.tier} · {next.name}
                         </div>
                         <p className="text-[11px] text-stone-400 tabular-nums">
-                          {next.description} · Max fish {hud.pondMaxFish} → {next.capacity} · Growth {next.bonus ?? 1}x
+                          {next.description} · Fish {hud.pondMaxFish} → {next.capacity} · Growth {next.bonus ?? 1}x · Barrel {hud.pondBarrelMax}% → {next.barrelCapacityPct}%
                         </p>
                       </div>
                       <button
@@ -1295,8 +1295,10 @@ export function VillageModal(props: VillageModalProps) {
                         <div className="text-sm font-semibold mt-0.5">{hud.coopBirds.length}/{hud.coopMaxBirds}</div>
                       </div>
                       <div>
-                        <div className="text-stone-400">Water / Feed</div>
-                        <div className="text-sm font-semibold mt-0.5 text-sky-200">{hud.coopWater}% · {hud.coopFeed}%</div>
+                        <div className="text-stone-400">Water / Feed Barrels</div>
+                        <div className="text-sm font-semibold mt-0.5 text-sky-200">
+                          {hud.coopWater}/{hud.coopBarrelMax}% · {hud.coopFeed}/{hud.coopBarrelMax}%
+                        </div>
                       </div>
                       <div className="flex items-center justify-between">
                         <div>
@@ -1324,7 +1326,7 @@ export function VillageModal(props: VillageModalProps) {
                               Upgrade to T{next.tier} · {next.name}
                             </div>
                             <p className="text-[11px] text-stone-400 tabular-nums">
-                              {next.description} · Max birds {hud.coopMaxBirds} → {next.capacity} · Max eggs {hud.coopMaxEggs} → {next.bonus ?? hud.coopMaxEggs}
+                              {next.description} · Birds {hud.coopMaxBirds} → {next.capacity} · Eggs {hud.coopMaxEggs} → {next.bonus ?? hud.coopMaxEggs} · Barrels {hud.coopBarrelMax}% → {next.barrelCapacityPct}%
                             </p>
                           </div>
                           <button

@@ -3344,18 +3344,40 @@ export function buildTravelingMerchantCart(textures: GameTextures): THREE.Group 
   return g;
 }
 
-// ---- MANUAL ANIMAL WATER & FEED TROUGHS (visual empty/full levels!) ----
+// ---- MANUAL ANIMAL WATER & FEED TROUGHS (visual empty/full levels + upgradeable barrels!) ----
 export interface AnimalTroughsRig {
   group: THREE.Group;
   waterTroughHit: THREE.Mesh;
   feedTroughHit: THREE.Mesh;
-  setLevels(waterPct: number, feedPct: number): void;
+  setTier(tier: number): void;
+  setLevels(waterPct: number, feedPct: number, maxCapacity?: number): void;
 }
 
 export function buildAnimalTroughs(textures: GameTextures): AnimalTroughsRig {
   const group = new THREE.Group();
   const wood = makeMat(0x6b4b2d, 0.88, 0.02, { map: textures.wood });
   const darkWood = makeMat(0x3e2a17, 0.9, 0.02);
+  const ironHoop = makeMat(0x2e3238, 0.45, 0.72);
+  const waterMat = new THREE.MeshStandardMaterial({ color: 0x38a3d1, roughness: 0.14, metalness: 0.22 });
+  const grainMat = makeMat(0xdcb44a, 0.92, 0.0);
+
+  const makeSupplyBarrel = (isWater: boolean) => {
+    const bg = new THREE.Group();
+    const stave = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.36, 0.92, 10), wood);
+    stave.position.y = 0.46;
+    stave.castShadow = true;
+    const hLow = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.39, 0.06, 10), ironHoop);
+    hLow.position.y = 0.24;
+    const hHigh = new THREE.Mesh(new THREE.CylinderGeometry(0.43, 0.42, 0.06, 10), ironHoop);
+    hHigh.position.y = 0.74;
+    const topCap = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.36, 0.36, 0.06, 10),
+      isWater ? waterMat : grainMat,
+    );
+    topCap.position.y = 0.86;
+    bg.add(stave, hLow, hHigh, topCap);
+    return bg;
+  };
 
   // Water Trough (left)
   const wBox = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.56, 0.95), wood);
@@ -3363,45 +3385,51 @@ export function buildAnimalTroughs(textures: GameTextures): AnimalTroughsRig {
   wBox.castShadow = true;
   const wRim = new THREE.Mesh(new THREE.BoxGeometry(1.96, 0.1, 0.72), darkWood);
   wRim.position.set(-1.7, 0.54, 0);
-  const waterSurface = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.86, 0.66),
-    new THREE.MeshStandardMaterial({ color: 0x38a3d1, roughness: 0.14, metalness: 0.22 }),
-  );
+  const waterSurface = new THREE.Mesh(new THREE.PlaneGeometry(1.86, 0.66), waterMat);
   waterSurface.rotation.x = -Math.PI / 2;
   waterSurface.position.set(-1.7, 0.58, 0);
+  const waterBarrel = makeSupplyBarrel(true);
+  waterBarrel.position.set(-3.35, 0, 0);
   const waterTroughHit = new THREE.Mesh(
-    new THREE.BoxGeometry(2.4, 1.25, 1.35),
+    new THREE.BoxGeometry(2.9, 1.45, 1.45),
     new THREE.MeshBasicMaterial({ visible: false }),
   );
-  waterTroughHit.position.set(-1.7, 0.62, 0);
+  waterTroughHit.position.set(-2.15, 0.72, 0);
 
   // Feed / Grain Trough (right)
   const fBox = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.56, 0.95), wood);
   fBox.position.set(1.7, 0.28, 0);
   fBox.castShadow = true;
-  const grainMesh = new THREE.Mesh(
-    new THREE.BoxGeometry(1.88, 0.36, 0.68),
-    makeMat(0xdcb44a, 0.92, 0.0),
-  );
+  const grainMesh = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.36, 0.68), grainMat);
   grainMesh.position.set(1.7, 0.5, 0);
+  const feedBarrel = makeSupplyBarrel(false);
+  feedBarrel.position.set(3.35, 0, 0);
   const feedTroughHit = new THREE.Mesh(
-    new THREE.BoxGeometry(2.4, 1.25, 1.35),
+    new THREE.BoxGeometry(2.9, 1.45, 1.45),
     new THREE.MeshBasicMaterial({ visible: false }),
   );
-  feedTroughHit.position.set(1.7, 0.62, 0);
+  feedTroughHit.position.set(2.15, 0.72, 0);
 
-  group.add(wBox, wRim, waterSurface, waterTroughHit, fBox, grainMesh, feedTroughHit);
+  group.add(wBox, wRim, waterSurface, waterBarrel, waterTroughHit, fBox, grainMesh, feedBarrel, feedTroughHit);
 
   return {
     group,
     waterTroughHit,
     feedTroughHit,
-    setLevels(waterPct: number, feedPct: number) {
-      const wn = Math.max(0, Math.min(1, waterPct / 100));
-      waterSurface.visible = wn > 0.03;
+    setTier(tier: number) {
+      const bScale = tier >= 4 ? 1.56 : tier === 3 ? 1.28 : tier === 2 ? 1.02 : 0.76;
+      waterBarrel.scale.set(bScale, bScale, bScale);
+      feedBarrel.scale.set(bScale, bScale, bScale);
+      waterBarrel.position.x = -3.05 - (bScale - 0.76) * 0.48;
+      feedBarrel.position.x = 3.05 + (bScale - 0.76) * 0.48;
+    },
+    setLevels(waterPct: number, feedPct: number, maxCapacity = 100) {
+      const denom = Math.max(100, maxCapacity);
+      const wn = Math.max(0, Math.min(1, waterPct / denom));
+      waterSurface.visible = waterPct > 1.5;
       waterSurface.position.y = 0.24 + wn * 0.36;
-      const fn = Math.max(0, Math.min(1, feedPct / 100));
-      grainMesh.visible = fn > 0.03;
+      const fn = Math.max(0, Math.min(1, feedPct / denom));
+      grainMesh.visible = feedPct > 1.5;
       grainMesh.scale.y = Math.max(0.15, fn);
       grainMesh.position.y = 0.32 + fn * 0.2;
     },
@@ -3797,6 +3825,19 @@ export function buildFishPond(textures: GameTextures): FishPondRig {
   pondTier4.visible = false;
   builtGroup.add(pondTier4);
 
+  // Fish feed barrel that grows visibly bigger with upgrades (up to 500%)
+  const pondFeedBarrel = new THREE.Group();
+  const pfStave = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.35, 0.88, 10), makeMat(0x6b4b2d, 0.88, 0.02, { map: textures.wood }));
+  pfStave.position.y = 0.44;
+  pfStave.castShadow = true;
+  const pfHoop = new THREE.Mesh(new THREE.CylinderGeometry(0.41, 0.4, 0.06, 10), makeMat(0x2e3238, 0.45, 0.72));
+  pfHoop.position.y = 0.68;
+  const pfTop = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.06, 10), makeMat(0xdcb44a, 0.9, 0));
+  pfTop.position.y = 0.84;
+  pondFeedBarrel.add(pfStave, pfHoop, pfTop);
+  pondFeedBarrel.position.set(2.3, 0, 2.55);
+  builtGroup.add(pondFeedBarrel);
+
   group.add(unbuiltGroup, builtGroup);
   builtGroup.visible = false;
 
@@ -3814,6 +3855,8 @@ export function buildFishPond(textures: GameTextures): FishPondRig {
       pondTier4.visible = tier >= 4;
       const sc = tier >= 4 ? 1.14 : tier >= 3 ? 1.09 : tier >= 2 ? 1.04 : 1.0;
       builtGroup.scale.set(sc, 1, sc);
+      const bScale = tier >= 4 ? 1.56 : tier === 3 ? 1.28 : tier === 2 ? 1.02 : 0.76;
+      pondFeedBarrel.scale.set(bScale, bScale, bScale);
     },
     setPondFish(list: PondFishSave[]) {
       fishGroups.forEach((f, idx) => {
@@ -4086,7 +4129,7 @@ export interface ChickenCoopRig {
   eggsHit: THREE.Mesh;
   setBuilt: (built: boolean) => void;
   setTier: (tier: number) => void;
-  setState: (waterPct: number, feedPct: number, eggs: number) => void;
+  setState: (waterPct: number, feedPct: number, eggs: number, maxCapacity?: number) => void;
 }
 
 export function buildChickenCoop(textures: GameTextures): ChickenCoopRig {
@@ -4209,7 +4252,24 @@ export function buildChickenCoop(textures: GameTextures): ChickenCoopRig {
   feedBox.position.set(1.3, 0.22, 2.35);
   const feedMesh = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.1, 0.52), feedMat);
   feedMesh.position.set(1.3, 0.39, 2.35);
-  builtGroup.add(waterBox, waterMesh, feedBox, feedMesh);
+  const hoopMat = makeMat(0x2e3238, 0.45, 0.72);
+  const makeCoopBarrel = (isWater: boolean) => {
+    const bg = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.33, 0.86, 10), postMat);
+    body.position.y = 0.43;
+    body.castShadow = true;
+    const hoop = new THREE.Mesh(new THREE.CylinderGeometry(0.39, 0.38, 0.06, 10), hoopMat);
+    hoop.position.y = 0.66;
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.33, 0.33, 0.06, 10), isWater ? waterMat : feedMat);
+    cap.position.y = 0.82;
+    bg.add(body, hoop, cap);
+    return bg;
+  };
+  const coopWaterBarrel = makeCoopBarrel(true);
+  coopWaterBarrel.position.set(-2.9, 0, 2.35);
+  const coopFeedBarrel = makeCoopBarrel(false);
+  coopFeedBarrel.position.set(2.9, 0, 2.35);
+  builtGroup.add(waterBox, waterMesh, feedBox, feedMesh, coopWaterBarrel, coopFeedBarrel);
 
   // TIER 2: Upper nesting box rack + covered nesting awning + second feed trough
   const coopTier2 = new THREE.Group();
@@ -4311,12 +4371,16 @@ export function buildChickenCoop(textures: GameTextures): ChickenCoopRig {
       coopTier4.visible = tier >= 4;
       const sc = tier >= 4 ? 1.12 : tier >= 3 ? 1.08 : tier >= 2 ? 1.04 : 1.0;
       builtGroup.scale.set(sc, 1, sc);
+      const bScale = tier >= 4 ? 1.56 : tier === 3 ? 1.28 : tier === 2 ? 1.02 : 0.76;
+      coopWaterBarrel.scale.set(bScale, bScale, bScale);
+      coopFeedBarrel.scale.set(bScale, bScale, bScale);
     },
-    setState(waterPct: number, feedPct: number, eggs: number) {
+    setState(waterPct: number, feedPct: number, eggs: number, maxCapacity = 100) {
+      const denom = Math.max(100, maxCapacity);
       waterMesh.visible = waterPct > 2;
-      waterMesh.position.y = 0.16 + Math.max(0.05, waterPct / 100) * 0.23;
+      waterMesh.position.y = 0.16 + Math.max(0.05, Math.min(1, waterPct / denom)) * 0.23;
       feedMesh.visible = feedPct > 2;
-      feedMesh.position.y = 0.16 + Math.max(0.05, feedPct / 100) * 0.24;
+      feedMesh.position.y = 0.16 + Math.max(0.05, Math.min(1, feedPct / denom)) * 0.24;
       eggMeshes.forEach((em, idx) => {
         em.visible = idx < eggs;
       });

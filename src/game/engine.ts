@@ -178,6 +178,7 @@ import {
   getAnimalMarketPriceSilver,
   getBlueprintMerchantPrice,
   getCargoUsed,
+  getCoopBarrelMax,
   getCoopTier,
   getEnlistedMonthlySalary,
   getHouseMaxStorage,
@@ -189,7 +190,9 @@ import {
   getMaxCrew,
   getMaxPenAnimals,
   getMaxPondFish,
+  getPenBarrelMax,
   getPenTier,
+  getPondBarrelMax,
   getPondGrowthMult,
   getPondTier,
   getWagonStorageMax,
@@ -2280,7 +2283,8 @@ export class FjordfallEngine {
     this.troughsRig = buildAnimalTroughs(this.textures);
     const trY = islandHeightAt(skagen, penX, penZ + 5.2);
     this.troughsRig.group.position.set(penX, trY - 0.04, penZ + 5.2);
-    this.troughsRig.setLevels(this.save.penWater, this.save.penFeed);
+    this.troughsRig.setTier(getPenTier(this.save));
+    this.troughsRig.setLevels(this.save.penWater, this.save.penFeed, getPenBarrelMax(this.save));
     this.skagenTownGroup.add(this.troughsRig.group);
 
     // Fish Pond (-86, 36)
@@ -2292,13 +2296,14 @@ export class FjordfallEngine {
     this.skagenTownGroup.add(this.pondRig.group);
     this.pondPos.y = pndY;
 
-    // Chicken Coop (-114, 38)
+    // Chicken Coop (-114, 38) — rotated 180 degrees to face properly
     const cpY = islandHeightAt(skagen, this.coopPos.x, this.coopPos.z);
     this.coopRig = buildChickenCoop(this.textures);
     this.coopRig.group.position.set(this.coopPos.x, cpY - 0.04, this.coopPos.z);
+    this.coopRig.group.rotation.y = Math.PI;
     this.coopRig.setBuilt(this.save.coopBuilt);
     this.coopRig.setTier(getCoopTier(this.save));
-    this.coopRig.setState(this.save.coopWater, this.save.coopFeed, this.save.coopEggs);
+    this.coopRig.setState(this.save.coopWater, this.save.coopFeed, this.save.coopEggs, getCoopBarrelMax(this.save));
     this.skagenTownGroup.add(this.coopRig.group);
     this.coopPos.y = cpY;
     this.syncBirdMeshes();
@@ -4062,10 +4067,13 @@ export class FjordfallEngine {
     if (this.coopRig) {
       this.coopRig.setBuilt(this.save.coopBuilt);
       this.coopRig.setTier(getCoopTier(this.save));
-      this.coopRig.setState(this.save.coopWater, this.save.coopFeed, this.save.coopEggs);
+      this.coopRig.setState(this.save.coopWater, this.save.coopFeed, this.save.coopEggs, getCoopBarrelMax(this.save));
     }
     if (this.playerHorseStableRig) this.playerHorseStableRig.setBuilt(this.save.horseStableBuilt);
-    if (this.troughsRig) this.troughsRig.setLevels(this.save.penWater, this.save.penFeed);
+    if (this.troughsRig) {
+      this.troughsRig.setTier(getPenTier(this.save));
+      this.troughsRig.setLevels(this.save.penWater, this.save.penFeed, getPenBarrelMax(this.save));
+    }
     if (this.pondRig) {
       this.pondRig.setBuilt(this.save.pondBuilt);
       this.pondRig.setTier(getPondTier(this.save));
@@ -4398,10 +4406,12 @@ export class FjordfallEngine {
     this.spendSilver(costSilver);
     this.save.penTier = nextTier;
     this.penRig?.setTier(nextTier);
+    this.troughsRig?.setTier(nextTier);
+    this.troughsRig?.setLevels(this.save.penWater, this.save.penFeed, def.barrelCapacityPct);
     this.lastPenTier = nextTier;
     this.spawnParticles(this.penPos.clone().add(new THREE.Vector3(0, 1.8, 0)), 0xf2c14e, 24, 8, 1.0);
     this.audio.playVictoryFanfare();
-    this.showBanner(`Upgraded Pen → Tier ${nextTier}: ${def.name} (${def.capacity} max livestock)!`, 'gold', 3.4);
+    this.showBanner(`Upgraded Pen → Tier ${nextTier}: ${def.name} (${def.capacity} livestock · ${def.barrelCapacityPct}% barrels)!`, 'gold', 3.6);
     this.persistSave();
     this.emitHud();
     return true;
@@ -5769,13 +5779,14 @@ export class FjordfallEngine {
       this.showBanner('Bucket empty! Refill at the stone Well first', 'danger', 2.6);
       return;
     }
+    const maxCap = getPenBarrelMax(this.save);
     const used = Math.min(this.save.inventory.waterCharges, 2);
     this.save.inventory.waterCharges -= used;
-    this.save.penWater = Math.min(100, this.save.penWater + used * 35);
-    this.troughsRig?.setLevels(this.save.penWater, this.save.penFeed);
+    this.save.penWater = Math.min(maxCap, this.save.penWater + used * 35);
+    this.troughsRig?.setLevels(this.save.penWater, this.save.penFeed, maxCap);
     this.audio.playSplash();
     this.spawnParticles(new THREE.Vector3(this.penPos.x - 1.7, 2.2, this.penPos.z + 5.2), 0x4db8e8, 10, 4.5, 0.7);
-    this.showBanner(`Water trough filled (${Math.round(this.save.penWater)}%)`, 'neutral', 2.0);
+    this.showBanner(`Water barrel filled (${Math.round(this.save.penWater)}/${maxCap}%)`, 'neutral', 2.0);
     this.persistSave();
     this.emitHud();
   }
@@ -5785,12 +5796,13 @@ export class FjordfallEngine {
       this.showBanner('No animal feed! Buy feed at the village Market', 'danger', 2.6);
       return;
     }
+    const maxCap = getPenBarrelMax(this.save);
     this.save.inventory.feed--;
-    this.save.penFeed = Math.min(100, this.save.penFeed + 45);
-    this.troughsRig?.setLevels(this.save.penWater, this.save.penFeed);
+    this.save.penFeed = Math.min(maxCap, this.save.penFeed + 45);
+    this.troughsRig?.setLevels(this.save.penWater, this.save.penFeed, maxCap);
     this.audio.playHit(false);
     this.spawnParticles(new THREE.Vector3(this.penPos.x + 1.7, 2.2, this.penPos.z + 5.2), 0xe6be53, 10, 4.5, 0.7);
-    this.showBanner(`Feed trough filled (${Math.round(this.save.penFeed)}%)`, 'gold', 2.0);
+    this.showBanner(`Feed barrel filled (${Math.round(this.save.penFeed)}/${maxCap}%)`, 'gold', 2.0);
     this.persistSave();
     this.emitHud();
   }
@@ -5838,7 +5850,7 @@ export class FjordfallEngine {
     this.lastPondTier = nextTier;
     this.spawnParticles(this.pondPos.clone().add(new THREE.Vector3(0, 1.4, 0)), 0x5db6db, 24, 7.5, 1.0);
     this.audio.playVictoryFanfare();
-    this.showBanner(`Upgraded Pond → Tier ${nextTier}: ${def.name} (${def.capacity} fish · ${def.bonus}x growth)!`, 'gold', 3.4);
+    this.showBanner(`Upgraded Pond → Tier ${nextTier}: ${def.name} (${def.capacity} fish · ${def.bonus}x growth · ${def.barrelCapacityPct}% barrel)!`, 'gold', 3.6);
     this.persistSave();
     this.emitHud();
     return true;
@@ -5880,10 +5892,11 @@ export class FjordfallEngine {
       this.showBanner('Need Animal Feed from Astrid’s Market to feed your pond', 'danger', 2.5);
       return;
     }
+    const maxCap = getPondBarrelMax(this.save);
     this.save.inventory.feed--;
-    this.save.pondFeed = Math.min(100, this.save.pondFeed + 50);
+    this.save.pondFeed = Math.min(maxCap, this.save.pondFeed + 50);
     this.audio.playSplash();
-    this.showBanner(`Pond fish fed (${Math.round(this.save.pondFeed)}%)`, 'neutral', 2.0);
+    this.showBanner(`Pond feed barrel filled (${Math.round(this.save.pondFeed)}/${maxCap}%)`, 'neutral', 2.0);
     this.persistSave();
     this.emitHud();
   }
@@ -7737,10 +7750,11 @@ export class FjordfallEngine {
     this.spendSilver(costSilver);
     this.save.coopTier = nextTier;
     this.coopRig?.setTier(nextTier);
+    this.coopRig?.setState(this.save.coopWater, this.save.coopFeed, this.save.coopEggs, def.barrelCapacityPct);
     this.lastCoopTier = nextTier;
     this.spawnParticles(this.coopPos.clone().add(new THREE.Vector3(0, 1.8, 0)), 0xf7d87c, 22, 7.5, 1.0);
     this.audio.playVictoryFanfare();
-    this.showBanner(`Upgraded Coop → Tier ${nextTier}: ${def.name} (${def.capacity} birds · ${def.bonus ?? 10} eggs)!`, 'gold', 3.4);
+    this.showBanner(`Upgraded Coop → Tier ${nextTier}: ${def.name} (${def.capacity} birds · ${def.barrelCapacityPct}% barrels)!`, 'gold', 3.6);
     this.persistSave();
     this.emitHud();
     return true;
@@ -7752,11 +7766,12 @@ export class FjordfallEngine {
       this.showBanner('Bucket empty! Refill at the stone Well', 'danger', 2.2);
       return;
     }
+    const maxCap = getCoopBarrelMax(this.save);
     this.save.inventory.waterCharges--;
-    this.save.coopWater = Math.min(100, this.save.coopWater + 50);
-    this.coopRig?.setState(this.save.coopWater, this.save.coopFeed, this.save.coopEggs);
+    this.save.coopWater = Math.min(maxCap, this.save.coopWater + 50);
+    this.coopRig?.setState(this.save.coopWater, this.save.coopFeed, this.save.coopEggs, maxCap);
     this.audio.playSplash();
-    this.showBanner(`Coop water filled (${Math.round(this.save.coopWater)}%)`, 'neutral', 1.8);
+    this.showBanner(`Coop water barrel filled (${Math.round(this.save.coopWater)}/${maxCap}%)`, 'neutral', 1.8);
     this.persistSave();
     this.emitHud();
   }
@@ -7767,11 +7782,12 @@ export class FjordfallEngine {
       this.showBanner('Need Animal Feed from Astrid’s Market', 'danger', 2.2);
       return;
     }
+    const maxCap = getCoopBarrelMax(this.save);
     this.save.inventory.feed--;
-    this.save.coopFeed = Math.min(100, this.save.coopFeed + 50);
-    this.coopRig?.setState(this.save.coopWater, this.save.coopFeed, this.save.coopEggs);
+    this.save.coopFeed = Math.min(maxCap, this.save.coopFeed + 50);
+    this.coopRig?.setState(this.save.coopWater, this.save.coopFeed, this.save.coopEggs, maxCap);
     this.audio.playHit(false);
-    this.showBanner(`Coop feed filled (${Math.round(this.save.coopFeed)}%)`, 'neutral', 1.8);
+    this.showBanner(`Coop feed barrel filled (${Math.round(this.save.coopFeed)}/${maxCap}%)`, 'neutral', 1.8);
     this.persistSave();
     this.emitHud();
   }
@@ -8313,12 +8329,14 @@ export class FjordfallEngine {
 
       if (hasTender) {
         if (this.save.penBuilt) {
-          if (this.save.penWater < 85) { this.save.penWater = 100; changed = true; }
-          if (this.save.penFeed < 85) { this.save.penFeed = 100; changed = true; }
+          const pMax = getPenBarrelMax(this.save);
+          if (this.save.penWater < pMax * 0.85) { this.save.penWater = pMax; changed = true; }
+          if (this.save.penFeed < pMax * 0.85) { this.save.penFeed = pMax; changed = true; }
         }
         if (this.save.coopBuilt) {
-          if (this.save.coopWater < 85) { this.save.coopWater = 100; changed = true; }
-          if (this.save.coopFeed < 85) { this.save.coopFeed = 100; changed = true; }
+          const cMax = getCoopBarrelMax(this.save);
+          if (this.save.coopWater < cMax * 0.85) { this.save.coopWater = cMax; changed = true; }
+          if (this.save.coopFeed < cMax * 0.85) { this.save.coopFeed = cMax; changed = true; }
         }
         if (this.save.horseStableBuilt) {
           for (const h of this.save.horses ?? []) {
@@ -11277,7 +11295,7 @@ export class FjordfallEngine {
     const coopSig = `${Math.round(this.save.coopWater)}|${Math.round(this.save.coopFeed)}|${this.save.coopEggs}`;
     if (coopSig !== this.lastCoopSig) {
       this.lastCoopSig = coopSig;
-      this.coopRig.setState(this.save.coopWater, this.save.coopFeed, this.save.coopEggs);
+      this.coopRig.setState(this.save.coopWater, this.save.coopFeed, this.save.coopEggs, getCoopBarrelMax(this.save));
     }
 
     const coopBirds = this.save.coopBirds;
@@ -11830,7 +11848,7 @@ export class FjordfallEngine {
       const troughSig = `${Math.round(this.save.penWater)}|${Math.round(this.save.penFeed)}`;
       if (troughSig !== this.lastTroughSig) {
         this.lastTroughSig = troughSig;
-        this.troughsRig?.setLevels(this.save.penWater, this.save.penFeed);
+        this.troughsRig?.setLevels(this.save.penWater, this.save.penFeed, getPenBarrelMax(this.save));
       }
       const caredFor = this.save.penWater > 1 && this.save.penFeed > 1;
 
@@ -14946,6 +14964,7 @@ export class FjordfallEngine {
       livestock: this.save.livestock.map((l) => ({ ...l })),
       penWater: Math.round(this.save.penWater ?? 0),
       penFeed: Math.round(this.save.penFeed ?? 0),
+      penBarrelMax: getPenBarrelMax(this.save),
       coopBuilt: Boolean(this.save.coopBuilt),
       coopTier: getCoopTier(this.save),
       coopMaxBirds: getMaxCoopBirds(this.save),
@@ -14953,6 +14972,7 @@ export class FjordfallEngine {
       coopBirds: (this.save.coopBirds ?? []).map((b) => ({ ...b })),
       coopWater: Math.round(this.save.coopWater ?? 0),
       coopFeed: Math.round(this.save.coopFeed ?? 0),
+      coopBarrelMax: getCoopBarrelMax(this.save),
       coopEggs: this.save.coopEggs ?? 0,
       wagonTier: this.save.wagonTier ?? 0,
       wagonAnimalIds: [...(this.save.wagonAnimalIds ?? [])],
@@ -14978,6 +14998,7 @@ export class FjordfallEngine {
       pondMaxFish: getMaxPondFish(this.save),
       pondGrowthMult: getPondGrowthMult(this.save),
       pondFeed: Math.round(this.save.pondFeed ?? 0),
+      pondBarrelMax: getPondBarrelMax(this.save),
       pondFish: (this.save.pondFish ?? []).map((f) => ({ ...f })),
       fishingState: this.fishingState,
       insideHouse: this.insideHouse,
