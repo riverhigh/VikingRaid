@@ -636,7 +636,7 @@ export class FjordfallEngine {
   private tavernPos = new THREE.Vector3(-43, 0, 98);
   private coopPos = new THREE.Vector3(-73, 0, 38);
   private penPos = new THREE.Vector3(-57, 0, 10);
-  private smithPos = new THREE.Vector3(73, 0, 78);
+  private smithPos = new THREE.Vector3(36, 0, 75);
   private earlHallPos = new THREE.Vector3(0, 0, -54);
   private barracksPos = new THREE.Vector3(-45, 0, -52);
   private watchtowerPos = new THREE.Vector3(40, 0, 178);
@@ -684,6 +684,7 @@ export class FjordfallEngine {
   private streamedIslandId: string | null = null;
   private streamedTownGroup: THREE.Group | null = null;
   private streamedBarracks: BarracksRig | null = null;
+  private streamedSmithRig: BlacksmithCompoundRig | null = null;
   private streamedInteractables: THREE.Object3D[] = [];
   private streamedColliders: { minX: number; maxX: number; minZ: number; maxZ: number }[] = [];
   private streamedNpcs: {
@@ -2350,11 +2351,11 @@ export class FjordfallEngine {
     this.skagenTownGroup.add(butcherStall);
     this.butcherPos.y = btY;
 
-    // Blacksmith Compound (66, 78) — Mid-town Craft Zone
+    // Blacksmith Compound (36, 75) — Enlarged Forge Hall pushed forward facing Kingsroad gate
     const bsY = islandHeightAt(skagen, this.smithPos.x, this.smithPos.z);
     this.smithRig = buildBlacksmithCompound(this.textures);
     this.smithRig.group.position.set(this.smithPos.x, bsY - 0.1, this.smithPos.z);
-    this.smithRig.group.rotation.y = -0.15;
+    this.smithRig.group.rotation.y = -Math.PI * 0.42;
     this.smithRig.setOwned(this.save.ownsBlacksmith);
     this.skagenTownGroup.add(this.smithRig.group);
     this.smithPos.y = bsY;
@@ -2460,7 +2461,7 @@ export class FjordfallEngine {
     this.npcTiedHorses = [];
     const tiedHorseSpots: { x: number; z: number; yaw: number; coat: number }[] = [
       { x: 25.5, z: 147, yaw: -1.4, coat: 0x7c5533 }, // Astrid / Market
-      { x: 63.5, z: 75, yaw: -1.2, coat: 0x3b2c22 },  // Torvald / Blacksmith
+      { x: 24.5, z: 69.5, yaw: -1.45, coat: 0x3b2c22 },  // Torvald / Blacksmith
       { x: 47.5, z: 122, yaw: -1.8, coat: 0x8d6c45 }, // Gunnar / Stable
       { x: 82, z: 126, yaw: -1.5, coat: 0x5c4632 },   // Halvor / Village
       { x: -60, z: 134, yaw: 1.5, coat: 0x6e7378 },   // Soren / Carpenter
@@ -2857,10 +2858,10 @@ export class FjordfallEngine {
     addFence(-57, 86, -57, 110);
     addFence(-57, 110, -27, 110);
 
-    // Blacksmith yard fence (East Mid-Town)
-    addFence(61, 66, 87, 66);
-    addFence(87, 66, 87, 90);
-    addFence(61, 90, 87, 90);
+    // Blacksmith yard fence (East Mid-Town, pushed forward toward Kingsroad)
+    addFence(26, 62, 50, 62);
+    addFence(50, 62, 50, 88);
+    addFence(26, 88, 50, 88);
 
     // Gunnar's Stable yard fence
     addFence(31, 108, 55, 108);
@@ -2888,7 +2889,7 @@ export class FjordfallEngine {
     addSolidRect(this.coopPos.x, this.coopPos.z, 6.4, 4.8);
     addSolidRect(this.tavernPos.x, this.tavernPos.z, 11.6, 8.6);
     addSolidRect(this.stablePos.x, this.stablePos.z, 8.2, 6.0);
-    addSolidRect(this.smithPos.x, this.smithPos.z, 7.2, 5.8);
+    addSolidRect(this.smithPos.x + 0.6, this.smithPos.z, 10.6, 14.2);
     addSolidRect(this.earlHallPos.x, this.earlHallPos.z - 0.6, 20.5, 11.8); // Earl's Hall walls (front door porch +6.4 stays open!)
     addSolidRect(this.barracksPos.x, this.barracksPos.z - 6.5, 24.4, 10.4); // Enlarged Barracks hall (parade yard stays open!)
     addSolidRect(this.barracksPos.x + 11.4, this.barracksPos.z + 4.9, 1.1, 9.2); // Barracks east weapon racks
@@ -2938,7 +2939,7 @@ export class FjordfallEngine {
       { x: this.coopPos.x, z: this.coopPos.z, r: 4.5, kind: 'building' },
       { x: this.tavernPos.x, z: this.tavernPos.z, r: 7.2, kind: 'building' },
       { x: this.stablePos.x, z: this.stablePos.z, r: 6.0, kind: 'building' },
-      { x: this.smithPos.x, z: this.smithPos.z, r: 5.6, kind: 'building' },
+      { x: this.smithPos.x, z: this.smithPos.z, r: 8.4, kind: 'building' },
       { x: this.earlHallPos.x, z: this.earlHallPos.z - 0.6, r: 7.4, kind: 'building' },
       { x: this.barracksPos.x, z: this.barracksPos.z - 6.5, r: 6.2, kind: 'building' },
       { x: this.marketPos.x, z: this.marketPos.z, r: 2.6, kind: 'building' },
@@ -3263,12 +3264,12 @@ export class FjordfallEngine {
       key: 'Tap', label: 'Collect Eggs', shortLabel: 'Eggs', action: 'coop_eggs', maxDist: 6.5,
     };
     this.interactables.push(this.coopRig.waterHit, this.coopRig.feedHit, this.coopRig.eggsHit);
-    addHitProxy(this.smithPos.x, this.smithPos.y, this.smithPos.z, 7.6, 3.6, 6.2, {
+    addHitProxy(this.smithPos.x, this.smithPos.y, this.smithPos.z, 12.6, 5.4, 15.8, {
       key: 'Tap',
       label: 'Blacksmith Compound',
       shortLabel: 'Smithy',
       action: 'smith',
-      maxDist: 9.2,
+      maxDist: 12.8,
     });
     // Earl's Town House door proxy (enterable hall!)
     addHitProxy(this.earlHallPos.x, this.earlHallPos.y, this.earlHallPos.z + 6.4, 4.8, 4.6, 2.8, {
@@ -12057,16 +12058,16 @@ export class FjordfallEngine {
   }
 
   private updateBlacksmith(dt: number): void {
-    // Animate glowing hearth flame at Skagen Blacksmith Compound
+    // Animate grand Blacksmith Hall (hammering smith, fire stoking, bellows, smoke, sparks, steam)
     if (this.smithRig) {
-      const f = 0.88 + Math.sin(this.elapsed * 11.5) * 0.14 + Math.cos(this.elapsed * 17.3) * 0.08;
-      this.smithRig.flameMesh.scale.set(0.95 + Math.sin(this.elapsed * 8.2) * 0.08, f, 0.95);
+      this.smithRig.update(this.elapsed, dt);
       const ownedNow = Boolean(this.save.ownsBlacksmith);
       if (this.lastSmithOwned !== ownedNow) {
         this.lastSmithOwned = ownedNow;
         this.smithRig.setOwned(ownedNow);
       }
     }
+    this.streamedSmithRig?.update(this.elapsed, dt);
 
     // Respawn iron ore nodes & timber woodpiles
     for (const n of this.oreNodes) {
@@ -15275,6 +15276,7 @@ export class FjordfallEngine {
       this.disposeObject3D(this.streamedTownGroup);
       this.streamedTownGroup = null;
       this.streamedBarracks = null;
+      this.streamedSmithRig = null;
     }
     this.streamedInteractables = [];
     this.streamedColliders = [];
@@ -15291,6 +15293,7 @@ export class FjordfallEngine {
       this.disposeObject3D(this.streamedTownGroup);
       this.streamedTownGroup = null;
       this.streamedBarracks = null;
+      this.streamedSmithRig = null;
     }
     this.streamedInteractables = [];
     this.streamedColliders = [];
@@ -15424,13 +15427,14 @@ export class FjordfallEngine {
     smith.group.position.set(smX, smY - 0.18, smZ);
     smith.group.rotation.y = Math.atan2(-rightX, -rightZ);
     group.add(smith.group);
-    addCollider(smX, smZ, 11.5, 8.5);
-    addInteractProxy(smX, smY, smZ, 6.8, 4.8, {
+    this.streamedSmithRig = smith;
+    addCollider(smX, smZ, 15.2, 11.8);
+    addInteractProxy(smX, smY, smZ, 9.5, 5.4, {
       key: 'Tap',
       label: `${def.name} Blacksmith`,
       shortLabel: 'Blacksmith',
       action: 'smith',
-      maxDist: 10.0,
+      maxDist: 12.5,
     });
 
     // 8. Longhouses spaced around outer island town ring

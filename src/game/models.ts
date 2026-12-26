@@ -2833,7 +2833,7 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
   };
 }
 
-// ---- BLACKSMITH COMPOUND (Stone Forge, Chimney, Anvil, Quench Barrel, Weapon Rack) ----
+// ---- BLACKSMITH COMPOUND (Grand Stone & Timber Forge Hall, Anvil, Bellows, Grindstone, Animated Smiths) ----
 export interface BlacksmithCompoundRig {
   group: THREE.Group;
   emberMesh: THREE.Mesh;
@@ -2841,165 +2841,517 @@ export interface BlacksmithCompoundRig {
   hearthLight: THREE.PointLight;
   ownedBanner: THREE.Mesh;
   setOwned(owned: boolean): void;
+  update(elapsed: number, dt: number): void;
 }
 
 export function buildBlacksmithCompound(textures: GameTextures): BlacksmithCompoundRig {
   const group = new THREE.Group();
 
-  const stoneMat = makeMat(0x6c6e6f, 0.92, 0.04, { map: textures.stone });
-  const darkStone = makeMat(0x47494b, 0.94, 0.05);
+  const stoneMat = makeMat(0x6e7173, 0.92, 0.04, { map: textures.stone });
+  const darkStone = makeMat(0x45484a, 0.95, 0.05);
   const woodMat = makeMat(0x6b4a2b, 0.86, 0.02, { map: textures.wood });
-  const darkWood = makeMat(0x3f2b18, 0.9, 0.02);
-  const ironMat = makeMat(0x4a5058, 0.42, 0.84);
-  const brightSteel = makeMat(0x9ea7b2, 0.28, 0.92);
-  const roofMat = makeMat(0x3a2a1e, 0.88, 0.03, { map: textures.wood });
+  const darkWood = makeMat(0x3a2615, 0.9, 0.02);
+  const ironMat = makeMat(0x484e57, 0.42, 0.86);
+  const brightSteel = makeMat(0xa8b2be, 0.24, 0.94);
+  const roofMat = makeMat(0x35251a, 0.88, 0.04, { map: textures.wood });
+  const leatherMat = makeMat(0x5d3920, 0.86, 0.04);
+  const coalMat = makeMat(0x1f2124, 0.96, 0.06);
 
-  // Ground stone courtyard pad
-  const pad = new THREE.Mesh(new THREE.BoxGeometry(9.6, 0.22, 7.6), stoneMat);
-  pad.position.set(0, 0.11, 0);
+  // Enlarged raised stone courtyard pad (15.6 x 12.0)
+  const pad = new THREE.Mesh(new THREE.BoxGeometry(15.6, 0.3, 12.0), stoneMat);
+  pad.position.set(0, 0.15, 0);
   pad.receiveShadow = true;
+  pad.castShadow = true;
   group.add(pad);
 
-  // Corner timber posts holding forge awning roof
-  for (const px of [-4.2, 4.2]) {
-    for (const pz of [-3.2, 3.2]) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.32, 3.6, 0.32), darkWood);
-      post.position.set(px, 1.9, pz);
-      post.castShadow = true;
-      group.add(post);
+  // Front stone threshold steps leading onto pad
+  const frontStep = new THREE.Mesh(new THREE.BoxGeometry(9.6, 0.16, 1.35), darkStone);
+  frontStep.position.set(0, 0.08, 6.55);
+  frontStep.receiveShadow = true;
+  group.add(frontStep);
+
+  // Heavy low stone half-walls along back and sides (front wide open toward road!)
+  const backWall = new THREE.Mesh(new THREE.BoxGeometry(14.8, 2.35, 0.65), stoneMat);
+  backWall.position.set(0, 1.47, -5.45);
+  backWall.castShadow = true;
+  backWall.receiveShadow = true;
+  const sideWallL = new THREE.Mesh(new THREE.BoxGeometry(0.65, 1.9, 10.6), stoneMat);
+  sideWallL.position.set(-7.15, 1.25, -0.35);
+  sideWallL.castShadow = true;
+  sideWallL.receiveShadow = true;
+  const sideWallR = new THREE.Mesh(new THREE.BoxGeometry(0.65, 1.9, 10.6), stoneMat);
+  sideWallR.position.set(7.15, 1.25, -0.35);
+  sideWallR.castShadow = true;
+  sideWallR.receiveShadow = true;
+  // Upper timber wall cladding along back
+  const backTimber = new THREE.Mesh(new THREE.BoxGeometry(14.6, 2.6, 0.45), woodMat);
+  backTimber.position.set(0, 3.9, -5.45);
+  backTimber.castShadow = true;
+  group.add(backWall, sideWallL, sideWallR, backTimber);
+
+  // Massive corner & mid timber posts holding the tall forge hall roof
+  const postXs = [-7.1, -2.4, 2.4, 7.1];
+  for (const px of postXs) {
+    const backPost = new THREE.Mesh(new THREE.BoxGeometry(0.46, 5.2, 0.46), darkWood);
+    backPost.position.set(px, 2.85, -5.35);
+    backPost.castShadow = true;
+    group.add(backPost);
+    if (px === -7.1 || px === 7.1 || px === 2.4) {
+      const frontPost = new THREE.Mesh(new THREE.BoxGeometry(0.48, 5.0, 0.48), darkWood);
+      frontPost.position.set(px, 2.75, 5.25);
+      frontPost.castShadow = true;
+      group.add(frontPost);
     }
   }
-  // Slanted pitched roof deck (open front so forge & anvil shine clearly!)
-  const roofA = new THREE.Mesh(new THREE.BoxGeometry(9.8, 0.24, 4.4), roofMat);
-  roofA.position.set(0, 4.15, -1.7);
-  roofA.rotation.x = -0.34;
+  // Overhead front & side tie-beams + decorative angled knee braces
+  const frontBeam = new THREE.Mesh(new THREE.BoxGeometry(15.2, 0.46, 0.46), darkWood);
+  frontBeam.position.set(0, 5.05, 5.25);
+  frontBeam.castShadow = true;
+  const sideBeamL = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 11.2), darkWood);
+  sideBeamL.position.set(-7.1, 5.05, 0);
+  const sideBeamR = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 11.2), darkWood);
+  sideBeamR.position.set(7.1, 5.05, 0);
+  group.add(frontBeam, sideBeamL, sideBeamR);
+
+  for (const bx of [-6.35, 6.35]) {
+    const brace = new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.5, 0.24), darkWood);
+    brace.position.set(bx, 4.55, 5.25);
+    brace.rotation.z = bx < 0 ? -0.78 : 0.78;
+    group.add(brace);
+  }
+
+  // Tall pitched shingled gable roof (open wide front gable showing glowing forge!)
+  const roofA = new THREE.Mesh(new THREE.BoxGeometry(16.8, 0.34, 7.1), roofMat);
+  roofA.position.set(0, 6.08, -2.95);
+  roofA.rotation.x = -0.36;
   roofA.castShadow = true;
-  const roofB = new THREE.Mesh(new THREE.BoxGeometry(9.8, 0.24, 4.4), roofMat);
-  roofB.position.set(0, 4.15, 1.7);
-  roofB.rotation.x = 0.34;
+  const roofB = new THREE.Mesh(new THREE.BoxGeometry(16.8, 0.34, 7.1), roofMat);
+  roofB.position.set(0, 6.08, 2.95);
+  roofB.rotation.x = 0.36;
   roofB.castShadow = true;
-  const ridge = new THREE.Mesh(new THREE.BoxGeometry(10.0, 0.28, 0.35), darkWood);
-  ridge.position.set(0, 4.82, 0);
-  group.add(roofA, roofB, ridge);
+  const ridge = new THREE.Mesh(new THREE.BoxGeometry(17.2, 0.42, 0.52), darkWood);
+  ridge.position.set(0, 7.28, 0);
+  ridge.castShadow = true;
+  // Smoke louver ridge cap
+  const louverBase = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.72, 2.2), darkWood);
+  louverBase.position.set(1.2, 7.35, 0);
+  const louverCap = new THREE.Mesh(new THREE.BoxGeometry(5.0, 0.22, 2.8), roofMat);
+  louverCap.position.set(1.2, 7.82, 0);
+  // Decorative crossed Nordic gable horns at front & back
+  const finialMat = makeMat(0x5a3e24, 0.85, 0.08);
+  for (const fx of [-8.25, 8.25]) {
+    const f1 = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.35, 0.22), finialMat);
+    f1.position.set(fx, 7.55, 0.22);
+    f1.rotation.x = 0.55;
+    const f2 = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.35, 0.22), finialMat);
+    f2.position.set(fx, 7.55, -0.22);
+    f2.rotation.x = -0.55;
+    group.add(f1, f2);
+  }
+  group.add(roofA, roofB, ridge, louverBase, louverCap);
 
-  // Stone Forge Hearth & Chimney (back-left)
-  const forgeBase = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.35, 2.2), stoneMat);
-  forgeBase.position.set(-2.2, 0.88, -1.8);
+  // Hanging iron bracket & painted Anvil Signboard on front-left post facing road
+  const signBracket = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.1, 0.1), ironMat);
+  signBracket.position.set(-7.1, 3.85, 6.0);
+  signBracket.rotation.y = Math.PI / 2;
+  const signBoard = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.05, 1.35), makeMat(0x52341c, 0.88, 0.04));
+  signBoard.position.set(-7.1, 3.25, 6.15);
+  const signAnvilIcon = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.34, 0.72), brightSteel);
+  signAnvilIcon.position.set(-7.1, 3.22, 6.15);
+  group.add(signBracket, signBoard, signAnvilIcon);
+
+  // Two warm iron lanterns hanging from the front eave
+  const lanternGlassMat = new THREE.MeshStandardMaterial({
+    color: 0xffd078,
+    emissive: 0xff8c28,
+    emissiveIntensity: 1.5,
+    roughness: 0.3,
+  });
+  for (const lx of [-4.7, 4.7]) {
+    const chain = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.75, 5), ironMat);
+    chain.position.set(lx, 4.55, 5.25);
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.56, 0.42), ironMat);
+    frame.position.set(lx, 4.02, 5.25);
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.4, 0.32), lanternGlassMat);
+    glass.position.set(lx, 4.02, 5.25);
+    group.add(chain, frame, glass);
+  }
+
+  // ---- DOUBLE-WIDE STONE FORGE HEARTH & SOARING CHIMNEY (back-left) ----
+  const forgeBase = new THREE.Mesh(new THREE.BoxGeometry(5.2, 1.65, 3.15), stoneMat);
+  forgeBase.position.set(-3.8, 1.12, -3.35);
   forgeBase.castShadow = true;
-  const hood = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 1.45, 2.2, 4), darkStone);
+  forgeBase.receiveShadow = true;
+  const forgeLip = new THREE.Mesh(new THREE.BoxGeometry(5.45, 0.24, 3.35), darkStone);
+  forgeLip.position.set(-3.8, 1.98, -3.35);
+  const forgeBack = new THREE.Mesh(new THREE.BoxGeometry(5.0, 2.2, 0.8), darkStone);
+  forgeBack.position.set(-3.8, 2.95, -4.45);
+  const hood = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 2.45, 2.85, 4), darkStone);
   hood.rotation.y = Math.PI / 4;
-  hood.position.set(-2.2, 2.85, -1.8);
+  hood.position.set(-3.8, 4.45, -3.35);
   hood.castShadow = true;
-  const chimney = new THREE.Mesh(new THREE.BoxGeometry(1.1, 2.6, 1.1), stoneMat);
-  chimney.position.set(-2.2, 4.9, -1.8);
+  const chimney = new THREE.Mesh(new THREE.BoxGeometry(1.85, 4.6, 1.85), stoneMat);
+  chimney.position.set(-3.8, 7.6, -3.35);
   chimney.castShadow = true;
-  group.add(forgeBase, hood, chimney);
+  const chimneyRim = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.32, 2.15), darkStone);
+  chimneyRim.position.set(-3.8, 9.9, -3.35);
+  group.add(forgeBase, forgeLip, forgeBack, hood, chimney, chimneyRim);
 
-  // Glowing ember bed & flickering forge flame
+  // Glowing coal bed & multi-tongue flickering forge flames
   const emberMat = new THREE.MeshStandardMaterial({
-    color: 0xff6218,
-    emissive: 0xff4500,
-    emissiveIntensity: 1.8,
-    roughness: 0.7,
+    color: 0xff5e14,
+    emissive: 0xff3f00,
+    emissiveIntensity: 2.0,
+    roughness: 0.72,
   });
-  const emberMesh = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.22, 1.1), emberMat);
-  emberMesh.position.set(-2.2, 1.62, -1.65);
-  const flameMat = new THREE.MeshBasicMaterial({
-    color: 0xffb33a,
+  const emberMesh = new THREE.Mesh(new THREE.BoxGeometry(3.1, 0.3, 1.65), emberMat);
+  emberMesh.position.set(-3.8, 2.12, -3.15);
+  const flameOuterMat = new THREE.MeshBasicMaterial({
+    color: 0xff7b1c,
     transparent: true,
-    opacity: 0.9,
+    opacity: 0.88,
   });
-  const flameMesh = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.05, 6), flameMat);
-  flameMesh.position.set(-2.2, 2.08, -1.65);
-  const hearthLight = new THREE.PointLight(0xff8c3a, 8, 16, 1.6);
-  hearthLight.position.set(-2.0, 2.3, -1.35);
-  group.add(emberMesh, flameMesh, hearthLight);
+  const flameInnerMat = new THREE.MeshBasicMaterial({
+    color: 0xffdf68,
+    transparent: true,
+    opacity: 0.94,
+  });
+  const flameMesh = new THREE.Mesh(new THREE.ConeGeometry(0.9, 1.65, 6), flameOuterMat);
+  flameMesh.position.set(-3.8, 2.82, -3.15);
+  const flameInner = new THREE.Mesh(new THREE.ConeGeometry(0.48, 1.15, 6), flameInnerMat);
+  flameInner.position.set(-3.8, 2.66, -3.12);
+  const flameSideL = new THREE.Mesh(new THREE.ConeGeometry(0.5, 1.05, 5), flameOuterMat);
+  flameSideL.position.set(-4.55, 2.6, -3.05);
+  const flameSideR = new THREE.Mesh(new THREE.ConeGeometry(0.52, 1.1, 5), flameOuterMat);
+  flameSideR.position.set(-3.05, 2.62, -3.05);
+  const hearthLight = new THREE.PointLight(0xff8c3a, 10, 22, 1.5);
+  hearthLight.position.set(-3.3, 3.05, -2.1);
+  group.add(emberMesh, flameMesh, flameInner, flameSideL, flameSideR, hearthLight);
 
-  // Heavy Oak Stump & Horned Steel Anvil (front center)
-  const stump = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.62, 0.76, 9), darkWood);
-  stump.position.set(0.35, 0.56, 0.45);
+  // ---- GIANT LEATHER & OAK BELLOWS (beside hearth, nozzle aimed -X into hearth, animated!) ----
+  const bellowsGroup = new THREE.Group();
+  bellowsGroup.position.set(-0.2, 1.75, -3.25);
+  bellowsGroup.rotation.y = -Math.PI / 2;
+  const bStandL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.6, 0.18), darkWood);
+  bStandL.position.set(-0.45, -0.82, -0.15);
+  const bStandR = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.6, 0.18), darkWood);
+  bStandR.position.set(0.45, -0.82, -0.15);
+  const bBase = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.12, 1.75), woodMat);
+  bBase.position.set(0, 0, -0.1);
+  const bNozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.18, 0.72, 6), ironMat);
+  bNozzle.rotation.x = Math.PI / 2;
+  bNozzle.position.set(0, 0.12, 1.02);
+  const bTopPivot = new THREE.Group();
+  bTopPivot.position.set(0, 0.12, 0.72);
+  const bTopBoard = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.11, 1.68), woodMat);
+  bTopBoard.position.set(0, 0.22, -0.82);
+  const bBag = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.42, 1.38), leatherMat);
+  bBag.position.set(0, 0.04, -0.78);
+  const bHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.85, 6), darkWood);
+  bHandle.rotation.x = Math.PI / 2;
+  bHandle.position.set(0, 0.25, -1.9);
+  bTopPivot.add(bTopBoard, bBag, bHandle);
+  bellowsGroup.add(bStandL, bStandR, bBase, bNozzle, bTopPivot);
+  group.add(bellowsGroup);
+
+  // ---- PRIMARY HEAVY OAK STUMP, HORNED ANVIL & GLOWING BLADE (front center-left) ----
+  const anvilX = -0.35;
+  const anvilZ = 1.0;
+  const stump = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.82, 0.92, 10), darkWood);
+  stump.position.set(anvilX, 0.74, anvilZ);
   stump.castShadow = true;
-  const anvilBase = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.22, 0.44), ironMat);
-  anvilBase.position.set(0.35, 1.04, 0.45);
-  const anvilBody = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.34, 0.38), brightSteel);
-  anvilBody.position.set(0.35, 1.28, 0.45);
+  const anvilBase = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.26, 0.56), ironMat);
+  anvilBase.position.set(anvilX, 1.3, anvilZ);
+  const anvilBody = new THREE.Mesh(new THREE.BoxGeometry(1.28, 0.42, 0.46), brightSteel);
+  anvilBody.position.set(anvilX, 1.6, anvilZ);
   anvilBody.castShadow = true;
-  const anvilHorn = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.52, 6), brightSteel);
+  const anvilHorn = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.68, 7), brightSteel);
   anvilHorn.rotation.z = -Math.PI / 2;
-  anvilHorn.position.set(1.06, 1.28, 0.45);
-  group.add(stump, anvilBase, anvilBody, anvilHorn);
+  anvilHorn.position.set(anvilX + 0.92, 1.6, anvilZ);
+  const hotBladeMat = new THREE.MeshStandardMaterial({
+    color: 0xff6e1e,
+    emissive: 0xff4500,
+    emissiveIntensity: 2.1,
+    roughness: 0.35,
+    metalness: 0.55,
+  });
+  const hotBlade = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.06, 0.16), hotBladeMat);
+  hotBlade.position.set(anvilX + 0.06, 1.84, anvilZ);
+  group.add(stump, anvilBase, anvilBody, anvilHorn, hotBlade);
 
-  // Wooden Quench Water Barrel beside anvil
-  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.46, 0.98, 10), woodMat);
-  barrel.position.set(-1.15, 0.68, 0.85);
-  barrel.castShadow = true;
-  const hoopA = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.035, 6, 12), ironMat);
-  hoopA.rotation.x = Math.PI / 2;
-  hoopA.position.set(-1.15, 0.95, 0.85);
-  const hoopB = new THREE.Mesh(new THREE.TorusGeometry(0.47, 0.035, 6, 12), ironMat);
-  hoopB.rotation.x = Math.PI / 2;
-  hoopB.position.set(-1.15, 0.46, 0.85);
-  const water = new THREE.Mesh(
-    new THREE.CircleGeometry(0.46, 12),
+  // ---- BIG QUENCH TROUGH & WATER BARREL (between hearth & anvil) ----
+  const trough = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.95, 1.15), woodMat);
+  trough.position.set(-3.15, 0.76, 1.25);
+  trough.castShadow = true;
+  const troughWater = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.82, 0.92),
+    new THREE.MeshStandardMaterial({ color: 0x3582ae, roughness: 0.12, metalness: 0.3 }),
+  );
+  troughWater.rotation.x = -Math.PI / 2;
+  troughWater.position.set(-3.15, 1.25, 1.25);
+  const qBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.5, 1.06, 10), woodMat);
+  qBarrel.position.set(-5.05, 0.82, 1.1);
+  qBarrel.castShadow = true;
+  const qHoopA = new THREE.Mesh(new THREE.TorusGeometry(0.54, 0.04, 6, 12), ironMat);
+  qHoopA.rotation.x = Math.PI / 2;
+  qHoopA.position.set(-5.05, 1.12, 1.1);
+  const qHoopB = new THREE.Mesh(new THREE.TorusGeometry(0.51, 0.04, 6, 12), ironMat);
+  qHoopB.rotation.x = Math.PI / 2;
+  qHoopB.position.set(-5.05, 0.55, 1.1);
+  const qWater = new THREE.Mesh(
+    new THREE.CircleGeometry(0.49, 12),
     new THREE.MeshStandardMaterial({ color: 0x3b86b2, roughness: 0.12, metalness: 0.25 }),
   );
-  water.rotation.x = -Math.PI / 2;
-  water.position.set(-1.15, 1.15, 0.85);
-  group.add(barrel, hoopA, hoopB, water);
+  qWater.rotation.x = -Math.PI / 2;
+  qWater.position.set(-5.05, 1.36, 1.1);
+  group.add(trough, troughWater, qBarrel, qHoopA, qHoopB, qWater);
 
-  // Weapon & Shield Display Rack (right side)
-  const rackBase = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.22, 1.05), darkWood);
-  rackBase.position.set(2.55, 0.32, -1.65);
-  const rackBar = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.16, 0.18), woodMat);
-  rackBar.position.set(2.55, 1.45, -1.95);
-  for (const sx of [1.3, 3.8]) {
-    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.65, 0.16), darkWood);
-    leg.position.set(sx, 1.05, -1.95);
+  // ---- SECOND ANVIL & SPINNING GRINDSTONE (right side of hall) ----
+  const grindGroup = new THREE.Group();
+  grindGroup.position.set(4.15, 0.3, 1.15);
+  const gFrameL = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.25, 0.92), darkWood);
+  gFrameL.position.set(-0.28, 0.62, 0);
+  const gFrameR = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.25, 0.92), darkWood);
+  gFrameR.position.set(0.28, 0.62, 0);
+  const gCross = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.18, 0.8), woodMat);
+  gCross.position.set(0, 0.35, 0);
+  const grindWheel = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.62, 0.62, 0.24, 16),
+    makeMat(0x88867f, 0.96, 0.02, { map: textures.stone }),
+  );
+  grindWheel.rotation.z = Math.PI / 2;
+  grindWheel.position.set(0, 1.05, 0);
+  grindWheel.castShadow = true;
+  const gAxle = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.98, 6), ironMat);
+  gAxle.rotation.z = Math.PI / 2;
+  gAxle.position.set(0, 1.05, 0);
+  grindGroup.add(gFrameL, gFrameR, gCross, grindWheel, gAxle);
+  group.add(grindGroup);
+
+  // ---- EXPANDED WEAPON, SHIELD & INGOT DISPLAY RACK (back-right) ----
+  const rackBase = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.28, 1.3), darkWood);
+  rackBase.position.set(4.0, 0.44, -4.15);
+  const rackBar = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.2, 0.22), woodMat);
+  rackBar.position.set(4.0, 2.05, -4.55);
+  for (const sx of [2.0, 6.0]) {
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.2, 2.35, 0.2), darkWood);
+    leg.position.set(sx, 1.35, -4.55);
     group.add(leg);
   }
-  // Display Sword, Spear, Axe & Painted Round Shield on rack
-  const dSword = new THREE.Mesh(new THREE.BoxGeometry(0.11, 1.25, 0.04), brightSteel);
-  dSword.position.set(1.8, 1.15, -1.78);
-  const dSpear = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 2.25, 5), woodMat);
-  dSpear.position.set(2.45, 1.45, -1.78);
-  const dSpearTip = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.34, 4), brightSteel);
-  dSpearTip.position.set(2.45, 2.66, -1.78);
-  const dAxeHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.65, 6), woodMat);
-  dAxeHandle.position.set(3.2, 1.2, -1.78);
-  const dAxeBlade = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.42, 0.06), ironMat);
-  dAxeBlade.position.set(3.38, 1.85, -1.78);
-  const dShield = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.48, 0.08, 12), makeMat(0xa63a2a, 0.65, 0.15));
-  dShield.rotation.x = Math.PI / 2;
-  dShield.position.set(3.75, 1.35, 2.25);
-  const dShieldBoss = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 6), ironMat);
-  dShieldBoss.position.set(3.75, 1.35, 2.3);
-  group.add(rackBase, rackBar, dSword, dSpear, dSpearTip, dAxeHandle, dAxeBlade, dShield, dShieldBoss);
+  const rackSwordsX = [2.45, 2.9, 3.35];
+  for (const sx of rackSwordsX) {
+    const sw = new THREE.Mesh(new THREE.BoxGeometry(0.11, 1.55, 0.04), brightSteel);
+    sw.position.set(sx, 1.48, -4.35);
+    const hilt = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.08, 0.08), ironMat);
+    hilt.position.set(sx, 0.95, -4.35);
+    group.add(sw, hilt);
+  }
+  const dSpear = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 2.95, 5), woodMat);
+  dSpear.position.set(4.1, 1.9, -4.35);
+  const dSpearTip = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.42, 4), brightSteel);
+  dSpearTip.position.set(4.1, 3.55, -4.35);
+  const dAxeHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 2.1, 6), woodMat);
+  dAxeHandle.position.set(4.95, 1.55, -4.35);
+  const dAxeBlade = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.54, 0.06), ironMat);
+  dAxeBlade.position.set(5.18, 2.32, -4.35);
+  const shieldColors = [0xa63a2a, 0x2a547a, 0xc29332];
+  shieldColors.forEach((sc, i) => {
+    const sh = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.56, 0.09, 12), makeMat(sc, 0.65, 0.15));
+    sh.rotation.x = Math.PI / 2;
+    sh.position.set(2.85 + i * 1.35, 3.35, -5.12);
+    const boss = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 6), ironMat);
+    boss.position.set(2.85 + i * 1.35, 3.35, -5.06);
+    group.add(sh, boss);
+  });
+  group.add(rackBase, rackBar, dSpear, dSpearTip, dAxeHandle, dAxeBlade);
 
-  // Small pile of timber fuel logs on side
-  for (let i = 0; i < 3; i++) {
-    const log = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 1.3, 6), woodMat);
+  // Stacked Iron Ingots & Heavy Coal Bunker (side props)
+  const ingotMat = makeMat(0x8893a0, 0.34, 0.88);
+  for (let i = 0; i < 6; i++) {
+    const ingot = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.18, 0.28), ingotMat);
+    const row = Math.floor(i / 3);
+    const col = i % 3;
+    ingot.position.set(2.2 + col * 0.48 - row * 0.1, 0.4 + row * 0.2, 3.55 + (col % 2) * 0.18);
+    ingot.rotation.y = (i * 0.14) - 0.2;
+    group.add(ingot);
+  }
+  const coalBin = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.95, 1.45), darkWood);
+  coalBin.position.set(-5.8, 0.72, -1.25);
+  const coalMound = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.52, 1.2), coalMat);
+  coalMound.position.set(-5.8, 1.25, -1.25);
+  group.add(coalBin, coalMound);
+
+  // Large pile of split timber fuel logs on side
+  for (let i = 0; i < 6; i++) {
+    const layer = i < 3 ? 0 : i < 5 ? 1 : 2;
+    const idx = i < 3 ? i : i < 5 ? i - 3 : 0;
+    const log = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 1.9, 6), woodMat);
     log.rotation.z = Math.PI / 2;
-    log.position.set(-3.45, 0.38 + (i === 2 ? 0.28 : 0), 1.9 + (i === 2 ? 0.18 : i * 0.36));
+    log.position.set(-5.65, 0.52 + layer * 0.35, 3.25 + idx * 0.46 + layer * 0.23);
     group.add(log);
   }
 
-  // Ownership crest banner on front awning post
+  // ---- THREE LIVE ANIMATED BLACKSMITH WORKERS ----
+  // 1) Master Blacksmith swinging heavy forging hammer onto the glowing blade at the main anvil
+  const masterSmith = buildStickmanWarrior(textures, {
+    faction: 'kingdom',
+    helmet: 'none',
+    weapon: 'unarmed',
+    hasShield: false,
+    scale: 1.06,
+    tunicOverride: 0x3b2a1c,
+  });
+  masterSmith.group.position.set(anvilX, 0.3, anvilZ - 0.98);
+  masterSmith.group.rotation.y = 0; // faces +Z straight across anvil toward the road
+  const hammerGroup = new THREE.Group();
+  hammerGroup.position.set(0, -0.52, 0);
+  const hShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.04, 0.92, 6), woodMat);
+  hShaft.position.set(0, 0, 0.36);
+  hShaft.rotation.x = Math.PI / 2;
+  const hHead = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.26, 0.42), ironMat);
+  hHead.position.set(0, 0, 0.78);
+  hammerGroup.add(hShaft, hHead);
+  masterSmith.armR.add(hammerGroup);
+  // Tongs in left hand holding the glowing blade
+  const tongs = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.05, 0.85), ironMat);
+  tongs.position.set(0, -0.52, 0.36);
+  masterSmith.armL.add(tongs);
+  group.add(masterSmith.group);
+
+  // 2) Fire-Stoker Apprentice working the hearth bellows & poking the glowing coals
+  const stoker = buildStickmanWarrior(textures, {
+    faction: 'kingdom',
+    helmet: 'cap',
+    weapon: 'unarmed',
+    hasShield: false,
+    scale: 0.98,
+    tunicOverride: 0x5c3622,
+  });
+  stoker.group.position.set(-0.45, 0.3, -1.9);
+  stoker.group.rotation.y = -Math.PI * 0.72; // facing the stone hearth fire & bellows
+  const pokerGroup = new THREE.Group();
+  pokerGroup.position.set(0, -0.52, 0);
+  const pokerRod = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 1.85, 5), ironMat);
+  pokerRod.rotation.x = Math.PI / 2;
+  pokerRod.position.set(0, 0, 0.88);
+  const pokerTip = new THREE.Mesh(
+    new THREE.SphereGeometry(0.055, 6, 5),
+    new THREE.MeshBasicMaterial({ color: 0xff7b1c }),
+  );
+  pokerTip.position.set(0, 0, 1.78);
+  pokerGroup.add(pokerRod, pokerTip);
+  stoker.armR.add(pokerGroup);
+  group.add(stoker.group);
+
+  // 3) Journeyman sharpening a blade at the right-side spinning grindstone
+  const grinder = buildStickmanWarrior(textures, {
+    faction: 'kingdom',
+    helmet: 'none',
+    weapon: 'unarmed',
+    hasShield: false,
+    scale: 1.0,
+    tunicOverride: 0x3b444f,
+  });
+  grinder.group.position.set(4.15, 0.3, 0.15);
+  grinder.group.rotation.y = 0; // faces +Z straight into grindstone wheel
+  const grindBlade = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.04, 0.92), brightSteel);
+  grindBlade.position.set(0, -0.52, 0.42);
+  grinder.armR.add(grindBlade);
+  group.add(grinder.group);
+
+  // ---- ANVIL SPARKS, HEARTH EMBERS, CHIMNEY SMOKE & QUENCH STEAM ----
+  interface ForgeParticle {
+    mesh: THREE.Mesh;
+    vx: number;
+    vy: number;
+    vz: number;
+    life: number;
+    maxLife: number;
+  }
+  const sparkGeo = new THREE.BoxGeometry(0.075, 0.075, 0.075);
+  const sparkMatHot = new THREE.MeshBasicMaterial({ color: 0xffdc5e });
+  const sparkMatMid = new THREE.MeshBasicMaterial({ color: 0xff7b1c });
+  const anvilSparks: ForgeParticle[] = [];
+  for (let i = 0; i < 16; i++) {
+    const sm = new THREE.Mesh(sparkGeo, i % 2 === 0 ? sparkMatHot : sparkMatMid);
+    sm.visible = false;
+    group.add(sm);
+    anvilSparks.push({ mesh: sm, vx: 0, vy: 0, vz: 0, life: 0, maxLife: 0.45 });
+  }
+
+  const emberSparks: ForgeParticle[] = [];
+  for (let i = 0; i < 10; i++) {
+    const em = new THREE.Mesh(sparkGeo, i % 2 === 0 ? sparkMatMid : sparkMatHot);
+    em.position.set(-3.8 + (Math.random() - 0.5) * 2.2, 2.2 + Math.random() * 1.4, -3.15 + (Math.random() - 0.5) * 0.9);
+    group.add(em);
+    emberSparks.push({
+      mesh: em,
+      vx: (Math.random() - 0.5) * 0.5,
+      vy: 1.3 + Math.random() * 1.4,
+      vz: (Math.random() - 0.5) * 0.4,
+      life: Math.random() * 1.2,
+      maxLife: 1.1 + Math.random() * 0.8,
+    });
+  }
+
+  // Rising chimney smoke puffs
+  const smokeGeo = new THREE.DodecahedronGeometry(0.55, 0);
+  const smokePuffs: { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; phase: number; speed: number; driftX: number; driftZ: number }[] = [];
+  for (let i = 0; i < 8; i++) {
+    const mat = new THREE.MeshBasicMaterial({ color: 0x3b3d42, transparent: true, opacity: 0.42 });
+    const m = new THREE.Mesh(smokeGeo, mat);
+    m.position.set(-3.8, 10.1 + i * 0.95, -3.35);
+    group.add(m);
+    smokePuffs.push({
+      mesh: m,
+      mat,
+      phase: i / 8,
+      speed: 0.24 + (i % 3) * 0.03,
+      driftX: 0.65 + (i % 2) * 0.3,
+      driftZ: -0.35 + ((i * 7) % 5) * 0.14,
+    });
+  }
+
+  // Subtle quench trough steam puffs
+  const steamGeo = new THREE.DodecahedronGeometry(0.28, 0);
+  const steamPuffs: { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; phase: number }[] = [];
+  for (let i = 0; i < 4; i++) {
+    const mat = new THREE.MeshBasicMaterial({ color: 0xe6edf2, transparent: true, opacity: 0.28 });
+    const m = new THREE.Mesh(steamGeo, mat);
+    m.position.set(-3.15 + (i - 1.5) * 0.32, 1.4, 1.25);
+    group.add(m);
+    steamPuffs.push({ mesh: m, mat, phase: i / 4 });
+  }
+
+  // Grindstone spark dots
+  const grindSparks: ForgeParticle[] = [];
+  for (let i = 0; i < 6; i++) {
+    const gm = new THREE.Mesh(sparkGeo, sparkMatHot);
+    gm.visible = false;
+    group.add(gm);
+    grindSparks.push({ mesh: gm, vx: 0, vy: 0, vz: 0, life: 0, maxLife: 0.32 });
+  }
+
+  // Ownership crest banner hanging prominently on the front beam
   const ownedBanner = new THREE.Mesh(
-    new THREE.BoxGeometry(0.95, 1.45, 0.06),
+    new THREE.BoxGeometry(1.45, 2.2, 0.08),
     makeMat(0xd6a034, 0.55, 0.25),
   );
-  ownedBanner.position.set(4.2, 2.75, 3.42);
+  ownedBanner.position.set(7.1, 3.6, 5.56);
   ownedBanner.visible = false;
   group.add(ownedBanner);
 
-  // Subtle glowing amber interaction ring in front of anvil
+  // Subtle glowing amber interaction ring across the wide open courtyard apron
   const ring = new THREE.Mesh(
-    new THREE.RingGeometry(4.2, 4.65, 28),
-    new THREE.MeshBasicMaterial({ color: 0xf09234, side: THREE.DoubleSide, transparent: true, opacity: 0.45 }),
+    new THREE.RingGeometry(5.6, 6.2, 32),
+    new THREE.MeshBasicMaterial({ color: 0xf09234, side: THREE.DoubleSide, transparent: true, opacity: 0.42 }),
   );
   ring.rotation.x = -Math.PI / 2;
-  ring.position.set(0.2, 0.25, 1.8);
+  ring.position.set(0, 0.34, 2.6);
   group.add(ring);
+
+  let prevStrikeIdx = -1;
+  let grindSparkTimer = 0;
 
   return {
     group,
@@ -3009,6 +3361,168 @@ export function buildBlacksmithCompound(textures: GameTextures): BlacksmithCompo
     ownedBanner,
     setOwned(owned: boolean) {
       ownedBanner.visible = owned;
+    },
+    update(elapsed: number, dt: number) {
+      // 1) Fire stoking cycle (bellows pump + poker jab flare up the forge flames!)
+      const stokeCycle = elapsed * 0.85;
+      const isPoking = Math.sin(stokeCycle * 0.7) > 0;
+      const bellowsPump = Math.max(0, Math.sin(elapsed * 2.5));
+      bTopPivot.rotation.x = isPoking ? 0.06 : -0.05 - bellowsPump * 0.34;
+      const fireSurge = 1 + bellowsPump * (isPoking ? 0.16 : 0.42);
+      const flick = 0.9 + Math.sin(elapsed * 11.5) * 0.14 + Math.cos(elapsed * 17.3) * 0.08;
+      const fScaleY = flick * fireSurge;
+      flameMesh.scale.set(0.95 + Math.sin(elapsed * 8.2) * 0.1, fScaleY, 0.95 + Math.cos(elapsed * 9.4) * 0.08);
+      flameInner.scale.set(0.9 + Math.cos(elapsed * 14) * 0.09, fScaleY * 0.95, 0.9);
+      flameSideL.scale.setScalar(0.85 + Math.sin(elapsed * 10.7 + 1.2) * 0.15);
+      flameSideR.scale.setScalar(0.88 + Math.cos(elapsed * 12.1 + 2.4) * 0.15);
+      emberMat.emissiveIntensity = 1.65 + (fireSurge - 1) * 2.4 + Math.sin(elapsed * 7.2) * 0.25;
+
+      // Apprentice stoker animation (right arm pokes hearth coals, left arm works bellows handle)
+      if (isPoking) {
+        const thrust = Math.sin(elapsed * 4.4);
+        stoker.armR.rotation.x = -1.35 + thrust * 0.28;
+        stoker.armR.rotation.z = -0.1;
+        stoker.armL.rotation.x = -0.85 + Math.sin(elapsed * 2.2) * 0.14;
+        stoker.body.rotation.x = 0.14 + thrust * 0.08;
+      } else {
+        stoker.armR.rotation.x = -0.78 + Math.sin(elapsed * 1.4) * 0.06;
+        stoker.armL.rotation.x = -1.2 + bellowsPump * 0.55;
+        stoker.body.rotation.x = 0.1 + bellowsPump * 0.12;
+      }
+      stoker.head.rotation.x = 0.12 + Math.sin(elapsed * 2.1) * 0.05;
+
+      // 2) Master Blacksmith hammering anvil on crisp rhythmic 1.15s strike cycle
+      const strikePeriod = 1.15;
+      const strikeIdx = Math.floor(elapsed / strikePeriod);
+      const phase = (elapsed % strikePeriod) / strikePeriod;
+      let hammerPitch = -1.1;
+      let bodyPitch = 0.05;
+      if (phase < 0.42) {
+        // Slow dramatic wind-up overhead
+        const t = phase / 0.42;
+        hammerPitch = -0.95 - t * 1.85;
+        bodyPitch = -0.06 - t * 0.12;
+      } else if (phase < 0.54) {
+        // Fast downward slam onto glowing blade!
+        const t = (phase - 0.42) / 0.12;
+        hammerPitch = -2.8 + t * t * 1.95;
+        bodyPitch = -0.18 + t * 0.36;
+      } else {
+        // Impact bounce & hold
+        const t = (phase - 0.54) / 0.46;
+        hammerPitch = -0.85 - Math.sin(t * Math.PI) * 0.28;
+        bodyPitch = 0.18 * (1 - t);
+      }
+      masterSmith.armR.rotation.x = hammerPitch;
+      masterSmith.armL.rotation.x = -1.08 + Math.sin(elapsed * 2.5) * 0.04;
+      masterSmith.body.rotation.x = bodyPitch;
+      masterSmith.head.rotation.x = 0.18 + bodyPitch * 0.35;
+
+      // Trigger bright radial anvil sparks burst on impact!
+      if (phase >= 0.53 && strikeIdx !== prevStrikeIdx) {
+        prevStrikeIdx = strikeIdx;
+        hotBladeMat.emissiveIntensity = 3.6;
+        for (let i = 0; i < anvilSparks.length; i++) {
+          const sp = anvilSparks[i];
+          const a = (i / anvilSparks.length) * Math.PI * 2 + Math.random() * 0.45;
+          const spd = 2.0 + Math.random() * 3.4;
+          sp.mesh.position.set(anvilX + 0.06, 1.9, anvilZ);
+          sp.vx = Math.cos(a) * spd;
+          sp.vy = 2.2 + Math.random() * 2.8;
+          sp.vz = Math.sin(a) * spd;
+          sp.life = 0.36 + Math.random() * 0.24;
+          sp.maxLife = sp.life;
+          sp.mesh.visible = true;
+        }
+      }
+      hotBladeMat.emissiveIntensity = Math.max(1.5, hotBladeMat.emissiveIntensity - dt * 2.8);
+
+      for (let i = 0; i < anvilSparks.length; i++) {
+        const sp = anvilSparks[i];
+        if (sp.life <= 0) continue;
+        sp.life -= dt;
+        if (sp.life <= 0) {
+          sp.mesh.visible = false;
+          continue;
+        }
+        sp.vy -= 9.8 * dt;
+        sp.mesh.position.x += sp.vx * dt;
+        sp.mesh.position.y += sp.vy * dt;
+        sp.mesh.position.z += sp.vz * dt;
+        sp.mesh.scale.setScalar(0.5 + (sp.life / sp.maxLife) * 0.9);
+      }
+
+      // 3) Journeyman sharpening at spinning grindstone
+      grindWheel.rotation.x += dt * 4.4;
+      grinder.armR.rotation.x = -1.25 + Math.sin(elapsed * 5.2) * 0.07;
+      grinder.armL.rotation.x = -1.18 + Math.cos(elapsed * 5.2) * 0.07;
+      grinder.body.rotation.x = 0.14 + Math.sin(elapsed * 2.6) * 0.04;
+      grindSparkTimer -= dt;
+      if (grindSparkTimer <= 0) {
+        grindSparkTimer = 0.12;
+        const gs = grindSparks.find((p) => p.life <= 0);
+        if (gs) {
+          gs.mesh.position.set(4.15 + (Math.random() - 0.5) * 0.12, 1.85, 0.98);
+          gs.vx = (Math.random() - 0.5) * 1.1;
+          gs.vy = 0.6 + Math.random() * 1.3;
+          gs.vz = -1.4 - Math.random() * 1.2;
+          gs.life = 0.28 + Math.random() * 0.14;
+          gs.maxLife = gs.life;
+          gs.mesh.visible = true;
+        }
+      }
+      for (let i = 0; i < grindSparks.length; i++) {
+        const gs = grindSparks[i];
+        if (gs.life <= 0) continue;
+        gs.life -= dt;
+        if (gs.life <= 0) {
+          gs.mesh.visible = false;
+          continue;
+        }
+        gs.vy -= 7.5 * dt;
+        gs.mesh.position.x += gs.vx * dt;
+        gs.mesh.position.y += gs.vy * dt;
+        gs.mesh.position.z += gs.vz * dt;
+      }
+
+      // 4) Rising hearth fire embers
+      for (let i = 0; i < emberSparks.length; i++) {
+        const em = emberSparks[i];
+        em.life += dt;
+        em.mesh.position.x += (em.vx + Math.sin(elapsed * 5 + i) * 0.35) * dt;
+        em.mesh.position.y += em.vy * (isPoking ? 1.1 : 1.4) * dt;
+        em.mesh.position.z += em.vz * dt;
+        const t = em.life / em.maxLife;
+        em.mesh.scale.setScalar(Math.max(0.15, (1 - t) * 1.05));
+        if (em.life >= em.maxLife) {
+          em.life = 0;
+          em.mesh.position.set(-3.8 + (Math.random() - 0.5) * 2.3, 2.25, -3.15 + (Math.random() - 0.5) * 0.9);
+        }
+      }
+
+      // 5) Rising chimney smoke plume
+      for (let i = 0; i < smokePuffs.length; i++) {
+        const p = smokePuffs[i];
+        p.phase = (p.phase + dt * p.speed) % 1;
+        const t = p.phase;
+        p.mesh.position.set(
+          -3.8 + t * t * p.driftX * 3.4 + Math.sin(elapsed * 1.4 + i) * 0.25,
+          10.1 + t * 8.2,
+          -3.35 + t * p.driftZ * 3.2,
+        );
+        p.mesh.scale.setScalar(0.65 + t * 2.35);
+        p.mat.opacity = Math.sin(t * Math.PI) * 0.44;
+      }
+
+      // 6) Quench trough subtle rising steam wisps
+      for (let i = 0; i < steamPuffs.length; i++) {
+        const s = steamPuffs[i];
+        s.phase = (s.phase + dt * 0.48) % 1;
+        const t = s.phase;
+        s.mesh.position.set(-3.15 + (i - 1.5) * 0.36 + Math.sin(elapsed * 2 + i) * 0.14, 1.35 + t * 1.6, 1.25);
+        s.mesh.scale.setScalar(0.45 + t * 1.15);
+        s.mat.opacity = Math.sin(t * Math.PI) * 0.26;
+      }
     },
   };
 }
