@@ -252,7 +252,13 @@ import {
   SADDLEBAG_BONUS_WEIGHT,
   SADDLEBAG_COST,
   TASK_BOARD_POOL,
+  TASK_BOARD_UNLOCK_REPUTATION,
   TaskBoardEntry,
+  EarlVoyageState,
+  generateRotatingMerchantStock,
+  getWeaponDurabilityDamageMult,
+  MERCHANT_STAPLE_ITEMS,
+  MerchantStockState,
   MARKET_PRICES,
   MAX_COOP_BIRDS,
   MAX_COOP_EGGS,
@@ -947,6 +953,24 @@ export class FjordfallEngine {
   private merchantHere = true;
   private merchantTimer = 140;
   private merchantPriceMult = 1.0;
+  private merchantVisitCount = 1;
+  private merchantStock: MerchantStockState = generateRotatingMerchantStock(1);
+  private earlVoyage: {
+    active: boolean;
+    targetName: string;
+    totalDays: number;
+    realElapsed: number;
+    realDuration: number;
+    daysApplied: number;
+    startX: number;
+    startZ: number;
+    startYaw: number;
+    escortStartX: number;
+    escortStartZ: number;
+    escortStartYaw: number;
+  } | null = null;
+  private brothersFarmhands: { rig: StickmanRig; baseX: number; baseZ: number; radiusX: number; radiusZ: number; phase: number; speed: number }[] = [];
+  private brothersAnimals: { rig: LivestockRig; baseY: number; baseYaw: number; phase: number }[] = [];
   private talkingNpcId: NpcId | null = null;
   private lastEarlRaidReport: EarlRaidReport | null = null;
   private combatMeleeHits = 0;
@@ -1564,6 +1588,61 @@ export class FjordfallEngine {
       this.hasExistingSave = true;
     } catch {
       // ignore storage errors
+    }
+  }
+
+  public exportSaveJson(): string {
+    return JSON.stringify(
+      {
+        game: 'Fjordfall',
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        save: this.save,
+      },
+      null,
+      2,
+    );
+  }
+
+  public importSaveJson(rawText: string): { ok: boolean; error?: string } {
+    try {
+      const parsedRoot = JSON.parse(rawText);
+      const candidate = parsedRoot && typeof parsedRoot === 'object' && 'save' in parsedRoot
+        ? parsedRoot.save
+        : parsedRoot;
+      if (!candidate || typeof candidate !== 'object' || typeof candidate.gold !== 'number' || !candidate.inventory || !candidate.farmPlots) {
+        return { ok: false, error: 'Invalid save file format. Missing required Fjordfall progress fields.' };
+      }
+      const prevRaw = localStorage.getItem(SAVE_STORAGE_KEY);
+      localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(candidate));
+      const normalized = this.loadSave();
+      if (!normalized) {
+        if (prevRaw !== null) localStorage.setItem(SAVE_STORAGE_KEY, prevRaw);
+        else localStorage.removeItem(SAVE_STORAGE_KEY);
+        return { ok: false, error: 'Could not read save data from file.' };
+      }
+      this.save = normalized;
+      this.hasExistingSave = true;
+      this.recomputePlayerStats();
+      this.playerHp = this.playerMaxHp;
+      this.playerStamina = this.playerMaxStamina;
+      this.playerShipHp = this.playerShipMaxHp;
+      this.earlVoyage = null;
+      this.talkingNpcId = null;
+      this.syncHorseMeshes();
+      this.save.farmPlots.forEach((p, idx) => {
+        this.farmPlots[idx]?.rig.setStage(p.stage, p.progress, p.cropType ?? 'wheat');
+      });
+      this.syncLivestockMeshes();
+      this.syncBirdMeshes();
+      this.rebuildPlayerRig();
+      this.persistSave();
+      this.audio.playVictoryFanfare();
+      this.showBanner('Save imported successfully!', 'gold', 3.4);
+      this.emitHud();
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'File is not valid JSON.' };
     }
   }
 
@@ -2836,8 +2915,21 @@ export class FjordfallEngine {
       this.skagenTownGroup.add(vh.group);
       this.nightWindowMats.push(...vh.windowMats);
       this.nightLights.push(...vh.lanternLights);
-      const rotated = Math.abs(Math.sin(ry)) > 0.7;
-      addSolidRect(hx, hz, rotated ? 6.0 : 7.2, rotated ? 7.2 : 6.0);
+      // Hollow 4-wall collision leaving the front doorway open so players walk straight in & out without a door prompt!
+      const cosR = Math.cos(ry);
+      const sinR = Math.sin(ry);
+      const addLocalWallRect = (lx: number, lz: number, lw: number, ld: number) => {
+        const wx = hx + lx * cosR + lz * sinR;
+        const wz = hz - lx * sinR + lz * cosR;
+        const aabbW = Math.abs(lw * cosR) + Math.abs(ld * sinR);
+        const aabbD = Math.abs(lw * sinR) + Math.abs(ld * cosR);
+        addSolidRect(wx, wz, aabbW, aabbD);
+      };
+      addLocalWallRect(0, -2.36, 6.2, 0.45);     // back wall
+      addLocalWallRect(-2.96, 0, 0.45, 5.0);     // left wall
+      addLocalWallRect(2.96, 0, 0.45, 5.0);      // right wall
+      addLocalWallRect(-1.975, 2.36, 2.25, 0.45);// front-left wall (door gap centered!)
+      addLocalWallRect(1.975, 2.36, 2.25, 0.45); // front-right wall (door gap centered!)
     }
 
     // Accent exterior props for the Bakery (right behind Ingrid at 20, 96) & Apothecary Hall
@@ -2940,10 +3032,173 @@ export class FjordfallEngine {
     addFence(14.0, 142, 14.0, 124);
     addFence(14.0, 112, 14.0, 100);
     addFence(14.0, 92, 14.0, 84);
-    addFence(14.0, 72, 14.0, -24);
+    addFence(14.0, 72, 14.0, 26);
+    addFence(14.0, 12, 14.0, -24);
 
-    // JOINED FORTIFIED ENCLOSURE: Earl's Town House + Enlarged Barracks in ONE sealed compound
-    // Outer bounds: x = [-63, 35], z = [-74, -24]. ONLY ONE GATE: Grand Kingsroad Gate at x = -14.0..14.0, z = -24!
+    // 6B. THE BROTHERS' ESTATE (Directly opposite Player Farm across Kingsroad: x = [18, 86], z = [-18, 52])
+    {
+      // Estate perimeter fence connecting to open Kingsroad gate at x = 14, z = 12..26
+      addFence(14, -18, 86, -18);
+      addFence(14, 52, 86, 52);
+      addFence(86, -18, 86, 52);
+
+      // Walkable compacted gravel courtyard & connecting path from Kingsroad gate
+      const yardMat = new THREE.MeshStandardMaterial({ color: 0x9b8662, roughness: 0.96 });
+      const estateYard = new THREE.Mesh(new THREE.BoxGeometry(36, 0.14, 42), yardMat);
+      const yardY = islandHeightAt(skagen, 44, 18);
+      estateYard.position.set(44, yardY - 0.02, 18);
+      estateYard.receiveShadow = true;
+      this.skagenTownGroup.add(estateYard);
+
+      const gatePath = new THREE.Mesh(new THREE.BoxGeometry(16, 0.13, 12), yardMat);
+      gatePath.position.set(22, islandHeightAt(skagen, 22, 19) - 0.01, 19);
+      gatePath.receiveShadow = true;
+      this.skagenTownGroup.add(gatePath);
+
+      // 3 Estate Buildings: Manor House (walk-in!), Grand Hay Barn, Stone Granary
+      // (1) Brothers' Manor House (open doorway facing west toward the courtyard)
+      const manorX = 68;
+      const manorZ = 18;
+      const manorY = islandHeightAt(skagen, manorX, manorZ);
+      const manor = buildVillagerHouse(this.textures, 0x3f4c63);
+      manor.group.position.set(manorX, manorY - 0.08, manorZ);
+      manor.group.scale.set(1.38, 1.25, 1.38);
+      manor.group.rotation.y = -Math.PI * 0.5;
+      this.skagenTownGroup.add(manor.group);
+      this.nightWindowMats.push(...manor.windowMats);
+      this.nightLights.push(...manor.lanternLights);
+      addSolidRect(manorX + 3.1, manorZ, 0.65, 8.6);
+      addSolidRect(manorX, manorZ - 4.0, 6.8, 0.65);
+      addSolidRect(manorX, manorZ + 4.0, 6.8, 0.65);
+      addSolidRect(manorX - 3.1, manorZ - 2.75, 0.65, 2.9);
+      addSolidRect(manorX - 3.1, manorZ + 2.75, 0.65, 2.9);
+
+      // (2) Grand Hay Barn (north flank)
+      const barnX = 50;
+      const barnZ = -4;
+      const barnY = islandHeightAt(skagen, barnX, barnZ);
+      const barn = buildStableBuilding(this.textures);
+      barn.group.position.set(barnX, barnY - 0.08, barnZ);
+      barn.group.scale.set(1.12, 1.08, 1.1);
+      this.skagenTownGroup.add(barn.group);
+      addSolidRect(barnX, barnZ, 9.2, 6.6);
+
+      // (3) Stone Granary / Storehouse (south flank)
+      const granX = 54;
+      const granZ = 40;
+      const granY = islandHeightAt(skagen, granX, granZ);
+      const gran = buildVillagerHouse(this.textures, 0x6e4f2e);
+      gran.group.position.set(granX, granY - 0.08, granZ);
+      gran.group.scale.set(0.95, 0.92, 0.95);
+      gran.group.rotation.y = Math.PI;
+      this.skagenTownGroup.add(gran.group);
+      this.nightWindowMats.push(...gran.windowMats);
+      addSolidRect(granX, granZ + 2.2, 5.9, 0.5);
+      addSolidRect(granX - 2.8, granZ, 0.5, 4.7);
+      addSolidRect(granX + 2.8, granZ, 0.5, 4.7);
+
+      // Estate Farm Plots (rich golden wheat, barley & pumpkin strips)
+      const plotTypes: CropType[] = ['wheat', 'barley', 'carrot', 'pumpkin', 'tomato', 'wheat', 'barley', 'carrot'];
+      let pIdx = 0;
+      for (const pz of [2, 8, 28, 34]) {
+        for (const px of [28, 34]) {
+          const py = islandHeightAt(skagen, px, pz);
+          const rig = buildFarmPlot();
+          rig.group.position.set(px, py + 0.02, pz);
+          rig.setStage(pIdx % 3 === 0 ? 'ready' : 'watered', 0.72 + (pIdx % 3) * 0.14, plotTypes[pIdx % plotTypes.length]);
+          this.skagenTownGroup.add(rig.group);
+          pIdx++;
+        }
+      }
+
+      // Horse Paddock with 4 Estate Horses
+      const horseSpecs: { x: number; z: number; yaw: number; coat: number }[] = [
+        { x: 64, z: -6, yaw: 0.7, coat: 0x5c3e26 },
+        { x: 70, z: -8, yaw: -0.4, coat: 0x2a2320 },
+        { x: 76, z: -5, yaw: 1.9, coat: 0x8f673f },
+        { x: 72, z: 2, yaw: -1.5, coat: 0xd9d2c5 },
+      ];
+      for (const hs of horseSpecs) {
+        const hRig = buildHorse(this.textures, hs.coat);
+        hRig.group.position.set(hs.x, islandHeightAt(skagen, hs.x, hs.z), hs.z);
+        hRig.group.rotation.y = hs.yaw;
+        this.skagenTownGroup.add(hRig.group);
+      }
+
+      // Abundant Estate Livestock (cows, sheep, pigs, goats)
+      this.brothersAnimals = [];
+      const estateLivestockSpecs: { species: LivestockSpecies; x: number; z: number; yaw: number }[] = [
+        { species: 'cow', x: 42, z: 12, yaw: 0.4 },
+        { species: 'cow', x: 46, z: 15, yaw: -0.8 },
+        { species: 'cow', x: 44, z: 23, yaw: 1.2 },
+        { species: 'sheep', x: 40, z: 32, yaw: 2.1 },
+        { species: 'sheep', x: 44, z: 34, yaw: 0.6 },
+        { species: 'sheep', x: 47, z: 31, yaw: -1.2 },
+        { species: 'pig', x: 66, z: 32, yaw: 0.9 },
+        { species: 'pig', x: 71, z: 34, yaw: -0.5 },
+        { species: 'pig', x: 74, z: 30, yaw: 1.8 },
+        { species: 'goat', x: 76, z: 42, yaw: 0.3 },
+        { species: 'goat', x: 80, z: 40, yaw: -1.4 },
+        { species: 'goat', x: 78, z: 36, yaw: 2.4 },
+      ];
+      estateLivestockSpecs.forEach((ls, idx) => {
+        const rig = buildLivestock(this.textures, ls.species);
+        const by = islandHeightAt(skagen, ls.x, ls.z);
+        rig.group.position.set(ls.x, by, ls.z);
+        rig.group.rotation.y = ls.yaw;
+        this.skagenTownGroup.add(rig.group);
+        this.brothersAnimals.push({ rig, baseY: by, baseYaw: ls.yaw, phase: idx * 1.1 });
+      });
+
+      // Estate chickens pecking around the granary
+      for (let ci = 0; ci < 6; ci++) {
+        const cx = 60 + (ci % 3) * 2.1;
+        const cz = 41 + Math.floor(ci / 3) * 2.2;
+        const bird = buildBirdMesh('chicken');
+        bird.position.set(cx, islandHeightAt(skagen, cx, cz), cz);
+        bird.rotation.y = ci * 1.2;
+        this.skagenTownGroup.add(bird);
+      }
+
+      // Roaming Estate Farmhands actively tending plots & livestock
+      this.brothersFarmhands = [];
+      const handSpecs = [
+        { x: 31, z: 6, rx: 5.5, rz: 4.5, speed: 0.42 },
+        { x: 31, z: 30, rx: 5.0, rz: 5.0, speed: 0.36 },
+        { x: 52, z: 18, rx: 6.5, rz: 8.0, speed: 0.31 },
+        { x: 70, z: 28, rx: 5.0, rz: 4.0, speed: 0.38 },
+      ];
+      handSpecs.forEach((hs, idx) => {
+        const rig = buildStickmanWarrior(this.textures, {
+          faction: 'player',
+          helmet: 'none',
+          weapon: idx % 2 === 0 ? 'spear' : 'unarmed',
+          hasShield: false,
+          scale: 0.94,
+        });
+        rig.group.position.set(hs.x, islandHeightAt(skagen, hs.x, hs.z), hs.z);
+        this.skagenTownGroup.add(rig.group);
+        this.brothersFarmhands.push({ rig, baseX: hs.x, baseZ: hs.z, radiusX: hs.rx, radiusZ: hs.rz, phase: idx * 1.7, speed: hs.speed });
+      });
+
+      // Estate hay bales & courtyard lantern posts
+      const hayMat = new THREE.MeshStandardMaterial({ color: 0xd4b65e, roughness: 0.92 });
+      for (const [hx, hz] of [[42, -2], [58, -2], [62, 10], [62, 26]]) {
+        const bale = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.65, 1.1, 8), hayMat);
+        bale.rotation.z = Math.PI * 0.5;
+        bale.position.set(hx, islandHeightAt(skagen, hx, hz) + 0.55, hz);
+        bale.castShadow = true;
+        this.skagenTownGroup.add(bale);
+      }
+      for (const [tx, tz] of [[24, 13], [24, 25], [56, 12], [56, 24]]) {
+        const tObj = buildStreetTorch(false);
+        tObj.group.position.set(tx, islandHeightAt(skagen, tx, tz), tz);
+        this.skagenTownGroup.add(tObj.group);
+      }
+    }
+
+    // EXPANDED FORTIFIED ENCLOSURE: Earl's Town House + Enlarged Barracks in ONE wide compound
+    // Outer bounds: x = [-86, 56], z = [-96, -24]. Grand Kingsroad Gate stays centered at x = -14.0..14.0, z = -24!
     const addCompoundWall = (x1: number, z1: number, x2: number, z2: number) => {
       const dx = x2 - x1;
       const dz = z2 - z1;
@@ -2961,11 +3216,18 @@ export class FjordfallEngine {
       const maxZ = Math.max(z1, z2) + 0.72;
       this.solidRects.push({ minX, maxX, minZ, maxZ });
     };
-    addCompoundWall(-63, -74, 35, -74);    // Continuous North wall behind Barracks & Earl's House
-    addCompoundWall(-63, -74, -63, -24);   // Continuous West wall sealing Barracks flank
-    addCompoundWall(35, -74, 35, -24);     // Continuous East wall sealing Earl's courtyard & Royal Stable
-    addCompoundWall(-63, -24, -14.0, -24); // Sealed South-West wall (NO public entrance to Barracks!)
-    addCompoundWall(14.0, -24, 35, -24);   // Sealed South-East wall
+    addCompoundWall(-86, -96, 56, -96);    // Expanded North wall behind Barracks & Earl's House
+    addCompoundWall(-86, -96, -86, -24);   // Expanded West wall
+    addCompoundWall(56, -96, 56, -24);     // Expanded East wall
+    addCompoundWall(-86, -24, -14.0, -24); // Sealed South-West wall
+    addCompoundWall(14.0, -24, 56, -24);   // Sealed South-East wall
+
+    // Wide stone parade apron across the expanded Earl compound courtyard
+    const courtyardMat = new THREE.MeshStandardMaterial({ color: 0x7b756c, roughness: 0.94, map: this.textures.stone });
+    const earlApron = new THREE.Mesh(new THREE.BoxGeometry(118, 0.1, 40), courtyardMat);
+    earlApron.position.set(-14, islandHeightAt(skagen, -14, -46) - 0.03, -46);
+    earlApron.receiveShadow = true;
+    this.skagenTownGroup.add(earlApron);
 
     // Gatehouse flanking posts & wide crossbeam spanning the Kingsroad entrance
     const gatePostMat = new THREE.MeshStandardMaterial({ color: 0x3a2617, roughness: 0.9, metalness: 0.02 });
@@ -3078,7 +3340,6 @@ export class FjordfallEngine {
       { x: this.livestockMarketPos.x, z: this.livestockMarketPos.z, r: 2.5, kind: 'building' },
       { x: this.livestockDisplayPenPos.x, z: this.livestockDisplayPenPos.z, r: 6.2, kind: 'building' },
       { x: this.butcherPos.x, z: this.butcherPos.z, r: 3.2, kind: 'building' },
-      ...housePlacements.map(([hx, hz]) => ({ x: hx, z: hz, r: 4.8, kind: 'building' as const })),
     ];
     for (const ft of this.forestTrees) {
       this.homesteadObstacles.push({ x: ft.pos.x, z: ft.pos.z, r: 1.05 * ft.scale, kind: 'tree' });
@@ -4511,8 +4772,8 @@ export class FjordfallEngine {
       window.dispatchEvent(new CustomEvent('fjordfall:open-task-board'));
     } else if (prompt.action === 'land' && prompt.targetId) {
       this.landOnIsland(prompt.targetId, false);
-    } else if (prompt.action === 'land_with_earl' && prompt.targetId) {
-      this.landOnIsland(prompt.targetId, true);
+    } else if (prompt.action === 'board_earl_raid') {
+      this.departEarlRaid();
     } else if (prompt.action === 'dock_ship' && prompt.targetId) {
       this.dockShipAtIsland(prompt.targetId);
     } else if (prompt.action === 'dock' && prompt.targetId) {
@@ -5025,6 +5286,20 @@ export class FjordfallEngine {
         moved++;
       }
     }
+    if (this.save.inventory.seedsByCrop) {
+      if (!this.save.safeHouse.seedsByCrop) this.save.safeHouse.seedsByCrop = {};
+      for (const ct of CROP_TYPES_LIST) {
+        while (
+          (this.save.inventory.seedsByCrop[ct] ?? 0) > 0 &&
+          getCargoUsed(this.save.safeHouse) + SEED_WEIGHT <= maxStore + 0.001
+        ) {
+          this.save.inventory.seedsByCrop[ct] = (this.save.inventory.seedsByCrop[ct] ?? 0) - 1;
+          this.save.safeHouse.seedsByCrop[ct] = (this.save.safeHouse.seedsByCrop[ct] ?? 0) + 1;
+          moved++;
+        }
+      }
+      this.syncSeedTotals();
+    }
     if (moved > 0) {
       this.audio.playCoin();
       this.showBanner(`Stored ${moved} items inside your house chest`, 'gold', 2.2);
@@ -5098,6 +5373,20 @@ export class FjordfallEngine {
         this.save.wagonStorage[k] = (this.save.wagonStorage[k] ?? 0) + 1;
         moved++;
       }
+    }
+    if (this.save.inventory.seedsByCrop) {
+      if (!this.save.wagonStorage.seedsByCrop) this.save.wagonStorage.seedsByCrop = {};
+      for (const ct of CROP_TYPES_LIST) {
+        while (
+          (this.save.inventory.seedsByCrop[ct] ?? 0) > 0 &&
+          getCargoUsed(this.save.wagonStorage) + SEED_WEIGHT <= maxWagon + 0.001
+        ) {
+          this.save.inventory.seedsByCrop[ct] = (this.save.inventory.seedsByCrop[ct] ?? 0) - 1;
+          this.save.wagonStorage.seedsByCrop[ct] = (this.save.wagonStorage.seedsByCrop[ct] ?? 0) + 1;
+          moved++;
+        }
+      }
+      this.syncSeedTotals();
     }
     if (moved > 0) {
       this.audio.playCoin();
@@ -5445,6 +5734,10 @@ export class FjordfallEngine {
   }
 
   public completeBoardTask(taskId: string): boolean {
+    if ((this.save.reputation ?? 0) < TASK_BOARD_UNLOCK_REPUTATION) {
+      this.showBanner(`Requires ${TASK_BOARD_UNLOCK_REPUTATION} Reputation to use the Taskboard.`, 'danger', 2.8);
+      return false;
+    }
     const task = TASK_BOARD_POOL.find((t) => t.id === taskId);
     if (!task) return false;
     if ((this.save.completedBoardTasks ?? []).includes(taskId)) return false;
@@ -6151,10 +6444,98 @@ export class FjordfallEngine {
     return true;
   }
 
+  public buyMerchantStaple(id: 'firewood' | 'rations'): boolean {
+    if (!this.merchantHere) return false;
+    const def = MERCHANT_STAPLE_ITEMS.find((s) => s.id === id);
+    if (!def) return false;
+    const cost = Math.max(10, Math.round(def.baseCost * (1.35 - this.merchantPriceMult * 0.35)));
+    if (this.save.gold < cost) {
+      this.showBanner(`Need ${cost}g for ${def.name}`, 'danger', 2.4);
+      return false;
+    }
+    this.save.gold -= cost;
+    if (id === 'firewood') {
+      this.save.inventory.wood = (this.save.inventory.wood ?? 0) + 5;
+      this.showBanner('Bought Tinder & Firewood (×5 Wood)!', 'gold', 2.4);
+    } else {
+      if (!this.save.cookedFoods) {
+        this.save.cookedFoods = {
+          roasted_meat: 0,
+          grilled_fish: 0,
+          carrot_soup: 0,
+          pumpkin_broth: 0,
+          viking_stew: 0,
+          seafood_chowder: 0,
+        };
+      }
+      this.save.cookedFoods.roasted_meat = (this.save.cookedFoods.roasted_meat ?? 0) + 2;
+      this.showBanner('Bought Voyage Rations (×2 Roasted Meat)!', 'gold', 2.4);
+    }
+    this.audio.playCoin();
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public buyMerchantOreBundle(): boolean {
+    if (!this.merchantHere || !this.merchantStock.oreBundleAvailable || this.merchantStock.oreBundleSold) return false;
+    const cost = Math.max(20, Math.round(this.merchantStock.oreBundleCost * (1.35 - this.merchantPriceMult * 0.35)));
+    if (this.save.gold < cost) {
+      this.showBanner(`Need ${cost}g for the Iron Ore bundle`, 'danger', 2.4);
+      return false;
+    }
+    this.save.gold -= cost;
+    this.save.inventory.ore = (this.save.inventory.ore ?? 0) + this.merchantStock.oreBundleQty;
+    this.merchantStock.oreBundleSold = true;
+    this.audio.playCoin();
+    this.showBanner(`Bought Iron Ore bundle (+${this.merchantStock.oreBundleQty} Ore)!`, 'gold', 2.6);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public buyMerchantGearOffer(offerId: string): boolean {
+    if (!this.merchantHere) return false;
+    const offer = this.merchantStock.gearOffers.find((o) => o.id === offerId && !o.sold);
+    if (!offer) return false;
+    const cost = Math.max(40, Math.round(offer.costGold * (1.35 - this.merchantPriceMult * 0.35)));
+    if (this.save.gold < cost) {
+      this.showBanner(`Need ${cost.toLocaleString()}g for ${offer.name}`, 'danger', 2.4);
+      return false;
+    }
+    this.save.gold -= cost;
+    offer.sold = true;
+    const rDef = WEAPON_RARITY_DEFS[offer.rarity];
+    const item: CraftedWeaponItem = {
+      id: `mgear_${Date.now()}_${Math.floor(Math.random() * 999)}`,
+      blueprintId: offer.weaponType,
+      name: offer.name,
+      weaponType: offer.weaponType,
+      quality: offer.rarity === 'Legendary' ? 'Masterwork' : 'Standard',
+      rarity: offer.rarity,
+      damage: offer.damage,
+      sellValue: Math.round(offer.costGold * 0.65),
+      weight: 3,
+      durability: rDef.durability,
+      maxDurability: rDef.durability,
+      origin: 'Traveling Merchant Orik',
+    };
+    this.save.craftedWeapons.unshift(item);
+    this.audio.playVictoryFanfare();
+    this.showBanner(`Bought ${item.name} (${item.damage} DMG)!`, 'gold', 3.2);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
   public buyBlueprintFromMerchant(blueprintId: BlueprintId): boolean {
     if (!this.merchantHere) return false;
     const bp = FORGE_BLUEPRINTS.find((b) => b.id === blueprintId && b.merchantSold);
     if (!bp) return false;
+    if (!this.merchantStock.blueprintIds.includes(bp.id)) {
+      this.showBanner(`Orik isn't carrying the ${bp.name} blueprint on this visit.`, 'neutral', 2.4);
+      return false;
+    }
     if (!this.save.ownedBlueprintIds) this.save.ownedBlueprintIds = [];
     if (this.save.ownedBlueprintIds.includes(bp.id) || (bp.id === 'sunblade' && this.save.hasRunicBlueprint)) {
       this.showBanner(`You already own the ${bp.name} blueprint!`, 'neutral', 2.0);
@@ -6174,9 +6555,9 @@ export class FjordfallEngine {
     if (bp.id === 'sunblade') this.save.hasRunicBlueprint = true;
     this.audio.playVictoryFanfare();
     this.showBanner(
-      `Bought ${bp.name} blueprint (${this.save.ownedBlueprintIds.length}/${MAX_MERCHANT_BLUEPRINTS})!`,
+      `Bought ${bp.name} blueprint — output tier scales with your Blacksmithing skill!`,
       'gold',
-      3.2,
+      3.4,
     );
     this.persistSave();
     this.emitHud();
@@ -7302,6 +7683,7 @@ export class FjordfallEngine {
   }
 
   public departEarlRaid(): void {
+    if (this.earlVoyage?.active) return;
     if (!this.save.joinedEarlParty) {
       if (!this.isEligibleForEarlRaid()) {
         this.showBanner('You do not meet the requirements to join the raiding party.', 'danger', 2.8);
@@ -7321,13 +7703,70 @@ export class FjordfallEngine {
     const targets = ['Linden Coast', 'Ironfjord Outpost', 'Birka Sound', 'Ravenrock Sea-Fort', 'Eastern Valgard Cove'];
     const raidCount = this.save.earlRaidsCompleted ?? 0;
     const targetName = targets[raidCount % targets.length];
-    const daysTaken =
+    const totalDays =
       EARL_RAID_DURATION_MIN_DAYS +
       Math.floor(Math.random() * (EARL_RAID_DURATION_MAX_DAYS - EARL_RAID_DURATION_MIN_DAYS + 1));
 
-    // Advance ~1 month on the 13-month calendar (including aging, crops, livestock, taxes)
-    this.advanceMultipleDays(daysTaken);
+    const lead = this.earlWarships[0];
+    const escort = this.earlWarships[1];
+    this.earlVoyage = {
+      active: true,
+      targetName,
+      totalDays,
+      realElapsed: 0,
+      realDuration: 20,
+      daysApplied: 0,
+      startX: lead ? lead.pos.x : 38,
+      startZ: lead ? lead.pos.z : 236,
+      startYaw: lead ? lead.yaw : 0,
+      escortStartX: escort ? escort.pos.x : -44,
+      escortStartZ: escort ? escort.pos.z : 240,
+      escortStartYaw: escort ? escort.yaw : 0,
+    };
 
+    // Put player aboard Njord's Pride (50 men aboard each of the 2 warships = 100 men total!)
+    this.talkingNpcId = null;
+    this.mode = 'sail';
+    this.walkingOnShip = true;
+    this.shipDeckLocalX = 0;
+    this.shipDeckLocalZ = -1.6;
+    this.camYawOffset = 0;
+    this.fpvPitch = -0.05;
+    this.mouseDownLeft = false;
+    this.attackHoldActive = false;
+    this.bowDrawPct = 0;
+    this.insideHouse = false;
+    this.insideEarlHall = false;
+    this.insideTavern = false;
+    this.tavernDineOpen = false;
+    if (this.houseInterior) this.houseInterior.group.visible = false;
+    if (this.earlHallInterior) this.earlHallInterior.group.visible = false;
+    if (this.tavernInterior) this.tavernInterior.group.visible = false;
+    this.fpvHands.group.visible = false;
+    this.playerRig.group.visible = false;
+    this.playerHorseRig.group.visible = false;
+    for (const h of this.horseEntities) {
+      h.rig.group.visible = false;
+      h.hitProxy.visible = false;
+    }
+
+    this.audio.playSplash();
+    this.showBanner(`Sailing for ${targetName} with Earl Hakon — 100 men across 2 ships (50 each)! Walk the deck freely.`, 'gold', 4.6);
+    this.persistSave();
+    this.emitHud();
+  }
+
+  public completeEarlVoyageNow(): void {
+    const v = this.earlVoyage;
+    if (!v || !v.active) return;
+
+    const remainingDays = Math.max(0, v.totalDays - v.daysApplied);
+    if (remainingDays > 0) {
+      this.advanceMultipleDays(remainingDays);
+      v.daysApplied = v.totalDays;
+    }
+
+    const raidCount = this.save.earlRaidsCompleted ?? 0;
     const tierScale = 1 + Math.min(1.2, raidCount * 0.16);
     const gold = Math.round((460 + Math.random() * 240) * tierScale);
     const plunder = Math.round((55 + Math.random() * 45) * tierScale);
@@ -7343,7 +7782,7 @@ export class FjordfallEngine {
     this.save.raidsWon++;
     this.save.earlRaidsCompleted = raidCount + 1;
     this.save.earlRaidCooldownDays = EARL_RAID_COOLDOWN_DAYS;
-    this.addReputation(repGain, `Earl's Raid: ${targetName}`);
+    this.addReputation(repGain, `Earl's Raid: ${v.targetName}`);
 
     let exoticFound: string | null = null;
     if (Math.random() < 0.55) {
@@ -7354,7 +7793,6 @@ export class FjordfallEngine {
       exoticFound = '1 Saffron & Silk Dyes';
     }
 
-    // Large combat XP burst from surviving a real month-long raid
     const strXp = Math.round(58 + Math.random() * 26);
     const defXp = Math.round(48 + Math.random() * 22);
     const spdXp = Math.round(34 + Math.random() * 16);
@@ -7364,13 +7802,36 @@ export class FjordfallEngine {
     this.grantStatXp('spd', spdXp);
     this.grantStatXp('dex', dexXp);
 
-    // Return refreshed from voyage rations
+    // Return warships cleanly to their Skagen Harbor moorings
+    if (this.earlWarships[0]) {
+      this.earlWarships[0].pos.set(v.startX, 0, v.startZ);
+      this.earlWarships[0].yaw = v.startYaw;
+      this.earlWarships[0].rig.group.position.copy(this.earlWarships[0].pos);
+      this.earlWarships[0].rig.group.rotation.y = v.startYaw;
+    }
+    if (this.earlWarships[1]) {
+      this.earlWarships[1].pos.set(v.escortStartX, 0, v.escortStartZ);
+      this.earlWarships[1].yaw = v.escortStartYaw;
+      this.earlWarships[1].rig.group.position.copy(this.earlWarships[1].pos);
+      this.earlWarships[1].rig.group.rotation.y = v.escortStartYaw;
+    }
+
+    const targetName = v.targetName;
+    const daysTaken = v.totalDays;
+    this.earlVoyage = null;
+    this.walkingOnShip = false;
+    this.mode = 'land';
+    this.activeIslandId = 'skagen';
+    this.streamIslandTown('skagen');
+    this.skagenTownGroup.visible = true;
+    this.playerPos.set(0, walkSurfaceHeightAt(this.islands[0].def, 0, 198), 198);
+    this.playerYaw = Math.PI;
     this.playerHp = this.playerMaxHp;
     this.playerStamina = this.playerMaxStamina;
     this.save.hunger = 78;
     this.save.thirst = 78;
     this.save.timeOfDay = 0.32;
-    this.talkingNpcId = null;
+    this.syncHorseMeshes();
 
     this.lastEarlRaidReport = {
       targetName,
@@ -9719,11 +10180,34 @@ export class FjordfallEngine {
       this.save.forgeCraftsLeft = Math.max(0, this.save.forgeCraftsLeft - 1);
     }
 
+    // Real anvil forging fail chance on poor performance (materials, stamina & fuel lost, 0 XP!)
+    const failChance =
+      hammerScore >= 0.65
+        ? 0
+        : THREE.MathUtils.clamp((0.65 - hammerScore) * 1.15 - smithRank * 0.0028, 0.06, 0.62);
+    if (failChance > 0 && Math.random() < failChance) {
+      this.audio.playHit(false);
+      this.showBanner(
+        `Forging failed! The metal cracked on the anvil — materials & stamina lost (0 XP).`,
+        'danger',
+        4.2,
+      );
+      this.persistSave();
+      this.emitHud();
+      return null;
+    }
+
     const qMult = quality === 'Masterwork' ? 1.15 : quality === 'Standard' ? 1.0 : 0.9;
     const qSellMult = quality === 'Masterwork' ? 1.25 : quality === 'Standard' ? 1.0 : 0.8;
     const ownerBonus = this.save.ownsBlacksmith ? 1.08 : 1.0;
-    const effectiveTier = smithRank >= 96 ? Math.max(5, this.save.smithLevel) : Math.min(4, this.save.smithLevel);
-    const rarity = isMythicalBp ? 'Mythical' : rollWeaponRarity(effectiveTier, hammerScore, usedSkyIron);
+    // Dynamic skill-based blueprint output (merchant blueprints NEVER lock to a fixed tier!)
+    const skillBoostTier = Math.min(5, Math.max(1, this.save.smithLevel + (hammerScore >= 0.88 ? 1 : 0)));
+    const effectiveTier = smithRank >= 96 ? Math.max(5, skillBoostTier) : Math.min(4, skillBoostTier);
+    const rarity = isMythicalBp
+      ? 'Mythical'
+      : smithRank >= 96 && hammerScore >= 0.9 && Math.random() < 0.06
+        ? 'Mythical'
+        : rollWeaponRarity(effectiveTier, hammerScore, usedSkyIron);
     const rDef = WEAPON_RARITY_DEFS[rarity];
 
     const craftedSellValue =
@@ -9976,6 +10460,9 @@ export class FjordfallEngine {
   }
 
   public buyOrUpgradeShip(): boolean {
+    this.mouseDownLeft = false;
+    this.attackHoldActive = false;
+    this.bowDrawPct = 0;
     if (!this.save.hasShip) {
       const skiff = SHIP_TIERS[0];
       if (this.save.gold < skiff.cost) return false;
@@ -10057,6 +10544,10 @@ export class FjordfallEngine {
   }
 
   public buyHorse(tier: 'work' | 'war' = 'work'): boolean {
+    if (!this.save.horseStableBuilt) {
+      this.showBanner('Build a Horse Stable on your farm before buying a horse!', 'danger', 3.0);
+      return false;
+    }
     if (this.save.horses.length >= MAX_STABLE_HORSES) {
       this.showBanner(`Stable full (${MAX_STABLE_HORSES}/${MAX_STABLE_HORSES} horses)`, 'neutral', 2.4);
       return false;
@@ -10560,6 +11051,10 @@ export class FjordfallEngine {
     const returnedHorseId = this.save.leadingHorseId ?? this.save.activeHorseId ?? this.save.horses[0]?.id ?? null;
     this.mode = 'sail';
     this.walkingOnShip = false;
+    this.mouseDownLeft = false;
+    this.attackHoldActive = false;
+    this.bowDrawPct = 0;
+    this.shipFireTimer = Math.max(this.shipFireTimer, 0.35);
     this.activeIslandId = null;
     this.insideHouse = false;
     this.insideEarlHall = false;
@@ -10952,8 +11447,11 @@ export class FjordfallEngine {
         origin.lerp(_vecB, 0.48);
       }
       const shotDir = targetPt.sub(origin).normalize();
+      const bowDurMult = equippedCrafted
+        ? getWeaponDurabilityDamageMult(equippedCrafted.durability ?? rDef.durability, equippedCrafted.maxDurability ?? rDef.durability)
+        : 1.0;
       const finalDmg = Math.round(
-        baseDmg * (1 + (this.save.weaponLevel - 1) * 0.22 + this.save.damageBonus) * dexDmgMult * archMult * powerMult * critMult,
+        baseDmg * bowDurMult * (1 + (this.save.weaponLevel - 1) * 0.22 + this.save.damageBonus) * dexDmgMult * archMult * powerMult * critMult,
       );
       this.spawnArrow(origin, shotDir.multiplyScalar(arrowSpeed), 'player', finalDmg, {
         gravity: arrowGravity,
@@ -10997,9 +11495,13 @@ export class FjordfallEngine {
     const heavyMult = isHeavy ? 1.72 : this.swordComboStep === 2 ? 1.18 : 1.0;
     const armorPen = Math.min(0.75, (masterySword - 1) * 0.0055 + rDef.armorPenBonus);
     const baseDmg = equippedCrafted ? equippedCrafted.damage : def.damage;
+    const meleeDurMult = equippedCrafted
+      ? getWeaponDurabilityDamageMult(equippedCrafted.durability ?? rDef.durability, equippedCrafted.maxDurability ?? rDef.durability)
+      : 1.0;
 
     this.audio.playSwordSwing(this.weapon === 'axe' || isHeavy);
     const dmgScale =
+      meleeDurMult *
       (1 + (this.save.weaponLevel - 1) * 0.24 + this.save.damageBonus) *
       strDmgMult *
       swordMasteryMult *
@@ -11055,7 +11557,7 @@ export class FjordfallEngine {
       if (this.weapon === 'sword' || this.weapon === 'axe') {
         this.grantMasteryXp('sword', isHeavy ? 8 : 4);
       }
-      this.applyEquippedWeaponWear(isHeavy ? 2 : 1);
+      this.applyEquippedWeaponWear(1);
     } else if (this.weapon === 'spear') {
       // Crisp forward reach impulse even on a whiffed spear thrust
       this.fpvPunchZ += -0.055;
@@ -11497,12 +11999,7 @@ export class FjordfallEngine {
     }
     else if (e.code === 'KeyG' && this.mounted) this.toggleHorseGait();
     else if (e.code === 'KeyR') {
-      const { secondary } = this.getContextPrompts();
-      if (this.mode === 'sail' && secondary?.action === 'land_with_earl') {
-        this.triggerContextAction('land_with_earl');
-      } else {
-        this.dodge();
-      }
+      this.dodge();
     }
     else if (e.code === 'Digit1') this.selectWeapon('spear');
     else if (e.code === 'Digit2') this.selectWeapon('bow');
@@ -11533,7 +12030,13 @@ export class FjordfallEngine {
     this.audio.unlock();
     if (this.phase !== 'playing') return;
     if (e.button === 0) {
-      if (this.cameraMode === 'first' && this.mode === 'land') {
+      if (this.mode === 'sail') {
+        // Clicking/dragging canvas while sailing pans the camera; arrows ONLY fire via the explicit Shoot button!
+        this.fpvLookPointerId = e.pointerId;
+        this.lastPointerX = e.clientX;
+        this.lastPointerY = e.clientY;
+        this.draggingCam = true;
+      } else if (this.cameraMode === 'first' && this.mode === 'land') {
         this.fpvLookPointerId = e.pointerId;
         this.lastPointerX = e.clientX;
         this.lastPointerY = e.clientY;
@@ -13041,18 +13544,47 @@ export class FjordfallEngine {
       }
     }
 
-    // 1B. Animate drilling barracks soldiers & Livestock Market display pens (when streamed in!)
+    // 1B. Animate drilling barracks soldiers across the FULL expanded Earl compound + Brothers' Estate!
     const activeBarracks = this.streamedIslandId === 'skagen' ? this.skagenBarracks : this.streamedBarracks;
     if (activeBarracks && activeBarracks.group.visible) {
-      for (const s of activeBarracks.soldiers) {
+      const isSkagenCompound = activeBarracks === this.skagenBarracks;
+      const compoundWaypoints: [number, number][] = [
+        [-45, -49], [-20, -42], [18, -42], [44, -46], [44, -80], [0, -82], [-72, -80], [-72, -36], [-45, -34],
+      ];
+      for (let si = 0; si < activeBarracks.soldiers.length; si++) {
+        const s = activeBarracks.soldiers[si];
         const t = this.elapsed * 2.4 + s.phase;
         if (s.role === 'march') {
-          const offset = Math.sin(this.elapsed * 0.75) * 1.9;
-          s.rig.group.position.x = s.baseX + offset;
-          s.rig.legR.rotation.x = Math.sin(t) * 0.48;
-          s.rig.legL.rotation.x = -Math.sin(t) * 0.48;
-          s.rig.armR.rotation.x = -0.35 + Math.sin(t) * 0.12;
-          s.rig.group.rotation.y = Math.cos(this.elapsed * 0.75) >= 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
+          if (isSkagenCompound) {
+            const patrolSpeed = 0.042;
+            const totalSegs = compoundWaypoints.length;
+            const u = ((this.elapsed * patrolSpeed + si * 0.115) % 1) * totalSegs;
+            const idxA = Math.floor(u) % totalSegs;
+            const idxB = (idxA + 1) % totalSegs;
+            const frac = u - Math.floor(u);
+            const wx = compoundWaypoints[idxA][0] + (compoundWaypoints[idxB][0] - compoundWaypoints[idxA][0]) * frac;
+            const wz = compoundWaypoints[idxA][1] + (compoundWaypoints[idxB][1] - compoundWaypoints[idxA][1]) * frac;
+            const dx = compoundWaypoints[idxB][0] - compoundWaypoints[idxA][0];
+            const dz = compoundWaypoints[idxB][1] - compoundWaypoints[idxA][1];
+            // Spread two files side by side
+            const perpLen = Math.max(0.001, Math.hypot(dx, dz));
+            const laneOffset = si % 2 === 0 ? -0.9 : 0.9;
+            const offX = (-dz / perpLen) * laneOffset;
+            const offZ = (dx / perpLen) * laneOffset;
+            s.rig.group.position.x = wx + offX - activeBarracks.group.position.x;
+            s.rig.group.position.z = wz + offZ - activeBarracks.group.position.z;
+            s.rig.group.rotation.y = Math.atan2(dx, dz);
+            s.rig.legR.rotation.x = Math.sin(t) * 0.52;
+            s.rig.legL.rotation.x = -Math.sin(t) * 0.52;
+            s.rig.armR.rotation.x = -0.35 + Math.sin(t) * 0.14;
+          } else {
+            const offset = Math.sin(this.elapsed * 0.75) * 2.4;
+            s.rig.group.position.x = s.baseX + offset;
+            s.rig.legR.rotation.x = Math.sin(t) * 0.48;
+            s.rig.legL.rotation.x = -Math.sin(t) * 0.48;
+            s.rig.armR.rotation.x = -0.35 + Math.sin(t) * 0.12;
+            s.rig.group.rotation.y = Math.cos(this.elapsed * 0.75) >= 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
+          }
         } else if (s.role === 'spar') {
           s.rig.armR.rotation.x = -1.6 + Math.sin(t * 1.6) * 0.9;
           s.rig.legR.rotation.x = Math.sin(t) * 0.2;
@@ -13061,6 +13593,27 @@ export class FjordfallEngine {
           s.rig.armL.rotation.x = -0.8 + Math.sin(t * 0.8) * 0.15;
           s.rig.armR.rotation.x = -0.9 + Math.sin(t * 0.8) * 0.22;
         }
+      }
+    }
+    if (this.skagenTownGroup.visible) {
+      for (const fh of this.brothersFarmhands) {
+        const ang = this.elapsed * fh.speed + fh.phase;
+        const nx = fh.baseX + Math.cos(ang) * fh.radiusX;
+        const nz = fh.baseZ + Math.sin(ang) * fh.radiusZ;
+        const vx = -Math.sin(ang) * fh.radiusX;
+        const vz = Math.cos(ang) * fh.radiusZ;
+        fh.rig.group.position.x = nx;
+        fh.rig.group.position.z = nz;
+        fh.rig.group.rotation.y = Math.atan2(vx, vz);
+        const w = this.elapsed * 4.2 + fh.phase;
+        fh.rig.legR.rotation.x = Math.sin(w) * 0.42;
+        fh.rig.legL.rotation.x = -Math.sin(w) * 0.42;
+        fh.rig.armR.rotation.x = -0.25 + Math.sin(w) * 0.16;
+      }
+      for (const ba of this.brothersAnimals) {
+        ba.rig.group.position.y = ba.baseY + Math.sin(this.elapsed * 1.9 + ba.phase) * 0.015;
+        ba.rig.tail.rotation.y = Math.sin(this.elapsed * 3.8 + ba.phase) * 0.25;
+        ba.rig.group.rotation.y = ba.baseYaw + Math.sin(this.elapsed * 0.35 + ba.phase) * 0.12;
       }
     }
     if (this.livestockDisplayPen && this.skagenTownGroup.visible) {
@@ -13138,7 +13691,9 @@ export class FjordfallEngine {
       if (this.merchantHere) {
         this.merchantTimer = 110; // stays ~1m50s
         this.merchantPriceMult = 0.85 + Math.random() * 0.45; // fluctuating trade rates
-        this.showBanner('Orik the Traveling Merchant arrived near Skagen road!', 'gold', 4.0);
+        this.merchantVisitCount++;
+        this.merchantStock = generateRotatingMerchantStock(this.merchantVisitCount);
+        this.showBanner('Orik the Traveling Merchant arrived with fresh rotating stock!', 'gold', 4.0);
       } else {
         this.merchantTimer = 140; // departs for ~2m20s
         if (this.talkingNpcId === 'orik') this.talkingNpcId = null;
@@ -13380,7 +13935,55 @@ export class FjordfallEngine {
 
     if (this.shipFireTimer > 0) this.shipFireTimer -= dt;
     if (this.shipHitCooldown > 0) this.shipHitCooldown -= dt;
-    if (this.mouseDownLeft && !this.walkingOnShip) this.fireShipArrow();
+
+    // Live NPC-piloted 2-ship, 100-man Earl Joint Raid voyage!
+    if (this.earlVoyage?.active) {
+      const v = this.earlVoyage;
+      v.realElapsed = Math.min(v.realDuration, v.realElapsed + dt);
+      const frac = v.realElapsed / v.realDuration;
+      const targetDaysApplied = Math.min(v.totalDays, Math.floor(frac * v.totalDays));
+      if (targetDaysApplied > v.daysApplied) {
+        this.advanceMultipleDays(targetDaysApplied - v.daysApplied);
+        v.daysApplied = targetDaysApplied;
+      }
+
+      // Sail outward to raid horizon and return smoothly side-by-side with escort warship
+      const legOut = frac < 0.5 ? frac * 2 : (1 - frac) * 2;
+      const seaZ = 240 + legOut * 280;
+      const seaX = Math.sin(frac * Math.PI) * 32;
+      const headingYaw = frac < 0.5 ? 0 : Math.PI;
+      if (this.earlWarships[0]) {
+        this.earlWarships[0].pos.set(seaX + 16, 0, seaZ);
+        this.earlWarships[0].yaw = headingYaw;
+        this.earlWarships[0].rig.group.position.copy(this.earlWarships[0].pos);
+        this.earlWarships[0].rig.group.rotation.y = headingYaw;
+      }
+      if (this.earlWarships[1]) {
+        this.earlWarships[1].pos.set(seaX - 18, 0, seaZ + (frac < 0.5 ? 10 : -10));
+        this.earlWarships[1].yaw = headingYaw;
+        this.earlWarships[1].rig.group.position.copy(this.earlWarships[1].pos);
+        this.earlWarships[1].rig.group.rotation.y = headingYaw;
+      }
+
+      // Allow free walking on the spacious Earl warship deck during the accelerated crossing
+      const moveFwd = THREE.MathUtils.clamp(keyFwd - this.joyY, -1, 1);
+      const moveStrafe = THREE.MathUtils.clamp(-keyTurn + this.joyX, -1, 1);
+      const mag = Math.hypot(moveFwd, moveStrafe);
+      if (mag > 0.08) {
+        const nf = moveFwd / Math.max(1, mag);
+        const ns = moveStrafe / Math.max(1, mag);
+        const localLook = this.camYawOffset;
+        const dx = Math.sin(localLook) * nf + Math.cos(localLook) * ns;
+        const dz = Math.cos(localLook) * nf - Math.sin(localLook) * ns;
+        this.shipDeckLocalX = THREE.MathUtils.clamp(this.shipDeckLocalX + dx * 4.4 * dt, -3.2, 3.2);
+        this.shipDeckLocalZ = THREE.MathUtils.clamp(this.shipDeckLocalZ + dz * 4.4 * dt, -5.0, 5.2);
+        this.playerWalkPhase += dt * 7.2;
+      }
+      if (v.realElapsed >= v.realDuration) {
+        this.completeEarlVoyageNow();
+      }
+      return;
+    }
 
     if (this.walkingOnShip) {
       // Walk freely across the recessed deck planks among crew, cargo, shields & prow
@@ -14816,24 +15419,41 @@ export class FjordfallEngine {
       this.fpvHands.group.visible = false;
       const shipScale = this.playerShip.group.scale.y || 1;
       if (this.walkingOnShip) {
-        // First-person deck walk directly on the raised dry planks among crew, shields & prow
-        const deckWorld = _vecA.set(this.shipDeckLocalX, 1.12 + 1.56 + Math.sin(this.playerWalkPhase * 2) * 0.035, this.shipDeckLocalZ);
-        this.playerShip.hullGroup.localToWorld(deckWorld);
-        this.camera.position.lerp(deckWorld, Math.min(1, dt * 16));
-        this.camera.rotation.order = 'YXZ';
-        this.camera.rotation.y = this.playerShipYaw + this.camYawOffset + Math.PI;
-        this.camera.rotation.x = this.fpvPitch;
-        this.camera.rotation.z = this.playerShip.hullGroup.rotation.z * 0.45;
-        const sailMat = this.playerShip.sailMesh.material as THREE.MeshStandardMaterial;
-        if (sailMat && 'opacity' in sailMat) {
-          sailMat.opacity = THREE.MathUtils.damp(sailMat.opacity, 0.96, 8, dt);
+        // First-person deck walk directly on either the Earl's flagship (during joint raid) or player ship
+        if (this.earlVoyage?.active && this.earlWarships[0]) {
+          const flagship = this.earlWarships[0];
+          const deckWorld = _vecA.set(this.shipDeckLocalX, 2.25 + 1.58 + Math.sin(this.playerWalkPhase * 2) * 0.035, this.shipDeckLocalZ);
+          flagship.rig.hullGroup.localToWorld(deckWorld);
+          this.camera.position.lerp(deckWorld, Math.min(1, dt * 16));
+          this.camera.rotation.order = 'YXZ';
+          this.camera.rotation.y = flagship.yaw + this.camYawOffset + Math.PI;
+          this.camera.rotation.x = this.fpvPitch;
+          this.camera.rotation.z = flagship.rig.hullGroup.rotation.z * 0.45;
+          if (Math.abs(this.camera.fov - 72) > 0.05) {
+            this.camera.fov = THREE.MathUtils.damp(this.camera.fov, 72, 6, dt);
+            this.camera.updateProjectionMatrix();
+          }
+          this.keyLight.position.set(flagship.pos.x + 42, 72, flagship.pos.z + 36);
+          this.keyLight.target.position.copy(flagship.pos);
+        } else {
+          const deckWorld = _vecA.set(this.shipDeckLocalX, 1.12 + 1.56 + Math.sin(this.playerWalkPhase * 2) * 0.035, this.shipDeckLocalZ);
+          this.playerShip.hullGroup.localToWorld(deckWorld);
+          this.camera.position.lerp(deckWorld, Math.min(1, dt * 16));
+          this.camera.rotation.order = 'YXZ';
+          this.camera.rotation.y = this.playerShipYaw + this.camYawOffset + Math.PI;
+          this.camera.rotation.x = this.fpvPitch;
+          this.camera.rotation.z = this.playerShip.hullGroup.rotation.z * 0.45;
+          const sailMat = this.playerShip.sailMesh.material as THREE.MeshStandardMaterial;
+          if (sailMat && 'opacity' in sailMat) {
+            sailMat.opacity = THREE.MathUtils.damp(sailMat.opacity, 0.96, 8, dt);
+          }
+          if (Math.abs(this.camera.fov - 70) > 0.05) {
+            this.camera.fov = THREE.MathUtils.damp(this.camera.fov, 70, 6, dt);
+            this.camera.updateProjectionMatrix();
+          }
+          this.keyLight.position.set(this.playerShipPos.x + 42, 72, this.playerShipPos.z + 36);
+          this.keyLight.target.position.copy(this.playerShipPos);
         }
-        if (Math.abs(this.camera.fov - 70) > 0.05) {
-          this.camera.fov = THREE.MathUtils.damp(this.camera.fov, 70, 6, dt);
-          this.camera.updateProjectionMatrix();
-        }
-        this.keyLight.position.set(this.playerShipPos.x + 42, 72, this.playerShipPos.z + 36);
-        this.keyLight.target.position.copy(this.playerShipPos);
       } else {
         // Elevated third-person chase camera above & behind the sail/yardarm so forward sightline is always crystal clear
         const yaw = this.playerShipYaw + this.camYawOffset;
@@ -15276,7 +15896,6 @@ export class FjordfallEngine {
           secondary = { key: 'M', label: `Open Shipyard at ${nearest.def.name}`, shortLabel: 'Shipyard', action: 'dock', targetId: nearest.def.id };
         } else {
           primary = { key: 'E', label: `Dock at ${nearest.def.name} (Visit / Raid)`, shortLabel: 'Dock', action: 'dock_ship', targetId: nearest.def.id };
-          secondary = { key: 'R', label: `Raid ${nearest.def.name} w/ Earl Hakon`, shortLabel: 'Raid w/ Earl', action: 'land_with_earl', targetId: nearest.def.id };
         }
       } else if (this.fishingState === 'bite') {
         primary = { key: 'E', label: 'Fish On! Reel In!', shortLabel: 'Reel In!', action: 'reel_fish' };
@@ -15746,14 +16365,23 @@ export class FjordfallEngine {
         const nearShipOrBeach = this.playerPos.distanceTo(isl.beachPos) < 12 || distToShip < 16 || onSkagenPier;
 
         // Priority fix: on the pier/beach next to your ship, Board Ship must NOT be blocked by pier_fish
+        const earlFleetReady =
+          isl.def.isHome &&
+          this.save.joinedEarlParty &&
+          (this.save.earlRaidCooldownDays ?? 0) <= 0 &&
+          !this.earlVoyage?.active;
         if (this.save.hasShip && nearShipOrBeach && (!primary || primary.action === 'pier_fish')) {
           primary = { key: 'Tap', label: 'Board Ship', shortLabel: 'Board Ship', action: 'board' };
-          if (onSkagenPier) {
+          if (earlFleetReady && onSkagenPier) {
+            secondary = { key: 'R', label: "Board Earl's Fleet (100 Men · 2 Ships)", shortLabel: 'Earl Raid', action: 'board_earl_raid' };
+          } else if (onSkagenPier) {
             const hasRod = Boolean(this.save.hasFishingRod && (this.save.fishingRodDurability ?? 0) > 0);
             secondary = hasRod
               ? { key: 'F', label: `Fish off Pier (${this.save.fishingRodDurability}/${FISHING_ROD_MAX_USES})`, shortLabel: `Fish`, action: 'pier_fish' }
               : { key: 'F', label: "Need Fishing Rod (Buy at Astrid's Market)", shortLabel: 'Need Rod', action: 'pier_fish' };
           }
+        } else if (earlFleetReady && onSkagenPier && (!primary || primary.action === 'pier_fish')) {
+          primary = { key: 'Tap', label: "Board Earl's Fleet (100 Men · 2 Ships)", shortLabel: 'Earl Raid', action: 'board_earl_raid' };
         } else if (!primary) {
           if (this.drivingWagon) {
             primary = { key: 'Tap', label: 'Step Down from Wagon', shortLabel: 'Step Down', action: 'drive_wagon' };
@@ -16072,6 +16700,27 @@ export class FjordfallEngine {
       merchantHere: this.merchantHere,
       merchantTimeLeft: Math.ceil(Math.max(0, this.merchantTimer)),
       merchantPriceMult: Number(this.merchantPriceMult.toFixed(2)),
+      merchantStock: this.merchantHere
+        ? {
+            ...this.merchantStock,
+            exoticItemIds: [...this.merchantStock.exoticItemIds],
+            blueprintIds: [...this.merchantStock.blueprintIds],
+            gearOffers: this.merchantStock.gearOffers.map((o) => ({ ...o })),
+          }
+        : null,
+      earlVoyage: this.earlVoyage?.active
+        ? {
+            active: true,
+            targetName: this.earlVoyage.targetName,
+            totalDays: this.earlVoyage.totalDays,
+            daysElapsed: this.earlVoyage.daysApplied,
+            progress: Math.min(1, this.earlVoyage.realElapsed / this.earlVoyage.realDuration),
+            warbandCount: 100,
+            shipCount: 2,
+            playerShipMen: 50,
+            escortShipMen: 50,
+          }
+        : null,
       visitorBoatHere: this.visitorBoatState === 'docked',
       activeRequest: this.save.activeRequest ? { ...this.save.activeRequest } : null,
       talkingNpcId: this.talkingNpcId,

@@ -245,6 +245,13 @@ export function VillageModal(props: VillageModalProps) {
     store === 'stash' ? 'storage' : 'furniture',
   );
   const [tavernSection, setTavernSection] = useState<'bar' | 'inn' | 'staff'>('bar');
+  const [manageStructure, setManageStructure] = useState<'pen' | 'pond' | 'coop' | null>(null);
+  const [confirmUpgrade, setConfirmUpgrade] = useState<{
+    kind: 'pen' | 'pond' | 'coop';
+    label: string;
+    tier: number;
+    costGold: number;
+  } | null>(null);
 
   useEffect(() => {
     if (store === 'crew' || store === 'realm' || store === 'shipyard') setHarborTab(store);
@@ -793,33 +800,25 @@ export function VillageModal(props: VillageModalProps) {
                       </div>
                     </div>
                   )}
-                  {hud.penTier < 4 && props.onUpgradePen && (() => {
-                    const next = PEN_UPGRADES[(hud.penTier + 1) as 2 | 3 | 4];
-                    const canAfford = totalPurseSilver >= next.costGold * SILVER_PER_GOLD;
-                    return (
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-white/8 text-xs">
-                        <div className="min-w-0">
-                          <div className="font-semibold text-amber-200">
-                            Upgrade to T{next.tier} · {next.name}
-                          </div>
-                          <p className="text-[11px] text-stone-400 tabular-nums">
-                            {next.description} · Livestock {hud.penMaxAnimals} → {next.capacity} · Barrels {hud.penBarrelMax}% → {next.barrelCapacityPct}%
-                          </p>
+                  {props.onUpgradePen && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-white/8 text-xs">
+                      <div className="min-w-0">
+                        <div className="font-semibold text-stone-200">
+                          Animal Pen Structure · Tier {hud.penTier}
                         </div>
-                        <button
-                          type="button"
-                          onClick={props.onUpgradePen}
-                          disabled={!canAfford}
-                          className={`px-3.5 py-2 rounded text-xs font-bold tabular-nums whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5 ${
-                            canAfford ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
-                          }`}
-                        >
-                          <span>Upgrade</span>
-                          <span style={canAfford ? undefined : { color: '#FFD700' }}>{next.costGold.toLocaleString()}g</span>
-                        </button>
+                        <p className="text-[11px] text-stone-400 tabular-nums">
+                          Capacity {hud.penMaxAnimals} livestock · Feed/Water barrels {hud.penBarrelMax}%
+                        </p>
                       </div>
-                    );
-                  })()}
+                      <button
+                        type="button"
+                        onClick={() => setManageStructure('pen')}
+                        className="px-3 py-1.5 rounded text-xs font-semibold bg-white/10 hover:bg-white/20 text-amber-200 border border-amber-400/30 whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        Manage / Upgrade Structure
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -955,33 +954,25 @@ export function VillageModal(props: VillageModalProps) {
                     </div>
                   )}
                 </div>
-                {hud.pondBuilt && hud.pondTier < 4 && props.onUpgradePond && (() => {
-                  const next = POND_UPGRADES[(hud.pondTier + 1) as 2 | 3 | 4];
-                  const canAfford = totalPurseSilver >= next.costGold * SILVER_PER_GOLD;
-                  return (
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/8 text-xs">
-                      <div className="min-w-0">
-                        <div className="font-semibold text-sky-200">
-                          Upgrade to T{next.tier} · {next.name}
-                        </div>
-                        <p className="text-[11px] text-stone-400 tabular-nums">
-                          {next.description} · Fish {hud.pondMaxFish} → {next.capacity} · Growth {next.bonus ?? 1}x · Barrel {hud.pondBarrelMax}% → {next.barrelCapacityPct}%
-                        </p>
+                {hud.pondBuilt && props.onUpgradePond && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/8 text-xs">
+                    <div className="min-w-0">
+                      <div className="font-semibold text-stone-200">
+                        Fish Pond Structure · Tier {hud.pondTier}
                       </div>
-                      <button
-                        type="button"
-                        onClick={props.onUpgradePond}
-                        disabled={!canAfford}
-                        className={`px-3.5 py-2 rounded text-xs font-bold tabular-nums whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5 ${
-                          canAfford ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
-                        }`}
-                      >
-                        <span>Upgrade</span>
-                        <span style={canAfford ? undefined : { color: '#FFD700' }}>{next.costGold.toLocaleString()}g</span>
-                      </button>
+                      <p className="text-[11px] text-stone-400 tabular-nums">
+                        Capacity {hud.pondMaxFish} fish · Growth {hud.pondGrowthMult}x · Barrel {hud.pondBarrelMax}%
+                      </p>
                     </div>
-                  );
-                })()}
+                    <button
+                      type="button"
+                      onClick={() => setManageStructure('pond')}
+                      className="px-3 py-1.5 rounded text-xs font-semibold bg-white/10 hover:bg-white/20 text-sky-200 border border-sky-400/30 whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      Manage / Upgrade Structure
+                    </button>
+                  </div>
+                )}
               </div>
 
               <p className="text-xs text-stone-500">
@@ -1198,7 +1189,9 @@ export function VillageModal(props: VillageModalProps) {
                             Supports 2 saddlebags · hitch to wagons · daily water &amp; feed
                           </p>
                         </div>
-                        {hud.horses.length >= MAX_STABLE_HORSES ? (
+                        {!hud.horseStableBuilt ? (
+                          <span className="text-[11px] text-amber-300/90 font-semibold whitespace-nowrap">Build Stable First</span>
+                        ) : hud.horses.length >= MAX_STABLE_HORSES ? (
                           <span className="text-xs text-emerald-300 font-medium">Stable Full</span>
                         ) : (
                           <button
@@ -1222,7 +1215,9 @@ export function VillageModal(props: VillageModalProps) {
                             Prized battle mount for raids &amp; nobles · rare coats
                           </p>
                         </div>
-                        {hud.horses.length >= MAX_STABLE_HORSES ? (
+                        {!hud.horseStableBuilt ? (
+                          <span className="text-[11px] text-amber-300/90 font-semibold whitespace-nowrap">Build Stable First</span>
+                        ) : hud.horses.length >= MAX_STABLE_HORSES ? (
                           <span className="text-xs text-emerald-300 font-medium">Stable Full</span>
                         ) : (
                           <button
@@ -1477,33 +1472,25 @@ export function VillageModal(props: VillageModalProps) {
                         </button>
                       )}
                     </div>
-                    {hud.coopTier < 4 && props.onUpgradeCoop && (() => {
-                      const next = COOP_UPGRADES[(hud.coopTier + 1) as 2 | 3 | 4];
-                      const canAfford = totalPurseSilver >= next.costGold * SILVER_PER_GOLD;
-                      return (
-                        <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-white/8 text-xs">
-                          <div className="min-w-0">
-                            <div className="font-semibold text-amber-200">
-                              Upgrade to T{next.tier} · {next.name}
-                            </div>
-                            <p className="text-[11px] text-stone-400 tabular-nums">
-                              {next.description} · Birds {hud.coopMaxBirds} → {next.capacity} · Eggs {hud.coopMaxEggs} → {next.bonus ?? hud.coopMaxEggs} · Barrels {hud.coopBarrelMax}% → {next.barrelCapacityPct}%
-                            </p>
+                    {props.onUpgradeCoop && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-white/8 text-xs">
+                        <div className="min-w-0">
+                          <div className="font-semibold text-stone-200">
+                            Chicken Coop Structure · Tier {hud.coopTier}
                           </div>
-                          <button
-                            type="button"
-                            onClick={props.onUpgradeCoop}
-                            disabled={!canAfford}
-                            className={`px-3.5 py-2 rounded text-xs font-bold tabular-nums whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5 ${
-                              canAfford ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
-                            }`}
-                          >
-                            <span>Upgrade</span>
-                            <span style={canAfford ? undefined : { color: '#FFD700' }}>{next.costGold.toLocaleString()}g</span>
-                          </button>
+                          <p className="text-[11px] text-stone-400 tabular-nums">
+                            Capacity {hud.coopMaxBirds} birds · Max {hud.coopMaxEggs} eggs · Barrels {hud.coopBarrelMax}%
+                          </p>
                         </div>
-                      );
-                    })()}
+                        <button
+                          type="button"
+                          onClick={() => setManageStructure('coop')}
+                          className="px-3 py-1.5 rounded text-xs font-semibold bg-white/10 hover:bg-white/20 text-amber-200 border border-amber-400/30 whitespace-nowrap shrink-0 cursor-pointer"
+                        >
+                          Manage / Upgrade Structure
+                        </button>
+                      </div>
+                    )}
                   </div>
                   <div className="divide-y divide-white/8 border-b border-white/10">
                     {(['chicken', 'turkey'] as BirdSpecies[]).map((sp) => {
@@ -2544,7 +2531,9 @@ export function VillageModal(props: VillageModalProps) {
                           </div>
                           <p className="text-xs text-stone-400">Supports 2 saddlebags, travel &amp; wagon pulling</p>
                         </div>
-                        {hud.horses.length >= MAX_STABLE_HORSES ? (
+                        {!hud.horseStableBuilt ? (
+                          <span className="text-[11px] text-amber-300/90 font-semibold whitespace-nowrap">Build Stable First</span>
+                        ) : hud.horses.length >= MAX_STABLE_HORSES ? (
                           <span className="text-xs text-emerald-300 font-medium">Stable Full</span>
                         ) : (
                           <button
@@ -2566,7 +2555,9 @@ export function VillageModal(props: VillageModalProps) {
                           </div>
                           <p className="text-xs text-stone-400">Noble battle mount for raids &amp; fast charges</p>
                         </div>
-                        {hud.horses.length >= MAX_STABLE_HORSES ? (
+                        {!hud.horseStableBuilt ? (
+                          <span className="text-[11px] text-amber-300/90 font-semibold whitespace-nowrap">Build Stable First</span>
+                        ) : hud.horses.length >= MAX_STABLE_HORSES ? (
                           <span className="text-xs text-emerald-300 font-medium">Stable Full</span>
                         ) : (
                           <button
@@ -2691,6 +2682,148 @@ export function VillageModal(props: VillageModalProps) {
           </button>
         </div>
       </div>
+
+      {/* Manage / Upgrade Structure Sub-Menu */}
+      {manageStructure && (() => {
+        const isPenS = manageStructure === 'pen';
+        const isPondS = manageStructure === 'pond';
+        const curTier = isPenS ? hud.penTier : isPondS ? hud.pondTier : hud.coopTier;
+        const label = isPenS ? 'Animal Pen' : isPondS ? 'Fish Pond' : 'Chicken Coop';
+        const nextTier = curTier < 4 ? ((curTier + 1) as 2 | 3 | 4) : null;
+        const nextDef = nextTier
+          ? isPenS
+            ? PEN_UPGRADES[nextTier]
+            : isPondS
+              ? POND_UPGRADES[nextTier]
+              : COOP_UPGRADES[nextTier]
+          : null;
+        const canAfford = nextDef ? totalPurseSilver >= nextDef.costGold * SILVER_PER_GOLD : false;
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+            <div className="w-full max-w-md rounded-xl border border-amber-400/35 bg-[#12161c] p-5 text-stone-100 shadow-2xl space-y-4">
+              <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
+                <div>
+                  <h3 className="text-base font-bold text-amber-200">{label} Management</h3>
+                  <p className="text-xs text-stone-400">Current Structure: Tier {curTier} / 4</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setManageStructure(null)}
+                  className="p-1.5 rounded bg-white/10 hover:bg-white/20 text-stone-300 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="rounded-lg bg-white/5 border border-white/10 p-3 text-xs space-y-1">
+                {isPenS && (
+                  <>
+                    <div>Livestock Capacity: <span className="font-semibold text-amber-200">{hud.penMaxAnimals}</span></div>
+                    <div>Feed &amp; Water Barrels: <span className="font-semibold text-amber-200">{hud.penBarrelMax}%</span></div>
+                  </>
+                )}
+                {isPondS && (
+                  <>
+                    <div>Fish Capacity: <span className="font-semibold text-sky-200">{hud.pondMaxFish}</span></div>
+                    <div>Growth Speed: <span className="font-semibold text-sky-200">{hud.pondGrowthMult}x</span></div>
+                    <div>Feed Barrel Max: <span className="font-semibold text-sky-200">{hud.pondBarrelMax}%</span></div>
+                  </>
+                )}
+                {!isPenS && !isPondS && (
+                  <>
+                    <div>Bird Capacity: <span className="font-semibold text-amber-200">{hud.coopMaxBirds}</span></div>
+                    <div>Egg Basket Max: <span className="font-semibold text-amber-200">{hud.coopMaxEggs}</span></div>
+                    <div>Feed &amp; Water Barrels: <span className="font-semibold text-amber-200">{hud.coopBarrelMax}%</span></div>
+                  </>
+                )}
+              </div>
+              {nextDef && nextTier ? (
+                <div className="rounded-lg border border-amber-400/25 bg-amber-950/20 p-3.5 space-y-2.5">
+                  <div className="text-xs font-bold text-amber-200">
+                    Next Upgrade: Tier {nextTier} · {nextDef.name}
+                  </div>
+                  <p className="text-[11px] text-stone-300 leading-relaxed">
+                    {nextDef.description}
+                  </p>
+                  <div className="flex items-center justify-between pt-1">
+                    <span className="text-xs font-bold tabular-nums" style={{ color: '#FFD700' }}>
+                      Cost: {nextDef.costGold.toLocaleString()}g
+                    </span>
+                    <button
+                      type="button"
+                      disabled={!canAfford}
+                      onClick={() =>
+                        setConfirmUpgrade({
+                          kind: manageStructure,
+                          label,
+                          tier: nextTier,
+                          costGold: nextDef.costGold,
+                        })
+                      }
+                      className={`px-3.5 py-2 rounded text-xs font-bold cursor-pointer ${
+                        canAfford ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                      }`}
+                    >
+                      Upgrade to Tier {nextTier}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="text-xs text-emerald-300 font-semibold text-center py-2">
+                  Structure is at Maximum Tier (Tier 4)!
+                </div>
+              )}
+              <div className="flex justify-end pt-1">
+                <button
+                  type="button"
+                  onClick={() => setManageStructure(null)}
+                  className="px-4 py-1.5 rounded bg-white/10 hover:bg-white/20 text-xs font-semibold cursor-pointer"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Explicit Confirmation Popup before Spending Upgrade Gold */}
+      {confirmUpgrade && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-sm rounded-xl border border-amber-400/50 bg-[#141920] p-5 text-stone-100 shadow-2xl space-y-4">
+            <h4 className="text-base font-bold text-amber-200">Confirm Structure Upgrade</h4>
+            <p className="text-sm text-stone-200 leading-relaxed">
+              Upgrade <span className="font-semibold">{confirmUpgrade.label}</span> to{' '}
+              <span className="font-semibold">Tier {confirmUpgrade.tier}</span> for{' '}
+              <span className="font-bold tabular-nums" style={{ color: '#FFD700' }}>
+                {confirmUpgrade.costGold.toLocaleString()}g
+              </span>
+              ?
+            </p>
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setConfirmUpgrade(null)}
+                className="px-4 py-2 rounded bg-white/10 hover:bg-white/20 text-xs font-semibold text-stone-200 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const kind = confirmUpgrade.kind;
+                  setConfirmUpgrade(null);
+                  if (kind === 'pen') props.onUpgradePen?.();
+                  else if (kind === 'pond') props.onUpgradePond?.();
+                  else props.onUpgradeCoop?.();
+                }}
+                className="px-4 py-2 rounded bg-amber-400 hover:bg-amber-300 text-xs font-bold text-stone-950 cursor-pointer"
+              >
+                Confirm
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,7 +1,9 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   CheckCircle2,
   Download,
+  FileDown,
+  FileUp,
   Gauge,
   Monitor,
   Share,
@@ -15,6 +17,8 @@ import { GameSettings, GraphicsQuality } from '../game/types';
 interface SettingsModalProps {
   settings: GameSettings;
   onChange: (partial: Partial<GameSettings>) => void;
+  onExportSave?: () => string | null;
+  onImportSave?: (rawJson: string) => { ok: boolean; error?: string };
   onClose: () => void;
 }
 
@@ -24,9 +28,11 @@ const QUALITY_OPTIONS: { id: GraphicsQuality; label: string }[] = [
   { id: 'high', label: 'High' },
 ];
 
-export function SettingsModal({ settings, onChange, onClose }: SettingsModalProps) {
+export function SettingsModal({ settings, onChange, onExportSave, onImportSave, onClose }: SettingsModalProps) {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showInstallHelp, setShowInstallHelp] = useState(false);
+  const [saveFeedback, setSaveFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const handleInstallClick = async () => {
     if (isInstallable) {
@@ -36,6 +42,46 @@ export function SettingsModal({ settings, onChange, onClose }: SettingsModalProp
     setShowInstallHelp((prev) => !prev);
   };
 
+  const handleExportClick = () => {
+    try {
+      const json = onExportSave?.();
+      if (!json) {
+        setSaveFeedback({ ok: false, text: 'No active save data found to export.' });
+        return;
+      }
+      const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const stamp = new Date().toISOString().slice(0, 10);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `fjordfall-save-${stamp}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      setSaveFeedback({ ok: true, text: 'Save exported as .json file.' });
+    } catch {
+      setSaveFeedback({ ok: false, text: 'Failed to export save file.' });
+    }
+  };
+
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const res = onImportSave?.(text);
+      if (res?.ok) {
+        setSaveFeedback({ ok: true, text: 'Save imported & restored!' });
+      } else {
+        setSaveFeedback({ ok: false, text: res?.error || 'Invalid save file format.' });
+      }
+    } catch {
+      setSaveFeedback({ ok: false, text: 'Could not read the selected file.' });
+    }
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4"
@@ -43,7 +89,7 @@ export function SettingsModal({ settings, onChange, onClose }: SettingsModalProp
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md rounded-lg border border-white/15 p-6 text-[#f2ede4] shadow-2xl"
+        className="w-full max-w-md max-h-[90vh] overflow-y-auto viking-scroll rounded-lg border border-white/15 p-6 text-[#f2ede4] shadow-2xl"
         style={{ backgroundColor: 'rgba(16, 22, 29, 0.97)' }}
         onClick={(e) => e.stopPropagation()}
       >
@@ -159,6 +205,52 @@ export function SettingsModal({ settings, onChange, onClose }: SettingsModalProp
                 );
               })}
             </div>
+          </div>
+
+          {/* Save Data Backup (Export / Import JSON) */}
+          <div className="pt-4 border-t border-white/10 space-y-2.5">
+            <div className="text-xs font-semibold uppercase tracking-wider text-amber-300/90">
+              Save Backup (JSON)
+            </div>
+            <p className="text-[11px] text-stone-400 leading-snug">
+              Download your full save (stats, gold, inventory, quests, farm, horses, ships, skills &amp; reputation) or restore from a backup file.
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={handleExportClick}
+                className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded bg-amber-400 hover:bg-amber-300 text-stone-950 text-xs font-bold transition-colors cursor-pointer"
+              >
+                <FileDown className="w-4 h-4 shrink-0" />
+                <span>Export Save (.json)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded border border-emerald-400/45 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 text-xs font-bold transition-colors cursor-pointer"
+              >
+                <FileUp className="w-4 h-4 shrink-0" />
+                <span>Import Save (.json)</span>
+              </button>
+            </div>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".json,application/json"
+              onChange={handleImportFile}
+              className="hidden"
+            />
+            {saveFeedback && (
+              <div
+                className={`px-3 py-2 rounded border text-xs font-medium ${
+                  saveFeedback.ok
+                    ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
+                    : 'border-rose-400/40 bg-rose-500/15 text-rose-200'
+                }`}
+              >
+                {saveFeedback.text}
+              </div>
+            )}
           </div>
 
           {/* Install App / Download PWA */}

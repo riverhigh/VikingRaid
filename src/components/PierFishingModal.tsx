@@ -9,7 +9,7 @@ interface PierFishingModalProps {
   onClose: () => void;
 }
 
-type Phase = 'ready' | 'waiting' | 'bite' | 'reeling' | 'caught';
+type Phase = 'ready' | 'waiting' | 'bite' | 'reeling' | 'caught' | 'lost';
 
 export const PierFishingModal: React.FC<PierFishingModalProps> = ({ rodUses, maxRodUses, onCatch, onClose }) => {
   const [phase, setPhase] = useState<Phase>('ready');
@@ -86,12 +86,20 @@ export const PierFishingModal: React.FC<PierFishingModalProps> = ({ rodUses, max
       const dist = Math.abs(markerRef.current - zoneRef.current);
       const inZone = dist <= 16;
 
-      progressRef.current += (inZone ? 34 : -18) * dt;
+      progressRef.current += (inZone ? 34 : -22) * dt;
       if (progressRef.current < 0) progressRef.current = 0;
 
       setMarkerPos(markerRef.current);
       setZoneCenter(zoneRef.current);
       setProgress(progressRef.current);
+
+      if (progressRef.current <= 10) {
+        holdingRef.current = false;
+        setHoldingReel(false);
+        setCaughtSpecies(null);
+        setPhase('lost');
+        return;
+      }
 
       if (progressRef.current >= 100) {
         holdingRef.current = false;
@@ -114,7 +122,7 @@ export const PierFishingModal: React.FC<PierFishingModalProps> = ({ rodUses, max
     const down = (e: KeyboardEvent) => {
       if (e.code === 'Space') {
         e.preventDefault();
-        if (phase === 'ready' && rodUses > 0) startCast();
+        if ((phase === 'ready' || phase === 'lost') && rodUses > 0) startCast();
         else if (phase === 'bite') startReel();
         else if (phase === 'reeling') setHoldingReel(true);
       }
@@ -239,11 +247,14 @@ export const PierFishingModal: React.FC<PierFishingModalProps> = ({ rodUses, max
             <div>
               <div className="mb-1 flex justify-between text-[10px] text-stone-400">
                 <span>Catch Progress</span>
-                <span className="font-semibold text-emerald-300">{Math.round(progress)}%</span>
+                <span className={`font-semibold ${progress <= 18 ? 'text-rose-400 animate-pulse' : 'text-emerald-300'}`}>
+                  {Math.round(progress)}% {progress <= 18 ? '· Danger!' : ''}
+                </span>
               </div>
-              <div className="h-2 overflow-hidden rounded-full bg-stone-800">
+              <div className="relative h-2 overflow-hidden rounded-full bg-stone-800">
+                <div className="absolute inset-y-0 left-0 w-[10%] bg-rose-500/40 border-r border-rose-400" />
                 <div
-                  className="h-full bg-gradient-to-r from-sky-500 to-emerald-400 transition-all duration-75"
+                  className={`h-full transition-all duration-75 ${progress <= 18 ? 'bg-rose-500' : 'bg-gradient-to-r from-sky-500 to-emerald-400'}`}
                   style={{ width: `${Math.min(100, progress)}%` }}
                 />
               </div>
@@ -278,6 +289,31 @@ export const PierFishingModal: React.FC<PierFishingModalProps> = ({ rodUses, max
               </p>
             )}
             <div className="flex gap-2">
+              {rodUses > 0 && (
+                <button
+                  onClick={startCast}
+                  className="rounded-lg bg-sky-600 px-4 py-2 text-xs font-bold text-stone-950 hover:bg-sky-500"
+                >
+                  Cast Again ({rodUses}/{maxRodUses})
+                </button>
+              )}
+              <button
+                onClick={onClose}
+                className="rounded-lg border border-stone-700 bg-stone-800 px-4 py-2 text-xs font-semibold text-stone-200 hover:bg-stone-700"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        )}
+
+        {phase === 'lost' && (
+          <div className="flex flex-col items-center gap-2 py-2 text-center">
+            <p className="text-sm font-bold text-rose-400">The fish snapped loose and got away!</p>
+            <p className="text-[11px] text-stone-400">
+              Reel progress dropped to 10% or below — keep the hook inside the green zone!
+            </p>
+            <div className="flex gap-2 mt-1">
               {rodUses > 0 && (
                 <button
                   onClick={startCast}

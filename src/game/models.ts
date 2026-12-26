@@ -5831,10 +5831,80 @@ export function buildVillagerHouse(textures: GameTextures, roofColor = 0x5c4a38)
 
   const plinth = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.42, 5.6), stone);
   plinth.position.y = 0.21;
-  const body = new THREE.Mesh(new THREE.BoxGeometry(6.2, 3.2, 5.0), wood);
-  body.position.y = 2.02;
-  body.castShadow = true;
-  body.receiveShadow = true;
+  plinth.receiveShadow = true;
+
+  // Hollow walk-in interior floor & cozy furnishings (no door slab!)
+  const floorMat = makeMat(0x5b4028, 0.92, 0.02, { map: textures.wood });
+  const interiorFloor = new THREE.Mesh(new THREE.BoxGeometry(5.8, 0.08, 4.6), floorMat);
+  interiorFloor.position.set(0, 0.43, 0);
+  interiorFloor.receiveShadow = true;
+
+  const rug = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.04, 1.8), makeMat(0x7c3128, 0.95, 0.0));
+  rug.position.set(0, 0.48, 0.2);
+  rug.receiveShadow = true;
+
+  const tableTop = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.1, 0.95), darkWood);
+  tableTop.position.set(1.2, 1.18, -0.75);
+  tableTop.castShadow = true;
+  const tableLegL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.72, 0.72), darkWood);
+  tableLegL.position.set(0.55, 0.8, -0.75);
+  const tableLegR = tableLegL.clone();
+  tableLegR.position.x = 1.85;
+
+  const bench = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.1, 0.42), wood);
+  bench.position.set(1.2, 0.82, -0.05);
+
+  const bedFrame = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.4, 2.0), darkWood);
+  bedFrame.position.set(-1.9, 0.64, -1.0);
+  const bedBlanket = new THREE.Mesh(new THREE.BoxGeometry(1.22, 0.16, 1.45), makeMat(0x475e78, 0.92, 0.0));
+  bedBlanket.position.set(-1.9, 0.88, -0.78);
+
+  // Warm interior hearth glow (emissive ember stone, zero extra PointLight cost)
+  const hearth = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.75, 0.9), stone);
+  hearth.position.set(-2.1, 0.78, 0.9);
+  const embers = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.16, 0.5), makeMat(0x3a2016, 0.6, 0, { emissive: 0xff7a28, emissiveIntensity: 0.9 }));
+  embers.position.set(-1.85, 0.78, 0.9);
+
+  // Hollow walls with open front walk-in doorway (1.7m wide x 2.35m tall)
+  const wallH = 3.2;
+  const wallT = 0.28;
+  const backWall = new THREE.Mesh(new THREE.BoxGeometry(6.2, wallH, wallT), wood);
+  backWall.position.set(0, 2.02, -2.36);
+  backWall.castShadow = true;
+  backWall.receiveShadow = true;
+
+  const leftWall = new THREE.Mesh(new THREE.BoxGeometry(wallT, wallH, 5.0), wood);
+  leftWall.position.set(-2.96, 2.02, 0);
+  leftWall.castShadow = true;
+  leftWall.receiveShadow = true;
+
+  const rightWall = new THREE.Mesh(new THREE.BoxGeometry(wallT, wallH, 5.0), wood);
+  rightWall.position.set(2.96, 2.02, 0);
+  rightWall.castShadow = true;
+  rightWall.receiveShadow = true;
+
+  const frontWallL = new THREE.Mesh(new THREE.BoxGeometry(2.25, wallH, wallT), wood);
+  frontWallL.position.set(-1.975, 2.02, 2.36);
+  frontWallL.castShadow = true;
+  frontWallL.receiveShadow = true;
+
+  const frontWallR = new THREE.Mesh(new THREE.BoxGeometry(2.25, wallH, wallT), wood);
+  frontWallR.position.set(1.975, 2.02, 2.36);
+  frontWallR.castShadow = true;
+  frontWallR.receiveShadow = true;
+
+  const doorLintel = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.85, wallT), wood);
+  doorLintel.position.set(0, 3.195, 2.36);
+  doorLintel.castShadow = true;
+
+  // Open timber doorway framing posts (inviting walk-in threshold, NO door slab)
+  const frameL = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.38, 0.36), darkWood);
+  frameL.position.set(-0.88, 1.61, 2.36);
+  const frameR = frameL.clone();
+  frameR.position.x = 0.88;
+  const frameTop = new THREE.Mesh(new THREE.BoxGeometry(1.96, 0.16, 0.38), darkWood);
+  frameTop.position.set(0, 2.8, 2.36);
+
   const vhAngle = 0.6;
   const vhRun = 1.48;
   const roofL = new THREE.Mesh(new THREE.BoxGeometry(6.9, 0.26, 3.7), roofMat);
@@ -5860,17 +5930,44 @@ export function buildVillagerHouse(textures: GameTextures, roofColor = 0x5c4a38)
   vhGableGeo.computeVertexNormals();
   const vhGable = new THREE.Mesh(vhGableGeo, wood);
   vhGable.position.y = 3.58;
-  const door = new THREE.Mesh(new THREE.BoxGeometry(1.25, 2.2, 0.18), darkWood);
-  door.position.set(0, 1.5, 2.55);
   const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.9, 2.1, 0.9), stone);
   chimney.position.set(-2.0, 4.9, -1.0);
   const winF = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.92, 0.14), winMat);
-  winF.position.set(1.85, 2.35, 2.52);
+  winF.position.set(1.92, 2.35, 2.52);
   const winFL = winF.clone();
-  winFL.position.x = -1.85;
+  winFL.position.x = -1.92;
   const lan = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.32, 0.24), winMat);
-  lan.position.set(0.95, 2.35, 2.72);
-  group.add(plinth, body, vhGable, roofL, roofR, vhRidge, door, chimney, winF, winFL, lan);
+  lan.position.set(1.02, 2.35, 2.72);
+  group.add(
+    plinth,
+    interiorFloor,
+    rug,
+    tableTop,
+    tableLegL,
+    tableLegR,
+    bench,
+    bedFrame,
+    bedBlanket,
+    hearth,
+    embers,
+    backWall,
+    leftWall,
+    rightWall,
+    frontWallL,
+    frontWallR,
+    doorLintel,
+    frameL,
+    frameR,
+    frameTop,
+    vhGable,
+    roofL,
+    roofR,
+    vhRidge,
+    chimney,
+    winF,
+    winFL,
+    lan,
+  );
 
   return { group, windowMats, lanternLights };
 }

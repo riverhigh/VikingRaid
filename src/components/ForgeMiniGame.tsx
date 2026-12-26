@@ -71,6 +71,7 @@ export function ForgeMiniGame({
   const [sparks, setSparks] = useState<Spark[]>([]);
   const [steamActive, setSteamActive] = useState(false);
   const [crafted, setCrafted] = useState<CraftedWeaponItem | null>(null);
+  const [forgeFailed, setForgeFailed] = useState(false);
   const [scoreSum, setScoreSum] = useState(0);
 
   const sparkIdRef = useRef(1);
@@ -232,6 +233,7 @@ export function ForgeMiniGame({
     window.setTimeout(() => {
       const item = onComplete(quality, hammerScore);
       setCrafted(item);
+      setForgeFailed(!item);
       setStep('done');
     }, 680);
   };
@@ -544,6 +546,31 @@ export function ForgeMiniGame({
             >
               <Droplets className="w-4 h-4" />
               {steamActive ? 'Cooling Steel...' : 'Plunge to Quench'}
+            </button>
+          </div>
+        )}
+
+        {/* DONE: FAILED CRAFT */}
+        {step === 'done' && forgeFailed && !crafted && (
+          <div className="flex flex-col items-center text-center gap-3 w-full max-w-sm">
+            <span className="px-3 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider border border-rose-400/55 bg-rose-500/20 text-rose-200">
+              Craft Failed
+            </span>
+            <div className="font-display text-xl font-bold text-rose-300">
+              Cracked on the Anvil!
+            </div>
+            <p className="text-xs text-stone-300 leading-relaxed">
+              Poor timing or heat ruined the blade during quenching. Your materials and stamina were lost, and <strong className="text-rose-200">0 Blacksmithing XP</strong> was gained.
+            </p>
+            <p className="text-[11px] text-stone-400">
+              Anvil Score: <strong className="text-amber-300">{Math.round((scoreSum / TOTAL_STRIKES) * 100)}%</strong> · Hit closer to the gold zone at white-hot heat.
+            </p>
+            <button
+              type="button"
+              onClick={onCancel}
+              className="px-5 py-2 rounded bg-white/15 hover:bg-white/25 text-stone-100 text-xs font-bold cursor-pointer mt-1"
+            >
+              Back to Forge
             </button>
           </div>
         )}

@@ -1,5 +1,5 @@
-import { Award, CheckCircle2, Coins, Compass, ScrollText, X } from 'lucide-react';
-import { HudSnapshot, TASK_BOARD_POOL, TaskBoardEntry } from '../game/types';
+import { Award, CheckCircle2, Coins, Compass, Lock, ScrollText, X } from 'lucide-react';
+import { HudSnapshot, TASK_BOARD_POOL, TASK_BOARD_UNLOCK_REPUTATION, TaskBoardEntry } from '../game/types';
 import { CoinDisplay } from './CoinDisplay';
 
 interface TaskBoardModalProps {
@@ -37,6 +37,8 @@ function getProgress(hud: HudSnapshot, task: TaskBoardEntry): number {
 }
 
 export function TaskBoardModal({ hud, onCompleteTask, onClose }: TaskBoardModalProps) {
+  const isLocked = (hud.reputation ?? 0) < TASK_BOARD_UNLOCK_REPUTATION;
+  const repPct = Math.max(0, Math.min(100, Math.round(((hud.reputation ?? 0) / TASK_BOARD_UNLOCK_REPUTATION) * 100)));
   const activeTasks = hud.activeBoardTaskIds
     .map((id) => TASK_BOARD_POOL.find((t) => t.id === id))
     .filter((t): t is TaskBoardEntry => Boolean(t));
@@ -51,14 +53,16 @@ export function TaskBoardModal({ hud, onCompleteTask, onClose }: TaskBoardModalP
         <div className="flex items-center justify-between px-4 py-3 border-b border-white/10 bg-amber-950/30">
           <div className="flex items-center gap-2.5">
             <div className="p-1.5 rounded-lg bg-amber-500/20 border border-amber-400/30 text-amber-300">
-              <ScrollText size={18} />
+              {isLocked ? <Lock size={18} /> : <ScrollText size={18} />}
             </div>
             <div>
               <h2 className="text-sm sm:text-base font-bold tracking-wide text-amber-100">
                 Harbor Task Board
               </h2>
               <p className="text-[11px] text-stone-400">
-                Local deliveries &amp; cross-town contracts · {completedCount}/{TASK_BOARD_POOL.length} completed
+                {isLocked
+                  ? `Requires ${TASK_BOARD_UNLOCK_REPUTATION} Reputation`
+                  : `Local deliveries & cross-town contracts · ${completedCount}/${TASK_BOARD_POOL.length} completed`}
               </p>
             </div>
           </div>
@@ -73,7 +77,33 @@ export function TaskBoardModal({ hud, onCompleteTask, onClose }: TaskBoardModalP
         </div>
 
         <div className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-2.5">
-          {activeTasks.length === 0 ? (
+          {isLocked ? (
+            <div className="rounded-lg border border-amber-500/35 bg-amber-950/20 p-6 text-center space-y-3">
+              <div className="mx-auto w-12 h-12 rounded-full bg-amber-500/15 border border-amber-400/40 flex items-center justify-center text-amber-300">
+                <Lock size={22} />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-amber-200">Requires 500 Reputation</h3>
+                <p className="text-xs text-stone-300 mt-1 max-w-xs mx-auto leading-relaxed">
+                  Harbor captains only post contracts for trusted Norsemen. Earn Reputation through hunting, raids, village requests, and trade.
+                </p>
+              </div>
+              <div className="max-w-xs mx-auto pt-1">
+                <div className="flex justify-between text-[11px] text-stone-300 mb-1 tabular-nums">
+                  <span>Current Reputation</span>
+                  <strong className="text-amber-300">
+                    {Math.round(hud.reputation ?? 0)} / {TASK_BOARD_UNLOCK_REPUTATION}
+                  </strong>
+                </div>
+                <div className="h-2 rounded-full bg-white/10 overflow-hidden">
+                  <div
+                    className="h-full bg-amber-400 transition-all"
+                    style={{ width: `${repPct}%` }}
+                  />
+                </div>
+              </div>
+            </div>
+          ) : activeTasks.length === 0 ? (
             <div className="rounded-lg border border-emerald-500/30 bg-emerald-950/25 p-5 text-center space-y-1">
               <CheckCircle2 className="mx-auto text-emerald-400" size={26} />
               <p className="text-sm font-semibold text-emerald-200">

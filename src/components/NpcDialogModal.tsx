@@ -30,12 +30,12 @@ import {
   MARKET_PRICES,
   MAX_DAILY_TRAINING_TOTAL,
   MAX_MERCHANT_BLUEPRINTS,
+  MERCHANT_STAPLE_ITEMS,
   NpcId,
   REPUTATION_GAIN_MULT,
   SILVER_PER_GOLD,
   VILLAGE_NPCS,
   WEAPON_RARITY_DEFS,
-  WeaponRarity,
   WORKER_BROKER_NPC_ID,
 } from '../game/types';
 
@@ -76,6 +76,9 @@ interface NpcDialogModalProps {
   onFulfillRequest: () => void;
   onOpenVillageTab: (tab: HudSnapshot['initialTab']) => void;
   onBuyMerchant: (kind: ExoticItemId) => void;
+  onBuyMerchantStaple?: (id: 'firewood' | 'rations') => void;
+  onBuyMerchantOre?: () => void;
+  onBuyMerchantGear?: (offerId: string) => void;
   onBuyBlueprint?: (blueprintId: BlueprintId) => void;
   onSellMerchant: (kind: 'plunder' | 'exotic_spice') => void;
   onPayTax: () => void;
@@ -103,6 +106,9 @@ export function NpcDialogModal({
   onFulfillRequest,
   onOpenVillageTab,
   onBuyMerchant,
+  onBuyMerchantStaple,
+  onBuyMerchantOre,
+  onBuyMerchantGear,
   onBuyBlueprint,
   onSellMerchant,
   onPayTax,
@@ -123,7 +129,6 @@ export function NpcDialogModal({
   onBuyBakeryItem,
 }: NpcDialogModalProps) {
   const [selectedKit, setSelectedKit] = useState<EnlistKitId>('sword');
-  const [bpFilter, setBpFilter] = useState<'All' | Exclude<WeaponRarity, 'Mythical'>>('All');
   const [bakeryMsg, setBakeryMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const npc = VILLAGE_NPCS.find((n) => n.id === npcId);
   if (!npc) return null;
@@ -548,7 +553,7 @@ export function NpcDialogModal({
                   >
                     {hud.earlRaidCooldownDays > 0
                       ? `Warband Refitting (${hud.earlRaidCooldownDays}d left)`
-                      : 'Depart on ~1 Month Raid'}
+                      : "Sail w/ Earl's Fleet (100 Men · 2 Ships)"}
                   </button>
                 )}
               </div>
@@ -889,7 +894,12 @@ export function NpcDialogModal({
             <div className="space-y-3 pt-3 border-t border-white/10">
               <div className="flex items-center justify-between text-xs text-stone-300 tabular-nums">
                 <span className="flex items-center gap-1 text-teal-300 font-semibold">
-                  <Sparkles className="w-3.5 h-3.5" /> Exotic Goods Only
+                  <Sparkles className="w-3.5 h-3.5" /> Rotating Caravan Stock
+                  {hud.merchantStock && (
+                    <span className="text-[10px] text-stone-400 font-normal ml-1">
+                      (Visit #{hud.merchantStock.visitNumber})
+                    </span>
+                  )}
                 </span>
                 <CoinDisplay gold={hud.gold} silver={hud.silver} size="xs" />
               </div>
@@ -897,99 +907,183 @@ export function NpcDialogModal({
                 Departing in ~{Math.ceil(hud.merchantTimeLeft / 60)} min · Sky-Iron Ingots: <strong className="text-sky-300">{hud.exoticIngots}</strong> · Spices: <strong className="text-amber-200">{hud.exoticSpices}</strong>
               </div>
 
-              <div className="divide-y divide-white/8 border-t border-b border-white/10">
-                {EXOTIC_GOODS.filter((item) => item.id !== 'relic_saber' && item.id !== 'runic_scroll').map((item) => {
-                  const cost = exoticPrice(item.baseCost);
-                  const ownedUnique =
-                    (item.id === 'varangian_cloak' && hud.hasVarangianCloak) ||
-                    (item.id === 'amber_brazier' && hud.ownedHouseFurniture.includes('amber_brazier'));
-                  const canBuy = !ownedUnique && hud.gold >= cost;
-                  return (
-                    <div key={item.id} className="flex items-center justify-between gap-2.5 py-2.5">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 text-xs font-semibold text-stone-100">
-                          <span className="truncate">{item.name}</span>
-                          <span className="text-[10px] text-teal-300/90 shrink-0">· {item.sellHint}</span>
+              {/* Consistent Staple Supplies (always carried on every visit) */}
+              <div className="space-y-1">
+                <div className="text-[10.5px] font-semibold uppercase tracking-wide text-stone-400">Always-Stocked Staples</div>
+                <div className="divide-y divide-white/8 border-t border-b border-white/10">
+                  {MERCHANT_STAPLE_ITEMS.map((st) => {
+                    const cost = Math.max(10, Math.round(st.baseCost * (1.35 - hud.merchantPriceMult * 0.35)));
+                    const canBuy = hud.gold >= cost;
+                    return (
+                      <div key={st.id} className="flex items-center justify-between gap-2.5 py-2">
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-stone-100">{st.name}</div>
+                          <p className="text-[10px] text-stone-400 leading-snug">{st.description}</p>
                         </div>
-                        <p className="text-[10.5px] text-stone-400 mt-0.5 leading-snug">{item.description}</p>
-                      </div>
-                      {ownedUnique ? (
-                        <span className="text-[11px] font-semibold text-emerald-300 shrink-0">Owned</span>
-                      ) : (
                         <button
-                          onClick={() => onBuyMerchant(item.id)}
+                          type="button"
+                          onClick={() => onBuyMerchantStaple?.(st.id === 'firewood' ? 'firewood' : 'rations')}
                           disabled={!canBuy}
                           className={`px-3 py-1.5 rounded text-xs font-semibold tabular-nums whitespace-nowrap shrink-0 cursor-pointer ${
-                            canBuy
-                              ? 'bg-teal-400 text-stone-950 hover:bg-teal-300'
-                              : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                            canBuy ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
                           }`}
                         >
                           {cost}g
                         </button>
-                      )}
-                    </div>
-                  );
-                })}
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
 
-              {/* 30 Merchant Weapon Blueprints */}
+              {/* Rotating Ore & Exotic Goods */}
+              <div className="space-y-1">
+                <div className="text-[10.5px] font-semibold uppercase tracking-wide text-teal-300/90">Rotating Exotics &amp; Ore</div>
+                <div className="divide-y divide-white/8 border-t border-b border-white/10">
+                  {hud.merchantStock?.oreBundleAvailable && (
+                    <div className="flex items-center justify-between gap-2.5 py-2.5">
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-stone-100">
+                          Iron Ore Bundle (×{hud.merchantStock.oreBundleQty})
+                        </div>
+                        <p className="text-[10px] text-stone-400 mt-0.5">Fresh smeltery shipment on this caravan stop.</p>
+                      </div>
+                      {hud.merchantStock.oreBundleSold ? (
+                        <span className="text-[11px] font-semibold text-stone-500 shrink-0">Sold Out</span>
+                      ) : (() => {
+                        const oreCost = Math.max(20, Math.round(hud.merchantStock.oreBundleCost * (1.35 - hud.merchantPriceMult * 0.35)));
+                        const canBuy = hud.gold >= oreCost;
+                        return (
+                          <button
+                            type="button"
+                            onClick={() => onBuyMerchantOre?.()}
+                            disabled={!canBuy}
+                            className={`px-3 py-1.5 rounded text-xs font-semibold tabular-nums whitespace-nowrap shrink-0 cursor-pointer ${
+                              canBuy ? 'bg-teal-400 text-stone-950 hover:bg-teal-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                            }`}
+                          >
+                            {oreCost}g
+                          </button>
+                        );
+                      })()}
+                    </div>
+                  )}
+                  {EXOTIC_GOODS.filter((item) =>
+                    hud.merchantStock ? hud.merchantStock.exoticItemIds.includes(item.id) : item.id !== 'relic_saber' && item.id !== 'runic_scroll',
+                  ).map((item) => {
+                    const cost = exoticPrice(item.baseCost);
+                    const ownedUnique =
+                      (item.id === 'varangian_cloak' && hud.hasVarangianCloak) ||
+                      (item.id === 'amber_brazier' && hud.ownedHouseFurniture.includes('amber_brazier'));
+                    const canBuy = !ownedUnique && hud.gold >= cost;
+                    return (
+                      <div key={item.id} className="flex items-center justify-between gap-2.5 py-2.5">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 text-xs font-semibold text-stone-100">
+                            <span className="truncate">{item.name}</span>
+                            <span className="text-[10px] text-teal-300/90 shrink-0">· {item.sellHint}</span>
+                          </div>
+                          <p className="text-[10.5px] text-stone-400 mt-0.5 leading-snug">{item.description}</p>
+                        </div>
+                        {ownedUnique ? (
+                          <span className="text-[11px] font-semibold text-emerald-300 shrink-0">Owned</span>
+                        ) : (
+                          <button
+                            onClick={() => onBuyMerchant(item.id)}
+                            disabled={!canBuy}
+                            className={`px-3 py-1.5 rounded text-xs font-semibold tabular-nums whitespace-nowrap shrink-0 cursor-pointer ${
+                              canBuy
+                                ? 'bg-teal-400 text-stone-950 hover:bg-teal-300'
+                                : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                            }`}
+                          >
+                            {cost}g
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Rotating Weapons & Gear (Common -> Legendary; Mythical is NEVER sold) */}
+              {hud.merchantStock && hud.merchantStock.gearOffers.length > 0 && (
+                <div className="space-y-1.5 pt-2 border-t border-white/10">
+                  <div className="text-[10.5px] font-semibold uppercase tracking-wide text-amber-200 flex items-center gap-1.5">
+                    <Swords className="w-3.5 h-3.5" /> Rotating Arms &amp; Gear
+                  </div>
+                  <div className="divide-y divide-white/8 border-t border-b border-white/10">
+                    {hud.merchantStock.gearOffers.map((offer) => {
+                      const cost = Math.max(40, Math.round(offer.costGold * (1.35 - hud.merchantPriceMult * 0.35)));
+                      const rDef = WEAPON_RARITY_DEFS[offer.rarity];
+                      const canBuy = !offer.sold && hud.gold >= cost;
+                      return (
+                        <div key={offer.id} className="flex items-center justify-between gap-2 py-2">
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5 text-[11.5px] font-semibold text-stone-100">
+                              <span className="truncate">{offer.name}</span>
+                              <span className={`px-1.5 py-0.5 rounded border text-[8.5px] font-bold uppercase ${rDef.badgeClass}`}>
+                                {offer.rarity}
+                              </span>
+                            </div>
+                            <div className="text-[10px] text-stone-400 mt-0.5 tabular-nums">
+                              {offer.weaponType.toUpperCase()} · {offer.damage} DMG
+                            </div>
+                          </div>
+                          {offer.sold ? (
+                            <span className="text-[10.5px] font-semibold text-stone-500 shrink-0">Sold</span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => onBuyMerchantGear?.(offer.id)}
+                              disabled={!canBuy}
+                              className={`px-2.5 py-1.5 rounded text-[11px] font-semibold tabular-nums whitespace-nowrap shrink-0 cursor-pointer ${
+                                canBuy ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                              }`}
+                            >
+                              {cost.toLocaleString()}g
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Rotating Skill-Based Weapon Blueprints (NO fixed output tier/rank shown!) */}
               {(() => {
-                const merchantBps = FORGE_BLUEPRINTS.filter((bp) => bp.merchantSold);
+                const allMerchantBps = FORGE_BLUEPRINTS.filter((bp) => bp.merchantSold);
+                const stockIds = hud.merchantStock?.blueprintIds ?? [];
+                const rotatingBps = allMerchantBps.filter((bp) => stockIds.includes(bp.id));
                 const ownedIds = hud.ownedBlueprintIds ?? [];
-                const ownedCount = merchantBps.filter((bp) => ownedIds.includes(bp.id) || (bp.id === 'sunblade' && hud.hasRunicBlueprint)).length;
-                const filtered = bpFilter === 'All' ? merchantBps : merchantBps.filter((bp) => bp.blueprintTier === bpFilter);
-                const tiers: ('All' | Exclude<WeaponRarity, 'Mythical'>)[] = ['All', 'Common', 'Uncommon', 'Unique', 'Rare', 'Legendary'];
+                const ownedCount = allMerchantBps.filter((bp) => ownedIds.includes(bp.id) || (bp.id === 'sunblade' && hud.hasRunicBlueprint)).length;
                 return (
                   <div className="space-y-2 pt-2 border-t border-white/10">
                     <div className="flex items-center justify-between gap-2 text-xs">
                       <span className="font-semibold text-amber-200 flex items-center gap-1.5">
-                        <Swords className="w-3.5 h-3.5" /> Weapon Blueprints
+                        <Swords className="w-3.5 h-3.5" /> Rotating Blueprints
                       </span>
                       <span className="text-[11px] text-stone-300 tabular-nums">
                         Owned: <strong className="text-amber-300">{ownedCount}/{MAX_MERCHANT_BLUEPRINTS}</strong>
                       </span>
                     </div>
-                    <p className="text-[10.5px] text-stone-400">
-                      Common weapon blueprints are <strong className="text-emerald-300">10% off</strong>. Uncommon, Rare &amp; Legendary designs unlock stronger forge recipes.
+                    <p className="text-[10.5px] text-stone-400 leading-snug">
+                      Output tier scales dynamically with your <strong className="text-amber-200">Blacksmithing Rank</strong> &amp; anvil performance (Common → Uncommon → Rare → Legendary → Mythical).
                     </p>
-                    <div className="flex flex-wrap gap-1">
-                      {tiers.map((t) => (
-                        <button
-                          key={t}
-                          type="button"
-                          onClick={() => setBpFilter(t)}
-                          className={`px-2 py-1 rounded text-[10px] font-semibold cursor-pointer border ${
-                            bpFilter === t
-                              ? 'bg-amber-400 text-stone-950 border-amber-300'
-                              : 'bg-white/5 text-stone-300 border-white/10 hover:bg-white/10'
-                          }`}
-                        >
-                          {t}
-                        </button>
-                      ))}
-                    </div>
-                    <div className="max-h-60 overflow-y-auto pr-1 divide-y divide-white/8 border-t border-b border-white/10">
-                      {filtered.map((bp) => {
+                    <div className="max-h-56 overflow-y-auto pr-1 divide-y divide-white/8 border-t border-b border-white/10">
+                      {rotatingBps.map((bp) => {
                         const isOwned = ownedIds.includes(bp.id) || (bp.id === 'sunblade' && hud.hasRunicBlueprint);
                         const cost = getBlueprintMerchantPrice(bp.merchantCost ?? 240, hud.merchantPriceMult);
                         const canBuy = !isOwned && ownedCount < MAX_MERCHANT_BLUEPRINTS && hud.gold >= cost;
-                        const tier = bp.blueprintTier ?? 'Common';
-                        const rDef = WEAPON_RARITY_DEFS[tier];
                         return (
                           <div key={bp.id} className="flex items-center justify-between gap-2 py-2">
                             <div className="min-w-0">
                               <div className="flex flex-wrap items-center gap-1.5 text-[11.5px] font-semibold text-stone-100">
                                 <span className="truncate">{bp.name}</span>
-                                <span className={`px-1.5 py-0.5 rounded border text-[8.5px] font-bold uppercase ${rDef.badgeClass}`}>
-                                  {tier}
-                                </span>
-                                {tier === 'Common' && (
-                                  <span className="text-[9.5px] text-emerald-300 font-semibold">-10%</span>
-                                )}
                               </div>
                               <div className="text-[10px] text-stone-400 mt-0.5 tabular-nums">
-                                {bp.weaponType.toUpperCase()} · Base {bp.baseDamage} DMG · Smith Lv {bp.minSkill} · Sells ~{bp.baseSell}g
+                                {bp.weaponType.toUpperCase()} · Base {bp.baseDamage} DMG · Smith Lv {bp.minSkill}
                               </div>
                             </div>
                             {isOwned ? (

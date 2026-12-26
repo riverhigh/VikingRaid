@@ -2523,7 +2523,7 @@ export const WEAPON_RARITY_DEFS: Record<WeaponRarity, WeaponRarityDef> = {
     badgeClass: 'bg-[#A0A0A0]/15 text-[#D6D6D6] border-[#A0A0A0]/50',
     dmgMult: 1.0,
     sellMult: 1.0,
-    durability: 30,
+    durability: 75,
     bowSpeedMult: 1.0,
     bowGravityMult: 1.0,
     bowRangeMult: 1.0,
@@ -2542,7 +2542,7 @@ export const WEAPON_RARITY_DEFS: Record<WeaponRarity, WeaponRarityDef> = {
     badgeClass: 'bg-[#4CAF50]/20 text-[#9BE79E] border-[#4CAF50]/55',
     dmgMult: 1.18,
     sellMult: 1.4,
-    durability: 60,
+    durability: 140,
     bowSpeedMult: 1.16,
     bowGravityMult: 0.86,
     bowRangeMult: 1.22,
@@ -2561,7 +2561,7 @@ export const WEAPON_RARITY_DEFS: Record<WeaponRarity, WeaponRarityDef> = {
     badgeClass: 'bg-[#FF8C00]/20 text-[#FFD08A] border-[#FF8C00]/65',
     dmgMult: 1.32,
     sellMult: 2.0,
-    durability: 95,
+    durability: 200,
     bowSpeedMult: 1.24,
     bowGravityMult: 0.78,
     bowRangeMult: 1.32,
@@ -2580,7 +2580,7 @@ export const WEAPON_RARITY_DEFS: Record<WeaponRarity, WeaponRarityDef> = {
     badgeClass: 'bg-[#2196F3]/20 text-[#90CAF9] border-[#2196F3]/60',
     dmgMult: 1.5,
     sellMult: 2.8,
-    durability: 135,
+    durability: 280,
     bowSpeedMult: 1.38,
     bowGravityMult: 0.66,
     bowRangeMult: 1.48,
@@ -2599,7 +2599,7 @@ export const WEAPON_RARITY_DEFS: Record<WeaponRarity, WeaponRarityDef> = {
     badgeClass: 'bg-[#FFD700]/20 text-[#FFE97D] border-[#FFD700]/75 shadow-[0_0_8px_rgba(255,215,0,0.28)]',
     dmgMult: 1.82,
     sellMult: 4.8,
-    durability: 200,
+    durability: 400,
     bowSpeedMult: 1.6,
     bowGravityMult: 0.48,
     bowRangeMult: 1.78,
@@ -2618,7 +2618,7 @@ export const WEAPON_RARITY_DEFS: Record<WeaponRarity, WeaponRarityDef> = {
     badgeClass: 'bg-[#D500F9]/22 text-[#F3B3FF] border-[#D500F9]/80 shadow-[0_0_12px_rgba(213,0,249,0.42)]',
     dmgMult: 2.25,
     sellMult: 1.0, // Mythical sell prices use computeMysticalSellValue (20k–200k gold)
-    durability: 300,
+    durability: 600,
     bowSpeedMult: 1.85,
     bowGravityMult: 0.3,
     bowRangeMult: 2.2,
@@ -2629,6 +2629,18 @@ export const WEAPON_RARITY_DEFS: Record<WeaponRarity, WeaponRarityDef> = {
     description: 'Peak relic tier: maximum range, near-flat arc & devastating power.',
   },
 };
+
+/**
+ * Keep weapon base damage at full 100% until heavily worn (<35% durability),
+ * then ease down gently to at worst 78% just before breaking.
+ */
+export function getWeaponDurabilityDamageMult(curDur: number, maxDur: number): number {
+  if (maxDur <= 0) return 1.0;
+  const ratio = Math.max(0, Math.min(1, curDur / maxDur));
+  if (ratio >= 0.35) return 1.0;
+  const wearFrac = (0.35 - ratio) / 0.35; // 0..1
+  return 1.0 - wearFrac * 0.22; // 1.00 -> 0.78
+}
 
 export interface UniqueWorldFindDef {
   id: string;
@@ -2935,6 +2947,126 @@ export function rollWeaponRarity(
   if (wLeg > 0 && (r -= wLeg) <= 0) return 'Legendary';
   if (wMyth > 0) return 'Mythical';
   return 'Common';
+}
+
+export interface MerchantGearOffer {
+  id: string;
+  name: string;
+  weaponType: Exclude<WeaponId, 'unarmed'>;
+  rarity: Exclude<WeaponRarity, 'Mythical'>;
+  damage: number;
+  costGold: number;
+  sold: boolean;
+}
+
+export interface MerchantStapleDef {
+  id: 'firewood' | 'rations' | 'iron_ore_bundle';
+  name: string;
+  baseCost: number;
+  description: string;
+}
+
+export const MERCHANT_STAPLE_ITEMS: MerchantStapleDef[] = [
+  {
+    id: 'firewood',
+    name: 'Tinder & Firewood (×5)',
+    baseCost: 18,
+    description: 'Dry birch kindling & split logs for campfires and forge fuel.',
+  },
+  {
+    id: 'rations',
+    name: 'Voyage Rations (×2)',
+    baseCost: 28,
+    description: 'Cured meat & salt-fish packs ready to restore hunger on the road.',
+  },
+];
+
+export interface MerchantStockState {
+  visitNumber: number;
+  exoticItemIds: ExoticItemId[];
+  oreBundleAvailable: boolean;
+  oreBundleQty: number;
+  oreBundleCost: number;
+  oreBundleSold: boolean;
+  blueprintIds: BlueprintId[];
+  gearOffers: MerchantGearOffer[];
+}
+
+export interface EarlVoyageState {
+  active: boolean;
+  targetName: string;
+  totalDays: number;
+  daysElapsed: number;
+  progress: number; // 0..1
+  warbandCount: number; // 100 men total
+  shipCount: number; // 2 ships
+  playerShipMen: number; // 50 men
+  escortShipMen: number; // 50 men
+}
+
+export function generateRotatingMerchantStock(visitNumber: number): MerchantStockState {
+  const shuffle = <T,>(arr: T[]): T[] => {
+    const copy = [...arr];
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy;
+  };
+
+  // Pick 2-3 rotating exotic items each visit (staples are always stocked separately)
+  const exoticPool: ExoticItemId[] = ['sky_ingot', 'exotic_spice', 'amber_brazier', 'varangian_cloak'];
+  const exoticItemIds = shuffle(exoticPool).slice(0, 2 + (Math.random() < 0.6 ? 1 : 0));
+
+  // Rotate 6-8 weapon blueprints from the merchant pool (rankless — forged tier depends on smithing skill!)
+  const allMerchantBps = FORGE_BLUEPRINTS.filter((b) => b.merchantSold).map((b) => b.id);
+  const blueprintIds = shuffle(allMerchantBps).slice(0, 6 + Math.floor(Math.random() * 3));
+
+  // Rotate 2-3 ready-forged weapons/gear (Common -> Uncommon -> Rare -> Legendary; NEVER Mythical!)
+  const gearTemplates: { name: string; weaponType: Exclude<WeaponId, 'unarmed'>; baseDmg: number; baseCost: number }[] = [
+    { name: 'Skagen Seax', weaponType: 'sword', baseDmg: 28, baseCost: 145 },
+    { name: 'Fjord Broadaxe', weaponType: 'axe', baseDmg: 36, baseCost: 185 },
+    { name: 'Ash War-Spear', weaponType: 'spear', baseDmg: 26, baseCost: 135 },
+    { name: 'Recurve Hunter Bow', weaponType: 'bow', baseDmg: 24, baseCost: 155 },
+    { name: 'Ulfsark Blade', weaponType: 'sword', baseDmg: 34, baseCost: 220 },
+    { name: 'Bear-Cleaver Axe', weaponType: 'axe', baseDmg: 42, baseCost: 265 },
+    { name: 'Yew Longbow', weaponType: 'bow', baseDmg: 30, baseCost: 240 },
+    { name: 'Iron Halberd', weaponType: 'spear', baseDmg: 33, baseCost: 210 },
+  ];
+  const rollOfferRarity = (): Exclude<WeaponRarity, 'Mythical'> => {
+    const r = Math.random();
+    if (r < 0.42) return 'Common';
+    if (r < 0.74) return 'Uncommon';
+    if (r < 0.93) return 'Rare';
+    return 'Legendary';
+  };
+  const gearOffers: MerchantGearOffer[] = shuffle(gearTemplates)
+    .slice(0, 2 + (Math.random() < 0.65 ? 1 : 0))
+    .map((tpl, idx) => {
+      const rarity = rollOfferRarity();
+      const rDef = WEAPON_RARITY_DEFS[rarity];
+      return {
+        id: `mgear_${visitNumber}_${idx}_${tpl.weaponType}`,
+        name: `${rarity} ${tpl.name}`,
+        weaponType: tpl.weaponType,
+        rarity,
+        damage: Math.round(tpl.baseDmg * rDef.dmgMult),
+        costGold: Math.round(tpl.baseCost * rDef.sellMult * 1.15),
+        sold: false,
+      };
+    });
+
+  const oreBundleQty = 3 + Math.floor(Math.random() * 5);
+  return {
+    visitNumber,
+    exoticItemIds,
+    oreBundleAvailable: Math.random() < 0.85,
+    oreBundleQty,
+    oreBundleCost: oreBundleQty * (22 + Math.floor(Math.random() * 9)),
+    oreBundleSold: false,
+    blueprintIds,
+    gearOffers,
+  };
 }
 
 export interface ExoticGoodDef {
@@ -3690,6 +3822,8 @@ export const MAX_HORSE_SADDLEBAGS = 2; // Up to 2 extra saddlebags attached to a
 export const SADDLEBAG_COST = 176;
 export const SADDLEBAG_BONUS_SLOTS = 30;
 export const SADDLEBAG_BONUS_WEIGHT = 25;
+
+export const TASK_BOARD_UNLOCK_REPUTATION = 500;
 
 export type TaskBoardKind =
   | 'wood'
@@ -5126,6 +5260,7 @@ export interface ContextPrompt {
   action:
     | 'land'
     | 'land_with_earl'
+    | 'board_earl_raid'
     | 'board'
     | 'dock'
     | 'dock_ship'
@@ -5488,4 +5623,6 @@ export interface HudSnapshot {
   completedEarlTaskIds: string[];
   earlTaskStartCount: number;
   rankUpMilestone: RankUpMilestone | null;
+  merchantStock: MerchantStockState | null;
+  earlVoyage: EarlVoyageState | null;
 }

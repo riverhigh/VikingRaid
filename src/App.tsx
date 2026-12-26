@@ -1043,7 +1043,7 @@ export default function App() {
                   <button
                     onClick={() => engineRef.current?.triggerContextAction(hud.secondaryPrompt?.action)}
                     className={`flex items-center justify-center gap-1 px-2.5 py-2.5 rounded-full border font-semibold text-[11px] sm:text-xs shadow-lg active:scale-95 cursor-pointer whitespace-nowrap truncate ${
-                      hud.secondaryPrompt.action === 'land_with_earl'
+                      hud.secondaryPrompt.action === 'board_earl_raid'
                         ? 'border-amber-300/65 text-amber-100'
                         : hud.secondaryPrompt.action === 'dock'
                           ? 'border-amber-300/45 text-amber-100'
@@ -1051,14 +1051,14 @@ export default function App() {
                     }`}
                     style={{
                       backgroundColor:
-                        hud.secondaryPrompt.action === 'land_with_earl'
+                        hud.secondaryPrompt.action === 'board_earl_raid'
                           ? 'rgba(58, 32, 16, 0.92)'
                           : hud.secondaryPrompt.action === 'dock'
                             ? 'rgba(28, 26, 20, 0.92)'
                             : 'rgba(12, 28, 34, 0.9)',
                     }}
                   >
-                    {hud.secondaryPrompt.action === 'land_with_earl' ? (
+                    {hud.secondaryPrompt.action === 'board_earl_raid' ? (
                       <Swords className="w-3.5 h-3.5 shrink-0 text-amber-300" />
                     ) : hud.secondaryPrompt.action === 'dock' ? (
                       <Hammer className="w-3.5 h-3.5 shrink-0 text-amber-300" />
@@ -1527,6 +1527,9 @@ export default function App() {
           onFulfillRequest={() => engineRef.current?.fulfillNpcRequest()}
           onOpenVillageTab={(tab) => engineRef.current?.openVillage(undefined, tab)}
           onBuyMerchant={(kind) => engineRef.current?.buyFromMerchant(kind)}
+          onBuyMerchantStaple={(id) => engineRef.current?.buyMerchantStaple(id)}
+          onBuyMerchantOre={() => engineRef.current?.buyMerchantOreBundle()}
+          onBuyMerchantGear={(offerId) => engineRef.current?.buyMerchantGearOffer(offerId)}
           onBuyBlueprint={(bpId) => engineRef.current?.buyBlueprintFromMerchant(bpId)}
           onSellMerchant={(kind) => engineRef.current?.sellToMerchant(kind)}
           onPayTax={() => engineRef.current?.payMonthlyTax()}
@@ -1819,11 +1822,46 @@ export default function App() {
         </div>
       )}
 
+      {/* EARL JOINT RAID VOYAGE HUD (100 Men · 2 Ships · Accelerated Time) */}
+      {hud && hud.phase === 'playing' && hud.earlVoyage?.active && (
+        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-30 w-[min(92vw,440px)] rounded-xl border border-amber-400/50 bg-[#12161d]/92 px-4 py-3 text-stone-100 shadow-2xl backdrop-blur-md space-y-2 pointer-events-auto">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-1.5 font-bold text-amber-200">
+              <Swords className="w-3.5 h-3.5 text-amber-300" />
+              <span>Earl&apos;s Fleet · {hud.earlVoyage.targetName}</span>
+            </div>
+            <span className="text-[11px] font-semibold text-stone-300 tabular-nums">
+              Day {Math.min(hud.earlVoyage.totalDays, hud.earlVoyage.daysElapsed)} / {hud.earlVoyage.totalDays}
+            </span>
+          </div>
+          <div className="w-full h-2 rounded-full bg-white/10 overflow-hidden">
+            <div
+              className="h-full bg-gradient-to-r from-amber-500 to-amber-300 transition-all duration-150"
+              style={{ width: `${Math.round(hud.earlVoyage.progress * 100)}%` }}
+            />
+          </div>
+          <div className="flex items-center justify-between gap-2 text-[10.5px] text-stone-300">
+            <span>
+              {hud.earlVoyage.warbandCount} Men · {hud.earlVoyage.shipCount} Ships ({hud.earlVoyage.playerShipMen} aboard each) · Walk deck freely
+            </span>
+            <button
+              type="button"
+              onClick={() => engineRef.current?.completeEarlVoyageNow()}
+              className="px-2.5 py-1 rounded bg-amber-400 hover:bg-amber-300 text-stone-950 font-bold text-[10.5px] whitespace-nowrap cursor-pointer"
+            >
+              Finish Voyage
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* SETTINGS MODAL */}
       {settingsOpen && (
         <SettingsModal
           settings={settings}
           onChange={handleUpdateSettings}
+          onExportSave={() => engineRef.current?.exportSaveJson() ?? null}
+          onImportSave={(raw) => engineRef.current?.importSaveJson(raw) ?? { ok: false, error: 'Game not ready.' }}
           onClose={() => setSettingsOpen(false)}
         />
       )}
