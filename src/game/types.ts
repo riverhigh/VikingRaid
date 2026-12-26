@@ -163,7 +163,11 @@ export type NpcId =
   | 'keld'
   | 'nora'
   | 'thormod'
-  | 'sigrun';
+  | 'sigrun'
+  | 'hunter_sven'
+  | 'hunter_signe'
+  | 'hunter_birk'
+  | 'hunter_rolf';
 export type FishingState = 'idle' | 'casting' | 'bite';
 export type HouseFurnitureType =
   | 'chest'
@@ -540,6 +544,69 @@ export const VILLAGE_NPCS: NpcDef[] = [
     greeting: 'Six barns of barley and herds on the eastern hills make my estate the envy of Skagen—well, after the Earl’s treasury and Orik’s sea vaults.',
     isWealthy: true,
     wealthLabel: 'Rich Estate Farmer (#4)',
+  },
+  {
+    id: 'hunter_sven',
+    name: 'Sven',
+    role: 'Master Hunter',
+    level: 55,
+    x: -45,
+    z: -100.2,
+    homeX: -45,
+    homeZ: -100.2,
+    rotY: 0,
+    tunicColor: 0x354f34,
+    cloakColor: 0x5c3e24,
+    hasBeard: true,
+    hairColor: 0x4a3525,
+    greeting: 'Step lightly out the barracks back gate, friend. Deer graze past the pine clearing, and wolves have been prowling closer since dusk.',
+  },
+  {
+    id: 'hunter_signe',
+    name: 'Signe',
+    role: 'Forest Tracker',
+    level: 42,
+    x: -51.5,
+    z: -112.5,
+    homeX: -49.5,
+    homeZ: -103.5,
+    rotY: Math.PI,
+    tunicColor: 0x2c4a3e,
+    cloakColor: 0x6b4f35,
+    gender: 'female',
+    hairColor: 0x7d4c2a,
+    greeting: 'Fresh hoofprints lead straight north toward the old ridge. Keep an arrow nocked—the cave trolls get bolder at night.',
+  },
+  {
+    id: 'hunter_birk',
+    name: 'Birk',
+    role: 'Trapper & Skinner',
+    level: 28,
+    x: -38.8,
+    z: -105.0,
+    homeX: -39.5,
+    homeZ: -103.5,
+    rotY: -1.35,
+    tunicColor: 0x59442e,
+    cloakColor: 0x3d3024,
+    hasBeard: true,
+    hairColor: 0x634832,
+    greeting: 'Clean cuts save the hide! Bring wolf pelts and boar leather by the cabin anytime you want to see how real trappers cure fur.',
+  },
+  {
+    id: 'hunter_rolf',
+    name: 'Rolf',
+    role: 'Scout Archer',
+    level: 36,
+    x: -39.5,
+    z: -114.2,
+    homeX: -41.5,
+    homeZ: -104.5,
+    rotY: Math.PI,
+    tunicColor: 0x3e4f3a,
+    cloakColor: 0x4c4034,
+    hairColor: 0x3a2c22,
+    greeting: 'The outpost archers up on the high tower watch our backs from the wall while we sweep the treeline for boars and stray raiders.',
   },
 ];
 

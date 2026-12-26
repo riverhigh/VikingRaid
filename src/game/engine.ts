@@ -39,6 +39,7 @@ import {
   buildHorse,
   buildHouseFurnitureMesh,
   buildHouseInterior,
+  buildHuntersCabin,
   buildLivestock,
   buildLivestockDisplayPen,
   buildLivestockStall,
@@ -746,6 +747,8 @@ export class FjordfallEngine {
   private watchtowerPos = new THREE.Vector3(40, 0, 178);
   private harborWatchtowerWestPos = new THREE.Vector3(-38, 0, 178);
   private earlWatchtowerPos = new THREE.Vector3(-57.5, 0, -32.5);
+  private forestOutpostPos = new THREE.Vector3(-31.5, 0, -90.5);
+  private huntersCabinPos = new THREE.Vector3(-45, 0, -106.5);
   private watchtowers: TowerStructure[] = [];
   private towerArchers: StickmanRig[] = [];
   private activeLadderClimb: {
@@ -796,6 +799,20 @@ export class FjordfallEngine {
     speed: number;
     phase: number;
     isChild: boolean;
+  }[] = [];
+  private roadStrollers: {
+    rig: NpcRig;
+    laneX: number;
+    zMin: number;
+    zMax: number;
+    startHour: number;
+    endHour: number;
+    speed: number;
+    offX: number;
+    offZ: number;
+    phase: number;
+    isChild: boolean;
+    dir: 1 | -1;
   }[] = [];
   private livestockDisplayPen: LivestockDisplayPenRig | null = null;
   private streamedIslandId: string | null = null;
@@ -2434,6 +2451,7 @@ export class FjordfallEngine {
         this.forestRockColliders = [];
         const forestClearings: [number, number, number][] = [
           [0, -148, 13], [-36, -144, 9], [34, -144, 9], [-14, -168, 9], [-24, -128, 8], [26, -128, 8], [-48, -156, 9], [42, -158, 9],
+          [-45, -120, 14], // Hunter's Cabin rear trail opening into the north forest
         ];
         const inClearing = (fx: number, fz: number) => {
           if (Math.abs(fx) < 8.0 && fz > -186) return true; // Main hunting trail
@@ -2835,6 +2853,9 @@ export class FjordfallEngine {
       [7.5, -31.5, 0],
       [-7.5, -45.5, 0],
       [7.5, -45.5, 0],
+      // 2 Guards stationed at the Barracks Back Doorway facing north into the forest
+      [-47.6, -94.2, Math.PI],
+      [-42.4, -94.2, Math.PI],
     ];
     for (const [gx, gz, gyaw] of outerGuardPositions) {
       const gy = islandHeightAt(skagen, gx, gz);
@@ -2976,6 +2997,7 @@ export class FjordfallEngine {
       posRef: THREE.Vector3,
       size: 'harbor' | 'barracks',
       ladderSide: TowerLadderSide,
+      archerFacing?: 'north',
     ): WatchtowerBuildResult => {
       const baseY = islandHeightAt(skagen, posRef.x, posRef.z) - 0.15;
       const tb = buildHarborWatchtower(this.textures, { size, ladderSide });
@@ -3035,7 +3057,15 @@ export class FjordfallEngine {
       }
 
       // Station 3 uniformed town guard archers wearing the exact matching SKAGEN_GUARD_UNIFORM
-      for (const slot of tb.archerSlots) {
+      const slotList =
+        archerFacing === 'north'
+          ? [
+              { x: -1.9, z: -tb.halfD + 1.05, yaw: Math.PI + 0.14 },
+              { x: 0, z: -tb.halfD + 1.05, yaw: Math.PI },
+              { x: 1.9, z: -tb.halfD + 1.05, yaw: Math.PI - 0.14 },
+            ]
+          : tb.archerSlots;
+      for (const slot of slotList) {
         const archer = buildStickmanWarrior(this.textures, {
           ...SKAGEN_GUARD_UNIFORM,
           weapon: 'bow',
@@ -3052,6 +3082,7 @@ export class FjordfallEngine {
     };
 
     placeWatchtower('earl_barracks_tower', "Barracks High Post", this.earlWatchtowerPos, 'barracks', 'east');
+    placeWatchtower('barracks_north_outpost', 'Forest Archer Outpost', this.forestOutpostPos, 'harbor', 'south', 'north');
     placeWatchtower('harbor_tower_east', 'East Harbor Tower', this.watchtowerPos, 'harbor', 'west');
     placeWatchtower('harbor_tower_west', 'West Harbor Tower', this.harborWatchtowerWestPos, 'harbor', 'north');
 
@@ -3276,6 +3307,115 @@ export class FjordfallEngine {
           isChild: Boolean(m.isChild),
         });
         famCounter++;
+      }
+    }
+
+    // 10 Staggered King's Road Family Strollers (3 small families taking turns morning / midday / late afternoon — lively, never crowded!)
+    this.roadStrollers = [];
+    const roadFamilies: {
+      laneX: number;
+      zMin: number;
+      zMax: number;
+      startHour: number;
+      endHour: number;
+      speed: number;
+      dir: 1 | -1;
+      members: {
+        id: string;
+        name: string;
+        gender: 'male' | 'female';
+        isChild?: boolean;
+        hasBeard?: boolean;
+        tunicColor: number;
+        cloakColor: number;
+        hairColor: number;
+        offX: number;
+        offZ: number;
+      }[];
+    }[] = [
+      // Morning Family (06:30 – 11:30): 4 strollers on East King's Road lane
+      {
+        laneX: 5.2,
+        zMin: 18,
+        zMax: 164,
+        startHour: 6.5,
+        endHour: 11.5,
+        speed: 0.011,
+        dir: 1,
+        members: [
+          { id: 'road_ivar', name: 'Ivar', gender: 'male', hasBeard: true, tunicColor: 0x3b586e, cloakColor: 0x5c422c, hairColor: 0x5c4028, offX: -0.65, offZ: 0 },
+          { id: 'road_inga', name: 'Inga', gender: 'female', tunicColor: 0x8f3a46, cloakColor: 0xd9c7a4, hairColor: 0xb88c42, offX: 0.65, offZ: -0.2 },
+          { id: 'road_nils', name: 'Nils', gender: 'male', isChild: true, tunicColor: 0x4f7846, cloakColor: 0x7d5a34, hairColor: 0x8c6232, offX: -0.35, offZ: 1.55 },
+          { id: 'road_maja', name: 'Maja', gender: 'female', isChild: true, tunicColor: 0xc48b35, cloakColor: 0x6e472d, hairColor: 0xcfa452, offX: 0.65, offZ: 1.3 },
+        ],
+      },
+      // Midday Family (11:00 – 16:30): 3 strollers on Center-West King's Road lane
+      {
+        laneX: -6.8,
+        zMin: -12,
+        zMax: 156,
+        startHour: 11.0,
+        endHour: 16.5,
+        speed: 0.010,
+        dir: -1,
+        members: [
+          { id: 'road_ulf', name: 'Ulf', gender: 'male', hasBeard: true, tunicColor: 0x345e45, cloakColor: 0x4f4336, hairColor: 0x463222, offX: -0.65, offZ: 0 },
+          { id: 'road_gerd', name: 'Gerd', gender: 'female', tunicColor: 0x2c6473, cloakColor: 0xa65836, hairColor: 0x8c4728, offX: 0.65, offZ: 0.15 },
+          { id: 'road_sander', name: 'Sander', gender: 'male', isChild: true, tunicColor: 0x8c6d42, cloakColor: 0x465e4c, hairColor: 0x593c24, offX: 0.05, offZ: -1.45 },
+        ],
+      },
+      // Late Afternoon / Sunset Family (15:30 – 20:30): 3 strollers on West King's Road lane
+      {
+        laneX: -19.5,
+        zMin: -14,
+        zMax: 112,
+        startHour: 15.5,
+        endHour: 20.5,
+        speed: 0.011,
+        dir: 1,
+        members: [
+          { id: 'road_torben', name: 'Torben', gender: 'male', hasBeard: true, tunicColor: 0x614232, cloakColor: 0x3f434a, hairColor: 0x6c665d, offX: -0.6, offZ: 0 },
+          { id: 'road_dagna', name: 'Dagna', gender: 'female', tunicColor: 0x4a3b6e, cloakColor: 0xd9c6a3, hairColor: 0x4f3524, offX: 0.65, offZ: -0.15 },
+          { id: 'road_linnea', name: 'Linnea', gender: 'female', isChild: true, tunicColor: 0xa6424c, cloakColor: 0xe3d1aa, hairColor: 0xc99640, offX: 0.1, offZ: 1.4 },
+        ],
+      },
+    ];
+    let roadCounter = 0;
+    for (const rf of roadFamilies) {
+      for (const m of rf.members) {
+        const rig = buildNpcCharacter({
+          id: m.id,
+          name: m.name,
+          role: m.isChild ? 'Child' : 'Villager',
+          x: rf.laneX + m.offX,
+          z: (rf.zMin + rf.zMax) * 0.5 + m.offZ,
+          rotY: rf.dir > 0 ? 0 : Math.PI,
+          tunicColor: m.tunicColor,
+          cloakColor: m.cloakColor,
+          greeting: '',
+          gender: m.gender,
+          isChild: m.isChild,
+          hasBeard: m.hasBeard,
+          hairColor: m.hairColor,
+          hideRing: true,
+        });
+        rig.group.visible = false;
+        this.skagenTownGroup.add(rig.group);
+        this.roadStrollers.push({
+          rig,
+          laneX: rf.laneX,
+          zMin: rf.zMin,
+          zMax: rf.zMax,
+          startHour: rf.startHour,
+          endHour: rf.endHour,
+          speed: rf.speed,
+          offX: m.offX,
+          offZ: m.offZ,
+          phase: roadCounter * 1.15,
+          isChild: Boolean(m.isChild),
+          dir: rf.dir,
+        });
+        roadCounter++;
       }
     }
 
@@ -3563,11 +3703,60 @@ export class FjordfallEngine {
       const maxZ = Math.max(z1, z2) + 0.72;
       this.solidRects.push({ minX, maxX, minZ, maxZ });
     };
-    addCompoundWall(-86, -96, 56, -96);    // Expanded North wall behind Barracks & Earl's House
+    // North wall split around Barracks Back Doorway (x = -48.6 .. -41.4, z = -96)
+    addCompoundWall(-86, -96, -48.6, -96);
+    addCompoundWall(-41.4, -96, 56, -96);
     addCompoundWall(-86, -96, -86, -24);   // Expanded West wall
     addCompoundWall(56, -96, 56, -24);     // Expanded East wall
     addCompoundWall(-86, -24, -14.0, -24); // Sealed South-West wall
     addCompoundWall(14.0, -24, 56, -24);   // Sealed South-East wall
+
+    // Barracks Back Doorway timber frame, banner, sconces & stone path to Hunter's Cabin
+    {
+      const backGatePostMat = new THREE.MeshStandardMaterial({ color: 0x3a2617, roughness: 0.9, metalness: 0.02 });
+      const backGateBannerMat = new THREE.MeshStandardMaterial({ color: 0x21547c, roughness: 0.82, side: THREE.DoubleSide });
+      const bgy = islandHeightAt(skagen, -45, -96);
+      for (const gx of [-48.6, -41.4]) {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.75, 4.7, 0.75), backGatePostMat);
+        post.position.set(gx, bgy + 2.3, -96);
+        post.castShadow = true;
+        const torchFlame = new THREE.Mesh(
+          new THREE.ConeGeometry(0.18, 0.42, 6),
+          new THREE.MeshBasicMaterial({ color: 0xffa638 }),
+        );
+        torchFlame.position.set(gx, bgy + 3.25, -95.4);
+        this.skagenTownGroup.add(post, torchFlame);
+      }
+      const lintel = new THREE.Mesh(new THREE.BoxGeometry(8.1, 0.48, 0.62), backGatePostMat);
+      lintel.position.set(-45, bgy + 4.45, -96);
+      lintel.castShadow = true;
+      const backBanner = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.65, 0.08), backGateBannerMat);
+      backBanner.position.set(-45, bgy + 3.85, -95.6);
+      this.skagenTownGroup.add(lintel, backBanner);
+
+      // Stone footpath from rear of barracks through doorway out to Hunter's Cabin porch
+      const trailMat = new THREE.MeshStandardMaterial({ color: 0x6f695f, roughness: 0.95, map: this.textures.stone });
+      const backPath = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.1, 39), trailMat);
+      backPath.position.set(-45, bgy - 0.03, -84.5);
+      backPath.receiveShadow = true;
+      this.skagenTownGroup.add(backPath);
+    }
+
+    // Hunter's Cabin directly behind the Barracks Back Doorway (-45, -106.5)
+    {
+      const hcX = this.huntersCabinPos.x;
+      const hcZ = this.huntersCabinPos.z;
+      const hcY = islandHeightAt(skagen, hcX, hcZ);
+      const huntersCabin = buildHuntersCabin(this.textures);
+      huntersCabin.group.position.set(hcX, hcY - 0.08, hcZ);
+      this.skagenTownGroup.add(huntersCabin.group);
+      this.huntersCabinPos.y = hcY;
+      this.nightWindowMats.push(...huntersCabin.windowMats);
+      this.nightLights.push(...huntersCabin.lanternLights);
+      addSolidRect(hcX, hcZ, 8.2, 5.9);        // Main cabin body
+      addSolidRect(hcX - 5.6, hcZ, 1.2, 2.9);  // West pelt drying rack
+      addSolidRect(hcX + 5.35, hcZ, 1.3, 2.9); // East firewood & stump
+    }
 
     // Wide stone parade apron across the expanded Earl compound courtyard
     const courtyardMat = new THREE.MeshStandardMaterial({ color: 0x7b756c, roughness: 0.94, map: this.textures.stone });
@@ -3612,9 +3801,9 @@ export class FjordfallEngine {
     addFence(-14.0, 192, -59, 186);
     addFence(14.0, 192, 59, 186);
 
-    // 7. OUTER TIMBER PALISADE WALLS pushed north to z = -112 (well back from Earl/Barracks compound!)
+    // 7. OUTER TIMBER PALISADE WALLS pushed north to z = -112 (with trail gap at x = -55..-34 behind Hunter's Cabin!)
     const palSegments: [number, number, number][] = [
-      [-126, -112, 48], [-78, -112, 48], [-34, -112, 48], [34, -112, 48], [78, -112, 48], [126, -112, 48],
+      [-126, -112, 48], [-79, -112, 48], [-22, -112, 24], [34, -112, 48], [78, -112, 48], [126, -112, 48],
     ];
     for (const [px, pz, len] of palSegments) {
       const pw = buildPalisadeWall(len, this.textures);
@@ -3726,6 +3915,16 @@ export class FjordfallEngine {
     for (const npc of VILLAGE_NPCS) {
       if (npc.id === 'earl_hakon') continue;
       const rig = buildNpcCharacter(npc);
+      if (npc.id.startsWith('hunter_')) {
+        const bowMat = new THREE.MeshStandardMaterial({ color: 0x6b4423, roughness: 0.8 });
+        const bow = new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.032, 5, 10, Math.PI * 1.15), bowMat);
+        bow.position.set(-0.22, 1.28, -0.32);
+        bow.rotation.set(0.12, Math.PI * 0.5, -0.55);
+        const quiver = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.065, 0.52, 6), bowMat);
+        quiver.position.set(0.14, 1.36, -0.3);
+        quiver.rotation.z = -0.35;
+        rig.group.add(bow, quiver);
+      }
       const ny = walkSurfaceHeightAt(skagen, npc.x, npc.z);
       rig.group.position.set(npc.x, ny, npc.z);
       rig.group.rotation.y = npc.rotY;
@@ -14868,6 +15067,28 @@ export class FjordfallEngine {
           fn.rig.group.rotation.y = Math.atan2(vx, vz);
           fn.rig.setWalkAnim(true, this.elapsed + fn.phase, fn.isChild ? 1.08 : 0.82);
         }
+      }
+
+      // Animate 10 staggered King's Road family strollers (each family walks together during its own time-of-day window)
+      const currentHour = tod * 24;
+      for (let i = 0; i < this.roadStrollers.length; i++) {
+        const rs = this.roadStrollers[i];
+        const active = currentHour >= rs.startHour && currentHour <= rs.endHour;
+        rs.rig.group.visible = active;
+        if (!active) continue;
+        const span = rs.zMax - rs.zMin;
+        const rawProg = ((this.elapsed * rs.speed + (rs.startHour * 0.13)) % 2 + 2) % 2;
+        const goingForward = rawProg < 1;
+        const pingPong = goingForward ? rawProg : 2 - rawProg;
+        const travelDir = goingForward ? rs.dir : (-rs.dir as 1 | -1);
+        const baseZ = rs.dir > 0 ? rs.zMin + span * pingPong : rs.zMax - span * pingPong;
+        const childJitter = rs.isChild ? Math.sin(this.elapsed * 1.4 + rs.phase) * 0.75 : 0;
+        const nx = rs.laneX + rs.offX + (rs.isChild ? Math.cos(this.elapsed * 0.9 + rs.phase) * 0.45 : 0);
+        const nz = baseZ + rs.offZ * travelDir + childJitter;
+        rs.rig.group.position.set(nx, walkSurfaceHeightAt(skagen, nx, nz), nz);
+        const targetYaw = travelDir > 0 ? 0 : Math.PI;
+        rs.rig.group.rotation.y += angleDiff(rs.rig.group.rotation.y, targetYaw) * Math.min(1, dt * 6);
+        rs.rig.setWalkAnim(true, this.elapsed + rs.phase, rs.isChild ? 1.05 : 0.78);
       }
     }
   }

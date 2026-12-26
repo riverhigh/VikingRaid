@@ -6008,6 +6008,187 @@ export function buildTavernBuilding(textures: GameTextures): LitBuildingResult {
   return { group, windowMats, lanternLights };
 }
 
+export function buildHuntersCabin(textures: GameTextures): LitBuildingResult {
+  const group = new THREE.Group();
+  const windowMats: THREE.MeshStandardMaterial[] = [];
+  const lanternLights: THREE.PointLight[] = [];
+
+  const logMat = makeMat(0x5c3f26, 0.92, 0.02, { map: textures.wood });
+  const darkWood = makeMat(0x3a2718, 0.9, 0.02);
+  const stoneMat = makeMat(0x6e6a62, 0.95, 0.02, { map: textures.stone });
+  const roofMat = makeMat(0x344732, 0.9, 0.02); // mossy forest-slate timber roof
+  const hideMatA = makeMat(0x8c6239, 0.9, 0.0);
+  const hideMatB = makeMat(0x5e432c, 0.92, 0.0);
+  const antlerMat = makeMat(0xd9ccb2, 0.72, 0.02);
+  const winMat = makeMat(0x3d3020, 0.3, 0.05, { emissive: 0xffa438, emissiveIntensity: 0.45 });
+  windowMats.push(winMat);
+
+  // Raised stone foundation plinth
+  const plinth = new THREE.Mesh(new THREE.BoxGeometry(8.6, 0.48, 6.4), stoneMat);
+  plinth.position.y = 0.24;
+  plinth.receiveShadow = true;
+  plinth.castShadow = true;
+  group.add(plinth);
+
+  // Main log cabin body
+  const walls = new THREE.Mesh(new THREE.BoxGeometry(7.9, 3.1, 5.7), logMat);
+  walls.position.set(0, 1.98, 0);
+  walls.castShadow = true;
+  walls.receiveShadow = true;
+  group.add(walls);
+
+  // Corner notched log pillars
+  for (const cx of [-3.98, 3.98]) {
+    for (const cz of [-2.88, 2.88]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.26, 3.3, 7), darkWood);
+      post.position.set(cx, 2.02, cz);
+      post.castShadow = true;
+      group.add(post);
+    }
+  }
+
+  // Pitched Nordic roof (two angled slabs + ridge beam)
+  for (const side of [-1, 1]) {
+    const slope = new THREE.Mesh(new THREE.BoxGeometry(9.1, 0.28, 4.15), roofMat);
+    slope.position.set(0, 4.25, side * 1.65);
+    slope.rotation.x = side * 0.56;
+    slope.castShadow = true;
+    slope.receiveShadow = true;
+    group.add(slope);
+  }
+  const ridge = new THREE.Mesh(new THREE.BoxGeometry(9.35, 0.32, 0.36), darkWood);
+  ridge.position.set(0, 5.32, 0);
+  ridge.castShadow = true;
+  group.add(ridge);
+
+  // Stone chimney on rear-west corner
+  const chimney = new THREE.Mesh(new THREE.BoxGeometry(1.05, 5.8, 1.05), stoneMat);
+  chimney.position.set(-2.6, 3.1, -1.9);
+  chimney.castShadow = true;
+  group.add(chimney);
+
+  // Front doorway facing SOUTH (+Z) directly toward the barracks back gate!
+  const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(1.9, 2.35, 0.28), darkWood);
+  doorFrame.position.set(0, 1.62, 2.86);
+  const door = new THREE.Mesh(new THREE.BoxGeometry(1.42, 2.1, 0.22), makeMat(0x4b311c, 0.88, 0.04));
+  door.position.set(0, 1.5, 2.94);
+  const porchAwning = new THREE.Mesh(new THREE.BoxGeometry(2.9, 0.18, 1.55), roofMat);
+  porchAwning.position.set(0, 3.02, 3.55);
+  porchAwning.rotation.x = 0.28;
+  porchAwning.castShadow = true;
+  for (const px of [-1.25, 1.25]) {
+    const pp = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.6, 0.18), darkWood);
+    pp.position.set(px, 1.65, 4.1);
+    pp.castShadow = true;
+    group.add(pp);
+  }
+  const step = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.26, 1.2), stoneMat);
+  step.position.set(0, 0.13, 3.55);
+  step.receiveShadow = true;
+  group.add(doorFrame, door, porchAwning, step);
+
+  // Trophy deer antlers mounted above the cabin door
+  for (const side of [-1, 1]) {
+    const mainBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.055, 0.92, 5), antlerMat);
+    mainBeam.position.set(side * 0.44, 2.92, 3.02);
+    mainBeam.rotation.z = side * -0.95;
+    mainBeam.rotation.x = 0.2;
+    const tine = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.036, 0.44, 5), antlerMat);
+    tine.position.set(side * 0.56, 3.16, 3.08);
+    tine.rotation.z = side * -0.3;
+    group.add(mainBeam, tine);
+  }
+
+  // Glowing front & side windows
+  for (const wx of [-2.45, 2.45]) {
+    const wFrame = new THREE.Mesh(new THREE.BoxGeometry(1.18, 1.04, 0.18), darkWood);
+    wFrame.position.set(wx, 2.02, 2.86);
+    const wPane = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.78, 0.12), winMat);
+    wPane.position.set(wx, 2.02, 2.92);
+    group.add(wFrame, wPane);
+  }
+
+  // Porch warm lantern
+  const porchLantern = new THREE.Mesh(
+    new THREE.BoxGeometry(0.24, 0.34, 0.24),
+    new THREE.MeshBasicMaterial({ color: 0xffc46b }),
+  );
+  porchLantern.position.set(1.1, 2.48, 3.92);
+  group.add(porchLantern);
+  const pLight = new THREE.PointLight(0xffaa44, 1.2, 16, 1.5);
+  pLight.position.set(1.1, 2.45, 4.1);
+  group.add(pLight);
+  lanternLights.push(pLight);
+
+  // West side timber pelt-drying rack with stretched animal hides
+  const rackX = -5.6;
+  for (const rz of [-1.25, 1.25]) {
+    const rp = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.15, 0.16), darkWood);
+    rp.position.set(rackX, 1.05, rz);
+    rp.castShadow = true;
+    group.add(rp);
+  }
+  const topBar = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 2.8), darkWood);
+  topBar.position.set(rackX, 2.02, 0);
+  const pelt1 = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.25, 0.88), hideMatA);
+  pelt1.position.set(rackX, 1.32, -0.58);
+  pelt1.castShadow = true;
+  const pelt2 = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.15, 0.78), hideMatB);
+  pelt2.position.set(rackX, 1.36, 0.56);
+  pelt2.castShadow = true;
+  group.add(topBar, pelt1, pelt2);
+
+  // East side chopping stump & stacked firewood
+  const woodX = 5.35;
+  const stump = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.42, 0.72, 7), logMat);
+  stump.position.set(woodX, 0.36, 1.4);
+  stump.castShadow = true;
+  group.add(stump);
+  for (let row = 0; row < 3; row++) {
+    for (let col = 0; col < 4 - row; col++) {
+      const fl = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 1.1, 6), logMat);
+      fl.rotation.z = Math.PI * 0.5;
+      fl.position.set(woodX, 0.16 + row * 0.24, -1.2 + col * 0.29 + row * 0.14);
+      fl.castShadow = true;
+      group.add(fl);
+    }
+  }
+
+  // Barrel with spare arrows/bow by front corner
+  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.3, 0.86, 8), darkWood);
+  barrel.position.set(-2.3, 0.43, 3.85);
+  barrel.castShadow = true;
+  group.add(barrel);
+  for (const ax of [-0.08, 0.04, 0.11]) {
+    const sh = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.65, 4), antlerMat);
+    sh.position.set(-2.3 + ax, 0.96, 3.85 + ax * 0.5);
+    sh.rotation.z = ax * 1.4;
+    group.add(sh);
+  }
+
+  // Warm hunter campfire ring + glowing embers + log bench out front (+Z = 5.8)
+  const fireX = 1.6;
+  const fireZ = 5.9;
+  for (let i = 0; i < 8; i++) {
+    const ang = (i / 8) * Math.PI * 2;
+    const st = new THREE.Mesh(new THREE.DodecahedronGeometry(0.18, 0), stoneMat);
+    st.position.set(fireX + Math.cos(ang) * 0.58, 0.12, fireZ + Math.sin(ang) * 0.58);
+    group.add(st);
+  }
+  const flame = new THREE.Mesh(
+    new THREE.ConeGeometry(0.32, 0.85, 6),
+    new THREE.MeshBasicMaterial({ color: 0xff8c2b }),
+  );
+  flame.position.set(fireX, 0.42, fireZ);
+  group.add(flame);
+  const bench = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.36, 0.48), logMat);
+  bench.position.set(fireX, 0.22, fireZ + 1.35);
+  bench.castShadow = true;
+  group.add(bench);
+
+  return { group, windowMats, lanternLights };
+}
+
 export function buildVillagerHouse(textures: GameTextures, roofColor = 0x5c4a38): LitBuildingResult {
   const group = new THREE.Group();
   const windowMats: THREE.MeshStandardMaterial[] = [];
