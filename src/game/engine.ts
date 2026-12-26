@@ -907,6 +907,7 @@ export class FjordfallEngine {
   private leadRopeMesh!: THREE.Mesh;
   private leadRopeGeo!: THREE.BufferGeometry;
   private wagonReinMeshes: THREE.Mesh[] = [];
+  private caravanRopeMeshes: THREE.Mesh[] = [];
   private _ropeStart = new THREE.Vector3();
   private _ropeEnd = new THREE.Vector3();
   private _ropeDir = new THREE.Vector3();
@@ -1639,6 +1640,23 @@ export class FjordfallEngine {
       if (typeof parsed.wagonTier !== 'number') parsed.wagonTier = 0;
       if (!Array.isArray(parsed.wagonAnimalIds)) parsed.wagonAnimalIds = [];
       if (typeof parsed.leadingAnimalId !== 'string') parsed.leadingAnimalId = null;
+      if (!Array.isArray(parsed.leadingAnimalIds)) {
+        parsed.leadingAnimalIds = parsed.leadingAnimalId ? [parsed.leadingAnimalId] : [];
+      }
+      parsed.leadingAnimalId = parsed.leadingAnimalIds[0] ?? null;
+      if (Array.isArray(parsed.livestock)) {
+        for (const a of parsed.livestock) {
+          if (parsed.wagonAnimalIds.includes(a.id)) {
+            a.transit = 'in_wagon';
+            if (!a.transitPurpose) a.transitPurpose = 'to_butcher';
+          } else if (parsed.leadingAnimalIds.includes(a.id)) {
+            a.transit = 'leading';
+            if (!a.transitPurpose) a.transitPurpose = 'to_butcher';
+          } else if (!a.transit) {
+            a.transit = 'at_pen';
+          }
+        }
+      }
       if (typeof parsed.coopBuilt !== 'boolean') parsed.coopBuilt = false;
       if (!Array.isArray(parsed.coopBirds)) parsed.coopBirds = [];
       if (typeof parsed.coopWater !== 'number') parsed.coopWater = 60;
@@ -2292,6 +2310,29 @@ export class FjordfallEngine {
       mesh.frustumCulled = false;
       this.scene.add(mesh);
       this.wagonReinMeshes.push(mesh);
+    }
+    // Pool of dynamic braided hemp ropes for chaining livestock behind player in an on-foot caravan
+    for (let r = 0; r < 12; r++) {
+      const geo = new THREE.BufferGeometry();
+      const segs = 8;
+      const radSegs = 5;
+      const posArr = new Float32Array((segs + 1) * (radSegs + 1) * 3);
+      const idxs: number[] = [];
+      for (let i = 0; i < segs; i++) {
+        for (let j = 0; j < radSegs; j++) {
+          const vi = i * (radSegs + 1) + j;
+          const b = vi + radSegs + 1;
+          idxs.push(vi, b, vi + 1, b, b + 1, vi + 1);
+        }
+      }
+      geo.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+      geo.setIndex(idxs);
+      const mesh = new THREE.Mesh(geo, ropeMat);
+      mesh.visible = false;
+      mesh.castShadow = false;
+      mesh.frustumCulled = false;
+      this.scene.add(mesh);
+      this.caravanRopeMeshes.push(mesh);
     }
     this.syncDroppedBundleMeshes();
 
@@ -5641,6 +5682,10 @@ export class FjordfallEngine {
       this.buildAnimalPen();
     } else if (prompt.action === 'upgrade_pen') {
       this.upgradeAnimalPen();
+    } else if (prompt.action === 'manage_pen') {
+      this.openVillage('skagen', 'pen');
+    } else if (prompt.action === 'unload_animals') {
+      this.unloadAnimalsAtPen();
     } else if (prompt.action === 'fill_trough_water') {
       this.fillWaterTrough();
     } else if (prompt.action === 'fill_trough_feed') {
@@ -5819,17 +5864,38 @@ export class FjordfallEngine {
       return false;
     }
     this.spendSilver(costSilver);
+    const newId = `${species}_${Date.now()}_${Math.floor(Math.random() * 999)}`;
+    const wagonCap = WAGON_TIERS[this.save.wagonTier ?? 0]?.animalSlots ?? 0;
+    const wagonAtDealer = wagonCap > 0 && this.isWagonNear(this.livestockMarketPos, 24);
+    const hasWagonRoom = (this.save.wagonAnimalIds ?? []).length < wagonCap;
+    const shouldLoadWagon = species !== 'dog' && wagonAtDealer && hasWagonRoom;
+    const leadIds = this.getLeadingAnimalIds();
     this.save.livestock.push({
-      id: `${species}_${Date.now()}_${Math.floor(Math.random() * 999)}`,
+      id: newId,
       species,
       sex,
       stage: 'baby',
       ageProgress: 0,
       breedCooldown: 0,
+      transit: shouldLoadWagon ? 'in_wagon' : 'leading',
+      transitPurpose: 'to_pen',
     });
+    if (shouldLoadWagon) {
+      this.save.wagonAnimalIds.push(newId);
+    } else {
+      leadIds.push(newId);
+      this.setLeadingAnimalIds(leadIds);
+    }
     this.syncLivestockMeshes();
     this.audio.playCoin();
-    this.showBanner(`Bought a ${sex} ${def.babyName} for ${formatMoney(costSilver)}!`, 'gold', 2.6);
+    const babyLabel = `${sex} ${def.babyName}`;
+    if (shouldLoadWagon) {
+      this.showBanner(`Bought a ${babyLabel} — loaded on your wagon! Drive it to your pen.`, 'gold', 3.4);
+    } else if (wagonCap > 0 && !wagonAtDealer) {
+      this.showBanner(`Bought a ${babyLabel} — tied to your rope! Lead it home or park your wagon near Freya.`, 'gold', 3.6);
+    } else {
+      this.showBanner(`Bought a ${babyLabel} — tied to your rope! Lead it home to your pen.`, 'gold', 3.4);
+    }
     this.persistSave();
     this.emitHud();
     return true;
@@ -5858,9 +5924,18 @@ export class FjordfallEngine {
     const item = this.save.livestock[idx];
     const def = LIVESTOCK_DEFS[item.species];
     if (def.butcherMeat <= 0) return false;
-    const isHauled = this.save.leadingAnimalId === id || this.save.wagonAnimalIds.includes(id);
-    if (!isHauled) {
-      this.showBanner(`Lead ${item.stage === 'adult' ? def.name : def.babyName} or load it into your wagon first`, 'danger', 2.8);
+    const inWagon = this.save.wagonAnimalIds.includes(id);
+    const isLed = this.getLeadingAnimalIds().includes(id);
+    if (inWagon && !this.isWagonNear(this.butcherPos, 24)) {
+      this.showBanner(`Drive your wagon closer to Bjorn's Butcher first!`, 'danger', 2.8);
+      return false;
+    }
+    if (isLed && !this.isPlayerNear(this.butcherPos, 22)) {
+      this.showBanner(`Lead ${item.stage === 'adult' ? def.name : def.babyName} to Bjorn's Butcher first!`, 'danger', 2.8);
+      return false;
+    }
+    if (!inWagon && !isLed) {
+      this.showBanner(`Load ${item.stage === 'adult' ? def.name : def.babyName} into your wagon at the pen or lead it here first!`, 'danger', 2.8);
       return false;
     }
     const stageMult = item.stage === 'adult' ? 1 : 0.4;
@@ -5873,7 +5948,7 @@ export class FjordfallEngine {
     }
     this.spendSilver(fee);
     this.save.livestock.splice(idx, 1);
-    if (this.save.leadingAnimalId === id) this.save.leadingAnimalId = null;
+    this.setLeadingAnimalIds(this.getLeadingAnimalIds().filter((lid) => lid !== id));
     this.save.wagonAnimalIds = this.save.wagonAnimalIds.filter((wid) => wid !== id);
     const meatSpecies: MeatSpecies =
       item.species === 'goat' || item.species === 'cow' || item.species === 'pig' || item.species === 'sheep'
@@ -5934,8 +6009,19 @@ export class FjordfallEngine {
       const isDog = item.species === 'dog';
       const angle = (idx / Math.max(1, this.save.livestock.length)) * Math.PI * 2;
       const r = isDog ? 7.6 : this.save.penBuilt ? 2.6 : 1.4;
-      const ax = this.penPos.x + Math.cos(angle) * r;
-      const az = this.penPos.z + Math.sin(angle) * r;
+      let ax = this.penPos.x + Math.cos(angle) * r;
+      let az = this.penPos.z + Math.sin(angle) * r;
+      if (item.transit === 'at_dealer') {
+        ax = this.livestockDisplayPenPos.x + (Math.random() - 0.5) * 4.0;
+        az = this.livestockDisplayPenPos.z + (Math.random() - 0.5) * 3.0;
+      } else if (item.transit === 'leading') {
+        const backOff = 2.4 + (this.getLeadingAnimalIds().indexOf(item.id) >= 0 ? this.getLeadingAnimalIds().indexOf(item.id) * 2.0 : 0);
+        ax = this.playerPos.x - Math.sin(this.playerYaw) * backOff;
+        az = this.playerPos.z - Math.cos(this.playerYaw) * backOff;
+      } else if (item.transit === 'in_wagon') {
+        ax = this.wagonPos.x;
+        az = this.wagonPos.z;
+      }
       const ay = islandHeightAt(skagen, ax, az);
       rig.group.position.set(ax, ay, az);
       const fedBonus = isDog ? (item.fedPower ?? 0) * 0.22 : 0;
@@ -10343,10 +10429,18 @@ export class FjordfallEngine {
   public sellLivestockMode(id: string, consign = false): boolean {
     const idx = this.save.livestock.findIndex((a) => a.id === id);
     if (idx === -1) return false;
-    const isBrought =
-      this.save.leadingAnimalId === id || (this.save.wagonAnimalIds ?? []).includes(id);
-    if (!isBrought) {
-      this.showBanner('Load this animal into your wagon or lead it to Bjorn first!', 'danger', 2.8);
+    const inWagon = (this.save.wagonAnimalIds ?? []).includes(id);
+    const isLed = this.getLeadingAnimalIds().includes(id);
+    if (inWagon && !this.isWagonNear(this.butcherPos, 24)) {
+      this.showBanner("Drive your wagon closer to Bjorn's Butcher to sell!", 'danger', 2.8);
+      return false;
+    }
+    if (isLed && !this.isPlayerNear(this.butcherPos, 22)) {
+      this.showBanner("Lead this animal to Bjorn's Butcher to sell!", 'danger', 2.8);
+      return false;
+    }
+    if (!inWagon && !isLed) {
+      this.showBanner('Load this animal onto your wagon at the pen or lead it here on foot!', 'danger', 2.8);
       return false;
     }
     const item = this.save.livestock[idx];
@@ -10356,7 +10450,7 @@ export class FjordfallEngine {
     const label = `${item.stage === 'adult' ? def.name : def.babyName}`;
     this.save.livestock.splice(idx, 1);
     this.save.wagonAnimalIds = (this.save.wagonAnimalIds ?? []).filter((aid) => aid !== id);
-    if (this.save.leadingAnimalId === id) this.save.leadingAnimalId = null;
+    this.setLeadingAnimalIds(this.getLeadingAnimalIds().filter((lid) => lid !== id));
     if (consign) {
       this.createConsignment('butcher', label, fullSilver);
     } else {
@@ -10389,15 +10483,121 @@ export class FjordfallEngine {
     return true;
   }
 
+  private getLeadingAnimalIds(): string[] {
+    if (!Array.isArray(this.save.leadingAnimalIds)) {
+      this.save.leadingAnimalIds = this.save.leadingAnimalId ? [this.save.leadingAnimalId] : [];
+    }
+    return this.save.leadingAnimalIds;
+  }
+
+  private setLeadingAnimalIds(ids: string[]): void {
+    const unique = Array.from(new Set(ids));
+    this.save.leadingAnimalIds = unique;
+    this.save.leadingAnimalId = unique[0] ?? null;
+  }
+
+  private isWagonNear(pos: THREE.Vector3, maxDist = 24): boolean {
+    if ((this.save.wagonTier ?? 0) <= 0 || this.activeIslandId !== 'skagen') return false;
+    return Math.hypot(this.wagonPos.x - pos.x, this.wagonPos.z - pos.z) <= maxDist;
+  }
+
+  private isPlayerNear(pos: THREE.Vector3, maxDist = 20): boolean {
+    if (this.activeIslandId !== 'skagen') return false;
+    return Math.hypot(this.playerPos.x - pos.x, this.playerPos.z - pos.z) <= maxDist;
+  }
+
+  private hideCaravanRopes(): void {
+    for (let i = 0; i < this.caravanRopeMeshes.length; i++) {
+      this.caravanRopeMeshes[i].visible = false;
+    }
+  }
+
+  private getAnimalsToUnloadAtPen(): LivestockSave[] {
+    const wagonIds = this.save.wagonAnimalIds ?? [];
+    const leadIds = this.getLeadingAnimalIds();
+    const wagonNear = this.isWagonNear(this.penPos, 24);
+    const playerNear = this.isPlayerNear(this.penPos, 22);
+    return this.save.livestock.filter((a) => {
+      if (a.transitPurpose !== 'to_pen') return false;
+      if (wagonIds.includes(a.id)) return wagonNear;
+      if (leadIds.includes(a.id)) return playerNear;
+      return false;
+    });
+  }
+
+  public unloadAnimalsAtPen(): number {
+    const ready = this.getAnimalsToUnloadAtPen();
+    if (ready.length === 0) {
+      const hasToPen = this.save.livestock.some((a) => a.transitPurpose === 'to_pen' && (a.transit === 'in_wagon' || a.transit === 'leading'));
+      if (hasToPen) {
+        this.showBanner('Bring your wagon or led animals closer to your pen to unload!', 'neutral', 2.4);
+      }
+      return 0;
+    }
+    const removeIds = new Set(ready.map((a) => a.id));
+    this.save.wagonAnimalIds = (this.save.wagonAnimalIds ?? []).filter((id) => !removeIds.has(id));
+    this.setLeadingAnimalIds(this.getLeadingAnimalIds().filter((id) => !removeIds.has(id)));
+    const skagen = this.islands[0]?.def;
+    ready.forEach((a, idx) => {
+      a.transit = 'at_pen';
+      a.transitPurpose = undefined;
+      const ent = this.livestockEntities.find((e) => e.id === a.id);
+      if (ent && skagen) {
+        const ang = (idx / Math.max(1, ready.length)) * Math.PI * 2;
+        const r = a.species === 'dog' ? 7.2 : 2.1;
+        ent.pos.set(this.penPos.x + Math.cos(ang) * r, 0, this.penPos.z + Math.sin(ang) * r);
+        ent.pos.y = islandHeightAt(skagen, ent.pos.x, ent.pos.z);
+        ent.rig.group.position.copy(ent.pos);
+      }
+    });
+    this.spawnParticles(_vecA.copy(this.penPos).setY(this.penPos.y + 1.1), 0xf2d16b, 14, 5, 0.85);
+    this.audio.playCoin();
+    this.showBanner(`Delivered ${ready.length} animal${ready.length === 1 ? '' : 's'} into your pen!`, 'gold', 2.8);
+    this.persistSave();
+    this.emitHud();
+    return ready.length;
+  }
+
   public toggleLeadAnimal(id: string): void {
-    if (this.save.leadingAnimalId === id) {
-      this.save.leadingAnimalId = null;
-      this.showBanner('Returned animal to the pen', 'neutral', 2.0);
+    const item = this.save.livestock.find((l) => l.id === id);
+    if (!item) return;
+    const def = LIVESTOCK_DEFS[item.species];
+    const leadIds = this.getLeadingAnimalIds();
+    if (leadIds.includes(id)) {
+      if (this.isPlayerNear(this.penPos, 24)) {
+        this.setLeadingAnimalIds(leadIds.filter((lid) => lid !== id));
+        item.transit = 'at_pen';
+        item.transitPurpose = undefined;
+        const ent = this.livestockEntities.find((e) => e.id === id);
+        const skagen = this.islands[0]?.def;
+        if (ent && skagen) {
+          ent.pos.set(this.penPos.x + (Math.random() - 0.5) * 3.5, 0, this.penPos.z + (Math.random() - 0.5) * 2.5);
+          ent.pos.y = islandHeightAt(skagen, ent.pos.x, ent.pos.z);
+        }
+        this.showBanner(`Returned ${def.name} to your pen`, 'neutral', 2.2);
+      } else {
+        this.showBanner('Walk back to your pen to release this animal safely!', 'danger', 2.5);
+        return;
+      }
     } else {
-      this.save.wagonAnimalIds = this.save.wagonAnimalIds.filter((aid) => aid !== id);
-      this.save.leadingAnimalId = id;
-      const a = this.save.livestock.find((l) => l.id === id);
-      this.showBanner(`Leading ${a ? LIVESTOCK_DEFS[a.species].name : 'animal'} — walk to Bjorn's Butcher`, 'gold', 2.8);
+      const fromWagon = (this.save.wagonAnimalIds ?? []).includes(id);
+      if (fromWagon && !this.isWagonNear(this.playerPos, 18)) {
+        this.showBanner('Walk closer to your wagon to untie this animal!', 'danger', 2.4);
+        return;
+      }
+      if (!fromWagon && item.transit !== 'at_dealer' && !this.isPlayerNear(this.penPos, 24)) {
+        this.showBanner('Go to your animal pen to tie this animal to your rope!', 'danger', 2.4);
+        return;
+      }
+      if (fromWagon) {
+        this.save.wagonAnimalIds = this.save.wagonAnimalIds.filter((aid) => aid !== id);
+      }
+      leadIds.push(id);
+      this.setLeadingAnimalIds(leadIds);
+      item.transit = 'leading';
+      item.transitPurpose = item.transitPurpose === 'to_pen' ? 'to_pen' : 'to_butcher';
+      const dest = item.transitPurpose === 'to_pen' ? 'your pen' : "Bjorn's Butcher";
+      this.showBanner(`Tied ${def.name} to rope (${leadIds.length} chained) — lead to ${dest}!`, 'gold', 2.8);
     }
     this.persistSave();
     this.emitHud();
@@ -10409,17 +10609,48 @@ export class FjordfallEngine {
       this.showBanner('Buy a wagon from Gunnar at the Stable first!', 'danger', 2.4);
       return;
     }
+    const item = this.save.livestock.find((l) => l.id === id);
+    if (!item) return;
     if (this.save.wagonAnimalIds.includes(id)) {
-      this.save.wagonAnimalIds = this.save.wagonAnimalIds.filter((aid) => aid !== id);
-      this.showBanner('Unloaded animal from wagon', 'neutral', 1.8);
+      if (this.isWagonNear(this.penPos, 24)) {
+        this.save.wagonAnimalIds = this.save.wagonAnimalIds.filter((aid) => aid !== id);
+        item.transit = 'at_pen';
+        item.transitPurpose = undefined;
+        const ent = this.livestockEntities.find((e) => e.id === id);
+        const skagen = this.islands[0]?.def;
+        if (ent && skagen) {
+          ent.pos.set(this.penPos.x + (Math.random() - 0.5) * 3.5, 0, this.penPos.z + (Math.random() - 0.5) * 2.5);
+          ent.pos.y = islandHeightAt(skagen, ent.pos.x, ent.pos.z);
+        }
+        this.showBanner('Unloaded animal into your pen', 'gold', 2.0);
+      } else {
+        this.showBanner('Drive your wagon back to your pen to unload animals!', 'danger', 2.6);
+        return;
+      }
     } else {
       if (this.save.wagonAnimalIds.length >= cap) {
         this.showBanner(`Wagon full (${cap}/${cap} animals)`, 'danger', 2.2);
         return;
       }
-      if (this.save.leadingAnimalId === id) this.save.leadingAnimalId = null;
+      const isLed = this.getLeadingAnimalIds().includes(id);
+      if (isLed && !this.isWagonNear(this.playerPos, 18)) {
+        this.showBanner('Bring your wagon closer to load your led animal!', 'danger', 2.5);
+        return;
+      }
+      if (!isLed && item.transit === 'at_dealer' && !this.isWagonNear(this.livestockMarketPos, 24)) {
+        this.showBanner('Park your wagon near Freya to load this animal!', 'danger', 2.5);
+        return;
+      }
+      if (!isLed && item.transit !== 'at_dealer' && !this.isWagonNear(this.penPos, 24)) {
+        this.showBanner('Drive your wagon to your pen to load animals!', 'danger', 2.5);
+        return;
+      }
+      this.setLeadingAnimalIds(this.getLeadingAnimalIds().filter((lid) => lid !== id));
       this.save.wagonAnimalIds.push(id);
-      this.showBanner(`Loaded animal into wagon (${this.save.wagonAnimalIds.length}/${cap})`, 'gold', 2.2);
+      item.transit = 'in_wagon';
+      item.transitPurpose = item.transitPurpose === 'to_pen' ? 'to_pen' : 'to_butcher';
+      const dest = item.transitPurpose === 'to_pen' ? 'your pen' : "Bjorn's Butcher";
+      this.showBanner(`Loaded into wagon (${this.save.wagonAnimalIds.length}/${cap}) — drive to ${dest}!`, 'gold', 2.6);
     }
     this.persistSave();
     this.emitHud();
@@ -15533,28 +15764,32 @@ export class FjordfallEngine {
         ent.walkPhase = this.playerWalkPhase;
         animSpeed = 0;
       } else if (isLed && activeIsl) {
-        // Led smoothly slightly ahead-and-right within forward FOV so horse walks visibly beside player!
+        // Led side-by-side on the player's SCREEN RIGHT flank so the horse & taut rope stay clearly visible in FPV!
+        const isPortraitView = this.camera.aspect < 1.0;
         const fwdX = Math.sin(this.playerYaw);
         const fwdZ = Math.cos(this.playerYaw);
-        const rightX = Math.cos(this.playerYaw);
-        const rightZ = -Math.sin(this.playerYaw);
-        const tx = this.playerPos.x + fwdX * 1.5 + rightX * 2.05;
-        const tz = this.playerPos.z + fwdZ * 1.5 + rightZ * 2.05;
+        // camera.rotation.y = playerYaw + PI => screen-right (+X) is (-cos(yaw), 0, sin(yaw))
+        const screenRightX = -Math.cos(this.playerYaw);
+        const screenRightZ = Math.sin(this.playerYaw);
+        const fwdOff = isPortraitView ? 3.55 : 2.35;
+        const sideOff = isPortraitView ? 0.90 : 1.62;
+        const tx = this.playerPos.x + fwdX * fwdOff + screenRightX * sideOff;
+        const tz = this.playerPos.z + fwdZ * fwdOff + screenRightZ * sideOff;
         const dx = tx - ent.pos.x;
         const dz = tz - ent.pos.z;
         const dist = Math.hypot(dx, dz);
-        if (dist > 0.35) {
-          const pace = Math.max(4.8, playerSpeed * 1.15);
+        if (dist > 0.28) {
+          const pace = Math.max(6.2, playerSpeed * 1.42);
           const step = Math.min(dist, pace * dt);
           ent.pos.x += (dx / dist) * step;
           ent.pos.z += (dz / dist) * step;
           if (isHome) this.resolveSolidCollision(ent.pos, 0.92);
-          const targetYaw = dist > 1.25 ? Math.atan2(dx, dz) : this.playerYaw;
-          ent.yaw += angleDiff(ent.yaw, targetYaw) * Math.min(1, dt * 8.5);
-          isMoving = dist > 0.55 || playerSpeed > 0.25;
+          const targetYaw = dist > 1.8 ? Math.atan2(dx, dz) : this.playerYaw;
+          ent.yaw += angleDiff(ent.yaw, targetYaw) * Math.min(1, dt * 10);
+          isMoving = dist > 0.45 || playerSpeed > 0.25;
           animSpeed = 6.5 + Math.min(6, playerSpeed * 0.68);
         } else {
-          ent.yaw += angleDiff(ent.yaw, this.playerYaw) * Math.min(1, dt * 6);
+          ent.yaw += angleDiff(ent.yaw, this.playerYaw) * Math.min(1, dt * 7);
           isMoving = playerSpeed > 0.3;
           animSpeed = 6.0 + Math.min(6, playerSpeed * 0.68);
         }
@@ -15674,15 +15909,16 @@ export class FjordfallEngine {
         !this.insideEarlHall &&
         !this.insideTavern;
       if (showRope && activeLedHorseEnt) {
-        const rightX = Math.cos(this.playerYaw);
-        const rightZ = -Math.sin(this.playerYaw);
+        // camera.rotation.y = playerYaw + PI => screen-right (+X) is (-cos(yaw), 0, sin(yaw))
+        const screenRightX = -Math.cos(this.playerYaw);
+        const screenRightZ = Math.sin(this.playerYaw);
         const fwdX = Math.sin(this.playerYaw);
         const fwdZ = Math.cos(this.playerYaw);
         // Anchor right at the visible FPV right hand position
         this._ropeStart.set(
-          this.playerPos.x + fwdX * 0.62 + rightX * 0.36,
-          this.playerPos.y + 1.62 + Math.sin(this.fpvPitch) * 0.22,
-          this.playerPos.z + fwdZ * 0.62 + rightZ * 0.36,
+          this.playerPos.x + fwdX * 0.58 + screenRightX * 0.28,
+          this.playerPos.y + 1.66 + Math.sin(this.fpvPitch) * 0.22,
+          this.playerPos.z + fwdZ * 0.58 + screenRightZ * 0.28,
         );
         // Anchor right at the led horse's bridle/halter ring
         this._ropeEnd.set(
@@ -15729,25 +15965,7 @@ export class FjordfallEngine {
       }
     }
 
-    // Visually tug a led farm animal right behind the player on foot
-    if (this.save.leadingAnimalId && this.mode === 'land' && !this.insideHouse) {
-      const led = this.livestockEntities.find((e) => e.id === this.save.leadingAnimalId);
-      if (led) {
-        const tx = this.playerPos.x - Math.sin(this.playerYaw) * 2.8;
-        const tz = this.playerPos.z - Math.cos(this.playerYaw) * 2.8;
-        const dx = tx - led.pos.x;
-        const dz = tz - led.pos.z;
-        if (Math.hypot(dx, dz) > 0.5) {
-          led.pos.x += dx * Math.min(1, dt * 4.0);
-          led.pos.z += dz * Math.min(1, dt * 4.0);
-          this.resolveSolidCollision(led.pos, 0.72);
-          led.yaw = Math.atan2(dx, dz);
-          led.pos.y = islandHeightAt(skagen, led.pos.x, led.pos.z);
-          led.rig.group.position.copy(led.pos);
-          led.rig.group.rotation.y = led.yaw;
-        }
-      }
-    }
+    // Chained livestock caravan & ropes are updated directly in updateLivestock() so they stay synced with wagon/pen/dealer state
   }
 
   private updateVisitorBoatAndTavern(dt: number): void {
@@ -16018,8 +16236,31 @@ export class FjordfallEngine {
       }
     }
 
-    // Animate & patrol livestock + guard dogs defending homestead from wolves/raiders!
+    // Animate & patrol livestock + guard dogs + wagon-loaded animals + chained rope caravan!
+    this.hideCaravanRopes();
     const livestockList = this.save.livestock;
+    const wagonIds = this.save.wagonAnimalIds ?? [];
+    const leadIds = this.getLeadingAnimalIds();
+    const wagonTier = this.save.wagonTier ?? 0;
+    const wagonSc = wagonTier >= 2 ? 1.16 : 0.96;
+    const wfx = Math.sin(this.wagonYaw);
+    const wfz = Math.cos(this.wagonYaw);
+    const wrx = Math.cos(this.wagonYaw);
+    const wrz = -Math.sin(this.wagonYaw);
+    const wagonSlotsLocal: [number, number][] = [
+      [-0.44, 0.16],
+      [0.44, 0.16],
+      [-0.44, -0.82],
+      [0.44, -0.82],
+    ];
+    const showOverworld =
+      this.mode === 'land' &&
+      this.activeIslandId === 'skagen' &&
+      !this.insideHouse &&
+      !this.insideEarlHall &&
+      !this.insideTavern &&
+      !this.inCave;
+
     for (let i = 0; i < this.livestockEntities.length; i++) {
       const ent = this.livestockEntities[i];
       let saveItem = null;
@@ -16034,21 +16275,56 @@ export class FjordfallEngine {
       const fedPower = saveItem.fedPower ?? 0;
       const gDays = LIVESTOCK_DEFS[ent.species].growDays;
       const ageRatio = Math.min(1.5, (saveItem.ageDays ?? 0) / Math.max(1, gDays));
-      // Subtle ongoing size progression as animals grow and age (baby -> adult -> mature)
-      const targetScale = isDog
+      const baseScale = isDog
         ? saveItem.stage === 'adult'
           ? 1.0 + Math.min(0.14, (ageRatio - 1) * 0.25) + fedPower * 0.22
           : 0.42 + saveItem.ageProgress * 0.58 + fedPower * 0.16
         : saveItem.stage === 'adult'
           ? 1.0 + Math.min(0.12, Math.max(0, ageRatio - 1) * 0.22)
           : 0.38 + saveItem.ageProgress * 0.62;
+
+      const wagonSlotIdx = wagonIds.indexOf(ent.id);
+      const isInWagon = wagonSlotIdx >= 0;
+      const isLed = !isInWagon && leadIds.includes(ent.id);
+      const isAtDealer = !isInWagon && !isLed && saveItem.transit === 'at_dealer';
+
+      // Animals riding physically inside the wagon bed!
+      if (isInWagon) {
+        ent.rig.group.visible = showOverworld && wagonTier > 0;
+        if (ent.hitProxy) ent.hitProxy.visible = false;
+        const [lx, lz] = wagonSlotsLocal[wagonSlotIdx % wagonSlotsLocal.length];
+        const fitScale = ent.species === 'cow' ? Math.min(baseScale, 0.72) : Math.min(baseScale, 0.88);
+        ent.rig.group.scale.setScalar(fitScale);
+        ent.pos.set(
+          this.wagonPos.x + wrx * lx * wagonSc + wfx * lz * wagonSc,
+          this.wagonPos.y + 1.02 * wagonSc,
+          this.wagonPos.z + wrz * lx * wagonSc + wfz * lz * wagonSc,
+        );
+        ent.yaw = this.wagonYaw;
+        ent.rig.group.position.copy(ent.pos);
+        ent.rig.group.rotation.y = ent.yaw;
+        for (let l = 0; l < 4; l++) ent.rig.legs[l].rotation.x = Math.sin(this.elapsed * 2 + l + wagonSlotIdx) * 0.05;
+        ent.rig.tail.rotation.y = Math.sin(this.elapsed * 3.8 + wagonSlotIdx) * 0.25;
+        continue;
+      }
+
+      // Led caravan animals are positioned together right after this loop so each follows the previous in a tight chain!
+      if (isLed) {
+        ent.rig.group.visible = showOverworld;
+        ent.rig.group.scale.setScalar(baseScale);
+        if (ent.hitProxy) ent.hitProxy.visible = false;
+        continue;
+      }
+
+      ent.rig.group.visible = showOverworld;
+      const targetScale = baseScale;
       ent.rig.group.scale.setScalar(targetScale);
 
       if (ent.attackTimer > 0) ent.attackTimer -= dt;
       let moving = false;
 
       // Guard Dog AI: chase nearby wolves near the farmstead while steering around obstacles & pond
-      if (isDog && this.phase === 'playing' && this.mode === 'land' && this.activeIslandId === 'skagen') {
+      if (!isAtDealer && isDog && this.phase === 'playing' && this.mode === 'land' && this.activeIslandId === 'skagen') {
         let targetWolf: AnimalEntity | null = null;
         let bestDist = 26;
         for (const w of this.animals) {
@@ -16076,26 +16352,27 @@ export class FjordfallEngine {
         }
       }
 
+      const homeCenter = isAtDealer ? this.livestockDisplayPenPos : this.penPos;
       if (!moving) {
         ent.wanderTimer -= dt;
         if (ent.wanderTimer <= 0) {
           ent.wanderTimer = 2.0 + Math.random() * 2.8;
-          const maxR = isDog ? 11.5 : this.save.penBuilt ? 4.2 : 2.6;
-          if (ent.pos.distanceTo(this.penPos) > maxR) {
-            ent.wanderAngle = Math.atan2(this.penPos.x - ent.pos.x, this.penPos.z - ent.pos.z);
+          const maxR = isAtDealer ? 3.2 : isDog ? 11.5 : this.save.penBuilt ? 4.2 : 2.6;
+          if (ent.pos.distanceTo(homeCenter) > maxR) {
+            ent.wanderAngle = Math.atan2(homeCenter.x - ent.pos.x, homeCenter.z - ent.pos.z);
           } else {
             ent.wanderAngle = Math.random() * Math.PI * 2;
           }
         }
         ent.yaw += angleDiff(ent.yaw, ent.wanderAngle) * Math.min(1, dt * 4);
-        const speed = isDog ? 2.1 : 1.05;
+        const speed = isDog && !isAtDealer ? 2.1 : 1.05;
         ent.pos.x += Math.sin(ent.yaw) * speed * dt;
         ent.pos.z += Math.cos(ent.yaw) * speed * dt;
         moving = true;
       }
 
       // Guard dog solid obstacle collision + ALL static buildings/fences/walls/stalls/wells/pond
-      if (isDog) {
+      if (isDog && !isAtDealer) {
         const dogR = 0.82 * targetScale;
         const beforeX = ent.pos.x;
         const beforeZ = ent.pos.z;
@@ -16103,7 +16380,6 @@ export class FjordfallEngine {
         if (Math.hypot(ent.pos.x - beforeX, ent.pos.z - beforeZ) > 0.01) {
           ent.wanderAngle = Math.atan2(ent.pos.x - beforeX, ent.pos.z - beforeZ) + (Math.random() < 0.5 ? 0.85 : -0.85);
         }
-        // Keep guard dogs outside the wooden livestock pen rails
         if (this.save.penBuilt) {
           const hx = 5.4 + dogR;
           const hz = 4.2 + dogR;
@@ -16121,8 +16397,10 @@ export class FjordfallEngine {
         }
       }
 
-      // Clamp livestock cleanly inside built wooden pen rails
-      if (!isDog && this.save.penBuilt) {
+      if (isAtDealer) {
+        ent.pos.x = THREE.MathUtils.clamp(ent.pos.x, this.livestockDisplayPenPos.x - 4.0, this.livestockDisplayPenPos.x + 4.0);
+        ent.pos.z = THREE.MathUtils.clamp(ent.pos.z, this.livestockDisplayPenPos.z - 3.2, this.livestockDisplayPenPos.z + 3.2);
+      } else if (!isDog && this.save.penBuilt) {
         ent.pos.x = THREE.MathUtils.clamp(ent.pos.x, this.penPos.x - 4.9, this.penPos.x + 4.9);
         ent.pos.z = THREE.MathUtils.clamp(ent.pos.z, this.penPos.z - 3.7, this.penPos.z + 3.7);
       } else if (!isDog) {
@@ -16134,7 +16412,7 @@ export class FjordfallEngine {
       if (ent.hitProxy) {
         const yOff = ent.species === 'cow' ? 0.9 : 0.65;
         ent.hitProxy.position.set(ent.pos.x, ent.pos.y + yOff * targetScale, ent.pos.z);
-        ent.hitProxy.visible = this.mode === 'land' && this.activeIslandId === 'skagen' && !this.insideHouse && !this.insideEarlHall && !this.insideTavern;
+        ent.hitProxy.visible = showOverworld;
       }
       ent.rig.group.position.copy(ent.pos);
       ent.rig.group.rotation.y = ent.yaw;
@@ -16145,6 +16423,77 @@ export class FjordfallEngine {
       ent.rig.legs[1].rotation.x = -stride;
       ent.rig.legs[2].rotation.x = -stride;
       ent.rig.tail.rotation.y = Math.sin(this.elapsed * 4.5 + ent.walkPhase) * 0.28;
+    }
+
+    // Update chained on-foot livestock rope caravan walking behind player with visible 3D hemp rope links!
+    if (leadIds.length > 0 && showOverworld) {
+      const pFwdX = Math.sin(this.playerYaw);
+      const pFwdZ = Math.cos(this.playerYaw);
+      const pScreenRightX = -Math.cos(this.playerYaw);
+      const pScreenRightZ = Math.sin(this.playerYaw);
+      const hasLedHorse = Boolean(this.save.leadingHorseId);
+      const anchorPt = new THREE.Vector3(
+        this.playerPos.x + (hasLedHorse ? -pScreenRightX * 0.22 : pScreenRightX * 0.16) - pFwdX * 0.22,
+        this.playerPos.y + (this.mounted ? 2.05 : 1.32),
+        this.playerPos.z + (hasLedHorse ? -pScreenRightZ * 0.22 : pScreenRightZ * 0.16) - pFwdZ * 0.22,
+      );
+      let prevX = this.playerPos.x - pFwdX * 0.55;
+      let prevZ = this.playerPos.z - pFwdZ * 0.55;
+      let ropeIdx = 0;
+
+      for (let idx = 0; idx < leadIds.length; idx++) {
+        const lid = leadIds[idx];
+        const ent = this.livestockEntities.find((e) => e.id === lid);
+        if (!ent) continue;
+        const sc = ent.rig.group.scale.x;
+        const desiredSpacing = idx === 0 ? 2.35 : 2.15;
+        const dxToPrev = prevX - ent.pos.x;
+        const dzToPrev = prevZ - ent.pos.z;
+        const distToPrev = Math.hypot(dxToPrev, dzToPrev);
+        let moving = false;
+        if (distToPrev > desiredSpacing) {
+          const pullDist = distToPrev - desiredSpacing;
+          const step = Math.min(pullDist, Math.max(5.5, pullDist * 4.2) * dt);
+          const nx = dxToPrev / Math.max(0.001, distToPrev);
+          const nz = dzToPrev / Math.max(0.001, distToPrev);
+          ent.pos.x += nx * step;
+          ent.pos.z += nz * step;
+          this.resolveSolidCollision(ent.pos, 0.55);
+          ent.yaw += angleDiff(ent.yaw, Math.atan2(nx, nz)) * Math.min(1, dt * 8.5);
+          moving = step > 0.008;
+        }
+        ent.pos.y = islandHeightAt(skagen, ent.pos.x, ent.pos.z);
+        ent.rig.group.position.copy(ent.pos);
+        ent.rig.group.rotation.y = ent.yaw;
+        if (moving) ent.walkPhase += dt * 7.8;
+        const stride = moving ? Math.sin(ent.walkPhase) * 0.45 : 0;
+        ent.rig.legs[0].rotation.x = stride;
+        ent.rig.legs[3].rotation.x = stride;
+        ent.rig.legs[1].rotation.x = -stride;
+        ent.rig.legs[2].rotation.x = -stride;
+        ent.rig.tail.rotation.y = Math.sin(this.elapsed * 4.2 + ent.walkPhase) * 0.28;
+
+        // Visible taut 3D braided hemp rope linking player -> animal 0 -> animal 1 -> ...
+        const headReach = (ent.species === 'cow' ? 0.92 : 0.62) * sc;
+        const headY = ent.pos.y + (ent.species === 'cow' ? 1.16 : 0.80) * sc;
+        const tailReach = (ent.species === 'cow' ? 0.88 : 0.58) * sc;
+        const currHead = new THREE.Vector3(
+          ent.pos.x + Math.sin(ent.yaw) * headReach,
+          headY,
+          ent.pos.z + Math.cos(ent.yaw) * headReach,
+        );
+        if (ropeIdx < this.caravanRopeMeshes.length) {
+          this.updateDynamicRopeMesh(this.caravanRopeMeshes[ropeIdx], anchorPt, currHead, 0.14, 0.02);
+          ropeIdx++;
+        }
+        anchorPt.set(
+          ent.pos.x - Math.sin(ent.yaw) * tailReach,
+          ent.pos.y + (ent.species === 'cow' ? 0.96 : 0.66) * sc,
+          ent.pos.z - Math.cos(ent.yaw) * tailReach,
+        );
+        prevX = ent.pos.x;
+        prevZ = ent.pos.z;
+      }
     }
 
     // Occasional wild wolf patrols north of the palisade (never spawns inside town or Earl's House!)
@@ -19239,23 +19588,37 @@ export class FjordfallEngine {
               const pTier = getPenTier(this.save);
               const pMax = getMaxPenAnimals(this.save);
               const pCount = this.save.livestock.filter((a) => a.species !== 'dog').length;
-              if (pTier < 4) {
-                const next = PEN_UPGRADES[(pTier + 1) as 2 | 3 | 4];
+              const toUnload = this.getAnimalsToUnloadAtPen().length;
+              if (toUnload > 0) {
                 primary = {
                   key: 'Tap',
-                  label: `Animal Pen · T${pTier} (${pCount}/${pMax})`,
-                  inspectDetail: `Next: T${next.tier} ${next.name} (${next.capacity} max) · ${next.costGold.toLocaleString()}g`,
-                  shortLabel: `Upgrade T${next.tier} (${next.costGold}g)`,
-                  action: 'upgrade_pen',
+                  label: `Unload ${toUnload} Animal${toUnload === 1 ? '' : 's'} into Pen`,
+                  shortLabel: `Unload (${toUnload})`,
+                  action: 'unload_animals',
+                };
+                secondary = {
+                  key: 'F',
+                  label: `Manage Pen (${pCount}/${pMax})`,
+                  shortLabel: 'Manage Pen',
+                  action: 'manage_pen',
                 };
               } else {
                 primary = {
-                  key: 'Inspect',
-                  label: `Animal Pen · T4 Max (${pCount}/${pMax})`,
-                  inspectDetail: PEN_UPGRADES[4].name,
-                  shortLabel: 'Max Tier',
-                  action: 'inspect',
+                  key: 'Tap',
+                  label: `Animal Pen · T${pTier} (${pCount}/${pMax})`,
+                  inspectDetail: 'Load animals into wagon or tie them on a rope caravan',
+                  shortLabel: 'Load / Lead',
+                  action: 'manage_pen',
                 };
+                if (pTier < 4) {
+                  const next = PEN_UPGRADES[(pTier + 1) as 2 | 3 | 4];
+                  secondary = {
+                    key: 'U',
+                    label: `Upgrade Pen → T${next.tier} (${next.costGold}g)`,
+                    shortLabel: `Up T${next.tier} (${next.costGold}g)`,
+                    action: 'upgrade_pen',
+                  };
+                }
               }
               break;
             }
@@ -19650,6 +20013,14 @@ export class FjordfallEngine {
             } else if ((this.save.inventory.feed ?? 0) > 0 && this.save.pondFeed < 90) {
               primary = { key: 'Tap', label: `Feed Pond (${Math.round(this.save.pondFeed)}%)`, shortLabel: 'Feed Pond', action: 'feed_pond' };
             }
+          } else if (isl.def.isHome && this.save.penBuilt && this.playerPos.distanceTo(this.penPos) < 14 && this.getAnimalsToUnloadAtPen().length > 0) {
+            const toUnload = this.getAnimalsToUnloadAtPen().length;
+            primary = {
+              key: 'Tap',
+              label: `Unload ${toUnload} Animal${toUnload === 1 ? '' : 's'} into Pen`,
+              shortLabel: `Unload (${toUnload})`,
+              action: 'unload_animals',
+            };
           } else if (onSkagenPier) {
             const hasRod = Boolean(this.save.hasFishingRod && (this.save.fishingRodDurability ?? 0) > 0);
             primary = hasRod
@@ -20076,7 +20447,17 @@ export class FjordfallEngine {
       coopEggs: this.save.coopEggs ?? 0,
       wagonTier: this.save.wagonTier ?? 0,
       wagonAnimalIds: [...(this.save.wagonAnimalIds ?? [])],
-      leadingAnimalId: this.save.leadingAnimalId ?? null,
+      leadingAnimalId: this.getLeadingAnimalIds()[0] ?? null,
+      leadingAnimalIds: [...this.getLeadingAnimalIds()],
+      wagonNearPen: this.isWagonNear(this.penPos, 24),
+      wagonNearButcher: this.isWagonNear(this.butcherPos, 24),
+      wagonNearDealer: this.isWagonNear(this.livestockMarketPos, 24),
+      playerNearPen: this.isPlayerNear(this.penPos, 24),
+      playerNearButcher: this.isPlayerNear(this.butcherPos, 22),
+      animalsToUnloadCount: this.getAnimalsToUnloadAtPen().length,
+      animalsInTransitToButcherCount: this.save.livestock.filter(
+        (a) => a.transitPurpose === 'to_butcher' && (this.save.wagonAnimalIds.includes(a.id) || this.getLeadingAnimalIds().includes(a.id)),
+      ).length,
       selectedSeed: this.save.selectedSeed ?? 'wheat',
       consignments: (this.save.consignments ?? []).map((c) => ({ ...c })),
       ownsTavern: Boolean(this.save.ownsTavern),

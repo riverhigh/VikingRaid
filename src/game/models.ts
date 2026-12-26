@@ -6750,7 +6750,8 @@ export function buildWagonRig(textures: GameTextures): WagonRig {
       group.scale.setScalar(sc);
       const visibleSacks = Math.min(cargoSacks.length, Math.ceil(cargoRatio * cargoSacks.length));
       cargoSacks.forEach((s, i) => { s.visible = i < visibleSacks && i >= animalCount; });
-      animalDots.forEach((d, i) => { d.visible = i < animalCount; });
+      // Real 3D livestock meshes ride inside the wagon bed; keep legacy marker boxes hidden.
+      animalDots.forEach((d) => { d.visible = false; });
     },
   };
 }

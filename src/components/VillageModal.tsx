@@ -127,6 +127,7 @@ interface VillageModalProps {
   onBuyWagon: (tier: 1 | 2) => void;
   onToggleLeadAnimal: (id: string) => void;
   onToggleWagonAnimal: (id: string) => void;
+  onUnloadAnimalsAtPen?: () => void;
   onHireMerc: (t: MercType) => void;
   onFortify: (islandId: string) => void;
   onCollectTax: (islandId?: string) => void;
@@ -274,6 +275,7 @@ export function VillageModal(props: VillageModalProps) {
   const isLivestock = store === 'livestock';
   const isButcher = store === 'butcher';
   const isStable = store === 'stable';
+  const isPen = store === 'pen';
   const isCoop = store === 'coop';
   const isTavern = store === 'tavern';
   const isHouse = store === 'house' || store === 'stash';
@@ -286,16 +288,18 @@ export function VillageModal(props: VillageModalProps) {
       : isLivestock
         ? { title: 'Livestock Dealer', sub: 'Freya — pen setup, young animals & pond status', Icon: Fence }
         : isButcher
-          ? { title: "Bjorn's Butcher Store", sub: 'Buy cuts, sell hauled animals or dress for meat & hides', Icon: Store }
+          ? { title: "Bjorn's Butcher Store", sub: 'Bring animals by wagon or rope to sell or butcher', Icon: Store }
           : isStable
             ? { title: "Gunnar's Horse & Wagon Stable", sub: 'Mount up & haul crops or live animals to market', Icon: Truck }
-            : isCoop
-              ? { title: 'Homestead Chicken Coop', sub: 'Raise chickens & turkeys for fresh eggs and hatching', Icon: Fence }
-              : isTavern
-                ? { title: 'Mead Hall Tavern', sub: hud.ownsTavern ? 'Stock ale & meals for travelers and villagers' : `Maren — ownable ${TAVERN_BUY_COST.toLocaleString()}g endgame business`, Icon: Beer }
-                : isHouse
-                  ? { title: 'Homestead Cabin', sub: 'Private storage chests, gold vault & furnishings', Icon: Home }
-                  : { title: `${hud.activeIslandName ?? 'Skagen'} Harbor`, sub: 'Sigrid — boats, crew & held islands', Icon: Anchor };
+            : isPen
+              ? { title: 'Homestead Animal Pen', sub: 'Load livestock onto your wagon or tie them in a rope caravan', Icon: Fence }
+              : isCoop
+                ? { title: 'Homestead Chicken Coop', sub: 'Raise chickens & turkeys for fresh eggs and hatching', Icon: Fence }
+                : isTavern
+                  ? { title: 'Mead Hall Tavern', sub: hud.ownsTavern ? 'Stock ale & meals for travelers and villagers' : `Maren — ownable ${TAVERN_BUY_COST.toLocaleString()}g endgame business`, Icon: Beer }
+                  : isHouse
+                    ? { title: 'Homestead Cabin', sub: 'Private storage chests, gold vault & furnishings', Icon: Home }
+                    : { title: `${hud.activeIslandName ?? 'Skagen'} Harbor`, sub: 'Sigrid — boats, crew & held islands', Icon: Anchor };
 
   const HeaderIcon = headerMeta.Icon;
 
@@ -846,6 +850,13 @@ export function VillageModal(props: VillageModalProps) {
                   <span className="font-semibold">Buy Young Animals (Adult ♂ + ♀ Breed · Adults Sell Higher)</span>
                   <span className="text-[10.5px] text-amber-300/90">Month {hud.calendarMonth} Market · ±20–30%</span>
                 </div>
+                <div className="text-[11.5px] rounded px-3 py-2 border border-amber-400/25 bg-amber-400/8 text-amber-100">
+                  {wagonSlots > 0 && hud.wagonNearDealer && hud.wagonAnimalIds.length < wagonSlots
+                    ? `Your wagon is parked nearby (${hud.wagonAnimalIds.length}/${wagonSlots}) — new animals will load straight onto it to drive home to your pen.`
+                    : wagonSlots > 0
+                      ? 'New animals will tie onto your rope behind you — lead them home to your pen, or park your wagon closer to Freya to load them.'
+                      : 'No wagon yet — purchased animals are tied together in a rope caravan behind you to walk home to your pen.'}
+                </div>
                 <div className="divide-y divide-white/8 border-t border-b border-white/10">
                   {(['pig', 'goat', 'sheep', 'cow', 'dog'] as LivestockSpecies[]).map((sp) => {
                     const def = LIVESTOCK_DEFS[sp];
@@ -1080,7 +1091,7 @@ export function VillageModal(props: VillageModalProps) {
 
               <div className="space-y-2.5">
                 <div className="text-xs font-semibold text-stone-300">
-                  Live Animals (Load in Wagon or Lead on Foot to Sell / Butcher)
+                  Live Animals (Physically Bring by Wagon or Rope Caravan to Sell / Butcher)
                 </div>
                 {hud.livestock.length === 0 ? (
                   <p className="text-xs text-stone-400 py-4">
@@ -1095,9 +1106,20 @@ export function VillageModal(props: VillageModalProps) {
                       const sellPriceSilver = getAnimalMarketPriceSilver(baseSellSilver, item.species, hud.animalMarket);
                       const growPct = item.stage === 'adult' ? 100 : Math.round(item.ageProgress * 100);
                       const inWagon = hud.wagonAnimalIds.includes(item.id);
-                      const isLed = hud.leadingAnimalId === item.id;
-                      const broughtHere = inWagon || isLed;
-                      const canButcher = broughtHere && def.butcherMeat > 0 && totalPurseSilver >= 6;
+                      const isLed = (hud.leadingAnimalIds ?? []).includes(item.id) || hud.leadingAnimalId === item.id;
+                      const physicallyHere = (inWagon && hud.wagonNearButcher) || (isLed && hud.playerNearButcher);
+                      const statusLabel = inWagon
+                        ? hud.wagonNearButcher
+                          ? 'In Wagon · Ready'
+                          : 'In Wagon · Drive closer'
+                        : isLed
+                          ? hud.playerNearButcher
+                            ? 'On Rope · Ready'
+                            : 'On Rope · Walk closer'
+                          : item.transit === 'at_dealer'
+                            ? 'At Freya'
+                            : 'At Pen';
+                      const canButcher = physicallyHere && def.butcherMeat > 0 && totalPurseSilver >= 5;
                       return (
                         <div key={item.id} className="flex flex-wrap sm:flex-nowrap items-center justify-between py-3 gap-3">
                           <div className="min-w-0">
@@ -1109,29 +1131,16 @@ export function VillageModal(props: VillageModalProps) {
                                 </span>
                               </span>
                               <MarketTrendBadge entry={trend} />
-                              <span className="text-xs text-stone-400 font-normal tabular-nums">
-                                {item.stage === 'adult' ? 'Adult' : `Growing ${growPct}%`} · Age {formatAnimalAge(item.ageDays)} · {inWagon ? 'In Wagon' : isLed ? 'Leading' : 'At Pen'}
+                              <span className={`text-xs font-normal tabular-nums ${physicallyHere ? 'text-emerald-300' : 'text-stone-400'}`}>
+                                {item.stage === 'adult' ? 'Adult' : `Growing ${growPct}%`} · Age {formatAnimalAge(item.ageDays)} · {statusLabel}
                               </span>
                             </div>
                           </div>
                           <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                            {!broughtHere ? (
-                              <>
-                                <button
-                                  onClick={() => props.onToggleLeadAnimal(item.id)}
-                                  className="px-2.5 py-1.5 rounded bg-white/12 hover:bg-white/20 text-xs font-medium cursor-pointer"
-                                >
-                                  Lead
-                                </button>
-                                {wagonSlots > 0 && (
-                                  <button
-                                    onClick={() => props.onToggleWagonAnimal(item.id)}
-                                    className="px-2.5 py-1.5 rounded bg-sky-500/80 hover:bg-sky-400 text-stone-950 text-xs font-semibold cursor-pointer"
-                                  >
-                                    Load Wagon
-                                  </button>
-                                )}
-                              </>
+                            {!physicallyHere ? (
+                              <span className="text-[11px] text-stone-400 px-2 py-1 rounded bg-white/5 border border-white/10">
+                                {inWagon ? 'Drive wagon to Bjorn' : isLed ? 'Lead closer to Bjorn' : 'Load at Pen or lead here'}
+                              </span>
                             ) : (
                               <>
                                 {def.butcherMeat > 0 && (
@@ -1366,33 +1375,55 @@ export function VillageModal(props: VillageModalProps) {
               </div>
 
               <div className="space-y-2.5">
-                <div className="text-xs font-semibold text-stone-300 tabular-nums">
-                  Load Animals Into Wagon ({hud.wagonAnimalIds.length}/{wagonSlots})
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-stone-300 tabular-nums">
+                  <span className="font-semibold">
+                    Livestock Transport · Wagon ({hud.wagonAnimalIds.length}/{wagonSlots}) · Rope ({(hud.leadingAnimalIds ?? []).length})
+                  </span>
+                  {!hud.wagonNearPen && wagonSlots > 0 && (
+                    <span className="text-[11px] text-amber-300">Park wagon near Pen to load/unload</span>
+                  )}
                 </div>
                 <div className="divide-y divide-white/8 border-t border-b border-white/10">
                   {hud.livestock.map((item) => {
                     const def = LIVESTOCK_DEFS[item.species];
                     const inWagon = hud.wagonAnimalIds.includes(item.id);
-                    const isLed = hud.leadingAnimalId === item.id;
+                    const isLed = (hud.leadingAnimalIds ?? []).includes(item.id) || hud.leadingAnimalId === item.id;
+                    const canLeadToggle = isLed ? hud.playerNearPen : hud.playerNearPen || item.transit === 'at_dealer' || inWagon;
+                    const canWagonToggle = inWagon ? hud.wagonNearPen : hud.wagonNearPen || (item.transit === 'at_dealer' && hud.wagonNearDealer) || isLed;
                     return (
                       <div key={item.id} className="flex items-center justify-between py-2.5 gap-3">
-                        <span className="text-sm">
-                          {item.stage === 'adult' ? def.name : def.babyName} ({item.sex === 'male' ? '♂' : '♀'})
-                        </span>
-                        <div className="flex gap-1.5">
+                        <div className="min-w-0">
+                          <span className="text-sm">
+                            {item.stage === 'adult' ? def.name : def.babyName} ({item.sex === 'male' ? '♂' : '♀'})
+                          </span>
+                          <span className="ml-2 text-[11px] text-stone-400">
+                            {inWagon ? 'In Wagon' : isLed ? 'On Rope' : item.transit === 'at_dealer' ? 'At Freya' : 'At Pen'}
+                          </span>
+                        </div>
+                        <div className="flex gap-1.5 shrink-0">
                           <button
                             onClick={() => props.onToggleLeadAnimal(item.id)}
-                            className={`px-2.5 py-1.5 rounded text-xs font-medium cursor-pointer ${
-                              isLed ? 'bg-amber-400 text-stone-950' : 'bg-white/12 text-stone-100 hover:bg-white/20'
+                            disabled={!canLeadToggle}
+                            className={`px-2.5 py-1.5 rounded text-xs font-medium ${
+                              !canLeadToggle
+                                ? 'bg-white/5 text-stone-500 cursor-not-allowed'
+                                : isLed
+                                  ? 'bg-amber-400 text-stone-950 cursor-pointer'
+                                  : 'bg-white/12 text-stone-100 hover:bg-white/20 cursor-pointer'
                             }`}
                           >
-                            {isLed ? 'Release' : 'Lead'}
+                            {isLed ? 'Release' : 'Tie Rope'}
                           </button>
                           {wagonSlots > 0 && (
                             <button
                               onClick={() => props.onToggleWagonAnimal(item.id)}
-                              className={`px-2.5 py-1.5 rounded text-xs font-semibold cursor-pointer ${
-                                inWagon ? 'bg-emerald-400 text-stone-950' : 'bg-sky-500/80 text-stone-950 hover:bg-sky-400'
+                              disabled={!canWagonToggle}
+                              className={`px-2.5 py-1.5 rounded text-xs font-semibold ${
+                                !canWagonToggle
+                                  ? 'bg-white/5 text-stone-500 cursor-not-allowed'
+                                  : inWagon
+                                    ? 'bg-emerald-400 text-stone-950 cursor-pointer'
+                                    : 'bg-sky-500/80 text-stone-950 hover:bg-sky-400 cursor-pointer'
                               }`}
                             >
                               {inWagon ? 'Unload' : 'Load'}
@@ -1403,6 +1434,121 @@ export function VillageModal(props: VillageModalProps) {
                     );
                   })}
                 </div>
+              </div>
+            </>
+          )}
+
+          {/* 4B. HOMESTEAD ANIMAL PEN (LOAD WAGON / TIE ROPE CARAVAN / UNLOAD) */}
+          {isPen && (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-white/10">
+                <div className="grid grid-cols-3 gap-5 text-xs">
+                  <div>
+                    <div className="text-stone-400">Herd Size</div>
+                    <div className="text-sm font-semibold mt-0.5 tabular-nums">
+                      {hud.livestock.filter((a) => a.species !== 'dog').length}/{hud.penMaxAnimals}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-stone-400">Water</div>
+                    <div className={`text-sm font-semibold mt-0.5 tabular-nums ${hud.penWater <= 15 ? 'text-red-300' : 'text-sky-200'}`}>
+                      {hud.penWater}/{hud.penBarrelMax}%
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-stone-400">Feed</div>
+                    <div className={`text-sm font-semibold mt-0.5 tabular-nums ${hud.penFeed <= 15 ? 'text-red-300' : 'text-amber-200'}`}>
+                      {hud.penFeed}/{hud.penBarrelMax}%
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  {hud.animalsToUnloadCount > 0 && props.onUnloadAnimalsAtPen && (
+                    <button
+                      onClick={() => props.onUnloadAnimalsAtPen?.()}
+                      className="px-3.5 py-2 rounded text-xs font-semibold bg-emerald-400 hover:bg-emerald-300 text-stone-950 cursor-pointer"
+                    >
+                      Unload Delivered ({hud.animalsToUnloadCount})
+                    </button>
+                  )}
+                  {props.onUpgradePen && hud.penTier < 4 && (
+                    <button
+                      onClick={() => setManageStructure('pen')}
+                      className="px-3 py-2 rounded text-xs font-semibold bg-white/10 hover:bg-white/20 text-amber-200 border border-amber-400/30 cursor-pointer"
+                    >
+                      Upgrade Pen
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-stone-300">
+                  <span className="font-semibold">
+                    Load onto Wagon ({hud.wagonAnimalIds.length}/{wagonSlots}) or Tie on Rope ({(hud.leadingAnimalIds ?? []).length} chained)
+                  </span>
+                  <span className="text-[11px] text-amber-300">
+                    {wagonSlots > 0 && !hud.wagonNearPen
+                      ? 'Park your wagon by the pen to load animals'
+                      : 'Take them to Bjorn’s Butcher at the harbor to sell'}
+                  </span>
+                </div>
+                {hud.livestock.length === 0 ? (
+                  <p className="text-xs text-stone-400 py-4">
+                    Your pen is empty. Visit Freya&apos;s Livestock Dealer at the harbor to buy animals and lead or haul them here.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-white/8 border-t border-b border-white/10">
+                    {hud.livestock.map((item) => {
+                      const def = LIVESTOCK_DEFS[item.species];
+                      const inWagon = hud.wagonAnimalIds.includes(item.id);
+                      const isLed = (hud.leadingAnimalIds ?? []).includes(item.id) || hud.leadingAnimalId === item.id;
+                      const growPct = item.stage === 'adult' ? 100 : Math.round(item.ageProgress * 100);
+                      const canLoad = inWagon ? hud.wagonNearPen : hud.wagonNearPen && hud.wagonAnimalIds.length < wagonSlots;
+                      return (
+                        <div key={item.id} className="flex flex-wrap sm:flex-nowrap items-center justify-between py-2.5 gap-3">
+                          <div className="min-w-0">
+                            <div className="text-sm font-medium">
+                              {item.stage === 'adult' ? def.name : def.babyName}{' '}
+                              <span className={item.sex === 'male' ? 'text-sky-300' : 'text-pink-300'}>
+                                {item.sex === 'male' ? '♂' : '♀'}
+                              </span>
+                            </div>
+                            <div className="text-xs text-stone-400 tabular-nums">
+                              {item.stage === 'adult' ? 'Adult' : `Growing ${growPct}%`} · Age {formatAnimalAge(item.ageDays)} ·{' '}
+                              {inWagon ? 'Loaded in Wagon' : isLed ? 'Tied on Rope' : 'In Pen'}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              onClick={() => props.onToggleLeadAnimal(item.id)}
+                              className={`px-2.5 py-1.5 rounded text-xs font-medium cursor-pointer ${
+                                isLed ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/12 text-stone-100 hover:bg-white/20'
+                              }`}
+                            >
+                              {isLed ? 'Release' : 'Tie Rope'}
+                            </button>
+                            {wagonSlots > 0 && (
+                              <button
+                                onClick={() => props.onToggleWagonAnimal(item.id)}
+                                disabled={!canLoad}
+                                className={`px-2.5 py-1.5 rounded text-xs font-semibold ${
+                                  !canLoad
+                                    ? 'bg-white/5 text-stone-500 cursor-not-allowed'
+                                    : inWagon
+                                      ? 'bg-emerald-400 text-stone-950 hover:bg-emerald-300 cursor-pointer'
+                                      : 'bg-sky-500/80 text-stone-950 hover:bg-sky-400 cursor-pointer'
+                                }`}
+                              >
+                                {inWagon ? 'Unload' : 'Load Wagon'}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </>
           )}

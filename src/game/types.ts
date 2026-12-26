@@ -871,7 +871,7 @@ export const WAGON_TIERS: WagonTierDef[] = [
     cost: 0,
     cargoBonus: 0,
     animalSlots: 0,
-    description: 'Carry goods in your satchel or lead 1 animal on foot',
+    description: 'Carry goods in your satchel or lead animals tied together on a rope',
   },
   {
     tier: 1,
@@ -4455,6 +4455,8 @@ export interface LivestockSave {
   breedCooldown: number; // seconds left before eligible to breed
   hunger?: number; // 0..100 (primarily for guard dogs fed meat)
   fedPower?: number; // bonus scale/strength from meat feedings (0..1)
+  transit?: 'at_pen' | 'at_dealer' | 'in_wagon' | 'leading';
+  transitPurpose?: 'to_pen' | 'to_butcher';
 }
 
 export interface ShipTierDef {
@@ -5695,6 +5697,7 @@ export interface SaveState {
   wagonTier: WagonTier;
   wagonAnimalIds: string[];
   leadingAnimalId: string | null;
+  leadingAnimalIds?: string[];
   selectedSeed: CropType;
   unlockedWeapons: WeaponId[];
   armor: ArmorId;
@@ -5915,6 +5918,7 @@ export function createInitialSave(): SaveState {
     wagonTier: 0,
     wagonAnimalIds: [],
     leadingAnimalId: null,
+    leadingAnimalIds: [],
     selectedSeed: 'wheat',
     unlockedWeapons: ['unarmed'],
     armor: 'none',
@@ -6581,6 +6585,8 @@ export interface ContextPrompt {
     | 'open_tavern_dine'
     | 'build_pen'
     | 'upgrade_pen'
+    | 'manage_pen'
+    | 'unload_animals'
     | 'fill_trough_water'
     | 'fill_trough_feed'
     | 'build_coop'
@@ -6765,6 +6771,14 @@ export interface HudSnapshot {
   wagonTier: WagonTier;
   wagonAnimalIds: string[];
   leadingAnimalId: string | null;
+  leadingAnimalIds: string[];
+  wagonNearPen: boolean;
+  wagonNearButcher: boolean;
+  wagonNearDealer: boolean;
+  playerNearPen: boolean;
+  playerNearButcher: boolean;
+  animalsToUnloadCount: number;
+  animalsInTransitToButcherCount: number;
   selectedSeed: CropType;
   consignments: ConsignmentEntry[];
   ownsTavern: boolean;
@@ -6810,7 +6824,7 @@ export interface HudSnapshot {
   talkingNpcId: NpcId | null;
   maxCrew: number;
   inventory: InventoryState;
-  initialTab: 'market' | 'smith' | 'stash' | 'livestock' | 'butcher' | 'stable' | 'coop' | 'tavern' | 'house' | 'shipyard' | 'armory' | 'crew' | 'realm';
+  initialTab: 'market' | 'smith' | 'stash' | 'livestock' | 'butcher' | 'stable' | 'pen' | 'coop' | 'tavern' | 'house' | 'shipyard' | 'armory' | 'crew' | 'realm';
   armor: ArmorId;
   ownedArmors: ArmorId[];
   smithApprenticed: boolean;

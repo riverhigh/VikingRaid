@@ -1242,6 +1242,30 @@ export default function App() {
                   />
                 )}
                 <div className="flex flex-wrap items-center justify-end gap-2">
+                  {hud.wagonAnimalIds.length > 0 && (
+                    <div
+                      className="px-3 py-1.5 rounded-lg border border-sky-300/40 text-sky-100 text-[11px] font-semibold tabular-nums shadow"
+                      style={{ backgroundColor: 'rgba(14, 22, 28, 0.9)' }}
+                    >
+                      Wagon: {hud.wagonAnimalIds.length} ·{' '}
+                      {hud.livestock.some((a) => hud.wagonAnimalIds.includes(a.id) && a.transitPurpose === 'to_pen')
+                        ? hud.wagonNearPen
+                          ? 'At Pen — Unload'
+                          : 'Drive to Pen'
+                        : hud.wagonNearButcher
+                          ? 'At Butcher — Step Down to Sell'
+                          : "Drive to Bjorn's Butcher"}
+                    </div>
+                  )}
+                  {hud.wagonNearPen && hud.animalsToUnloadCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => engineRef.current?.unloadAnimalsAtPen()}
+                      className="px-3.5 py-2.5 rounded-full bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-bold text-xs shadow-lg active:scale-95 transition-transform cursor-pointer whitespace-nowrap tabular-nums"
+                    >
+                      Unload ({hud.animalsToUnloadCount}) at Pen
+                    </button>
+                  )}
                   {(hud.hitchedHorseIds?.length || hud.hitchedHorseId) && (
                     <button
                       type="button"
@@ -1348,6 +1372,36 @@ export default function App() {
                     </button>
                   )}
 
+                  {(hud.leadingAnimalIds?.length ?? 0) > 0 && !hud.drivingWagon && (
+                    <div
+                      className="px-3 py-1.5 rounded-lg border border-amber-300/40 text-amber-100 text-[11px] font-semibold tabular-nums shadow"
+                      style={{ backgroundColor: 'rgba(18, 22, 26, 0.9)' }}
+                    >
+                      Rope Caravan: {hud.leadingAnimalIds.length} ·{' '}
+                      {hud.livestock.some((a) => hud.leadingAnimalIds.includes(a.id) && a.transitPurpose === 'to_pen')
+                        ? hud.playerNearPen
+                          ? 'At Pen — Unload'
+                          : 'Lead to Pen'
+                        : hud.playerNearButcher
+                          ? 'At Butcher — Sell'
+                          : "Lead to Bjorn's Butcher"}
+                    </div>
+                  )}
+                  {hud.wagonAnimalIds.length > 0 && (
+                    <div
+                      className="px-3 py-1.5 rounded-lg border border-sky-300/40 text-sky-100 text-[11px] font-semibold tabular-nums shadow"
+                      style={{ backgroundColor: 'rgba(14, 22, 28, 0.9)' }}
+                    >
+                      Wagon: {hud.wagonAnimalIds.length} ·{' '}
+                      {hud.livestock.some((a) => hud.wagonAnimalIds.includes(a.id) && a.transitPurpose === 'to_pen')
+                        ? hud.wagonNearPen
+                          ? 'At Pen — Unload'
+                          : 'Drive to Pen'
+                        : hud.wagonNearButcher
+                          ? 'At Butcher — Sell'
+                          : "Drive to Bjorn's Butcher"}
+                    </div>
+                  )}
                   {(hud.leadingHorseId || hud.canMountHorse) && !hud.mounted && !hud.drivingWagon && (
                     <button
                       type="button"
@@ -1614,6 +1668,7 @@ export default function App() {
           onBuyWagon={(tier) => engineRef.current?.buyWagon(tier)}
           onToggleLeadAnimal={(id) => engineRef.current?.toggleLeadAnimal(id)}
           onToggleWagonAnimal={(id) => engineRef.current?.toggleWagonAnimal(id)}
+          onUnloadAnimalsAtPen={() => engineRef.current?.unloadAnimalsAtPen()}
           onHireMerc={(t) => engineRef.current?.hireMerc(t)}
           onFortify={(id) => engineRef.current?.fortifyIsland(id)}
           onCollectTax={(id) => engineRef.current?.collectTax(id)}
