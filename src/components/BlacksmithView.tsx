@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { Backpack, Crown, Flame, Hammer, Shield, Swords } from 'lucide-react';
 import {
+  ALLOY_DEFS,
+  AlloyKey,
   ARMOR_DEFS,
   ArmorId,
   BLACKSMITH_OWN_COST,
@@ -34,6 +36,7 @@ import {
   MAX_HORSE_SADDLEBAGS,
   MAX_MERCHANT_BLUEPRINTS,
   migrateWeaponRarity,
+  PICKAXE_COST,
   SADDLEBAG_BONUS_SLOTS,
   SADDLEBAG_BONUS_WEIGHT,
   SADDLEBAG_COST,
@@ -78,6 +81,8 @@ interface BlacksmithViewProps {
   onPlayQuench: () => void;
   onBuyLeatherBag: () => void;
   onBuyHorseSaddlebag: () => void;
+  onBuyPickaxe?: () => void;
+  onApplyAlloy?: (key: AlloyKey) => void;
 }
 
 type SmithSubTab = 'shop' | 'train' | 'forge' | 'crafted';
@@ -106,6 +111,8 @@ export function BlacksmithView({
   onPlayQuench,
   onBuyLeatherBag,
   onBuyHorseSaddlebag,
+  onBuyPickaxe,
+  onApplyAlloy,
 }: BlacksmithViewProps) {
   const [subTab, setSubTab] = useState<SmithSubTab>('shop');
   const [activeBlueprint, setActiveBlueprint] = useState<ForgeBlueprintDef | null>(null);
@@ -229,6 +236,38 @@ export function BlacksmithView({
               </button>
             ) : (
               <span className="text-xs font-semibold text-amber-300">Maxed</span>
+            )}
+          </div>
+
+          {/* Iron Pickaxe (required to mine ore veins) */}
+          <div
+            className="flex items-center justify-between gap-3 py-2.5 px-3 rounded border border-sky-400/30"
+            style={{ backgroundColor: 'rgba(56,189,248,0.08)' }}
+          >
+            <div className="min-w-0">
+              <div className="font-semibold text-sm flex items-center gap-1.5">
+                <Hammer className="w-4 h-4 text-sky-300 shrink-0" />
+                <span>Iron Pickaxe</span>
+              </div>
+              <p className="text-xs text-stone-300/90 mt-0.5">
+                Required to mine iron, mithril, frost crystal &amp; adamantium ore nodes
+              </p>
+            </div>
+            {hud.hasPickaxe ? (
+              <span className="text-xs font-semibold text-emerald-300 shrink-0">Owned</span>
+            ) : (
+              <button
+                type="button"
+                onClick={onBuyPickaxe}
+                disabled={hud.gold < PICKAXE_COST || !onBuyPickaxe}
+                className={`px-3 py-1.5 rounded text-xs font-semibold tabular-nums whitespace-nowrap shrink-0 cursor-pointer ${
+                  hud.gold >= PICKAXE_COST && onBuyPickaxe
+                    ? 'bg-sky-400 text-stone-950 hover:bg-sky-300'
+                    : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                }`}
+              >
+                Buy · {PICKAXE_COST}g
+              </button>
             )}
           </div>
 
@@ -693,6 +732,60 @@ export function BlacksmithView({
               Sky-Iron Ingots ready: <strong>{hud.exoticIngots}</strong> (next forge auto-boosts Rare–Mystical odds!)
             </div>
           )}
+
+          {/* Alloy Smelting & Tempering Panel */}
+          <div
+            className="p-3 rounded border border-teal-400/35 space-y-2"
+            style={{ backgroundColor: 'rgba(20, 184, 166, 0.08)' }}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="font-semibold text-xs text-teal-200">
+                Temper Equipped Forged Weapon with Hybrid Alloy
+              </div>
+              <div className="text-[10.5px] text-stone-300 tabular-nums flex flex-wrap gap-x-2.5 gap-y-0.5">
+                <span>Mithril: <strong className="text-teal-300">{hud.mithrilOre ?? 0}</strong></span>
+                <span>Adamant: <strong className="text-violet-300">{hud.adamantiumOre ?? 0}</strong></span>
+                <span>Frost: <strong className="text-cyan-300">{hud.frostCrystal ?? 0}</strong></span>
+                <span>Moon: <strong className="text-fuchsia-300">{hud.moonOre ?? 0}</strong></span>
+              </div>
+            </div>
+            <p className="text-[10.5px] text-stone-300/90">
+              Smelt ores into alloys in <strong>Bag → Craft / Merge</strong>, then fuse an alloy onto your equipped forged weapon here.
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+              {(['mithrilSteelAlloy', 'adamantMithrilAlloy', 'lunarAdamantAlloy'] as AlloyKey[]).map((aKey) => {
+                const def = ALLOY_DEFS[aKey];
+                const have = hud[aKey] ?? 0;
+                const canApply = have > 0 && Boolean(hud.equippedCraftedId) && Boolean(onApplyAlloy);
+                return (
+                  <button
+                    key={aKey}
+                    type="button"
+                    disabled={!canApply}
+                    onClick={() => onApplyAlloy?.(aKey)}
+                    className={`p-2 rounded border text-left transition cursor-pointer ${
+                      canApply
+                        ? 'border-teal-300/60 bg-teal-500/20 hover:bg-teal-500/30 text-stone-100'
+                        : 'border-white/10 bg-black/25 text-stone-500 cursor-not-allowed'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1 text-[11px] font-bold">
+                      <span style={{ color: canApply ? def.color : undefined }} className="truncate">{def.label}</span>
+                      <span className="tabular-nums shrink-0">×{have}</span>
+                    </div>
+                    <div className="text-[10px] opacity-85 mt-0.5 tabular-nums">
+                      +{def.bonusDamage} DMG · +{def.bonusDurability} Dur
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+            {!hud.equippedCraftedId && (
+              <div className="text-[10px] text-amber-300/90">
+                Equip a forged weapon first to temper it with an alloy.
+              </div>
+            )}
+          </div>
 
           {/* Blueprint List */}
           {(() => {

@@ -24,9 +24,13 @@ import {
   X,
 } from 'lucide-react';
 import {
+  ALLOY_DEFS,
+  AlloyKey,
   ARMOR_DEFS,
   ARMOR_STAT_BONUSES,
   ArmorId,
+  ARROW_TYPE_DEFS,
+  ARROW_TYPE_LIST,
   BAKERY_ITEMS,
   BakeryItemId,
   BOOTS_DEFS,
@@ -59,6 +63,7 @@ import {
   migrateWeaponRarity,
   OffHandItemId,
   SEED_WEIGHT,
+  SpecialArrowType,
   StashItemKey,
   UNIQUE_PERK_DEFS,
   UniquePerkId,
@@ -657,6 +662,67 @@ export function InventoryModal({
       });
     }
 
+    // Iron Pickaxe
+    if (hud.hasPickaxe) {
+      list.push({
+        key: 'inv:pickaxe',
+        category: 'misc',
+        name: 'Iron Pickaxe',
+        qty: 1,
+        weightEach: 0,
+        slotsEach: 1,
+        rarity: 'Uncommon',
+        subtitle: 'Required to mine ore veins & rare minerals',
+        icon: 'axe',
+      });
+    }
+
+    // Rare Cave Ores & Hybrid Alloys
+    const rareOreEntries: { key: string; name: string; qty: number; rarity: WeaponRarity; sub: string }[] = [
+      { key: 'inv:mithrilOre', name: 'Mithril Ore', qty: hud.mithrilOre ?? 0, rarity: 'Rare', sub: 'High-tier silver-blue ore · Smelt alloys or craft arrows' },
+      { key: 'inv:adamantiumOre', name: 'Adamantium Ore', qty: hud.adamantiumOre ?? 0, rarity: 'Legendary', sub: 'Ultra-dense dark ore · Smelt alloys or craft arrows' },
+      { key: 'inv:frostCrystal', name: 'Frost Crystal', qty: hud.frostCrystal ?? 0, rarity: 'Rare', sub: 'Chilled cave crystal · Craft Ice Arrows' },
+      { key: 'inv:moonOre', name: 'Moon Ore', qty: hud.moonOre ?? 0, rarity: 'Mythical', sub: 'Dropped solely by the Moonlight Golem' },
+      { key: 'inv:mithrilSteelAlloy', name: ALLOY_DEFS.mithrilSteelAlloy.label, qty: hud.mithrilSteelAlloy ?? 0, rarity: 'Rare', sub: `+${ALLOY_DEFS.mithrilSteelAlloy.bonusDamage} DMG · +${ALLOY_DEFS.mithrilSteelAlloy.bonusDurability} Dur at Blacksmith` },
+      { key: 'inv:adamantMithrilAlloy', name: ALLOY_DEFS.adamantMithrilAlloy.label, qty: hud.adamantMithrilAlloy ?? 0, rarity: 'Legendary', sub: `+${ALLOY_DEFS.adamantMithrilAlloy.bonusDamage} DMG · +${ALLOY_DEFS.adamantMithrilAlloy.bonusDurability} Dur at Blacksmith` },
+      { key: 'inv:lunarAdamantAlloy', name: ALLOY_DEFS.lunarAdamantAlloy.label, qty: hud.lunarAdamantAlloy ?? 0, rarity: 'Mythical', sub: `+${ALLOY_DEFS.lunarAdamantAlloy.bonusDamage} DMG · +${ALLOY_DEFS.lunarAdamantAlloy.bonusDurability} Dur at Blacksmith` },
+    ];
+    for (const r of rareOreEntries) {
+      if (r.qty > 0) {
+        list.push({
+          key: r.key,
+          category: 'materials',
+          name: r.name,
+          qty: r.qty,
+          weightEach: 0,
+          slotsEach: 1,
+          rarity: r.rarity,
+          subtitle: r.sub,
+          icon: r.key.includes('Alloy') ? 'gem' : 'ore',
+        });
+      }
+    }
+
+    // Special Craftable Arrows
+    for (const at of ARROW_TYPE_LIST) {
+      if (at === 'standard') continue;
+      const qty = hud.specialArrows?.[at as SpecialArrowType] ?? 0;
+      if (qty > 0) {
+        const def = ARROW_TYPE_DEFS[at];
+        list.push({
+          key: `arrow:${at}`,
+          category: 'misc',
+          name: def.label,
+          qty,
+          weightEach: 0,
+          slotsEach: 1,
+          rarity: at === 'lunar' ? 'Mythical' : at === 'adamant' ? 'Legendary' : 'Rare',
+          subtitle: `${def.dmgMult}× DMG · ${def.note}`,
+          icon: 'sword',
+        });
+      }
+    }
+
     // Exotic / Misc
     if (hud.exoticIngots > 0) {
       list.push({
@@ -1034,12 +1100,16 @@ export function InventoryModal({
                         <span>Timber: <b className="text-white">{hud.inventory.wood ?? 0}</b></span>
                         <span>Oil: <b className="text-white">{hud.oilCount ?? 0}</b></span>
                         <span>Cloth: <b className="text-white">{hud.clothCount ?? 0}</b></span>
+                        <span>Ore: <b className="text-sky-200">{hud.inventory.ore ?? 0}</b></span>
+                        <span>Mithril: <b className="text-teal-300">{hud.mithrilOre ?? 0}</b></span>
+                        <span>Adamant: <b className="text-violet-300">{hud.adamantiumOre ?? 0}</b></span>
+                        <span>Frost: <b className="text-cyan-300">{hud.frostCrystal ?? 0}</b></span>
+                        <span>Moon: <b className="text-fuchsia-300">{hud.moonOre ?? 0}</b></span>
                         <span>Arrows: <b className="text-white">{hud.inventory.arrows ?? 0}</b></span>
                         <span>Torches: <b className="text-amber-300">{hud.torchState.lit} lit / {hud.torchState.unlit} unlit</b></span>
-                        <span>Runic Keys: <b className="text-fuchsia-300">{hud.runicKeys ?? 0}</b></span>
                       </div>
                       <p className="text-[10px] text-amber-200/80 pt-0.5">
-                        Hold a lit Fire Torch (Weapon Wheel) to ignite bow arrows on the fly for 2× damage + burn.
+                        Hold a lit Fire Torch (Weapon Wheel) to ignite bow arrows on the fly for 2× damage + burn. Smelt hybrid alloys here and temper weapons at the Blacksmith.
                       </p>
                     </div>
                     {onToggleHoldTorch && (hud.torchState.unlit > 0 || hud.torchState.lit > 0 || hud.torchState.holding !== 'none') && (
@@ -1064,14 +1134,30 @@ export function InventoryModal({
                         if (k === 'cloth') return hud.clothCount ?? 0;
                         if (k === 'meat') return hud.inventory.meat ?? 0;
                         if (k === 'hides') return hud.inventory.hides ?? 0;
+                        if (k === 'ore') return hud.inventory.ore ?? 0;
+                        if (k === 'mithrilOre') return hud.mithrilOre ?? 0;
+                        if (k === 'adamantiumOre') return hud.adamantiumOre ?? 0;
+                        if (k === 'frostCrystal') return hud.frostCrystal ?? 0;
+                        if (k === 'moonOre') return hud.moonOre ?? 0;
                         return hud.inventory.arrows ?? 0;
                       };
                       const canCraft = rec.inputs.every((inp) => getHave(inp.key) >= inp.qty);
+                      const catBadge =
+                        rec.category === 'alloy'
+                          ? { label: 'Alloy', cls: 'bg-teal-500/20 text-teal-200 border-teal-400/40' }
+                          : rec.category === 'arrows'
+                            ? { label: 'Arrows', cls: 'bg-sky-500/20 text-sky-200 border-sky-400/40' }
+                            : { label: 'Survival', cls: 'bg-amber-500/15 text-amber-200 border-amber-400/35' };
                       return (
                         <div key={rec.id} className="p-2.5 rounded-lg border border-white/15 bg-white/[0.04] flex flex-col justify-between gap-2">
                           <div>
-                            <div className="text-xs font-bold text-amber-200 flex items-center justify-between gap-1">
-                              <span>{rec.name}</span>
+                            <div className="text-xs font-bold text-amber-200 flex items-center justify-between gap-1 flex-wrap">
+                              <span className="flex items-center gap-1.5">
+                                <span>{rec.name}</span>
+                                <span className={`px-1 py-0.5 rounded border text-[9px] font-bold uppercase ${catBadge.cls}`}>
+                                  {catBadge.label}
+                                </span>
+                              </span>
                               <span className="text-[10px] font-semibold text-emerald-300">→ +{rec.outputQty} {rec.outputLabel}</span>
                             </div>
                             <p className="text-[10.5px] text-stone-400 mt-0.5 leading-snug">{rec.description}</p>

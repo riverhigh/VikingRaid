@@ -3823,6 +3823,10 @@ export interface CaveBeastDef {
     runeSteel: number;
     dragonBone: number;
     exoticIngots: number;
+    mithrilOre?: number;
+    adamantiumOre?: number;
+    frostCrystal?: number;
+    moonOre?: number;
     hides: number;
     meat: number;
   };
@@ -3832,7 +3836,7 @@ export const CAVE_BEAST_DEFS: Record<CaveBeastKind, CaveBeastDef> = {
   troll: {
     kind: 'troll',
     name: 'Swarm Troll',
-    baseLevel: 3,
+    baseLevel: 53,
     baseHp: 58,
     baseDamage: 10,
     speed: 4.9,
@@ -3840,36 +3844,36 @@ export const CAVE_BEAST_DEFS: Record<CaveBeastKind, CaveBeastDef> = {
     attackCooldown: 1.65,
     scale: 0.78,
     ranged: true,
-    drops: { ore: 2, meteoricIron: 0, runeSteel: 0, dragonBone: 0, exoticIngots: 0, hides: 1, meat: 1 },
+    drops: { ore: 0, meteoricIron: 1, runeSteel: 0, dragonBone: 0, exoticIngots: 0, mithrilOre: 1, frostCrystal: 1, hides: 1, meat: 1 },
   },
   golem: {
     kind: 'golem',
     name: 'Stone Golem',
-    baseLevel: 7,
+    baseLevel: 57,
     baseHp: 175,
     baseDamage: 20,
     speed: 2.4,
     attackRange: 3.2,
     attackCooldown: 2.0,
     scale: 1.5,
-    drops: { ore: 5, meteoricIron: 1, runeSteel: 0, dragonBone: 0, exoticIngots: 1, hides: 0, meat: 0 },
+    drops: { ore: 0, meteoricIron: 2, runeSteel: 1, dragonBone: 0, exoticIngots: 1, mithrilOre: 2, adamantiumOre: 1, hides: 0, meat: 0 },
   },
   iron_wolf: {
     kind: 'iron_wolf',
     name: 'Iron-Fang Wolf',
-    baseLevel: 9,
+    baseLevel: 59,
     baseHp: 85,
     baseDamage: 17,
     speed: 6.9,
     attackRange: 2.4,
     attackCooldown: 1.15,
     scale: 1.12,
-    drops: { ore: 2, meteoricIron: 1, runeSteel: 0, dragonBone: 0, exoticIngots: 0, hides: 3, meat: 2 },
+    drops: { ore: 0, meteoricIron: 2, runeSteel: 1, dragonBone: 0, exoticIngots: 0, mithrilOre: 1, frostCrystal: 2, hides: 3, meat: 2 },
   },
   giant_bear: {
     kind: 'giant_bear',
     name: 'Giant Bear Beast',
-    baseLevel: 13,
+    baseLevel: 63,
     baseHp: 340,
     baseDamage: 30,
     speed: 4.1,
@@ -3877,12 +3881,12 @@ export const CAVE_BEAST_DEFS: Record<CaveBeastKind, CaveBeastDef> = {
     attackCooldown: 1.85,
     scale: 1.75,
     isBoss: true,
-    drops: { ore: 4, meteoricIron: 2, runeSteel: 1, dragonBone: 0, exoticIngots: 1, hides: 5, meat: 4 },
+    drops: { ore: 0, meteoricIron: 3, runeSteel: 2, dragonBone: 1, exoticIngots: 1, mithrilOre: 3, adamantiumOre: 2, frostCrystal: 2, hides: 5, meat: 4 },
   },
   hydra: {
     kind: 'hydra',
     name: 'Cave Hydra',
-    baseLevel: 17,
+    baseLevel: 67,
     baseHp: 460,
     baseDamage: 34,
     speed: 3.0,
@@ -3891,12 +3895,12 @@ export const CAVE_BEAST_DEFS: Record<CaveBeastKind, CaveBeastDef> = {
     scale: 1.85,
     ranged: true,
     isBoss: true,
-    drops: { ore: 5, meteoricIron: 2, runeSteel: 2, dragonBone: 1, exoticIngots: 2, hides: 4, meat: 3 },
+    drops: { ore: 0, meteoricIron: 3, runeSteel: 3, dragonBone: 2, exoticIngots: 2, mithrilOre: 3, adamantiumOre: 2, frostCrystal: 3, hides: 4, meat: 3 },
   },
   moonlight_golem: {
     kind: 'moonlight_golem',
     name: 'Moonlight Golem',
-    baseLevel: 21,
+    baseLevel: 71,
     baseHp: 620,
     baseDamage: 42,
     speed: 2.8,
@@ -3904,12 +3908,13 @@ export const CAVE_BEAST_DEFS: Record<CaveBeastKind, CaveBeastDef> = {
     attackCooldown: 1.75,
     scale: 2.05,
     isBoss: true,
-    drops: { ore: 8, meteoricIron: 4, runeSteel: 3, dragonBone: 2, exoticIngots: 3, hides: 0, meat: 0 },
+    // Moon Ore ONLY drops from Moonlight Golem in the deepest cave layer!
+    drops: { ore: 0, meteoricIron: 5, runeSteel: 4, dragonBone: 2, exoticIngots: 3, mithrilOre: 4, adamantiumOre: 3, frostCrystal: 3, moonOre: 2, hides: 0, meat: 0 },
   },
   dragon: {
     kind: 'dragon',
     name: 'Elder Frost-Fire Dragon',
-    baseLevel: 28,
+    baseLevel: 78,
     baseHp: 980,
     baseDamage: 56,
     speed: 4.8,
@@ -3918,7 +3923,7 @@ export const CAVE_BEAST_DEFS: Record<CaveBeastKind, CaveBeastDef> = {
     scale: 2.4,
     ranged: true,
     isBoss: true,
-    drops: { ore: 12, meteoricIron: 6, runeSteel: 5, dragonBone: 5, exoticIngots: 4, hides: 6, meat: 6 },
+    drops: { ore: 0, meteoricIron: 7, runeSteel: 6, dragonBone: 6, exoticIngots: 5, mithrilOre: 5, adamantiumOre: 4, frostCrystal: 4, hides: 6, meat: 6 },
   },
 };
 
@@ -4036,15 +4041,57 @@ export interface CaveHudState {
   bossMaxHp: number;
 }
 
-export type MergeRecipeId = 'fire_torch' | 'animal_oil' | 'cloth_rag' | 'fire_arrows';
+export const PICKAXE_COST = 75;
+export const MAX_HITCHED_HORSES = 4;
+
+export type ArrowType = 'standard' | 'iron' | 'mithril' | 'adamant' | 'lunar' | 'ice';
+export type SpecialArrowType = Exclude<ArrowType, 'standard'>;
+
+export const ARROW_TYPE_LIST: ArrowType[] = ['standard', 'iron', 'mithril', 'adamant', 'lunar', 'ice'];
+
+export const ARROW_TYPE_DEFS: Record<ArrowType, { label: string; shortLabel: string; dmgMult: number; color: string; hex: number; note: string }> = {
+  standard: { label: 'Wood Arrow', shortLabel: 'Wood', dmgMult: 1.0, color: '#e5e7eb', hex: 0xc2b280, note: 'Standard hunting arrow' },
+  iron: { label: 'Iron Arrow', shortLabel: 'Iron', dmgMult: 1.35, color: '#cbd5e1', hex: 0x94a3b8, note: '+35% dmg' },
+  mithril: { label: 'Mithril Arrow', shortLabel: 'Mithril', dmgMult: 1.75, color: '#6ee7b7', hex: 0x34d399, note: '+75% dmg' },
+  adamant: { label: 'Adamant Arrow', shortLabel: 'Adamant', dmgMult: 2.2, color: '#c084fc', hex: 0xa855f7, note: '+120% dmg' },
+  lunar: { label: 'Lunar Arrow', shortLabel: 'Lunar', dmgMult: 2.8, color: '#93c5fd', hex: 0x60a5fa, note: '+180% dmg' },
+  ice: { label: 'Ice Arrow', shortLabel: 'Ice', dmgMult: 1.25, color: '#7dd3fc', hex: 0x38bdf8, note: 'Freezes target — melee shatters for 2× + 45 dmg!' },
+};
+
+export type AlloyKey = 'mithrilSteelAlloy' | 'adamantMithrilAlloy' | 'lunarAdamantAlloy';
+
+export const ALLOY_DEFS: Record<AlloyKey, { label: string; bonusDamage: number; bonusDurability: number; color: string }> = {
+  mithrilSteelAlloy: { label: 'Mithril-Steel Alloy', bonusDamage: 8, bonusDurability: 60, color: '#6ee7b7' },
+  adamantMithrilAlloy: { label: 'Adamant-Mithril Alloy', bonusDamage: 15, bonusDurability: 110, color: '#c084fc' },
+  lunarAdamantAlloy: { label: 'Lunar-Adamant Alloy', bonusDamage: 26, bonusDurability: 180, color: '#93c5fd' },
+};
+
+export type MergeRecipeId =
+  | 'fire_torch'
+  | 'animal_oil'
+  | 'cloth_rag'
+  | 'fire_arrows'
+  | 'smelt_mithril_steel'
+  | 'smelt_adamant_mithril'
+  | 'smelt_lunar_adamant'
+  | 'craft_iron_arrows'
+  | 'craft_mithril_arrows'
+  | 'craft_adamant_arrows'
+  | 'craft_lunar_arrows'
+  | 'craft_ice_arrows';
 
 export interface MergeRecipeDef {
   id: MergeRecipeId;
   name: string;
   description: string;
-  inputs: { label: string; key: 'wood' | 'oil' | 'cloth' | 'meat' | 'hides' | 'arrows'; qty: number }[];
+  inputs: {
+    label: string;
+    key: 'wood' | 'oil' | 'cloth' | 'meat' | 'hides' | 'arrows' | 'ore' | 'mithrilOre' | 'adamantiumOre' | 'frostCrystal' | 'moonOre';
+    qty: number;
+  }[];
   outputLabel: string;
   outputQty: number;
+  category?: 'survival' | 'alloy' | 'arrows';
 }
 
 export const MERGE_RECIPES: MergeRecipeDef[] = [
@@ -4059,6 +4106,7 @@ export const MERGE_RECIPES: MergeRecipeDef[] = [
     ],
     outputLabel: 'Fire Torch',
     outputQty: 1,
+    category: 'survival',
   },
   {
     id: 'animal_oil',
@@ -4067,6 +4115,7 @@ export const MERGE_RECIPES: MergeRecipeDef[] = [
     inputs: [{ label: 'Meat', key: 'meat', qty: 1 }],
     outputLabel: 'Oil',
     outputQty: 2,
+    category: 'survival',
   },
   {
     id: 'cloth_rag',
@@ -4075,6 +4124,103 @@ export const MERGE_RECIPES: MergeRecipeDef[] = [
     inputs: [{ label: 'Hides', key: 'hides', qty: 1 }],
     outputLabel: 'Cloth',
     outputQty: 2,
+    category: 'survival',
+  },
+  {
+    id: 'smelt_mithril_steel',
+    name: 'Smelt Mithril-Steel',
+    description: 'Fuse Iron & Mithril ores into a gleaming alloy ingot. Temper weapons at the Blacksmith (+8 dmg, +60 dur).',
+    inputs: [
+      { label: 'Iron Ore', key: 'ore', qty: 2 },
+      { label: 'Mithril', key: 'mithrilOre', qty: 2 },
+    ],
+    outputLabel: 'Mithril-Steel Alloy',
+    outputQty: 1,
+    category: 'alloy',
+  },
+  {
+    id: 'smelt_adamant_mithril',
+    name: 'Smelt Adamant-Mithril',
+    description: 'Combine Mithril & Adamantium ores into an ultra-dense hybrid alloy (+15 dmg, +110 dur).',
+    inputs: [
+      { label: 'Mithril', key: 'mithrilOre', qty: 2 },
+      { label: 'Adamantium', key: 'adamantiumOre', qty: 2 },
+    ],
+    outputLabel: 'Adamant-Mithril Alloy',
+    outputQty: 1,
+    category: 'alloy',
+  },
+  {
+    id: 'smelt_lunar_adamant',
+    name: 'Smelt Lunar-Adamant',
+    description: 'Smelt rare Moon Ore (Moonlight Golem drop) with Adamantium for peak alloy power (+26 dmg, +180 dur).',
+    inputs: [
+      { label: 'Adamantium', key: 'adamantiumOre', qty: 1 },
+      { label: 'Moon Ore', key: 'moonOre', qty: 1 },
+    ],
+    outputLabel: 'Lunar-Adamant Alloy',
+    outputQty: 1,
+    category: 'alloy',
+  },
+  {
+    id: 'craft_iron_arrows',
+    name: 'Iron-Tipped Arrows',
+    description: 'Forged iron arrowheads dealing 1.35× bow damage.',
+    inputs: [
+      { label: 'Iron Ore', key: 'ore', qty: 1 },
+      { label: 'Timber', key: 'wood', qty: 1 },
+    ],
+    outputLabel: 'Iron Arrows',
+    outputQty: 8,
+    category: 'arrows',
+  },
+  {
+    id: 'craft_mithril_arrows',
+    name: 'Mithril Arrows',
+    description: 'Light silver-green arrowheads dealing 1.75× bow damage.',
+    inputs: [
+      { label: 'Mithril', key: 'mithrilOre', qty: 1 },
+      { label: 'Timber', key: 'wood', qty: 1 },
+    ],
+    outputLabel: 'Mithril Arrows',
+    outputQty: 8,
+    category: 'arrows',
+  },
+  {
+    id: 'craft_adamant_arrows',
+    name: 'Adamant Arrows',
+    description: 'Heavy violet-edged arrowheads dealing 2.2× bow damage.',
+    inputs: [
+      { label: 'Adamantium', key: 'adamantiumOre', qty: 1 },
+      { label: 'Timber', key: 'wood', qty: 1 },
+    ],
+    outputLabel: 'Adamant Arrows',
+    outputQty: 8,
+    category: 'arrows',
+  },
+  {
+    id: 'craft_lunar_arrows',
+    name: 'Lunar Arrows',
+    description: 'Moon-forged arrowheads dealing 2.8× bow damage.',
+    inputs: [
+      { label: 'Moon Ore', key: 'moonOre', qty: 1 },
+      { label: 'Timber', key: 'wood', qty: 1 },
+    ],
+    outputLabel: 'Lunar Arrows',
+    outputQty: 10,
+    category: 'arrows',
+  },
+  {
+    id: 'craft_ice_arrows',
+    name: 'Ice Arrows',
+    description: 'Freeze enemies for 4s on hit. Smashing a frozen foe in melee shatters the ice for 2× + 45 bonus damage!',
+    inputs: [
+      { label: 'Frost Crystal', key: 'frostCrystal', qty: 1 },
+      { label: 'Timber', key: 'wood', qty: 1 },
+    ],
+    outputLabel: 'Ice Arrows',
+    outputQty: 8,
+    category: 'arrows',
   },
 ];
 
@@ -4703,6 +4849,13 @@ export const MISC_STASH_WEIGHTS = {
   meteoricIron: 0,
   runeSteel: 0,
   dragonBone: 0,
+  mithrilOre: 0,
+  adamantiumOre: 0,
+  frostCrystal: 0,
+  moonOre: 0,
+  mithrilSteelAlloy: 0,
+  adamantMithrilAlloy: 0,
+  lunarAdamantAlloy: 0,
 } as const;
 
 export type MiscStashKey = keyof typeof MISC_STASH_WEIGHTS;
@@ -4713,6 +4866,13 @@ export const MISC_STASH_ITEMS: { key: MiscStashKey; label: string; weight: numbe
   { key: 'meteoricIron', label: 'Meteoric Iron', weight: 0 },
   { key: 'runeSteel', label: 'Rune-Steel', weight: 0 },
   { key: 'dragonBone', label: 'Dragon-Bone', weight: 0 },
+  { key: 'mithrilOre', label: 'Mithril Ore', weight: 0 },
+  { key: 'adamantiumOre', label: 'Adamantium Ore', weight: 0 },
+  { key: 'frostCrystal', label: 'Frost Crystal', weight: 0 },
+  { key: 'moonOre', label: 'Moon Ore', weight: 0 },
+  { key: 'mithrilSteelAlloy', label: 'Mithril-Steel Alloy', weight: 0 },
+  { key: 'adamantMithrilAlloy', label: 'Adamant-Mithril Alloy', weight: 0 },
+  { key: 'lunarAdamantAlloy', label: 'Lunar-Adamant Alloy', weight: 0 },
 ];
 
 export const SAFE_HOUSE_MAX_CARGO = 300;
@@ -5212,6 +5372,13 @@ export interface StashState {
   meteoricIron?: number;
   runeSteel?: number;
   dragonBone?: number;
+  mithrilOre?: number;
+  adamantiumOre?: number;
+  frostCrystal?: number;
+  moonOre?: number;
+  mithrilSteelAlloy?: number;
+  adamantMithrilAlloy?: number;
+  lunarAdamantAlloy?: number;
   weapons?: CraftedWeaponItem[];
   standardWeapons?: WeaponId[];
   cookedFoods?: Partial<Record<CookedFoodId, number>>;
@@ -5235,6 +5402,13 @@ export type StashItemKey = Exclude<
   | 'meteoricIron'
   | 'runeSteel'
   | 'dragonBone'
+  | 'mithrilOre'
+  | 'adamantiumOre'
+  | 'frostCrystal'
+  | 'moonOre'
+  | 'mithrilSteelAlloy'
+  | 'adamantMithrilAlloy'
+  | 'lunarAdamantAlloy'
   | 'weapons'
   | 'standardWeapons'
   | 'cookedFoods'
@@ -5517,6 +5691,7 @@ export interface SaveState {
   activeHorseId: string | null;
   leadingHorseId: string | null;
   hitchedHorseId: string | null;
+  hitchedHorseIds?: string[];
   wagonTier: WagonTier;
   wagonAnimalIds: string[];
   leadingAnimalId: string | null;
@@ -5524,6 +5699,9 @@ export interface SaveState {
   unlockedWeapons: WeaponId[];
   armor: ArmorId;
   ownedArmors: ArmorId[];
+  hasPickaxe?: boolean;
+  specialArrows?: Partial<Record<SpecialArrowType, number>>;
+  selectedArrowType?: ArrowType;
   smithApprenticed: boolean; // paid 1,000g one-time apprenticeship fee
   smithLevel: number; // 1..5 tier gate (Apprentice -> Journeyman -> Master -> Grandmaster -> Mythical)
   smithRank?: number; // 1..100 fine-grained multi-year rank
@@ -5543,6 +5721,16 @@ export interface SaveState {
   meteoricIron?: number;
   runeSteel?: number;
   dragonBone?: number;
+  mithrilOre?: number;
+  adamantiumOre?: number;
+  frostCrystal?: number;
+  moonOre?: number;
+  mithrilSteelAlloy?: number;
+  adamantMithrilAlloy?: number;
+  lunarAdamantAlloy?: number;
+  earlCaveSummonsPending?: boolean;
+  earlCavePendingIslandId?: string | null;
+  earlCaveRewardedIslandIds?: string[];
   lootedShrineIslandIds?: string[];
   blessedShrineDays?: Record<string, number>;
   eagleEventState?: EagleEventState;
@@ -5723,6 +5911,7 @@ export function createInitialSave(): SaveState {
     activeHorseId: null,
     leadingHorseId: null,
     hitchedHorseId: null,
+    hitchedHorseIds: [],
     wagonTier: 0,
     wagonAnimalIds: [],
     leadingAnimalId: null,
@@ -5730,6 +5919,9 @@ export function createInitialSave(): SaveState {
     unlockedWeapons: ['unarmed'],
     armor: 'none',
     ownedArmors: ['none'],
+    hasPickaxe: false,
+    specialArrows: { iron: 0, mithril: 0, adamant: 0, lunar: 0, ice: 0 },
+    selectedArrowType: 'standard',
     smithApprenticed: false,
     smithLevel: 1,
     smithXp: 0,
@@ -5983,6 +6175,13 @@ export function getStashSlotsUsed(inv: StashState): number {
   if ((inv.meteoricIron ?? 0) > 0) slots++;
   if ((inv.runeSteel ?? 0) > 0) slots++;
   if ((inv.dragonBone ?? 0) > 0) slots++;
+  if ((inv.mithrilOre ?? 0) > 0) slots++;
+  if ((inv.adamantiumOre ?? 0) > 0) slots++;
+  if ((inv.frostCrystal ?? 0) > 0) slots++;
+  if ((inv.moonOre ?? 0) > 0) slots++;
+  if ((inv.mithrilSteelAlloy ?? 0) > 0) slots++;
+  if ((inv.adamantMithrilAlloy ?? 0) > 0) slots++;
+  if ((inv.lunarAdamantAlloy ?? 0) > 0) slots++;
 
   // Cooked foods & bakery items
   for (const q of Object.values(inv.cookedFoods ?? {})) if ((q ?? 0) > 0) slots++;
@@ -6073,6 +6272,15 @@ export function getInventorySlotsUsed(save: SaveState): number {
   if ((save.meteoricIron ?? 0) > 0) slots++;
   if ((save.runeSteel ?? 0) > 0) slots++;
   if ((save.dragonBone ?? 0) > 0) slots++;
+  if ((save.mithrilOre ?? 0) > 0) slots++;
+  if ((save.adamantiumOre ?? 0) > 0) slots++;
+  if ((save.frostCrystal ?? 0) > 0) slots++;
+  if ((save.moonOre ?? 0) > 0) slots++;
+  if ((save.mithrilSteelAlloy ?? 0) > 0) slots++;
+  if ((save.adamantMithrilAlloy ?? 0) > 0) slots++;
+  if ((save.lunarAdamantAlloy ?? 0) > 0) slots++;
+  if (save.hasPickaxe) slots++;
+  for (const q of Object.values(save.specialArrows ?? {})) if ((q ?? 0) > 0) slots++;
   if ((save.oilCount ?? 0) > 0) slots++;
   if ((save.clothCount ?? 0) > 0) slots++;
   if ((save.unlitTorches ?? 0) > 0 || (save.litTorches ?? 0) > 0) slots++;
@@ -6619,6 +6827,17 @@ export interface HudSnapshot {
   meteoricIron: number;
   runeSteel: number;
   dragonBone: number;
+  mithrilOre: number;
+  adamantiumOre: number;
+  frostCrystal: number;
+  moonOre: number;
+  mithrilSteelAlloy: number;
+  adamantMithrilAlloy: number;
+  lunarAdamantAlloy: number;
+  hasPickaxe: boolean;
+  specialArrows: Record<SpecialArrowType, number>;
+  selectedArrowType: ArrowType;
+  earlCaveSummonsPending: boolean;
   craftedWeapons: CraftedWeaponItem[];
   equippedCraftedId: string | null;
   crewForgedCount: number;
@@ -6637,6 +6856,7 @@ export interface HudSnapshot {
   activeHorseId: string | null;
   leadingHorseId: string | null;
   hitchedHorseId: string | null;
+  hitchedHorseIds: string[];
   blocking: boolean;
   weapon: WeaponId;
   unlockedWeapons: WeaponId[];

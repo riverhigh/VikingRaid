@@ -292,6 +292,11 @@ import {
   CAVE_LEGENDARY_DROP_CHANCE,
   CAVE_MYTHICAL_DROP_CHANCE,
   CaveBeastKind,
+  ALLOY_DEFS,
+  AlloyKey,
+  ARROW_TYPE_DEFS,
+  ARROW_TYPE_LIST,
+  ArrowType,
   CaveHudState,
   checkWieldCondition,
   computePlayerBattleLevel,
@@ -304,6 +309,7 @@ import {
   getCaveLayersForIsland,
   getThreatColorInfo,
   isMythicRelicItem,
+  MAX_HITCHED_HORSES,
   MERGE_RECIPES,
   MergeRecipeId,
   MJOLNIR_LIGHTNING_COOLDOWN,
@@ -312,7 +318,9 @@ import {
   MYTHIC_RELIC_DEFS,
   MYTHIC_SOLO_DROP_CHANCE,
   MythicRelicId,
+  PICKAXE_COST,
   SMITH_RUNE_HINT_RANK,
+  SpecialArrowType,
   WieldCheckContext,
   MARKET_PRICES,
   MAX_COOP_BIRDS,
@@ -479,6 +487,9 @@ interface AnimalEntity {
   levelSprite?: THREE.Sprite;
   burnTimer?: number;
   burnTickTimer?: number;
+  frozenTimer?: number;
+  rearTimer?: number;
+  rearCooldown?: number;
 }
 
 interface LivestockEntity {
@@ -558,6 +569,7 @@ interface UnitEntity {
   bleedDmg?: number;
   burnTimer?: number;
   burnTickTimer?: number;
+  frozenTimer?: number;
 }
 
 interface TowerStructure {
@@ -606,6 +618,7 @@ interface Projectile {
   isCaveHazard?: boolean;
   isUllrShot?: boolean;
   isEmberDart?: boolean;
+  arrowType?: ArrowType;
 }
 
 interface Particle {
@@ -884,6 +897,7 @@ export class FjordfallEngine {
   private hitchedHorseYaw = 0;
   private leadRopeMesh!: THREE.Mesh;
   private leadRopeGeo!: THREE.BufferGeometry;
+  private wagonReinMeshes: THREE.Mesh[] = [];
   private _ropeStart = new THREE.Vector3();
   private _ropeEnd = new THREE.Vector3();
   private _ropeDir = new THREE.Vector3();
@@ -941,6 +955,7 @@ export class FjordfallEngine {
     isBoss: boolean;
     burnTimer: number;
     burnTickTimer: number;
+    frozenTimer?: number;
     phase: number;
     throwAnim: number;
     strafeSign: number;
@@ -1655,6 +1670,17 @@ export class FjordfallEngine {
       if (typeof parsed.activeHorseId !== 'string') parsed.activeHorseId = parsed.horses[0]?.id ?? null;
       if (typeof parsed.leadingHorseId !== 'string') parsed.leadingHorseId = null;
       if (typeof parsed.hitchedHorseId !== 'string') parsed.hitchedHorseId = null;
+      if (!Array.isArray(parsed.hitchedHorseIds)) {
+        parsed.hitchedHorseIds = parsed.hitchedHorseId ? [parsed.hitchedHorseId] : [];
+      } else {
+        parsed.hitchedHorseIds = parsed.hitchedHorseIds.filter((id: unknown) => typeof id === 'string').slice(0, MAX_HITCHED_HORSES);
+      }
+      parsed.hitchedHorseId = parsed.hitchedHorseIds[0] ?? null;
+      if (typeof parsed.hasPickaxe !== 'boolean') parsed.hasPickaxe = false;
+      if (!parsed.specialArrows) parsed.specialArrows = { iron: 0, mithril: 0, adamant: 0, lunar: 0, ice: 0 };
+      if (!parsed.selectedArrowType) parsed.selectedArrowType = 'standard';
+      if (typeof parsed.earlCaveSummonsPending !== 'boolean') parsed.earlCaveSummonsPending = false;
+      if (!Array.isArray(parsed.earlCaveRewardedIslandIds)) parsed.earlCaveRewardedIslandIds = [];
       if (typeof parsed.reputation !== 'number') parsed.reputation = 0;
       if (!Array.isArray(parsed.reputationLog)) parsed.reputationLog = [];
       parsed.livestock = parsed.livestock.map((lv) => ({
@@ -2197,6 +2223,32 @@ export class FjordfallEngine {
     this.leadRopeMesh.castShadow = false;
     this.leadRopeMesh.frustumCulled = false;
     this.scene.add(this.leadRopeMesh);
+    // Pool of dynamic world-space leather reins & harness traces connecting wagon to up to 4 hitched horses!
+    const darkLeatherMat = new THREE.MeshStandardMaterial({ color: 0x4b2e19, roughness: 0.78, metalness: 0.08 });
+    const traceLeatherMat = new THREE.MeshStandardMaterial({ color: 0x332014, roughness: 0.85, metalness: 0.05 });
+    for (let r = 0; r < MAX_HITCHED_HORSES * 4; r++) {
+      const geo = new THREE.BufferGeometry();
+      const segs = 8;
+      const radSegs = 5;
+      const posArr = new Float32Array((segs + 1) * (radSegs + 1) * 3);
+      const idxs: number[] = [];
+      for (let i = 0; i < segs; i++) {
+        for (let j = 0; j < radSegs; j++) {
+          const vi = i * (radSegs + 1) + j;
+          const b = vi + radSegs + 1;
+          idxs.push(vi, b, vi + 1, b, b + 1, vi + 1);
+        }
+      }
+      geo.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+      geo.setIndex(idxs);
+      const isTrace = r % 4 >= 2;
+      const mesh = new THREE.Mesh(geo, isTrace ? traceLeatherMat : darkLeatherMat);
+      mesh.visible = false;
+      mesh.castShadow = false;
+      mesh.frustumCulled = false;
+      this.scene.add(mesh);
+      this.wagonReinMeshes.push(mesh);
+    }
     this.syncDroppedBundleMeshes();
 
     this.spawnEnemyShip(new THREE.Vector3(380, 0, -190), null);
@@ -7891,6 +7943,22 @@ export class FjordfallEngine {
   public talkToNpc(npcId: NpcId): void {
     this.talkingNpcId = npcId;
     this.audio.unlock();
+    if (npcId === 'earl_hakon' && this.save.earlCaveSummonsPending) {
+      this.save.earlCaveSummonsPending = false;
+      const islandId = this.save.earlCavePendingIslandId;
+      this.save.earlCavePendingIslandId = null;
+      if (islandId) {
+        if (!this.save.earlCaveRewardedIslandIds) this.save.earlCaveRewardedIslandIds = [];
+        if (!this.save.earlCaveRewardedIslandIds.includes(islandId)) {
+          this.save.earlCaveRewardedIslandIds.push(islandId);
+        }
+      }
+      this.save.gold += 1000;
+      this.addReputation(2000, 'Cave Conquest Commendation from Earl Hakon');
+      this.audio.playVictoryFanfare();
+      this.showBanner('Earl Hakon honors your cave victory! +1,000g Gift & +2,000 Reputation!', 'gold', 5.5);
+      this.persistSave();
+    }
     this.emitHud();
   }
 
@@ -11387,10 +11455,77 @@ export class FjordfallEngine {
     return true;
   }
 
+  public buyPickaxe(): boolean {
+    if (this.save.hasPickaxe) {
+      this.showBanner('You already own a Pickaxe!', 'neutral', 2.0);
+      return false;
+    }
+    if (this.save.gold < PICKAXE_COST) {
+      this.showBanner(`Need ${PICKAXE_COST}g to buy a Pickaxe`, 'danger', 2.2);
+      return false;
+    }
+    if (!this.hasSlotForNewItem(0)) {
+      this.showBanner('Bag full! Free an item slot first', 'danger', 2.4);
+      return false;
+    }
+    this.save.gold -= PICKAXE_COST;
+    this.save.hasPickaxe = true;
+    this.audio.playCoin();
+    this.showBanner('Purchased Iron Pickaxe! You can now mine ore nodes.', 'gold', 2.8);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public selectArrowType(t: ArrowType): void {
+    if (t !== 'standard' && (this.save.specialArrows?.[t] ?? 0) <= 0) {
+      this.showBanner(`No ${ARROW_TYPE_DEFS[t].label}s left — craft more in Craft / Merge!`, 'neutral', 2.2);
+      return;
+    }
+    this.save.selectedArrowType = t;
+    this.showBanner(`Equipped ${ARROW_TYPE_DEFS[t].label} (${ARROW_TYPE_DEFS[t].note})`, 'gold', 2.0);
+    this.persistSave();
+    this.emitHud();
+  }
+
+  public applyAlloyToEquippedWeapon(alloyKey: AlloyKey): boolean {
+    const have = this.save[alloyKey] ?? 0;
+    if (have <= 0) {
+      this.showBanner(`Need 1 ${ALLOY_DEFS[alloyKey].label} — smelt ores in Craft / Merge!`, 'danger', 2.4);
+      return false;
+    }
+    const cw = this.save.equippedCraftedId
+      ? this.save.craftedWeapons.find((c) => c.id === this.save.equippedCraftedId)
+      : undefined;
+    if (!cw) {
+      this.showBanner('Equip a forged weapon first to temper it with an alloy!', 'danger', 2.6);
+      return false;
+    }
+    if (cw.isMjolnir || isMythicRelicItem(cw)) {
+      this.showBanner('Mythical 1/1 relics cannot be altered with alloys!', 'neutral', 2.4);
+      return false;
+    }
+    const def = ALLOY_DEFS[alloyKey];
+    this.save[alloyKey] = have - 1;
+    cw.damage += def.bonusDamage;
+    cw.maxDurability = (cw.maxDurability ?? 100) + def.bonusDurability;
+    cw.durability = cw.maxDurability;
+    this.audio.playAnvilHit(true);
+    this.showBanner(`Tempered ${cw.name} with ${def.label}! (+${def.bonusDamage} dmg, +${def.bonusDurability} dur)`, 'gold', 3.4);
+    this.recomputePlayerStats();
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
   // ---- BLACKSMITH COMPOUND, MINING, CRAFTING & OWNERSHIP ----
   private mineOreNode(nodeId: string): void {
     const node = this.oreNodes.find((n) => n.id === nodeId);
     if (!node || node.respawnTimer > 0) return;
+    if (!this.save.hasPickaxe) {
+      this.showBanner(`Need a Pickaxe to mine ore! Buy one at the Blacksmith (${PICKAXE_COST}g).`, 'danger', 3.2);
+      return;
+    }
     if (!this.hasSlotForNewItem(this.save.inventory.ore ?? 0)) {
       this.showBanner('Bag full! Free an item slot first', 'danger', 2.4);
       return;
@@ -11399,11 +11534,30 @@ export class FjordfallEngine {
     const bonus = total.str >= 22 && Math.random() < 0.35 ? 1 : 0;
     const gained = 2 + bonus;
     this.save.inventory.ore = (this.save.inventory.ore ?? 0) + gained;
+    const islTier = this.islands.find((i) => i.def.id === this.activeIslandId)?.def.tier ?? 1;
+    const extras: string[] = [];
+    // Chance for rare minerals while mining with a pickaxe (Moon Ore NEVER drops from surface nodes!)
+    if (Math.random() < 0.16 + islTier * 0.04) {
+      this.save.mithrilOre = (this.save.mithrilOre ?? 0) + 1;
+      extras.push('+1 Mithril');
+    }
+    if (Math.random() < 0.12 + islTier * 0.03) {
+      this.save.frostCrystal = (this.save.frostCrystal ?? 0) + 1;
+      extras.push('+1 Frost Crystal');
+    }
+    if (islTier >= 2 && Math.random() < 0.08 + islTier * 0.03) {
+      this.save.adamantiumOre = (this.save.adamantiumOre ?? 0) + 1;
+      extras.push('+1 Adamantium');
+    }
     node.respawnTimer = 60;
     node.mesh.scale.setScalar(0.55);
     this.audio.playMineRock();
     this.spawnParticles(node.pos.clone().add(new THREE.Vector3(0, 1.0, 0)), 0xb7c6d9, 10, 5.5, 0.7);
-    this.showBanner(`Mined +${gained} Iron Ore`, 'gold', 2.0);
+    this.showBanner(
+      extras.length > 0 ? `Mined +${gained} Iron Ore · ${extras.join(' · ')}` : `Mined +${gained} Iron Ore`,
+      'gold',
+      2.4,
+    );
     this.persistSave();
     this.emitHud();
   }
@@ -12699,7 +12853,7 @@ export class FjordfallEngine {
   private mountHorse(horseId: string): void {
     const h = this.save.horses.find((x) => x.id === horseId);
     if (!h || this.mode !== 'land') return;
-    if (this.save.hitchedHorseId === horseId) {
+    if (this.getHitchedHorseIds().includes(horseId)) {
       this.toggleDriveWagon();
       return;
     }
@@ -12816,6 +12970,70 @@ export class FjordfallEngine {
     this.emitHud();
   }
 
+  private getHitchedHorseIds(): string[] {
+    if (!Array.isArray(this.save.hitchedHorseIds)) {
+      this.save.hitchedHorseIds = this.save.hitchedHorseId ? [this.save.hitchedHorseId] : [];
+    }
+    this.save.hitchedHorseIds = this.save.hitchedHorseIds.filter((id) =>
+      this.save.horses.some((h) => h.id === id),
+    ).slice(0, MAX_HITCHED_HORSES);
+    this.save.hitchedHorseId = this.save.hitchedHorseIds[0] ?? null;
+    return this.save.hitchedHorseIds;
+  }
+
+  private getHitchFormationOffset(idx: number, count: number): { side: number; fwd: number } {
+    if (count <= 1) return { side: 0, fwd: 4.05 };
+    if (count === 2) return { side: idx === 0 ? -0.92 : 0.92, fwd: 4.05 };
+    if (count === 3) {
+      if (idx === 0) return { side: -0.92, fwd: 4.05 };
+      if (idx === 1) return { side: 0.92, fwd: 4.05 };
+      return { side: 0, fwd: 7.05 };
+    }
+    if (idx === 0) return { side: -0.92, fwd: 4.05 };
+    if (idx === 1) return { side: 0.92, fwd: 4.05 };
+    if (idx === 2) return { side: -0.92, fwd: 7.05 };
+    return { side: 0.92, fwd: 7.05 };
+  }
+
+  private updateDynamicRopeMesh(mesh: THREE.Mesh, start: THREE.Vector3, end: THREE.Vector3, sag: number, radius: number): void {
+    const geo = mesh.geometry as THREE.BufferGeometry;
+    const posAttr = geo.getAttribute('position') as THREE.BufferAttribute;
+    const segs = 8;
+    const radSegs = 5;
+    this._ropeDir.subVectors(end, start);
+    if (this._ropeDir.lengthSq() < 0.001) {
+      mesh.visible = false;
+      return;
+    }
+    this._ropeDir.normalize();
+    this._ropeSide.crossVectors(this._ropeDir, this._ropeUp);
+    if (this._ropeSide.lengthSq() < 0.0001) this._ropeSide.set(1, 0, 0);
+    this._ropeSide.normalize();
+    this._ropeNormal.crossVectors(this._ropeSide, this._ropeDir).normalize();
+    for (let i = 0; i <= segs; i++) {
+      const t = i / segs;
+      const catenary = -Math.sin(t * Math.PI) * sag;
+      const cx = THREE.MathUtils.lerp(start.x, end.x, t);
+      const cy = THREE.MathUtils.lerp(start.y, end.y, t) + catenary;
+      const cz = THREE.MathUtils.lerp(start.z, end.z, t);
+      for (let j = 0; j <= radSegs; j++) {
+        const ang = (j / radSegs) * Math.PI * 2;
+        const ca = Math.cos(ang) * radius;
+        const sa = Math.sin(ang) * radius;
+        const vi = i * (radSegs + 1) + j;
+        posAttr.setXYZ(
+          vi,
+          cx + this._ropeSide.x * ca + this._ropeNormal.x * sa,
+          cy + this._ropeSide.y * ca + this._ropeNormal.y * sa,
+          cz + this._ropeSide.z * ca + this._ropeNormal.z * sa,
+        );
+      }
+    }
+    posAttr.needsUpdate = true;
+    geo.computeVertexNormals();
+    mesh.visible = true;
+  }
+
   public hitchLeadingHorseToWagon(horseIdOverride?: string): void {
     if ((this.save.wagonTier ?? 0) <= 0) {
       this.showBanner('Buy a wagon from Gunnar first!', 'danger', 2.4);
@@ -12827,37 +13045,56 @@ export class FjordfallEngine {
       this.showBanner('Buy a horse first!', 'danger', 2.4);
       return;
     }
-    this.save.hitchedHorseId = h.id;
+    const ids = this.getHitchedHorseIds();
+    if (ids.includes(h.id)) {
+      this.showBanner(`${h.name} is already hitched to the wagon!`, 'neutral', 2.0);
+      return;
+    }
+    if (ids.length >= MAX_HITCHED_HORSES) {
+      this.showBanner(`Wagon team full (${MAX_HITCHED_HORSES}/${MAX_HITCHED_HORSES} horses)! Unhitch one first.`, 'danger', 2.6);
+      return;
+    }
+    ids.push(h.id);
+    this.save.hitchedHorseIds = ids;
+    this.save.hitchedHorseId = ids[0];
     this.save.activeHorseId = h.id;
-    this.save.leadingHorseId = null;
+    if (this.save.leadingHorseId === h.id) this.save.leadingHorseId = null;
     this.mounted = false;
-    this.hitchedHorseYaw = this.wagonYaw;
-    this.hitchedHorsePos.set(
-      this.wagonPos.x + Math.sin(this.wagonYaw) * 4.05,
-      this.wagonPos.y,
-      this.wagonPos.z + Math.cos(this.wagonYaw) * 4.05,
-    );
+    if (ids.length === 1) {
+      this.hitchedHorseYaw = this.wagonYaw;
+      this.hitchedHorsePos.set(
+        this.wagonPos.x + Math.sin(this.wagonYaw) * 4.05,
+        this.wagonPos.y,
+        this.wagonPos.z + Math.cos(this.wagonYaw) * 4.05,
+      );
+    }
     this.audio.playHit(false);
-    this.showBanner(`Hitched ${h.name} to the wagon! Look at wagon to drive`, 'gold', 2.8);
+    this.showBanner(`Hitched ${h.name} (${ids.length}/${MAX_HITCHED_HORSES} horses on team)! Look at wagon to drive.`, 'gold', 2.8);
     this.persistSave();
     this.emitHud();
   }
 
-  public unhitchHorseFromWagon(): void {
-    if (!this.save.hitchedHorseId) return;
-    const h = this.save.horses.find((x) => x.id === this.save.hitchedHorseId);
-    const oldId = this.save.hitchedHorseId;
-    this.save.hitchedHorseId = null;
-    this.drivingWagon = false;
-    this.mounted = false;
-    this.fpvHands?.setDrivingReins(false);
-    this.fpvHands?.setWeapon(this.weapon);
-    const ent = this.horseEntities.find((e) => e.id === oldId);
+  public unhitchHorseFromWagon(horseIdOverride?: string): void {
+    const ids = this.getHitchedHorseIds();
+    if (ids.length === 0) return;
+    const targetId = horseIdOverride && ids.includes(horseIdOverride) ? horseIdOverride : ids[ids.length - 1];
+    const h = this.save.horses.find((x) => x.id === targetId);
+    const nextIds = ids.filter((id) => id !== targetId);
+    this.save.hitchedHorseIds = nextIds;
+    this.save.hitchedHorseId = nextIds[0] ?? null;
+    if (nextIds.length === 0) {
+      this.drivingWagon = false;
+      this.mounted = false;
+      this.fpvHands?.setDrivingReins(false);
+      this.fpvHands?.setWeapon(this.weapon);
+      for (const m of this.wagonReinMeshes) m.visible = false;
+    }
+    const ent = this.horseEntities.find((e) => e.id === targetId);
     if (ent) {
       ent.pos.set(
-        this.wagonPos.x + Math.cos(this.wagonYaw) * 2.4,
+        this.wagonPos.x + Math.cos(this.wagonYaw) * (2.5 + nextIds.length * 0.4),
         this.wagonPos.y,
-        this.wagonPos.z - Math.sin(this.wagonYaw) * 2.4,
+        this.wagonPos.z - Math.sin(this.wagonYaw) * (2.5 + nextIds.length * 0.4),
       );
       ent.rig.group.position.copy(ent.pos);
       if (h) {
@@ -12868,9 +13105,20 @@ export class FjordfallEngine {
       }
     }
     this.audio.playHit(false);
-    this.showBanner(`Unhitched ${h?.name ?? 'horse'} — stays here until told Go Home`, 'neutral', 2.4);
+    this.showBanner(
+      nextIds.length > 0
+        ? `Unhitched ${h?.name ?? 'horse'} (${nextIds.length}/${MAX_HITCHED_HORSES} remaining on team)`
+        : `Unhitched ${h?.name ?? 'horse'} — stays here until told Go Home`,
+      'neutral',
+      2.4,
+    );
     this.persistSave();
     this.emitHud();
+  }
+
+  public unhitchAllHorsesFromWagon(): void {
+    const ids = [...this.getHitchedHorseIds()];
+    for (const id of ids) this.unhitchHorseFromWagon(id);
   }
 
   public stepDownFromWagon(): void {
@@ -13069,12 +13317,25 @@ export class FjordfallEngine {
       const finalDmg = Math.round(
         baseDmg * bowDurMult * (1 + (this.save.weaponLevel - 1) * 0.22 + this.save.damageBonus) * dexDmgMult * archMult * powerMult * critMult,
       );
+      const activeArrow: ArrowType = (() => {
+        const sel = this.save.selectedArrowType ?? 'standard';
+        if (sel !== 'standard' && (this.save.specialArrows?.[sel] ?? 0) > 0) return sel;
+        return 'standard';
+      })();
+      if (activeArrow !== 'standard') {
+        if (!this.save.specialArrows) this.save.specialArrows = {};
+        this.save.specialArrows[activeArrow] = Math.max(0, (this.save.specialArrows[activeArrow] ?? 0) - 1);
+        if ((this.save.specialArrows[activeArrow] ?? 0) <= 0) {
+          this.save.selectedArrowType = 'standard';
+        }
+      }
+      const arrowDef = ARROW_TYPE_DEFS[activeArrow];
       let fireShot = false;
       if (this.arrowIgnited) {
         fireShot = true;
         this.arrowIgnited = false;
       }
-      const arrowDamage = fireShot ? Math.round(finalDmg * 2) : finalDmg;
+      const arrowDamage = Math.round(finalDmg * arrowDef.dmgMult * (fireShot ? 2 : 1));
       this.spawnArrow(origin, shotDir.multiplyScalar(arrowSpeed), 'player', arrowDamage, {
         gravity: arrowGravity,
         isPlayerShot: true,
@@ -13083,6 +13344,7 @@ export class FjordfallEngine {
         bleed: perk === 'bleed',
         isFireArrow: fireShot,
         isUllrShot: isUllrBow,
+        arrowType: activeArrow,
       });
       this.applyEquippedWeaponWear(1);
       this.emitHud();
@@ -13166,32 +13428,69 @@ export class FjordfallEngine {
       }
     }
 
-    for (const a of this.animals) {
-      if (a.dead) continue;
-      const dx = a.pos.x - this.playerPos.x;
-      const dz = a.pos.z - this.playerPos.z;
-      const dist = Math.sqrt(dx * dx + dz * dz);
-      if (dist > def.range + 0.95) continue;
-      const dot = (dx * fwdX + dz * fwdZ) / Math.max(0.001, dist);
-      if (dot < Math.cos(def.arc + 0.22)) continue;
-      hitAny = true;
-      this.combatMeleeHits++;
-      this.damageAnimal(a, dmg, new THREE.Vector3(dx, 0.15, dz).normalize());
-    }
-
-    if (this.inCave) {
-      for (const cb of this.caveBeasts) {
-        if (cb.dead) continue;
-        const dx = cb.pos.x - this.playerPos.x;
-        const dz = cb.pos.z - this.playerPos.z;
+      const hitUnits = this.units.filter((u) => {
+        if (u.dead || u.faction === 'player') return false;
+        const dx = u.pos.x - this.playerPos.x;
+        const dz = u.pos.z - this.playerPos.z;
         const dist = Math.sqrt(dx * dx + dz * dz);
-        if (dist > def.range + (cb.isBoss ? 2.4 : 1.45)) continue;
+        return dist <= def.range + 0.9 && (dx * fwdX + dz * fwdZ) / Math.max(0.001, dist) >= Math.cos(def.arc + 0.25);
+      });
+      for (const u of hitUnits) {
+        if ((u.frozenTimer ?? 0) > 0) {
+          u.frozenTimer = 0;
+          const shatterDmg = Math.round(dmg * 2 + 45);
+          this.spawnParticles(u.pos.clone().add(new THREE.Vector3(0, 1.3, 0)), 0x7dd3fc, 16, 8.5, 0.75);
+          this.audio.playShieldBreak();
+          this.showBanner(`ICE SHATTER! ${shatterDmg} dmg`, 'gold', 1.6);
+          const dx = u.pos.x - this.playerPos.x;
+          const dz = u.pos.z - this.playerPos.z;
+          this.damageUnit(u, shatterDmg - dmg, new THREE.Vector3(dx, 0.3, dz).normalize(), 9, false, { armorPen: 0.7, isHeavy: true });
+        }
+      }
+      for (const a of this.animals) {
+        if (a.dead) continue;
+        const dx = a.pos.x - this.playerPos.x;
+        const dz = a.pos.z - this.playerPos.z;
+        const dist = Math.sqrt(dx * dx + dz * dz);
+        if (dist > def.range + 0.95) continue;
         const dot = (dx * fwdX + dz * fwdZ) / Math.max(0.001, dist);
-        if (dot < Math.cos(def.arc + 0.35)) continue;
+        if (dot < Math.cos(def.arc + 0.22)) continue;
         hitAny = true;
         this.combatMeleeHits++;
-        this.damageCaveBeast(cb, dmg, new THREE.Vector3(dx, 0.15, dz).normalize(), this.holdingTorch === 'lit' || isLaevateinnHit);
+        if ((a.frozenTimer ?? 0) > 0) {
+          a.frozenTimer = 0;
+          const shatterDmg = Math.round(dmg * 2 + 45);
+          this.spawnParticles(a.pos.clone().add(new THREE.Vector3(0, 1.0, 0)), 0x7dd3fc, 16, 8.5, 0.75);
+          this.audio.playShieldBreak();
+          this.showBanner(`ICE SHATTER! ${shatterDmg} dmg`, 'gold', 1.6);
+          this.damageAnimal(a, shatterDmg, new THREE.Vector3(dx, 0.15, dz).normalize());
+        } else {
+          this.damageAnimal(a, dmg, new THREE.Vector3(dx, 0.15, dz).normalize());
+        }
       }
+
+      if (this.inCave) {
+        for (const cb of this.caveBeasts) {
+          if (cb.dead) continue;
+          const dx = cb.pos.x - this.playerPos.x;
+          const dz = cb.pos.z - this.playerPos.z;
+          const dist = Math.sqrt(dx * dx + dz * dz);
+          if (dist > def.range + (cb.isBoss ? 2.4 : 1.45)) continue;
+          const dot = (dx * fwdX + dz * fwdZ) / Math.max(0.001, dist);
+          if (dot < Math.cos(def.arc + 0.35)) continue;
+          hitAny = true;
+          this.combatMeleeHits++;
+          if ((cb.frozenTimer ?? 0) > 0) {
+            cb.frozenTimer = 0;
+            const shatterDmg = Math.round(dmg * 2 + 45);
+            this.spawnParticles(cb.pos.clone().add(new THREE.Vector3(0, 1.8, 0)), 0x7dd3fc, 20, 9.5, 0.85);
+            this.audio.playShieldBreak();
+            this.showBanner(`ICE SHATTER! ${shatterDmg} dmg`, 'gold', 1.8);
+            this.damageCaveBeast(cb, shatterDmg, new THREE.Vector3(dx, 0.15, dz).normalize(), this.holdingTorch === 'lit' || isLaevateinnHit);
+          } else {
+            this.damageCaveBeast(cb, dmg, new THREE.Vector3(dx, 0.15, dz).normalize(), this.holdingTorch === 'lit' || isLaevateinnHit);
+          }
+        }
       // Bonus lightning strike chance when swinging Mjolnir
       if (this.isMjolnirEquipped() && this.mjolnirLightningCd <= 0 && hitAny) {
         this.triggerMjolnirLightning();
@@ -13219,6 +13518,10 @@ export class FjordfallEngine {
 
   private damageAnimal(a: AnimalEntity, amount: number, knockDir: THREE.Vector3): void {
     if (a.dead) return;
+    // White-label threat scaling: significantly stronger player defeats weak wildlife in 1 hit!
+    if (getThreatColorInfo(this.getPlayerBattleLevel(), a.level).tier === 'easy') {
+      amount = Math.max(amount * 5, a.maxHp);
+    }
     a.hp -= amount;
     a.hitFlash = 0.16;
     a.rig.setHitFlash(true);
@@ -13301,13 +13604,14 @@ export class FjordfallEngine {
     vel: THREE.Vector3,
     faction: Faction,
     damage: number,
-    opts?: { gravity?: number; isPlayerShot?: boolean; drawPower?: number; life?: number; bleed?: boolean; isFireArrow?: boolean; isCaveHazard?: boolean; isUllrShot?: boolean; isEmberDart?: boolean },
+    opts?: { gravity?: number; isPlayerShot?: boolean; drawPower?: number; life?: number; bleed?: boolean; isFireArrow?: boolean; isCaveHazard?: boolean; isUllrShot?: boolean; isEmberDart?: boolean; arrowType?: ArrowType },
   ): void {
     if (this.projectiles.length >= 45) {
       const oldest = this.projectiles.shift();
       if (oldest) this.scene.remove(oldest.mesh);
     }
     const arrowGroup = new THREE.Group();
+    const arrowType = opts?.arrowType ?? 'standard';
     if (opts?.isCaveHazard) {
       const boulder = new THREE.Mesh(
         new THREE.DodecahedronGeometry(0.55, 0),
@@ -13321,10 +13625,11 @@ export class FjordfallEngine {
       arrowGroup.add(boulder);
     } else {
       const shaft = new THREE.Mesh(this.arrowGeo, this.arrowMat);
+      const tipHex = opts?.isFireArrow ? 0xff6a00 : ARROW_TYPE_DEFS[arrowType].hex;
       const tip = new THREE.Mesh(
         this.arrowTipGeo,
-        opts?.isFireArrow
-          ? new THREE.MeshBasicMaterial({ color: 0xff6a00 })
+        opts?.isFireArrow || arrowType !== 'standard'
+          ? new THREE.MeshBasicMaterial({ color: tipHex })
           : this.arrowTipMat,
       );
       tip.position.set(0, 0, 0.68);
@@ -13342,6 +13647,14 @@ export class FjordfallEngine {
         flame.rotation.x = Math.PI * 0.5;
         flame.position.set(0, 0, 0.72);
         arrowGroup.add(flame);
+      } else if (arrowType === 'ice') {
+        const shard = new THREE.Mesh(
+          new THREE.ConeGeometry(0.12, 0.36, 5),
+          new THREE.MeshBasicMaterial({ color: 0x7dd3fc }),
+        );
+        shard.rotation.x = Math.PI * 0.5;
+        shard.position.set(0, 0, 0.74);
+        arrowGroup.add(shard);
       }
     }
 
@@ -13350,6 +13663,7 @@ export class FjordfallEngine {
       const pwr = opts.drawPower ?? 0.6;
       const trailMat = this.arrowTrailMat.clone();
       if (opts?.isFireArrow) trailMat.color.setHex(0xff7b29);
+      else if (arrowType !== 'standard') trailMat.color.setHex(ARROW_TYPE_DEFS[arrowType].hex);
       trailMat.opacity = 0.25 + pwr * 0.42;
       trailMesh = new THREE.Mesh(this.arrowTrailGeo, trailMat);
       trailMesh.scale.set(0.8 + pwr * 0.45, 0.8 + pwr * 0.45, 0.65 + pwr * 1.15);
@@ -13378,6 +13692,7 @@ export class FjordfallEngine {
       isCaveHazard: opts?.isCaveHazard,
       isUllrShot: opts?.isUllrShot,
       isEmberDart: opts?.isEmberDart,
+      arrowType,
     });
   }
 
@@ -13390,6 +13705,10 @@ export class FjordfallEngine {
     opts?: { armorPen?: number; isHeavy?: boolean; isHeadshot?: boolean; sourceWeapon?: WeaponId; bleed?: boolean },
   ): void {
     if (target.dead) return;
+    // White-label threat scaling: significantly stronger player defeats weak foes in 1 hit!
+    if (target.faction !== 'player' && getThreatColorInfo(this.getPlayerBattleLevel(), target.level).tier === 'easy') {
+      amount = Math.max(amount * 5, target.maxHp);
+    }
     const hitPos = target.pos.clone().add(new THREE.Vector3(0, opts?.isHeadshot ? 1.92 : 1.4, 0));
     const playerInWedge = this.formation === 'wedge' && target.faction !== 'player';
     if (playerInWedge && this.mode === 'land') {
@@ -14512,10 +14831,12 @@ export class FjordfallEngine {
       let isMoving = false;
       let animSpeed = 10;
       const isLed = this.save.leadingHorseId === ent.id && Boolean(activeIsl);
-      const isHitched = this.save.hitchedHorseId === ent.id && tier > 0 && isHome;
+      const hitchedIds = this.getHitchedHorseIds();
+      const hitchIdx = hitchedIds.indexOf(ent.id);
+      const isHitched = hitchIdx >= 0 && tier > 0 && isHome;
 
-      if (isLed && isHitched && activeIsl) {
-        // Leading a hitched horse by rope on foot — position ahead-right inside FOV while wagon trails behind!
+      if (isLed && isHitched && activeIsl && hitchIdx === 0) {
+        // Leading the lead hitched horse by rope on foot — position ahead-right inside FOV while wagon trails behind!
         const fwdX = Math.sin(this.playerYaw);
         const fwdZ = Math.cos(this.playerYaw);
         const rightX = Math.cos(this.playerYaw);
@@ -14555,7 +14876,6 @@ export class FjordfallEngine {
         if (movedDist > 0.002) {
           this.wagonYaw += rawDiff * Math.min(1, (movedDist / HITCH_DIST) * 1.65);
         }
-        // Clamp articulation angle so wagon never jackknifes or clips horse legs
         const hitchAngle = angleDiff(this.wagonYaw, ent.yaw);
         const maxHitch = 0.88;
         if (Math.abs(hitchAngle) > maxHitch) {
@@ -14574,17 +14894,20 @@ export class FjordfallEngine {
         this.wagonRig.group.rotation.y = this.wagonYaw;
         activeLedHorseEnt = ent;
       } else if (isHitched) {
-        // Articulated hitched horse — steers ahead of the wagon yaw smoothly!
-        if (this.drivingWagon) {
-          ent.pos.copy(this.hitchedHorsePos);
-          ent.yaw = this.hitchedHorseYaw;
-        } else {
-          // Keep synced when parked (preserving current articulation angle)
-          const hx = this.wagonPos.x + Math.sin(this.hitchedHorseYaw) * HITCH_DIST;
-          const hz = this.wagonPos.z + Math.cos(this.hitchedHorseYaw) * HITCH_DIST;
-          ent.pos.set(hx, walkSurfaceHeightAt(skagen, hx, hz), hz);
-          ent.yaw = this.hitchedHorseYaw;
-        }
+        // Multi-horse team formation (1 to 4 horses cleanly harnessed ahead of the wagon!)
+        const fOff = this.getHitchFormationOffset(hitchIdx, hitchedIds.length);
+        const teamYaw = this.hitchedHorseYaw;
+        const tfx = Math.sin(teamYaw);
+        const tfz = Math.cos(teamYaw);
+        const trx = Math.cos(teamYaw);
+        const trz = -Math.sin(teamYaw);
+        const baseX = this.drivingWagon ? this.hitchedHorsePos.x : this.wagonPos.x + tfx * 4.05;
+        const baseZ = this.drivingWagon ? this.hitchedHorsePos.z : this.wagonPos.z + tfz * 4.05;
+        const relFwd = fOff.fwd - 4.05;
+        const hx = baseX + tfx * relFwd + trx * fOff.side;
+        const hz = baseZ + tfz * relFwd + trz * fOff.side;
+        ent.pos.set(hx, walkSurfaceHeightAt(skagen, hx, hz), hz);
+        ent.yaw = teamYaw;
         isMoving = wagonSpeed > 0.35;
         animSpeed = 6 + wagonSpeed * 0.85;
       } else if (this.mounted && this.save.activeHorseId === ent.id) {
@@ -14664,6 +14987,61 @@ export class FjordfallEngine {
         ? Math.sin(ent.walkPhase * (this.horseGait === 'gallop' ? 1.0 : 0.75)) * (this.horseGait === 'gallop' ? 0.13 : 0.06)
         : Math.sin(this.elapsed * 1.35 + saveH.homeSlot) * 0.03;
       ent.rig.tail.rotation.y = Math.sin(this.elapsed * (isMoving ? 5.2 : 2.1) + saveH.homeSlot) * 0.25;
+    }
+
+    // Dynamic world-space leather control ropes & harness traces attached directly to EVERY hitched horse's bridle & collar!
+    if (this.wagonReinMeshes.length > 0) {
+      const hitchedIds = this.getHitchedHorseIds();
+      const showWagonRopes =
+        hitchedIds.length > 0 &&
+        tier > 0 &&
+        isHome &&
+        !this.insideHouse &&
+        !this.insideEarlHall &&
+        !this.insideTavern &&
+        !this.inCave;
+      for (const m of this.wagonReinMeshes) m.visible = false;
+      if (showWagonRopes) {
+        const wfx = Math.sin(this.wagonYaw);
+        const wfz = Math.cos(this.wagonYaw);
+        const wrx = Math.cos(this.wagonYaw);
+        const wrz = -Math.sin(this.wagonYaw);
+        const startHandBase = new THREE.Vector3(
+          this.drivingWagon ? this.playerPos.x + wfx * 0.62 : this.wagonPos.x + wfx * 1.18,
+          this.drivingWagon ? this.playerPos.y + 2.18 : this.wagonPos.y + 1.88,
+          this.drivingWagon ? this.playerPos.z + wfz * 0.62 : this.wagonPos.z + wfz * 1.18,
+        );
+        const yokeCenter = new THREE.Vector3(
+          this.wagonPos.x + wfx * 3.15,
+          this.wagonPos.y + 1.08,
+          this.wagonPos.z + wfz * 3.15,
+        );
+        for (let i = 0; i < Math.min(MAX_HITCHED_HORSES, hitchedIds.length); i++) {
+          const ent = this.horseEntities.find((e) => e.id === hitchedIds[i]);
+          if (!ent) continue;
+          const hfx = Math.sin(ent.yaw);
+          const hfz = Math.cos(ent.yaw);
+          const hrx = Math.cos(ent.yaw);
+          const hrz = -Math.sin(ent.yaw);
+          const headBob = Math.sin(ent.walkPhase) * (wagonSpeed > 0.35 ? 0.05 : 0.01);
+          // Control ropes attach RIGHT TO the horse's bridle/head rings (both left & right sides!)
+          const bridleL = new THREE.Vector3(ent.pos.x + hfx * 1.15 - hrx * 0.22, ent.pos.y + 1.72 + headBob, ent.pos.z + hfz * 1.15 - hrz * 0.22);
+          const bridleR = new THREE.Vector3(ent.pos.x + hfx * 1.15 + hrx * 0.22, ent.pos.y + 1.72 + headBob, ent.pos.z + hfz * 1.15 + hrz * 0.22);
+          // Harness traces attach from yoke bar to the horse's shoulders/collar
+          const collarL = new THREE.Vector3(ent.pos.x + hfx * 0.38 - hrx * 0.34, ent.pos.y + 1.24, ent.pos.z + hfz * 0.38 - hrz * 0.34);
+          const collarR = new THREE.Vector3(ent.pos.x + hfx * 0.38 + hrx * 0.34, ent.pos.y + 1.24, ent.pos.z + hfz * 0.38 + hrz * 0.34);
+          const handL = startHandBase.clone().addScaledVector(new THREE.Vector3(wrx, 0, wrz), -0.26);
+          const handR = startHandBase.clone().addScaledVector(new THREE.Vector3(wrx, 0, wrz), 0.26);
+          const yokeL = yokeCenter.clone().addScaledVector(new THREE.Vector3(wrx, 0, wrz), -0.46);
+          const yokeR = yokeCenter.clone().addScaledVector(new THREE.Vector3(wrx, 0, wrz), 0.46);
+          const baseIdx = i * 4;
+          const sag = this.drivingWagon ? 0.14 : 0.28;
+          this.updateDynamicRopeMesh(this.wagonReinMeshes[baseIdx], handL, bridleL, sag, 0.022);
+          this.updateDynamicRopeMesh(this.wagonReinMeshes[baseIdx + 1], handR, bridleR, sag, 0.022);
+          this.updateDynamicRopeMesh(this.wagonReinMeshes[baseIdx + 2], yokeL, collarL, 0.06, 0.028);
+          this.updateDynamicRopeMesh(this.wagonReinMeshes[baseIdx + 3], yokeR, collarR, 0.06, 0.028);
+        }
+      }
     }
 
     // Dynamic thin curved braided lead rope connecting player's right hand directly to horse's bridle ring!
@@ -16093,11 +16471,16 @@ export class FjordfallEngine {
     const moving = mag > 0.08;
     if (moving) _vecC.normalize();
 
-    if (this.drivingWagon && this.save.hitchedHorseId && !this.insideHouse && !this.insideEarlHall && !this.insideTavern) {
+    if (this.drivingWagon && this.getHitchedHorseIds().length > 0 && !this.insideHouse && !this.insideEarlHall && !this.insideTavern) {
       const HITCH_DIST = 4.05;
       const MAX_HITCH_ANGLE = 0.88; // ~50 deg clamp prevents jackknifing / leg clipping
-      const hitched = this.save.horses.find((h) => h.id === this.save.hitchedHorseId);
-      const careFactor = hitched ? 0.58 + 0.42 * (Math.min(hitched.water, hitched.feed) / 100) : 0.7;
+      const teamIds = this.getHitchedHorseIds();
+      const teamHorses = teamIds.map((id) => this.save.horses.find((h) => h.id === id)).filter(Boolean);
+      const avgCare = teamHorses.length > 0
+        ? teamHorses.reduce((sum, h) => sum + (h ? Math.min(h.water, h.feed) / 100 : 0.7), 0) / teamHorses.length
+        : 0.7;
+      const teamSpeedBonus = 1 + Math.max(0, teamIds.length - 1) * 0.1;
+      const careFactor = (0.58 + 0.42 * avgCare) * teamSpeedBonus;
       this.wagonSteerSmooth = THREE.MathUtils.damp(this.wagonSteerSmooth, moveR, 8, dt);
 
       // Steer the front horse naturally FIRST; wagon trails along articulated hitch pivot!
@@ -16657,14 +17040,43 @@ export class FjordfallEngine {
       }
       a.pos.y = islandHeightAt(skagen, a.pos.x, a.pos.z);
 
+      if ((a.frozenTimer ?? 0) > 0) {
+        a.frozenTimer = Math.max(0, (a.frozenTimer ?? 0) - dt);
+        a.vel.multiplyScalar(Math.max(0, 1 - dt * 5));
+      }
+      // Forest Bear rearing animation: occasionally stands up on 2 hind legs before roaring/lunging!
+      let rearAmt = 0;
+      if (a.kind === 'bear') {
+        a.rearCooldown = (a.rearCooldown ?? 7 + Math.random() * 7) - dt;
+        if ((a.rearTimer ?? 0) > 0) {
+          a.rearTimer = Math.max(0, (a.rearTimer ?? 0) - dt);
+          rearAmt = Math.sin(Math.min(1, a.rearTimer / 1.8) * Math.PI);
+        } else if (a.rearCooldown <= 0 && (a.frozenTimer ?? 0) <= 0) {
+          a.rearTimer = 1.8;
+          a.rearCooldown = a.aggressive ? 8 + Math.random() * 5 : 14 + Math.random() * 9;
+          if (distToPlayer < 26) {
+            this.spawnParticles(a.pos.clone().add(new THREE.Vector3(0, 2.0, 0)), 0xd8c3a5, 5, 2.4, 0.45);
+          }
+        }
+      }
+      a.rig.body.rotation.x = -rearAmt * 1.05;
+      a.rig.body.position.y = (a.kind === 'bear' ? 1.02 : a.kind === 'deer' ? 1.18 : a.kind === 'wolf' ? 0.9 : 0.72) + rearAmt * 0.58;
       a.rig.group.position.copy(a.pos);
       a.rig.group.rotation.y = a.yaw;
-      if (moving) a.walkPhase += dt * 9;
-      const stride = moving ? Math.sin(a.walkPhase) * 0.52 : 0;
-      a.rig.legs[0].rotation.x = stride;
-      a.rig.legs[3].rotation.x = stride;
-      a.rig.legs[1].rotation.x = -stride;
-      a.rig.legs[2].rotation.x = -stride;
+      if (moving && (a.frozenTimer ?? 0) <= 0 && rearAmt < 0.2) a.walkPhase += dt * 9;
+      const stride = moving && (a.frozenTimer ?? 0) <= 0 && rearAmt < 0.2 ? Math.sin(a.walkPhase) * 0.52 : 0;
+      if (rearAmt > 0.05 && a.kind === 'bear') {
+        const swipe = Math.sin(this.elapsed * 10 + a.id) * 0.28 * rearAmt;
+        a.rig.legs[0].rotation.x = -0.35 * rearAmt + swipe;
+        a.rig.legs[1].rotation.x = -0.35 * rearAmt - swipe;
+        a.rig.legs[2].rotation.x = rearAmt * 1.0;
+        a.rig.legs[3].rotation.x = rearAmt * 1.0;
+      } else {
+        a.rig.legs[0].rotation.x = stride;
+        a.rig.legs[3].rotation.x = stride;
+        a.rig.legs[1].rotation.x = -stride;
+        a.rig.legs[2].rotation.x = -stride;
+      }
     }
   }
 
@@ -16760,6 +17172,12 @@ export class FjordfallEngine {
       if (u.levelSprite) {
         const tc = getThreatColorInfo(this.getPlayerBattleLevel(), u.level);
         updateLevelLabelSprite(u.levelSprite, u.level, tc.hex, u.labelName);
+      }
+      if ((u.frozenTimer ?? 0) > 0) {
+        u.frozenTimer = Math.max(0, (u.frozenTimer ?? 0) - dt);
+        u.vel.multiplyScalar(Math.max(0, 1 - dt * 6));
+        root.position.copy(u.pos);
+        continue;
       }
       if ((u.staggerTimer ?? 0) > 0) {
         u.staggerTimer = Math.max(0, (u.staggerTimer ?? 0) - dt);
@@ -17210,6 +17628,11 @@ export class FjordfallEngine {
                   u.burnTickTimer = 0.65;
                   this.spawnParticles(u.pos.clone().add(new THREE.Vector3(0, 1.4, 0)), p.isEmberDart ? 0xff2e00 : 0xff6a00, 8, 4.5, 0.6);
                 }
+                if (p.arrowType === 'ice' && !u.dead) {
+                  u.frozenTimer = 4.0;
+                  this.spawnParticles(u.pos.clone().add(new THREE.Vector3(0, 1.4, 0)), 0x7dd3fc, 10, 4.0, 0.7);
+                  this.showBanner('FROZEN! Smash in melee to Shatter!', 'gold', 1.8);
+                }
                 if (p.isPlayerShot) {
                   this.grantMasteryXp('archery', isHeadshot ? 12 : 5);
                   if (u.dead) this.stickArrowAt(p.pos, p.vel, true, false);
@@ -17238,6 +17661,11 @@ export class FjordfallEngine {
                   a.burnTickTimer = 0.7;
                   this.spawnParticles(a.pos.clone().add(new THREE.Vector3(0, 1.0, 0)), 0xff6a00, 8, 4.2, 0.6);
                 }
+                if (p.arrowType === 'ice' && !a.dead) {
+                  a.frozenTimer = 4.0;
+                  this.spawnParticles(a.pos.clone().add(new THREE.Vector3(0, 1.0, 0)), 0x7dd3fc, 10, 4.0, 0.7);
+                  this.showBanner('FROZEN! Smash in melee to Shatter!', 'gold', 1.8);
+                }
                 if (p.isPlayerShot) this.grantMasteryXp('archery', isHeadshot ? 8 : 4);
                 remove = true;
                 break;
@@ -17253,6 +17681,11 @@ export class FjordfallEngine {
               if (p.pos.distanceTo(_vecTmp) < hitRad) {
                 const beastDmg = p.isUllrShot ? Math.round(p.damage * 1.45) : p.damage;
                 this.damageCaveBeast(cb, beastDmg, _vecB.copy(p.vel).normalize(), Boolean(p.isFireArrow || p.isEmberDart));
+                if (p.arrowType === 'ice' && !cb.dead) {
+                  cb.frozenTimer = 4.0;
+                  this.spawnParticles(cb.pos.clone().add(new THREE.Vector3(0, 1.8, 0)), 0x7dd3fc, 12, 4.8, 0.75);
+                  this.showBanner('FROZEN! Smash in melee to Shatter!', 'gold', 1.8);
+                }
                 if (p.isPlayerShot) this.grantMasteryXp('archery', 7);
                 remove = true;
                 break;
@@ -18241,7 +18674,7 @@ export class FjordfallEngine {
               const hMatStr = hRemDays <= 0 ? 'Mature' : `${hRemDays}d to adult`;
               const hDetail = `Feed ${Math.round(horse.feed)}% · Water ${Math.round(horse.water)}%`;
               const leading = this.save.leadingHorseId === horse.id;
-              if (this.save.hitchedHorseId === horse.id) {
+              if (this.getHitchedHorseIds().includes(horse.id)) {
                 primary = { key: 'Tap', label: `Horse (${horse.name}) · Age ${hAgeStr} · ${hMatStr}`, inspectDetail: hDetail, shortLabel: 'Drive Wagon', action: 'drive_wagon' };
                 secondary = {
                   key: 'L',
@@ -18262,14 +18695,17 @@ export class FjordfallEngine {
               }
             } else if (data.action === 'drive_wagon') {
               if ((this.save.wagonTier ?? 0) <= 0) continue;
+              const hitchedIds = this.getHitchedHorseIds();
               if (this.drivingWagon) {
                 primary = { key: 'Tap', label: 'Step Down from Wagon', shortLabel: 'Step Down', action: 'drive_wagon' };
-                secondary = { key: 'U', label: 'Unhitch Horse', shortLabel: 'Unhitch', action: 'unhitch_horse' };
-              } else if (this.save.hitchedHorseId) {
-                primary = { key: 'Tap', label: 'Drive Wagon', shortLabel: 'Drive Wagon', action: 'drive_wagon' };
-                secondary = { key: 'T', label: 'Transfer Cargo', shortLabel: 'Wagon Cargo', action: 'wagon_storage' };
-              } else if (this.save.leadingHorseId) {
-                primary = { key: 'Tap', label: 'Hitch Horse to Wagon', shortLabel: 'Hitch Horse', action: 'hitch_horse' };
+                secondary = { key: 'U', label: `Unhitch Horse (${hitchedIds.length}/${MAX_HITCHED_HORSES})`, shortLabel: `Unhitch (${hitchedIds.length}/${MAX_HITCHED_HORSES})`, action: 'unhitch_horse' };
+              } else if (this.save.leadingHorseId && hitchedIds.length < MAX_HITCHED_HORSES && !hitchedIds.includes(this.save.leadingHorseId)) {
+                primary = { key: 'Tap', label: `Hitch Horse to Wagon (${hitchedIds.length}/${MAX_HITCHED_HORSES})`, shortLabel: `Hitch (${hitchedIds.length + 1}/${MAX_HITCHED_HORSES})`, action: 'hitch_horse' };
+                secondary = hitchedIds.length > 0
+                  ? { key: 'E', label: 'Drive Wagon', shortLabel: 'Drive Wagon', action: 'drive_wagon' }
+                  : { key: 'T', label: 'Transfer Cargo', shortLabel: 'Wagon Cargo', action: 'wagon_storage' };
+              } else if (hitchedIds.length > 0) {
+                primary = { key: 'Tap', label: `Drive Wagon (Team ${hitchedIds.length}/${MAX_HITCHED_HORSES})`, shortLabel: 'Drive Wagon', action: 'drive_wagon' };
                 secondary = { key: 'T', label: 'Transfer Cargo', shortLabel: 'Wagon Cargo', action: 'wagon_storage' };
               } else {
                 primary = { key: 'Tap', label: 'Open Wagon Cargo', shortLabel: 'Wagon Cargo', action: 'wagon_storage' };
@@ -18398,8 +18834,9 @@ export class FjordfallEngine {
           primary = { key: 'Tap', label: "Board Earl's Fleet (100 Men · 2 Ships)", shortLabel: 'Earl Raid', action: 'board_earl_raid' };
         } else if (!primary) {
           if (this.drivingWagon) {
+            const hitchedIds = this.getHitchedHorseIds();
             primary = { key: 'Tap', label: 'Step Down from Wagon', shortLabel: 'Step Down', action: 'drive_wagon' };
-            secondary = { key: 'U', label: 'Unhitch Horse', shortLabel: 'Unhitch', action: 'unhitch_horse' };
+            secondary = { key: 'U', label: `Unhitch Horse (${hitchedIds.length}/${MAX_HITCHED_HORSES})`, shortLabel: `Unhitch (${hitchedIds.length}/${MAX_HITCHED_HORSES})`, action: 'unhitch_horse' };
           } else if (s.owner !== 'player' && aliveEnemies === 0 && this.playerPos.distanceTo(isl.bannerPos) < 12) {
             primary = { key: 'Tap', label: `Claim ${isl.def.name}`, shortLabel: 'Claim', action: 'claim', targetId: isl.def.id };
           } else if (s.owner === 'player' && s.taxBank >= 10 && this.playerPos.distanceTo(isl.bannerPos) < 8) {
@@ -18903,6 +19340,23 @@ export class FjordfallEngine {
       meteoricIron: this.save.meteoricIron ?? 0,
       runeSteel: this.save.runeSteel ?? 0,
       dragonBone: this.save.dragonBone ?? 0,
+      mithrilOre: this.save.mithrilOre ?? 0,
+      adamantiumOre: this.save.adamantiumOre ?? 0,
+      frostCrystal: this.save.frostCrystal ?? 0,
+      moonOre: this.save.moonOre ?? 0,
+      mithrilSteelAlloy: this.save.mithrilSteelAlloy ?? 0,
+      adamantMithrilAlloy: this.save.adamantMithrilAlloy ?? 0,
+      lunarAdamantAlloy: this.save.lunarAdamantAlloy ?? 0,
+      hasPickaxe: Boolean(this.save.hasPickaxe),
+      specialArrows: {
+        iron: this.save.specialArrows?.iron ?? 0,
+        mithril: this.save.specialArrows?.mithril ?? 0,
+        adamant: this.save.specialArrows?.adamant ?? 0,
+        lunar: this.save.specialArrows?.lunar ?? 0,
+        ice: this.save.specialArrows?.ice ?? 0,
+      },
+      selectedArrowType: this.save.selectedArrowType ?? 'standard',
+      earlCaveSummonsPending: Boolean(this.save.earlCaveSummonsPending),
       taxMonth: this.save.taxMonth ?? 1,
       taxOwed: Math.round(this.save.taxOwed ?? 0),
       taxDueDays: this.save.taxDueDays ?? 0,
@@ -18920,7 +19374,8 @@ export class FjordfallEngine {
       horses: (this.save.horses ?? []).map((h) => ({ ...h })),
       activeHorseId: this.save.activeHorseId ?? null,
       leadingHorseId: this.save.leadingHorseId ?? null,
-      hitchedHorseId: this.save.hitchedHorseId ?? null,
+      hitchedHorseId: this.getHitchedHorseIds()[0] ?? null,
+      hitchedHorseIds: [...this.getHitchedHorseIds()],
       blocking:
         this.mode === 'land' &&
         this.weapon === 'sword' &&
@@ -19706,9 +20161,21 @@ export class FjordfallEngine {
     if (!fullyCleared) {
       this.showBanner('Left cave early — all layers & waves have reset!', 'neutral', 3.2);
     } else if (this.caveIslandId) {
+      const clearedId = this.caveIslandId;
       if (!this.save.clearedCaveIslands) this.save.clearedCaveIslands = [];
-      if (!this.save.clearedCaveIslands.includes(this.caveIslandId)) {
-        this.save.clearedCaveIslands.push(this.caveIslandId);
+      if (!this.save.clearedCaveIslands.includes(clearedId)) {
+        this.save.clearedCaveIslands.push(clearedId);
+      }
+      if (!this.save.earlCaveRewardedIslandIds) this.save.earlCaveRewardedIslandIds = [];
+      if (!this.save.earlCaveRewardedIslandIds.includes(clearedId) && !this.save.earlCaveSummonsPending) {
+        this.save.earlCaveSummonsPending = true;
+        this.save.earlCavePendingIslandId = clearedId;
+        this.audio.playWarHorn();
+        this.showBanner(
+          "Earl Hakon's Messenger arrives: 'The Earl summons you to Earl's Hall for a 1,000g gift & honors!'",
+          'gold',
+          6.0,
+        );
       }
     }
     this.disposeCaveChamber();
@@ -19734,6 +20201,10 @@ export class FjordfallEngine {
     ignite = false,
   ): void {
     if (cb.dead) return;
+    // White-label threat scaling: significantly stronger player defeats weak cave foes in 1 hit!
+    if (getThreatColorInfo(this.getPlayerBattleLevel(), cb.level).tier === 'easy') {
+      amount = Math.max(amount * 5, cb.maxHp);
+    }
     cb.hp -= amount;
     cb.hitFlash = 0.14;
     cb.rig.setHitFlash(true);
@@ -19751,15 +20222,24 @@ export class FjordfallEngine {
       cb.dead = true;
       cb.rig.group.visible = false;
       const def = CAVE_BEAST_DEFS[cb.kind];
-      this.save.inventory.ore = (this.save.inventory.ore ?? 0) + def.drops.ore;
+      // Rare high-tier cave drops (NO constant plain ore drops; Moon Ore ONLY from Moonlight Golem!)
+      if (def.drops.ore > 0) this.save.inventory.ore = (this.save.inventory.ore ?? 0) + def.drops.ore;
       this.save.meteoricIron = (this.save.meteoricIron ?? 0) + def.drops.meteoricIron;
       this.save.runeSteel = (this.save.runeSteel ?? 0) + def.drops.runeSteel;
       this.save.dragonBone = (this.save.dragonBone ?? 0) + def.drops.dragonBone;
       this.save.exoticIngots = (this.save.exoticIngots ?? 0) + def.drops.exoticIngots;
+      if (def.drops.mithrilOre) this.save.mithrilOre = (this.save.mithrilOre ?? 0) + def.drops.mithrilOre;
+      if (def.drops.adamantiumOre) this.save.adamantiumOre = (this.save.adamantiumOre ?? 0) + def.drops.adamantiumOre;
+      if (def.drops.frostCrystal) this.save.frostCrystal = (this.save.frostCrystal ?? 0) + def.drops.frostCrystal;
+      if (cb.kind === 'moonlight_golem' && def.drops.moonOre) {
+        this.save.moonOre = (this.save.moonOre ?? 0) + def.drops.moonOre;
+      }
       this.save.inventory.hides = (this.save.inventory.hides ?? 0) + def.drops.hides;
       this.save.inventory.meat = (this.save.inventory.meat ?? 0) + def.drops.meat;
-      this.save.renown += cb.isBoss ? 140 : 32;
-      this.awardBattleXp(cb.isBoss ? 95 : 28, `Slayed ${cb.name}`);
+      this.save.renown += cb.isBoss ? 220 : 65;
+      // Dramatically increased cave XP payout so clearing waves feels truly rewarding!
+      const caveXpRating = cb.isBoss ? 480 + cb.level * 8 : 165 + cb.level * 3;
+      this.awardBattleXp(caveXpRating, `Slayed ${cb.name} (Lv.${cb.level})`);
       this.spawnParticles(cb.pos.clone().add(new THREE.Vector3(0, 1.6, 0)), 0xf2c14e, 14, 7.5, 0.9);
       this.audio.playCoin();
 
@@ -20031,6 +20511,14 @@ export class FjordfallEngine {
       cb.yaw = Math.atan2(dx, dz);
       cb.rig.group.rotation.y = cb.yaw;
 
+      if ((cb.frozenTimer ?? 0) > 0) {
+        cb.frozenTimer = Math.max(0, (cb.frozenTimer ?? 0) - dt);
+        cb.vel.multiplyScalar(Math.max(0, 1 - dt * 6));
+        cb.rig.hpBar.lookAt(this.camera.position);
+        const tcF = getThreatColorInfo(pLv, cb.level);
+        updateLevelLabelSprite(cb.rig.levelSprite, cb.level, tcF.hex, cb.name);
+        continue;
+      }
       if (cb.attackTimer > 0) cb.attackTimer -= dt;
       // Small Swarm Trolls rush energetically in flanking packs between stone throws
       const desiredRange = cb.kind === 'troll' ? 6.5 : cb.ranged ? Math.max(8, cb.attackRange * 0.6) : cb.attackRange * 0.85;
@@ -20618,6 +21106,83 @@ export class FjordfallEngine {
       inv.hides -= 1;
       this.save.clothCount = (this.save.clothCount ?? 0) + 2;
       this.showBanner('Crafted +2 Cloth Rags!', 'gold', 2.0);
+    } else if (recipeId === 'smelt_mithril_steel') {
+      if ((inv.ore ?? 0) < 2 || (this.save.mithrilOre ?? 0) < 2) {
+        this.showBanner('Need 2 Iron Ore + 2 Mithril Ore', 'danger', 2.4);
+        return false;
+      }
+      inv.ore -= 2;
+      this.save.mithrilOre = (this.save.mithrilOre ?? 0) - 2;
+      this.save.mithrilSteelAlloy = (this.save.mithrilSteelAlloy ?? 0) + 1;
+      this.showBanner('Smelted +1 Mithril-Steel Alloy! Temper forged weapons at Blacksmith.', 'gold', 3.0);
+    } else if (recipeId === 'smelt_adamant_mithril') {
+      if ((this.save.mithrilOre ?? 0) < 2 || (this.save.adamantiumOre ?? 0) < 2) {
+        this.showBanner('Need 2 Mithril + 2 Adamantium Ore', 'danger', 2.4);
+        return false;
+      }
+      this.save.mithrilOre = (this.save.mithrilOre ?? 0) - 2;
+      this.save.adamantiumOre = (this.save.adamantiumOre ?? 0) - 2;
+      this.save.adamantMithrilAlloy = (this.save.adamantMithrilAlloy ?? 0) + 1;
+      this.showBanner('Smelted +1 Adamant-Mithril Alloy!', 'gold', 3.0);
+    } else if (recipeId === 'smelt_lunar_adamant') {
+      if ((this.save.adamantiumOre ?? 0) < 1 || (this.save.moonOre ?? 0) < 1) {
+        this.showBanner('Need 1 Adamantium + 1 Moon Ore (from Moonlight Golem)', 'danger', 2.6);
+        return false;
+      }
+      this.save.adamantiumOre = (this.save.adamantiumOre ?? 0) - 1;
+      this.save.moonOre = (this.save.moonOre ?? 0) - 1;
+      this.save.lunarAdamantAlloy = (this.save.lunarAdamantAlloy ?? 0) + 1;
+      this.showBanner('Smelted +1 Lunar-Adamant Alloy! Peak hybrid metal!', 'gold', 3.2);
+    } else if (recipeId === 'craft_iron_arrows') {
+      if ((inv.ore ?? 0) < 1 || (inv.wood ?? 0) < 1) {
+        this.showBanner('Need 1 Iron Ore + 1 Timber', 'danger', 2.2);
+        return false;
+      }
+      inv.ore -= 1;
+      inv.wood -= 1;
+      if (!this.save.specialArrows) this.save.specialArrows = {};
+      this.save.specialArrows.iron = (this.save.specialArrows.iron ?? 0) + 8;
+      this.showBanner('Crafted +8 Iron Arrows (1.35× dmg)!', 'gold', 2.4);
+    } else if (recipeId === 'craft_mithril_arrows') {
+      if ((this.save.mithrilOre ?? 0) < 1 || (inv.wood ?? 0) < 1) {
+        this.showBanner('Need 1 Mithril Ore + 1 Timber', 'danger', 2.2);
+        return false;
+      }
+      this.save.mithrilOre = (this.save.mithrilOre ?? 0) - 1;
+      inv.wood -= 1;
+      if (!this.save.specialArrows) this.save.specialArrows = {};
+      this.save.specialArrows.mithril = (this.save.specialArrows.mithril ?? 0) + 8;
+      this.showBanner('Crafted +8 Mithril Arrows (1.75× dmg)!', 'gold', 2.4);
+    } else if (recipeId === 'craft_adamant_arrows') {
+      if ((this.save.adamantiumOre ?? 0) < 1 || (inv.wood ?? 0) < 1) {
+        this.showBanner('Need 1 Adamantium Ore + 1 Timber', 'danger', 2.2);
+        return false;
+      }
+      this.save.adamantiumOre = (this.save.adamantiumOre ?? 0) - 1;
+      inv.wood -= 1;
+      if (!this.save.specialArrows) this.save.specialArrows = {};
+      this.save.specialArrows.adamant = (this.save.specialArrows.adamant ?? 0) + 8;
+      this.showBanner('Crafted +8 Adamant Arrows (2.2× dmg)!', 'gold', 2.4);
+    } else if (recipeId === 'craft_lunar_arrows') {
+      if ((this.save.moonOre ?? 0) < 1 || (inv.wood ?? 0) < 1) {
+        this.showBanner('Need 1 Moon Ore + 1 Timber', 'danger', 2.2);
+        return false;
+      }
+      this.save.moonOre = (this.save.moonOre ?? 0) - 1;
+      inv.wood -= 1;
+      if (!this.save.specialArrows) this.save.specialArrows = {};
+      this.save.specialArrows.lunar = (this.save.specialArrows.lunar ?? 0) + 10;
+      this.showBanner('Crafted +10 Lunar Arrows (2.8× dmg)!', 'gold', 2.6);
+    } else if (recipeId === 'craft_ice_arrows') {
+      if ((this.save.frostCrystal ?? 0) < 1 || (inv.wood ?? 0) < 1) {
+        this.showBanner('Need 1 Frost Crystal + 1 Timber', 'danger', 2.2);
+        return false;
+      }
+      this.save.frostCrystal = (this.save.frostCrystal ?? 0) - 1;
+      inv.wood -= 1;
+      if (!this.save.specialArrows) this.save.specialArrows = {};
+      this.save.specialArrows.ice = (this.save.specialArrows.ice ?? 0) + 8;
+      this.showBanner('Crafted +8 Ice Arrows! Freeze foes & shatter in melee!', 'gold', 2.8);
     } else {
       return false;
     }

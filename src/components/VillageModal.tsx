@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { CoinDisplay, SilverValueDisplay } from './CoinDisplay';
 import {
+  AlloyKey,
   AnimalSex,
   ArmorId,
   ARROW_BUNDLE_SILVER,
@@ -71,6 +72,7 @@ import {
   MEAT_SPECIES_LIST,
   COOP_UPGRADES,
   MAX_GUARD_DOGS,
+  MAX_HITCHED_HORSES,
   MAX_STABLE_HORSES,
   MERC_DEFS,
   MercType,
@@ -121,7 +123,7 @@ interface VillageModalProps {
   onFeedHorse: (id: string) => void;
   onWaterHorse: (id: string) => void;
   onHitchHorse: (id: string) => void;
-  onUnhitchHorse: () => void;
+  onUnhitchHorse: (id?: string) => void;
   onBuyWagon: (tier: 1 | 2) => void;
   onToggleLeadAnimal: (id: string) => void;
   onToggleWagonAnimal: (id: string) => void;
@@ -139,6 +141,8 @@ interface VillageModalProps {
   onWithdrawSeed?: (crop: CropType, qty?: number) => void;
   onBuyLeatherBag: () => void;
   onBuyHorseSaddlebag: () => void;
+  onBuyPickaxe?: () => void;
+  onApplyAlloy?: (key: AlloyKey) => void;
   onBuildPen: () => void;
   onUpgradePen?: () => void;
   onBuyLivestock: (species: LivestockSpecies, sex: AnimalSex) => void;
@@ -725,6 +729,8 @@ export function VillageModal(props: VillageModalProps) {
               onPlayQuench={props.onPlayQuench}
               onBuyLeatherBag={props.onBuyLeatherBag}
               onBuyHorseSaddlebag={props.onBuyHorseSaddlebag}
+              onBuyPickaxe={props.onBuyPickaxe}
+              onApplyAlloy={props.onApplyAlloy}
             />
             <div className="mt-4 pt-3 border-t border-white/10 flex items-center justify-between gap-3">
               <div>
@@ -1251,65 +1257,85 @@ export function VillageModal(props: VillageModalProps) {
                   );
                 })()}
 
-                {hud.horses.length > 0 && (
-                  <div className="py-2.5 space-y-2">
-                    <div className="text-xs font-semibold text-stone-300">Your Horses</div>
-                    {hud.horses.map((h) => {
-                      const isHitched = hud.hitchedHorseId === h.id;
-                      const waterPct = Math.round(h.water);
-                      const feedPct = Math.round(h.feed);
-                      const coatHex = `#${h.coatColor.toString(16).padStart(6, '0')}`;
-                      return (
-                        <div
-                          key={h.id}
-                          className="flex flex-wrap items-center justify-between gap-2 rounded bg-white/5 px-2.5 py-2"
-                        >
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5 text-xs font-semibold text-stone-100">
-                              <span className="w-2.5 h-2.5 rounded-full inline-block border border-white/25" style={{ backgroundColor: coatHex }} />
-                              <span>{h.name}</span>
-                              {isHitched && <span className="text-[10px] text-amber-300 font-medium">· Hitched</span>}
+                {hud.horses.length > 0 && (() => {
+                  const hitchedIds = hud.hitchedHorseIds?.length
+                    ? hud.hitchedHorseIds
+                    : hud.hitchedHorseId
+                      ? [hud.hitchedHorseId]
+                      : [];
+                  const teamFull = hitchedIds.length >= MAX_HITCHED_HORSES;
+                  return (
+                    <div className="py-2.5 space-y-2">
+                      <div className="flex items-center justify-between gap-2 text-xs font-semibold text-stone-300">
+                        <span>Your Horses</span>
+                        {hud.wagonTier > 0 && (
+                          <span className="text-[11px] text-amber-300 tabular-nums">
+                            Wagon Team {hitchedIds.length}/{MAX_HITCHED_HORSES}
+                          </span>
+                        )}
+                      </div>
+                      {hud.horses.map((h) => {
+                        const isHitched = hitchedIds.includes(h.id);
+                        const waterPct = Math.round(h.water);
+                        const feedPct = Math.round(h.feed);
+                        const coatHex = `#${h.coatColor.toString(16).padStart(6, '0')}`;
+                        return (
+                          <div
+                            key={h.id}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded bg-white/5 px-2.5 py-2"
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 text-xs font-semibold text-stone-100">
+                                <span className="w-2.5 h-2.5 rounded-full inline-block border border-white/25" style={{ backgroundColor: coatHex }} />
+                                <span>{h.name}</span>
+                                {isHitched && <span className="text-[10px] text-amber-300 font-medium">· Hitched</span>}
+                              </div>
+                              <div className="text-[10.5px] text-stone-400 tabular-nums mt-0.5">
+                                Water {waterPct}% · Feed {feedPct}% · Age {formatAnimalAge(h.ageDays)}
+                              </div>
                             </div>
-                            <div className="text-[10.5px] text-stone-400 tabular-nums mt-0.5">
-                              Water {waterPct}% · Feed {feedPct}% · Age {formatAnimalAge(h.ageDays)}
+                            <div className="flex items-center gap-1">
+                              <button
+                                onClick={() => props.onWaterHorse(h.id)}
+                                className="px-2 py-1 rounded text-[11px] font-medium bg-sky-500/20 text-sky-200 hover:bg-sky-500/35 cursor-pointer"
+                              >
+                                Water
+                              </button>
+                              <button
+                                onClick={() => props.onFeedHorse(h.id)}
+                                className="px-2 py-1 rounded text-[11px] font-medium bg-amber-500/20 text-amber-200 hover:bg-amber-500/35 cursor-pointer"
+                              >
+                                Feed
+                              </button>
+                              {hud.wagonTier > 0 && (
+                                isHitched ? (
+                                  <button
+                                    onClick={() => props.onUnhitchHorse(h.id)}
+                                    className="px-2 py-1 rounded text-[11px] font-semibold bg-rose-500/80 text-white hover:bg-rose-400 cursor-pointer"
+                                  >
+                                    Unhitch
+                                  </button>
+                                ) : (
+                                  <button
+                                    onClick={() => props.onHitchHorse(h.id)}
+                                    disabled={teamFull}
+                                    className={`px-2 py-1 rounded text-[11px] font-semibold cursor-pointer ${
+                                      teamFull
+                                        ? 'bg-white/5 text-stone-500 cursor-not-allowed'
+                                        : 'bg-emerald-400 text-stone-950 hover:bg-emerald-300'
+                                    }`}
+                                  >
+                                    {teamFull ? 'Max 4' : 'Hitch'}
+                                  </button>
+                                )
+                              )}
                             </div>
                           </div>
-                          <div className="flex items-center gap-1">
-                            <button
-                              onClick={() => props.onWaterHorse(h.id)}
-                              className="px-2 py-1 rounded text-[11px] font-medium bg-sky-500/20 text-sky-200 hover:bg-sky-500/35 cursor-pointer"
-                            >
-                              Water
-                            </button>
-                            <button
-                              onClick={() => props.onFeedHorse(h.id)}
-                              className="px-2 py-1 rounded text-[11px] font-medium bg-amber-500/20 text-amber-200 hover:bg-amber-500/35 cursor-pointer"
-                            >
-                              Feed
-                            </button>
-                            {hud.wagonTier > 0 && (
-                              isHitched ? (
-                                <button
-                                  onClick={props.onUnhitchHorse}
-                                  className="px-2 py-1 rounded text-[11px] font-semibold bg-rose-500/80 text-white hover:bg-rose-400 cursor-pointer"
-                                >
-                                  Unhitch
-                                </button>
-                              ) : (
-                                <button
-                                  onClick={() => props.onHitchHorse(h.id)}
-                                  className="px-2 py-1 rounded text-[11px] font-semibold bg-emerald-400 text-stone-950 hover:bg-emerald-300 cursor-pointer"
-                                >
-                                  Hitch
-                                </button>
-                              )
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
 
                 {([1, 2] as const).map((tier) => {
                   const def = WAGON_TIERS[tier];

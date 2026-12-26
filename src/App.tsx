@@ -50,6 +50,8 @@ import { VillageModal } from './components/VillageModal';
 import { VirtualJoystick } from './components/VirtualJoystick';
 import { FjordfallEngine } from './game/engine';
 import {
+  ARROW_TYPE_DEFS,
+  ARROW_TYPE_LIST,
   BattleFormation,
   BattleOrder,
   CROP_DEFS,
@@ -61,9 +63,11 @@ import {
   HOUSE_FURNITURE_DEFS,
   HudSnapshot,
   ISLAND_DEFS,
+  MAX_HITCHED_HORSES,
   migrateWeaponRarity,
   SAVE_STORAGE_KEY,
   SHRINE_BLESSING_DEFS,
+  SpecialArrowType,
   WEAPON_RARITY_DEFS,
   WeaponId,
   WEAPONS,
@@ -343,6 +347,20 @@ export default function App() {
             >
               <Shield className="w-3.5 h-3.5 text-sky-300" />
               <span>SKJALDBORG · Shield Wall Locked</span>
+            </div>
+          )}
+
+          {/* Earl Hakon Post-Cave Summons Badge */}
+          {hud.earlCaveSummonsPending && (
+            <div
+              className="pointer-events-none fixed top-[max(0.75rem,calc(env(safe-area-inset-top)+0.5rem))] left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-amber-300/70 text-amber-100 text-[11px] font-bold shadow-lg whitespace-nowrap"
+              style={{
+                backgroundColor: 'rgba(42, 26, 8, 0.92)',
+                marginTop: hud.battleActive ? '46px' : undefined,
+              }}
+            >
+              <Crown className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+              <span>Earl Hakon Summons You · 1,000g Gift</span>
             </div>
           )}
 
@@ -1218,14 +1236,14 @@ export default function App() {
                   />
                 )}
                 <div className="flex flex-wrap items-center justify-end gap-2">
-                  {hud.hitchedHorseId && (
+                  {(hud.hitchedHorseIds?.length || hud.hitchedHorseId) && (
                     <button
                       type="button"
                       onClick={() => engineRef.current?.unhitchHorseFromWagon()}
-                      className="px-3.5 py-2.5 rounded-full border border-rose-300/55 text-rose-200 font-semibold text-xs shadow-lg active:scale-95 transition-transform cursor-pointer whitespace-nowrap"
+                      className="px-3.5 py-2.5 rounded-full border border-rose-300/55 text-rose-200 font-semibold text-xs shadow-lg active:scale-95 transition-transform cursor-pointer whitespace-nowrap tabular-nums"
                       style={{ backgroundColor: 'rgba(28, 14, 14, 0.9)' }}
                     >
-                      Unhitch
+                      Unhitch ({hud.hitchedHorseIds?.length || 1}/{MAX_HITCHED_HORSES})
                     </button>
                   )}
                   <button
@@ -1383,6 +1401,35 @@ export default function App() {
                       <span>{hud.shieldDurability < 95 ? `Block ${hud.shieldDurability}%` : 'Block'}</span>
                     </button>
                   )}
+                  {hud.weapon === 'bow' && (
+                    ARROW_TYPE_LIST.some((t) => t !== 'standard' && (hud.specialArrows?.[t as SpecialArrowType] ?? 0) > 0) && (
+                      <div className="flex flex-wrap justify-end items-center gap-1 max-w-[260px]">
+                        {ARROW_TYPE_LIST.filter(
+                          (t) => t === 'standard' || (hud.specialArrows?.[t as SpecialArrowType] ?? 0) > 0,
+                        ).map((t) => {
+                          const def = ARROW_TYPE_DEFS[t];
+                          const active = (hud.selectedArrowType ?? 'standard') === t;
+                          const qty = t === 'standard' ? hud.arrows : (hud.specialArrows?.[t as SpecialArrowType] ?? 0);
+                          return (
+                            <button
+                              key={t}
+                              type="button"
+                              onPointerDown={(e) => e.stopPropagation()}
+                              onClick={() => engineRef.current?.selectArrowType(t)}
+                              className={`px-2 py-1 rounded-full text-[10px] font-bold border transition cursor-pointer whitespace-nowrap tabular-nums ${
+                                active
+                                  ? 'bg-amber-400 text-stone-950 border-amber-200 shadow'
+                                  : 'text-stone-100 border-white/25 hover:border-amber-300/60'
+                              }`}
+                              style={active ? undefined : { backgroundColor: 'rgba(14, 18, 24, 0.88)' }}
+                            >
+                              {def.shortLabel} {qty}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )
+                  )}
                   {hud.weapon === 'bow' && (hud.arrows ?? 0) > 0 && (hud.arrowIgnited || hud.torchState.holding === 'lit' || hud.nearFireSource) && (
                     hud.arrowIgnited ? (
                       <div
@@ -1463,7 +1510,7 @@ export default function App() {
           onFeedHorse={(id) => engineRef.current?.feedHorseDirect(id)}
           onWaterHorse={(id) => engineRef.current?.waterHorseDirect(id)}
           onHitchHorse={(id) => engineRef.current?.hitchLeadingHorseToWagon(id)}
-          onUnhitchHorse={() => engineRef.current?.unhitchHorseFromWagon()}
+          onUnhitchHorse={(id) => engineRef.current?.unhitchHorseFromWagon(id)}
           onBuyWagon={(tier) => engineRef.current?.buyWagon(tier)}
           onToggleLeadAnimal={(id) => engineRef.current?.toggleLeadAnimal(id)}
           onToggleWagonAnimal={(id) => engineRef.current?.toggleWagonAnimal(id)}
@@ -1481,6 +1528,8 @@ export default function App() {
           onWithdrawSeed={(crop, qty) => engineRef.current?.withdrawSeedFromSafeHouse(crop, qty ?? 1)}
           onBuyLeatherBag={() => engineRef.current?.buyLeatherBag()}
           onBuyHorseSaddlebag={() => engineRef.current?.buyHorseSaddlebag()}
+          onBuyPickaxe={() => engineRef.current?.buyPickaxe()}
+          onApplyAlloy={(k) => engineRef.current?.applyAlloyToEquippedWeapon(k)}
           onBuildPen={() => engineRef.current?.buildAnimalPen()}
           onUpgradePen={() => engineRef.current?.upgradeAnimalPen()}
           onBuyLivestock={(sp, sex) => engineRef.current?.buyLivestock(sp, sex)}

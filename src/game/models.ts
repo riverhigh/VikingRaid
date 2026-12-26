@@ -3479,6 +3479,10 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
   const reinR = new THREE.Mesh(new THREE.TubeGeometry(reinCurveR, 12, 0.017, 6, false), leatherReinMat);
   const brassCross = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.025, 0.025), gold);
   brassCross.position.set(0, -0.50, -2.42);
+  // Static camera-space rein stubs hidden — real world-space leather reins attach dynamically from wagon bench to each hitched horse's bridle
+  reinL.visible = false;
+  reinR.visible = false;
+  brassCross.visible = false;
   reinsGroup.add(reinL, reinR, brassCross);
   reinsGroup.visible = false;
 
