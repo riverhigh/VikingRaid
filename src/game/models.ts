@@ -4209,98 +4209,211 @@ export interface NpcRig {
   setHasRequest(has: boolean): void;
 }
 
-export function buildNpcCharacter(def: NpcDef): NpcRig {
+export function buildNpcCharacter(def: Omit<NpcDef, 'id'> & { id: string }): NpcRig {
   const group = new THREE.Group();
   const body = new THREE.Group();
   group.add(body);
+
+  const isFemale = def.gender === 'female';
+  const isChild = Boolean(def.isChild);
 
   const skinMat = makeSharedMat(0xe5c39c, 0.72, 0.02);
   const tunicMat = makeSharedMat(def.tunicColor, 0.85, 0.02);
   const cloakMat = makeSharedMat(def.cloakColor, 0.88, 0.0, false, THREE.DoubleSide);
   const bootMat = makeSharedMat(0x3a2a1d, 0.9, 0.04);
-  const hairMat = makeSharedMat(def.id === 'halvor' ? 0xd8d2c6 : def.id === 'freya' ? 0xc28a38 : 0x4b3424, 0.85, 0.02);
+  const defaultHair =
+    def.hairColor !== undefined
+      ? def.hairColor
+      : def.id === 'halvor'
+        ? 0xd8d2c6
+        : def.id === 'freya' || def.id === 'ingrid'
+          ? 0xc28a38
+          : def.id === 'astrid' || def.id === 'yrsa'
+            ? 0x8f4627
+            : def.id === 'maren' || def.id === 'sigrid'
+              ? 0x6b4728
+              : 0x4b3424;
+  const hairMat = makeSharedMat(defaultHair, 0.85, 0.02);
 
   // Feet / Legs pivoted at the hips for natural walking stride
   const legGeo = sharedGeo('npc_leg', () => new THREE.CylinderGeometry(0.085, 0.075, 0.78, 7));
+  const legSpread = isFemale ? 0.11 : 0.14;
   const legL = new THREE.Group();
-  legL.position.set(-0.14, 0.78, 0);
+  legL.position.set(-legSpread, 0.78, 0);
   const legLMesh = new THREE.Mesh(legGeo, bootMat);
   legLMesh.position.y = -0.39;
   legLMesh.castShadow = true;
   legL.add(legLMesh);
 
   const legR = new THREE.Group();
-  legR.position.set(0.14, 0.78, 0);
+  legR.position.set(legSpread, 0.78, 0);
   const legRMesh = new THREE.Mesh(legGeo, bootMat);
   legRMesh.position.y = -0.39;
   legRMesh.castShadow = true;
   legR.add(legRMesh);
   body.add(legL, legR);
 
-  // Tunic Torso
-  const torso = new THREE.Mesh(sharedGeo('npc_torso', () => new THREE.CylinderGeometry(0.28, 0.33, 0.76, 8)), tunicMat);
-  torso.position.y = 1.12;
-  torso.castShadow = true;
-  // Cloak draped down back
-  const cloak = new THREE.Mesh(sharedGeo('npc_cloak', () => new THREE.BoxGeometry(0.54, 0.86, 0.09)), cloakMat);
-  cloak.position.set(0, 1.05, -0.24);
+  // Torso (slimmer bodice + flared ankle-length Norse apron-gown for women!)
+  let gownSkirt: THREE.Mesh | null = null;
+  let torso: THREE.Mesh;
+  if (isFemale) {
+    torso = new THREE.Mesh(
+      sharedGeo('npc_female_bodice', () => new THREE.CylinderGeometry(0.21, 0.25, 0.62, 8)),
+      tunicMat,
+    );
+    torso.position.y = 1.2;
+    torso.castShadow = true;
+
+    // Long flared Viking gown skirt covering down to ankles
+    gownSkirt = new THREE.Mesh(
+      sharedGeo('npc_female_skirt', () => new THREE.CylinderGeometry(0.24, 0.44, 0.86, 10)),
+      tunicMat,
+    );
+    gownSkirt.position.y = 0.52;
+    gownSkirt.castShadow = true;
+
+    // Contrasting woven Norse pinafore apron panel over front & subtle hem trim
+    const apronFront = new THREE.Mesh(
+      sharedGeo('npc_female_apron', () => new THREE.CylinderGeometry(0.248, 0.415, 0.76, 8, 1, false, -0.78, 1.56)),
+      cloakMat,
+    );
+    apronFront.position.set(0, 0.56, 0.018);
+
+    const apronTrimMat = makeSharedMat(0xc99c3c, 0.45, 0.48);
+    const hemTrim = new THREE.Mesh(
+      sharedGeo('npc_female_hem', () => new THREE.TorusGeometry(0.425, 0.022, 5, 16)),
+      apronTrimMat,
+    );
+    hemTrim.rotation.x = Math.PI / 2;
+    hemTrim.position.y = 0.14;
+
+    const waistSash = new THREE.Mesh(
+      sharedGeo('npc_female_sash', () => new THREE.CylinderGeometry(0.252, 0.262, 0.085, 10)),
+      cloakMat,
+    );
+    waistSash.position.y = 0.92;
+
+    // Traditional paired oval bronze tortoise brooches fastening the apron straps
+    const broochGeo = sharedGeo('npc_female_brooch', () => new THREE.SphereGeometry(0.042, 6, 5));
+    const broochL = new THREE.Mesh(broochGeo, apronTrimMat);
+    broochL.position.set(-0.11, 1.38, 0.195);
+    const broochR = new THREE.Mesh(broochGeo, apronTrimMat);
+    broochR.position.set(0.11, 1.38, 0.195);
+
+    body.add(gownSkirt, apronFront, hemTrim, waistSash, broochL, broochR);
+  } else {
+    torso = new THREE.Mesh(
+      sharedGeo('npc_torso', () => new THREE.CylinderGeometry(0.28, 0.33, 0.76, 8)),
+      tunicMat,
+    );
+    torso.position.y = 1.12;
+    torso.castShadow = true;
+  }
+
+  // Cloak / shawl draped down back
+  const cloak = new THREE.Mesh(
+    isFemale
+      ? sharedGeo('npc_female_shawl', () => new THREE.BoxGeometry(0.44, 0.62, 0.08))
+      : sharedGeo('npc_cloak', () => new THREE.BoxGeometry(0.54, 0.86, 0.09)),
+    cloakMat,
+  );
+  cloak.position.set(0, isFemale ? 1.2 : 1.05, isFemale ? -0.21 : -0.24);
   cloak.rotation.x = 0.08;
 
   // Arms + hands pivoted at shoulders for natural counter-swing
-  const armGeo = sharedGeo('npc_arm', () => new THREE.CylinderGeometry(0.07, 0.06, 0.62, 6));
-  const handGeo = sharedGeo('npc_hand', () => new THREE.SphereGeometry(0.065, 6, 5));
+  const armGeo = isFemale
+    ? sharedGeo('npc_female_arm', () => new THREE.CylinderGeometry(0.056, 0.048, 0.58, 6))
+    : sharedGeo('npc_arm', () => new THREE.CylinderGeometry(0.07, 0.06, 0.62, 6));
+  const handGeo = sharedGeo('npc_hand', () => new THREE.SphereGeometry(isFemale ? 0.056 : 0.065, 6, 5));
+  const shoulderX = isFemale ? 0.27 : 0.34;
+  const shoulderY = isFemale ? 1.43 : 1.42;
 
   const armL = new THREE.Group();
-  armL.position.set(-0.34, 1.42, 0.02);
-  armL.rotation.z = 0.14;
+  armL.position.set(-shoulderX, shoulderY, 0.02);
+  armL.rotation.z = isFemale ? 0.18 : 0.14;
   const armLMesh = new THREE.Mesh(armGeo, tunicMat);
-  armLMesh.position.y = -0.31;
+  armLMesh.position.y = -0.29;
   const handL = new THREE.Mesh(handGeo, skinMat);
-  handL.position.set(0, -0.62, 0.03);
+  handL.position.set(0, -0.58, 0.03);
   armL.add(armLMesh, handL);
 
   const armR = new THREE.Group();
-  armR.position.set(0.34, 1.42, 0.02);
-  armR.rotation.z = -0.14;
+  armR.position.set(shoulderX, shoulderY, 0.02);
+  armR.rotation.z = isFemale ? -0.18 : -0.14;
   const armRMesh = new THREE.Mesh(armGeo, tunicMat);
-  armRMesh.position.y = -0.31;
+  armRMesh.position.y = -0.29;
   const handR = new THREE.Mesh(handGeo, skinMat);
-  handR.position.set(0, -0.62, 0.03);
+  handR.position.set(0, -0.58, 0.03);
   armR.add(armRMesh, handR);
   body.add(armL, armR);
-  // Head & expressive eyes/beard/hood
+
+  // Head & expressive eyes/hair/braids/beard
   const head = new THREE.Mesh(sharedGeo('npc_head', () => new THREE.SphereGeometry(0.22, 10, 8)), skinMat);
   head.position.set(0, 1.72, 0);
   head.castShadow = true;
+  if (isChild) head.scale.setScalar(1.12);
+
   const hairCap = new THREE.Mesh(
     sharedGeo('npc_hair', () => new THREE.SphereGeometry(0.23, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.55)),
     hairMat,
   );
   hairCap.position.set(0, 1.75, -0.02);
+  if (isChild) hairCap.scale.setScalar(1.12);
+
   const eyeMat = makeSharedBasicMat(0x1a1e24);
   const eyeGeo = sharedGeo('npc_eye', () => new THREE.SphereGeometry(0.025, 5, 4));
   const eyeL = new THREE.Mesh(eyeGeo, eyeMat);
-  eyeL.position.set(-0.075, 1.73, 0.19);
+  eyeL.position.set(-0.075, 1.73, isChild ? 0.21 : 0.19);
   const eyeR = new THREE.Mesh(eyeGeo, eyeMat);
-  eyeR.position.set(0.075, 1.73, 0.19);
+  eyeR.position.set(0.075, 1.73, isChild ? 0.21 : 0.19);
   body.add(torso, cloak, head, hairCap, eyeL, eyeR);
 
-  if (
-    def.id === 'halvor' ||
-    def.id === 'torvald' ||
-    def.id === 'orik' ||
-    def.id === 'captain_olaf' ||
-    def.id === 'leif' ||
-    def.id === 'bram' ||
-    def.id === 'ragnar' ||
-    def.id === 'keld' ||
-    def.id === 'thormod'
-  ) {
+  if (isFemale) {
+    // Draped hair down back & side braids + woven Norse headband
+    const backHair = new THREE.Mesh(
+      sharedGeo('npc_female_hair_back', () => new THREE.CylinderGeometry(0.14, 0.11, 0.42, 7)),
+      hairMat,
+    );
+    backHair.position.set(0, 1.54, -0.17);
+    backHair.rotation.x = 0.16;
+
+    const braidGeo = sharedGeo('npc_female_braid', () => new THREE.CylinderGeometry(0.042, 0.028, 0.34, 6));
+    const braidL = new THREE.Mesh(braidGeo, hairMat);
+    braidL.position.set(-0.14, 1.52, 0.06);
+    const braidR = new THREE.Mesh(braidGeo, hairMat);
+    braidR.position.set(0.14, 1.52, 0.06);
+
+    const headband = new THREE.Mesh(
+      sharedGeo('npc_female_band', () => new THREE.TorusGeometry(0.218, 0.026, 5, 14)),
+      cloakMat,
+    );
+    headband.rotation.x = Math.PI * 0.48;
+    headband.position.set(0, 1.81, 0.0);
+    if (isChild) headband.scale.setScalar(1.12);
+
+    body.add(backHair, braidL, braidR, headband);
+  }
+
+  const shouldHaveBeard =
+    !isFemale &&
+    !isChild &&
+    (def.hasBeard === true ||
+      def.id === 'halvor' ||
+      def.id === 'torvald' ||
+      def.id === 'orik' ||
+      def.id === 'captain_olaf' ||
+      def.id === 'leif' ||
+      def.id === 'bram' ||
+      def.id === 'ragnar' ||
+      def.id === 'keld' ||
+      def.id === 'thormod');
+  if (shouldHaveBeard) {
     const beard = new THREE.Mesh(sharedGeo('npc_beard', () => new THREE.ConeGeometry(0.16, 0.28, 7)), hairMat);
     beard.rotation.x = Math.PI;
     beard.position.set(0, 1.54, 0.12);
     body.add(beard);
   }
+
   if (def.isWealthy) {
     // Rich gold belt & shoulder brooch distinguishing Earl, Town Merchant, and rich farmers
     const goldMat = makeSharedMat(0xe5b842, 0.28, 0.82);
@@ -4333,8 +4446,11 @@ export function buildNpcCharacter(def: NpcDef): NpcRig {
     top.position.set(0, 2.04, 0);
     body.add(brim, top);
   }
+  if (isChild) {
+    body.scale.setScalar(isFemale ? 0.62 : 0.66);
+  }
 
-  // Subtle floor ring marking NPC conversation spot
+  // Subtle floor ring marking NPC conversation spot (omitted for ambient family villagers & kids)
   const ringKey = def.id === 'captain_olaf' ? 'npc_ring_capt' : 'npc_ring_std';
   const ring = new THREE.Mesh(
     sharedGeo(ringKey, () => new THREE.RingGeometry(def.id === 'captain_olaf' ? 0.72 : 0.65, def.id === 'captain_olaf' ? 0.96 : 0.78, 20)),
@@ -4346,6 +4462,7 @@ export function buildNpcCharacter(def: NpcDef): NpcRig {
   );
   ring.rotation.x = -Math.PI / 2;
   ring.position.y = 0.08;
+  ring.visible = !def.hideRing;
   group.add(ring);
 
   // Floating golden "!" marker ONLY visible when NPC has an occasional special request
@@ -4371,15 +4488,20 @@ export function buildNpcCharacter(def: NpcDef): NpcRig {
     cloak,
     setWalkAnim(moving: boolean, phase: number, speedMult = 1.0) {
       if (moving) {
-        const t = phase * 6.4 * speedMult;
+        const t = phase * (isChild ? 8.2 : 6.4) * speedMult;
         const stride = Math.sin(t);
-        legL.rotation.x = stride * 0.52;
-        legR.rotation.x = -stride * 0.52;
+        const legAmp = isFemale ? 0.34 : 0.52;
+        legL.rotation.x = stride * legAmp;
+        legR.rotation.x = -stride * legAmp;
         armL.rotation.x = -stride * 0.42;
         armR.rotation.x = stride * 0.42;
-        body.position.y = Math.abs(Math.sin(t)) * 0.055;
-        body.rotation.z = stride * 0.035;
+        body.position.y = Math.abs(Math.sin(t)) * (isChild ? 0.075 : 0.055);
+        body.rotation.z = stride * 0.032;
         cloak.rotation.x = 0.14 + Math.abs(Math.cos(t)) * 0.07;
+        if (gownSkirt) {
+          gownSkirt.rotation.x = stride * 0.04;
+          gownSkirt.rotation.z = stride * 0.03;
+        }
       } else {
         // Relax limbs smoothly back to idle stance with subtle breathing bob
         legL.rotation.x *= 0.8;
@@ -4387,6 +4509,10 @@ export function buildNpcCharacter(def: NpcDef): NpcRig {
         armL.rotation.x *= 0.8;
         armR.rotation.x *= 0.8;
         body.rotation.z *= 0.8;
+        if (gownSkirt) {
+          gownSkirt.rotation.x *= 0.8;
+          gownSkirt.rotation.z *= 0.8;
+        }
         cloak.rotation.x = 0.08 + (cloak.rotation.x - 0.08) * 0.8;
         body.position.y = Math.sin(phase * 1.9) * 0.015;
       }

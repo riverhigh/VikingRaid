@@ -2016,7 +2016,7 @@ export default function App() {
                 <div className="text-center text-xs text-stone-300 py-2">
                   {hud.eagleState.eventState === 'saved'
                     ? `Your Golden Eagle is roaming the wild (${hud.eagleState.daysUntilReturn}d until return).`
-                    : 'Build your Eagle Post and earn 1,000 Reputation to discover the Golden Eagle in the northern forest.'}
+                    : 'Earn 1,000 Reputation to discover the injured Golden Eagle in the northern forest. Once it returns to your farmhouse roof, you can build an Eagle Post.'}
                 </div>
               )}
               <button

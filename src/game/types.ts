@@ -192,6 +192,11 @@ export interface NpcDef {
   isTraveling?: boolean;
   isWealthy?: boolean;
   wealthLabel?: string;
+  gender?: 'male' | 'female';
+  isChild?: boolean;
+  hasBeard?: boolean;
+  hairColor?: number;
+  hideRing?: boolean;
 }
 
 export const VILLAGE_NPCS: NpcDef[] = [
@@ -235,6 +240,7 @@ export const VILLAGE_NPCS: NpcDef[] = [
     tunicColor: 0x6f4a6b,
     cloakColor: 0x3b6e57,
     greeting: 'Produce, seeds, feed, and fingerlings right by the harbor pier! Wheat grows in 3 days; pumpkins take 30 days.',
+    gender: 'female',
   },
   {
     id: 'torvald',
@@ -261,6 +267,7 @@ export const VILLAGE_NPCS: NpcDef[] = [
     tunicColor: 0x4a7542,
     cloakColor: 0x7c5c36,
     greeting: 'Inspect every breed in our harbor display pens right beside the stall before buying.',
+    gender: 'female',
   },
   {
     id: 'bjorn',
@@ -300,6 +307,7 @@ export const VILLAGE_NPCS: NpcDef[] = [
     tunicColor: 0x7e4232,
     cloakColor: 0xc2933f,
     greeting: 'Every traveler craves warm stew and foaming mead. Save 24,000g and this great hall is yours to run!',
+    gender: 'female',
   },
   {
     id: 'soren',
@@ -326,6 +334,7 @@ export const VILLAGE_NPCS: NpcDef[] = [
     tunicColor: 0x3f6e59,
     cloakColor: 0x574636,
     greeting: 'Cook carrots, tomatoes, and pumpkins with water and meat at any campfire for hearty soups and stews!',
+    gender: 'female',
   },
   {
     id: 'sigrid',
@@ -339,6 +348,7 @@ export const VILLAGE_NPCS: NpcDef[] = [
     tunicColor: 0x2e5f80,
     cloakColor: 0x475563,
     greeting: 'Fish off the pier for perch, trout, and salmon. For rare char, pike, sturgeon, and moonfin, sail into the deep ocean!',
+    gender: 'female',
   },
   {
     id: 'orik',
@@ -393,6 +403,7 @@ export const VILLAGE_NPCS: NpcDef[] = [
     tunicColor: 0x8f6b47,
     cloakColor: 0xc9a97c,
     greeting: 'Fresh wheat loaves sell out before midday! Step right up to my East-Road Bakery counter here behind me.',
+    gender: 'female',
   },
   {
     id: 'leif',
@@ -446,6 +457,7 @@ export const VILLAGE_NPCS: NpcDef[] = [
     tunicColor: 0x6b3f5e,
     cloakColor: 0x9e7d8f,
     greeting: 'Fine wool bolts and sailcloth for the harbor fleet. Our new West Artisan & Apothecary Hall sits right beyond the Tavern.',
+    gender: 'female',
   },
   {
     id: 'keld',
@@ -472,6 +484,7 @@ export const VILLAGE_NPCS: NpcDef[] = [
     tunicColor: 0x336350,
     cloakColor: 0x6f8f72,
     greeting: 'Dried yarrow, spruce tea, and harbor salves at my new West Artisan & Apothecary Hall beside the Tavern yard. Cooked stews heal twice as fast!',
+    gender: 'female',
   },
   // 2 rich neighboring estate farmers (ranked beneath Earl Hakon & Orik)
   {

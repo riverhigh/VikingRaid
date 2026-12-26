@@ -764,6 +764,18 @@ export class FjordfallEngine {
   }[] = [];
   private skagenTownGroup = new THREE.Group();
   private skagenBarracks: BarracksRig | null = null;
+  private familyNpcs: {
+    rig: NpcRig;
+    homeX: number;
+    homeZ: number;
+    yardX: number;
+    yardZ: number;
+    radiusX: number;
+    radiusZ: number;
+    speed: number;
+    phase: number;
+    isChild: boolean;
+  }[] = [];
   private livestockDisplayPen: LivestockDisplayPenRig | null = null;
   private streamedIslandId: string | null = null;
   private streamedTownGroup: THREE.Group | null = null;
@@ -3051,7 +3063,12 @@ export class FjordfallEngine {
       [-65, 136, 1.5, 0x415666],   // Soren
       [55, 176, -2.0, 0x3b586e],   // Sigrid
       [28, 96, -Math.PI * 0.5, 0x7a5130],   // East-Road Bakery & Granary right behind Ingrid (20, 96)
-      [-78, 96, Math.PI * 0.5, 0x365b4c],   // NEW: West Artisan & Apothecary Hall (Yrsa & Nora)
+      [-78, 96, Math.PI * 0.5, 0x365b4c],   // West Artisan & Apothecary Hall (Yrsa & Nora)
+      [-96, 138, Math.PI * 0.5, 0x5c3d46],  // West Lane South family cottage (Erik, Helga & kids)
+      [-96, 112, Math.PI * 0.5, 0x3d5c50],  // West Lane North family cottage (Haldor, Siv & kids)
+      [-68, 166, Math.PI * 0.5, 0x3b4f6e],  // SW Harbor Lane family cottage (Magnus, Runa & kid)
+      [76, 162, -Math.PI * 0.5, 0x6e5435],  // SE Harbor Lane family cottage (Stig, Birgit & kids)
+      [74, 96, -Math.PI * 0.5, 0x4f3b5c],   // East Mid-Town family cottage (Arne, Liv & kids)
     ];
     for (const [hx, hz, ry, roofCol] of housePlacements) {
       const hy = islandHeightAt(skagen, hx, hz);
@@ -3076,6 +3093,120 @@ export class FjordfallEngine {
       addLocalWallRect(2.96, 0, 0.45, 5.0);      // right wall
       addLocalWallRect(-1.975, 2.36, 2.25, 0.45);// front-left wall (door gap centered!)
       addLocalWallRect(1.975, 2.36, 2.25, 0.45); // front-right wall (door gap centered!)
+    }
+
+    // Spawn 5 lively Skagen families (husbands, wives in long Norse gowns, and playing kids) outside the 5 new houses
+    this.familyNpcs = [];
+    const familyHouseholds: {
+      hx: number;
+      hz: number;
+      ry: number;
+      members: {
+        id: string;
+        name: string;
+        gender: 'male' | 'female';
+        isChild?: boolean;
+        hasBeard?: boolean;
+        tunicColor: number;
+        cloakColor: number;
+        hairColor: number;
+        rx: number;
+        rz: number;
+        speed: number;
+        offX: number;
+        offZ: number;
+      }[];
+    }[] = [
+      {
+        hx: -96, hz: 138, ry: Math.PI * 0.5,
+        members: [
+          { id: 'fam_erik', name: 'Erik', gender: 'male', hasBeard: true, tunicColor: 0x3b586e, cloakColor: 0x5c422c, hairColor: 0x6b4728, rx: 2.2, rz: 3.4, speed: 0.24, offX: 0.0, offZ: 0.0 },
+          { id: 'fam_helga', name: 'Helga', gender: 'female', tunicColor: 0x8f3340, cloakColor: 0xd9c7a4, hairColor: 0xc99c4a, rx: 1.8, rz: 2.6, speed: 0.2, offX: 1.2, offZ: 1.4 },
+          { id: 'fam_lasse', name: 'Lasse', gender: 'male', isChild: true, tunicColor: 0x4f7846, cloakColor: 0x7d5a34, hairColor: 0x9c6e32, rx: 2.8, rz: 4.2, speed: 0.48, offX: 2.2, offZ: -1.6 },
+          { id: 'fam_tilda', name: 'Tilda', gender: 'female', isChild: true, tunicColor: 0xc48b35, cloakColor: 0x6e472d, hairColor: 0xd1a954, rx: 2.4, rz: 3.6, speed: 0.54, offX: 2.0, offZ: 1.8 },
+        ],
+      },
+      {
+        hx: -96, hz: 112, ry: Math.PI * 0.5,
+        members: [
+          { id: 'fam_haldor', name: 'Haldor', gender: 'male', hasBeard: true, tunicColor: 0x355c42, cloakColor: 0x4f4438, hairColor: 0x4a3525, rx: 2.0, rz: 3.2, speed: 0.22, offX: 0.2, offZ: -0.6 },
+          { id: 'fam_siv', name: 'Siv', gender: 'female', tunicColor: 0x2a6b78, cloakColor: 0xa65032, hairColor: 0x8f4324, rx: 1.6, rz: 2.8, speed: 0.21, offX: 1.0, offZ: 1.2 },
+          { id: 'fam_oskar', name: 'Oskar', gender: 'male', isChild: true, tunicColor: 0x8a6d43, cloakColor: 0x475e4c, hairColor: 0x5c3c22, rx: 2.6, rz: 4.0, speed: 0.46, offX: 2.4, offZ: -1.2 },
+          { id: 'fam_ida', name: 'Ida', gender: 'female', isChild: true, tunicColor: 0x6d3b6e, cloakColor: 0xd9bf8c, hairColor: 0x8c512a, rx: 2.2, rz: 3.2, speed: 0.52, offX: 2.2, offZ: 1.6 },
+        ],
+      },
+      {
+        hx: -68, hz: 166, ry: Math.PI * 0.5,
+        members: [
+          { id: 'fam_magnus', name: 'Magnus', gender: 'male', hasBeard: true, tunicColor: 0x294461, cloakColor: 0x3f434a, hairColor: 0x3d2e24, rx: 2.2, rz: 3.0, speed: 0.23, offX: 0.0, offZ: -0.4 },
+          { id: 'fam_runa', name: 'Runa', gender: 'female', tunicColor: 0x2e6e58, cloakColor: 0xc99c3c, hairColor: 0x36281f, rx: 1.8, rz: 2.4, speed: 0.2, offX: 1.2, offZ: 1.1 },
+          { id: 'fam_mikkel', name: 'Mikkel', gender: 'male', isChild: true, tunicColor: 0x3d7aa3, cloakColor: 0x6e5438, hairColor: 0x5e4129, rx: 2.8, rz: 3.8, speed: 0.5, offX: 2.2, offZ: 0.4 },
+        ],
+      },
+      {
+        hx: 76, hz: 162, ry: -Math.PI * 0.5,
+        members: [
+          { id: 'fam_stig', name: 'Stig', gender: 'male', hasBeard: true, tunicColor: 0x996e35, cloakColor: 0x4f3a29, hairColor: 0x735232, rx: 2.0, rz: 3.2, speed: 0.25, offX: -0.2, offZ: 0.4 },
+          { id: 'fam_birgit', name: 'Birgit', gender: 'female', tunicColor: 0x3b4880, cloakColor: 0xe0d6be, hairColor: 0xd4aa52, rx: 1.6, rz: 2.6, speed: 0.19, offX: -1.0, offZ: -1.1 },
+          { id: 'fam_frida', name: 'Frida', gender: 'female', isChild: true, tunicColor: 0xa6424c, cloakColor: 0xe3d1aa, hairColor: 0xc99640, rx: 2.6, rz: 3.8, speed: 0.55, offX: -2.2, offZ: 1.4 },
+          { id: 'fam_viggo', name: 'Viggo', gender: 'male', isChild: true, tunicColor: 0x4f6e52, cloakColor: 0x755939, hairColor: 0x61442b, rx: 2.8, rz: 3.6, speed: 0.47, offX: -2.4, offZ: -1.4 },
+        ],
+      },
+      {
+        hx: 74, hz: 96, ry: -Math.PI * 0.5,
+        members: [
+          { id: 'fam_arne', name: 'Arne', gender: 'male', hasBeard: true, tunicColor: 0x6b2f35, cloakColor: 0x8f7452, hairColor: 0x523928, rx: 2.2, rz: 3.2, speed: 0.22, offX: -0.2, offZ: -0.2 },
+          { id: 'fam_liv', name: 'Liv', gender: 'female', tunicColor: 0x2c6e49, cloakColor: 0xd9cdb2, hairColor: 0x6e4326, rx: 1.7, rz: 2.6, speed: 0.21, offX: -1.0, offZ: 1.2 },
+          { id: 'fam_klara', name: 'Klara', gender: 'female', isChild: true, tunicColor: 0x427aa1, cloakColor: 0xd9bf8c, hairColor: 0x87542c, rx: 2.5, rz: 3.8, speed: 0.52, offX: -2.2, offZ: 1.6 },
+          { id: 'fam_tobias', name: 'Tobias', gender: 'male', isChild: true, tunicColor: 0x8c5132, cloakColor: 0x4d4338, hairColor: 0x473324, rx: 2.8, rz: 4.0, speed: 0.49, offX: -2.2, offZ: -1.6 },
+        ],
+      },
+    ];
+    let famCounter = 0;
+    for (const hh of familyHouseholds) {
+      const fwdX = Math.sin(hh.ry);
+      const fwdZ = Math.cos(hh.ry);
+      const homeX = hh.hx + fwdX * 3.8;
+      const homeZ = hh.hz + fwdZ * 3.8;
+      const yardBaseX = hh.hx + fwdX * 7.2;
+      const yardBaseZ = hh.hz + fwdZ * 7.2;
+      for (const m of hh.members) {
+        const rig = buildNpcCharacter({
+          id: m.id,
+          name: m.name,
+          role: m.isChild ? 'Child' : 'Villager',
+          x: yardBaseX + m.offX,
+          z: yardBaseZ + m.offZ,
+          rotY: hh.ry,
+          tunicColor: m.tunicColor,
+          cloakColor: m.cloakColor,
+          greeting: '',
+          gender: m.gender,
+          isChild: m.isChild,
+          hasBeard: m.hasBeard,
+          hairColor: m.hairColor,
+          hideRing: true,
+        });
+        const sx = yardBaseX + m.offX;
+        const sz = yardBaseZ + m.offZ;
+        const sy = walkSurfaceHeightAt(skagen, sx, sz);
+        rig.group.position.set(sx, sy, sz);
+        rig.group.rotation.y = hh.ry;
+        this.skagenTownGroup.add(rig.group);
+        this.familyNpcs.push({
+          rig,
+          homeX,
+          homeZ,
+          yardX: yardBaseX + m.offX * 0.6,
+          yardZ: yardBaseZ + m.offZ * 0.6,
+          radiusX: m.rx,
+          radiusZ: m.rz,
+          speed: m.speed,
+          phase: famCounter * 1.37,
+          isChild: Boolean(m.isChild),
+        });
+        famCounter++;
+      }
     }
 
     // Accent exterior props for the Bakery (right behind Ingrid at 20, 96) & Apothecary Hall
@@ -13924,52 +14055,92 @@ export class FjordfallEngine {
       }
     }
 
-    // 1B. Animate drilling barracks soldiers across the FULL expanded Earl compound + Brothers' Estate!
+    // 1B. Animate barracks soldiers marching slowly in tight joined 2-column unison strictly clear of all buildings & stables!
     const activeBarracks = this.streamedIslandId === 'skagen' ? this.skagenBarracks : this.streamedBarracks;
     if (activeBarracks && activeBarracks.group.visible) {
       const isSkagenCompound = activeBarracks === this.skagenBarracks;
+      // Clean wide perimeter rectangle inside Earl compound walls ([-86..56, -96..-24]),
+      // completely clear of Barracks Hall (-57.2..-32.8, -63.7..-53.3), racks/range, Watchtower (-60.3..-54.7, -35.3..-29.7),
+      // Earl's Town House (-10.25..10.25, -60.5..-48.7), and Royal Stable (24..32.5, -63..-41).
       const compoundWaypoints: [number, number][] = [
-        [-45, -49], [-20, -42], [18, -42], [44, -46], [44, -80], [0, -82], [-72, -80], [-72, -36], [-45, -34],
+        [-72, -74],
+        [44, -74],
+        [44, -27.2],
+        [-72, -27.2],
       ];
+      const segLens: number[] = [];
+      let totalLen = 0;
+      for (let wi = 0; wi < compoundWaypoints.length; wi++) {
+        const a = compoundWaypoints[wi];
+        const b = compoundWaypoints[(wi + 1) % compoundWaypoints.length];
+        const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        segLens.push(len);
+        totalLen += len;
+      }
+      const sampleLoop = (distRaw: number): { x: number; z: number; dx: number; dz: number } => {
+        let d = ((distRaw % totalLen) + totalLen) % totalLen;
+        for (let wi = 0; wi < compoundWaypoints.length; wi++) {
+          const sl = segLens[wi];
+          if (d <= sl || wi === compoundWaypoints.length - 1) {
+            const a = compoundWaypoints[wi];
+            const b = compoundWaypoints[(wi + 1) % compoundWaypoints.length];
+            const f = sl > 0.001 ? d / sl : 0;
+            return {
+              x: a[0] + (b[0] - a[0]) * f,
+              z: a[1] + (b[1] - a[1]) * f,
+              dx: (b[0] - a[0]) / Math.max(0.001, sl),
+              dz: (b[1] - a[1]) / Math.max(0.001, sl),
+            };
+          }
+          d -= sl;
+        }
+        return { x: compoundWaypoints[0][0], z: compoundWaypoints[0][1], dx: 1, dz: 0 };
+      };
+      // Shared leader progress & shared stride phase so every marching soldier moves in exact lockstep!
+      const marchSpeed = 2.4;
+      const leaderDist = (this.elapsed * marchSpeed) % totalLen;
+      const unisonPhase = this.elapsed * 3.6;
+      const streamedMarchOffset = Math.sin(this.elapsed * 0.55) * 2.1;
+      const streamedMarchYaw = Math.cos(this.elapsed * 0.55) >= 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
+      let marchRankIdx = 0;
       for (let si = 0; si < activeBarracks.soldiers.length; si++) {
         const s = activeBarracks.soldiers[si];
-        const t = this.elapsed * 2.4 + s.phase;
         if (s.role === 'march') {
           if (isSkagenCompound) {
-            const patrolSpeed = 0.042;
-            const totalSegs = compoundWaypoints.length;
-            const u = ((this.elapsed * patrolSpeed + si * 0.115) % 1) * totalSegs;
-            const idxA = Math.floor(u) % totalSegs;
-            const idxB = (idxA + 1) % totalSegs;
-            const frac = u - Math.floor(u);
-            const wx = compoundWaypoints[idxA][0] + (compoundWaypoints[idxB][0] - compoundWaypoints[idxA][0]) * frac;
-            const wz = compoundWaypoints[idxA][1] + (compoundWaypoints[idxB][1] - compoundWaypoints[idxA][1]) * frac;
-            const dx = compoundWaypoints[idxB][0] - compoundWaypoints[idxA][0];
-            const dz = compoundWaypoints[idxB][1] - compoundWaypoints[idxA][1];
-            // Spread two files side by side
-            const perpLen = Math.max(0.001, Math.hypot(dx, dz));
-            const laneOffset = si % 2 === 0 ? -0.9 : 0.9;
-            const offX = (-dz / perpLen) * laneOffset;
-            const offZ = (dx / perpLen) * laneOffset;
-            s.rig.group.position.x = wx + offX - activeBarracks.group.position.x;
-            s.rig.group.position.z = wz + offZ - activeBarracks.group.position.z;
-            s.rig.group.rotation.y = Math.atan2(dx, dz);
-            s.rig.legR.rotation.x = Math.sin(t) * 0.52;
-            s.rig.legL.rotation.x = -Math.sin(t) * 0.52;
-            s.rig.armR.rotation.x = -0.35 + Math.sin(t) * 0.14;
+            const row = Math.floor(marchRankIdx / 2);
+            const laneOffset = marchRankIdx % 2 === 0 ? -0.72 : 0.72;
+            const pt = sampleLoop(leaderDist - row * 1.85);
+            const wx = pt.x + (-pt.dz) * laneOffset;
+            const wz = pt.z + pt.dx * laneOffset;
+            s.rig.group.position.x = wx - activeBarracks.group.position.x;
+            s.rig.group.position.z = wz - activeBarracks.group.position.z;
+            const skagenDef = this.islands[0]?.def;
+            if (skagenDef) {
+              s.rig.group.position.y = islandHeightAt(skagenDef, wx, wz) - activeBarracks.group.position.y;
+            }
+            s.rig.group.rotation.y = Math.atan2(pt.dx, pt.dz);
+            s.rig.legR.rotation.x = Math.sin(unisonPhase) * 0.46;
+            s.rig.legL.rotation.x = -Math.sin(unisonPhase) * 0.46;
+            s.rig.armR.rotation.x = -0.32 + Math.sin(unisonPhase) * 0.14;
+            s.rig.armL.rotation.x = -Math.sin(unisonPhase) * 0.12;
+            s.rig.body.position.y = Math.abs(Math.sin(unisonPhase)) * 0.04;
+            marchRankIdx++;
           } else {
-            const offset = Math.sin(this.elapsed * 0.75) * 2.4;
-            s.rig.group.position.x = s.baseX + offset;
-            s.rig.legR.rotation.x = Math.sin(t) * 0.48;
-            s.rig.legL.rotation.x = -Math.sin(t) * 0.48;
-            s.rig.armR.rotation.x = -0.35 + Math.sin(t) * 0.12;
-            s.rig.group.rotation.y = Math.cos(this.elapsed * 0.75) >= 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
+            s.rig.group.position.x = s.baseX + streamedMarchOffset;
+            s.rig.legR.rotation.x = Math.sin(unisonPhase) * 0.44;
+            s.rig.legL.rotation.x = -Math.sin(unisonPhase) * 0.44;
+            s.rig.armR.rotation.x = -0.32 + Math.sin(unisonPhase) * 0.12;
+            s.rig.armL.rotation.x = -Math.sin(unisonPhase) * 0.1;
+            s.rig.body.position.y = Math.abs(Math.sin(unisonPhase)) * 0.035;
+            s.rig.group.rotation.y = streamedMarchYaw;
           }
         } else if (s.role === 'spar') {
+          const t = this.elapsed * 2.4 + s.phase;
           s.rig.armR.rotation.x = -1.6 + Math.sin(t * 1.6) * 0.9;
           s.rig.legR.rotation.x = Math.sin(t) * 0.2;
           s.rig.legL.rotation.x = -Math.sin(t) * 0.2;
         } else {
+          const t = this.elapsed * 2.4 + s.phase;
           s.rig.armL.rotation.x = -0.8 + Math.sin(t * 0.8) * 0.15;
           s.rig.armR.rotation.x = -0.9 + Math.sin(t * 0.8) * 0.22;
         }
@@ -14172,6 +14343,36 @@ export class FjordfallEngine {
       if (npc.id === activeReqNpc) {
         npc.rig.questMarker.position.y = 2.55 + Math.sin(this.elapsed * 4.2) * 0.14;
         npc.rig.questMarker.rotation.y = this.elapsed * 1.8;
+      }
+    }
+
+    // Animate Skagen's 5 family households (men, women in gowns, and kids playing in front yards)
+    if (skagen && this.skagenTownGroup.visible) {
+      for (let i = 0; i < this.familyNpcs.length; i++) {
+        const fn = this.familyNpcs[i];
+        if (isEvening) {
+          const dx = fn.homeX - fn.rig.group.position.x;
+          const dz = fn.homeZ - fn.rig.group.position.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist > 0.9) {
+            const nx = fn.rig.group.position.x + (dx / dist) * (fn.isChild ? 2.4 : 1.6) * dt;
+            const nz = fn.rig.group.position.z + (dz / dist) * (fn.isChild ? 2.4 : 1.6) * dt;
+            fn.rig.group.position.set(nx, walkSurfaceHeightAt(skagen, nx, nz), nz);
+            fn.rig.group.rotation.y += angleDiff(fn.rig.group.rotation.y, Math.atan2(dx, dz)) * Math.min(1, dt * 6);
+            fn.rig.setWalkAnim(true, this.elapsed + fn.phase, fn.isChild ? 1.05 : 0.85);
+          } else {
+            fn.rig.setWalkAnim(false, this.elapsed + fn.phase);
+          }
+        } else {
+          const ang = this.elapsed * fn.speed + fn.phase;
+          const nx = fn.yardX + Math.cos(ang) * fn.radiusX;
+          const nz = fn.yardZ + Math.sin(ang) * fn.radiusZ;
+          const vx = -Math.sin(ang) * fn.radiusX;
+          const vz = Math.cos(ang) * fn.radiusZ;
+          fn.rig.group.position.set(nx, walkSurfaceHeightAt(skagen, nx, nz), nz);
+          fn.rig.group.rotation.y = Math.atan2(vx, vz);
+          fn.rig.setWalkAnim(true, this.elapsed + fn.phase, fn.isChild ? 1.08 : 0.82);
+        }
       }
     }
   }
@@ -16997,7 +17198,7 @@ export class FjordfallEngine {
             };
           }
         }
-        if (!primary && !this.save.eaglePostBuilt && this.playerPos.distanceTo(this.eaglePostPos) < 4.6) {
+        if (!primary && this.save.eagleEventState === 'returned' && !this.save.eaglePostBuilt && this.playerPos.distanceTo(this.eaglePostPos) < 4.6) {
           primary = {
             key: 'E',
             label: `Build Eagle Post (${EAGLE_POST_COST.gold}g, ${EAGLE_POST_COST.wood} Wood, ${EAGLE_POST_COST.cloth} Cloth, ${EAGLE_POST_COST.ore} Ore)`,
@@ -19178,6 +19379,10 @@ export class FjordfallEngine {
 
   public buildEaglePost(): boolean {
     if (this.save.eaglePostBuilt) return false;
+    if (this.save.eagleEventState !== 'returned') {
+      this.showBanner('Wait until the Giant Golden Eagle returns and lands on your roof before building its post.', 'neutral', 3.4);
+      return false;
+    }
     const inv = this.save.inventory;
     if (
       this.save.gold < EAGLE_POST_COST.gold ||
