@@ -33,7 +33,7 @@ export interface VikingRankInfo {
   requirements: VikingRankRequirement[];
 }
 export type Faction = 'player' | 'raider' | 'kingdom';
-export type AnimalKind = 'deer' | 'boar' | 'wolf';
+export type AnimalKind = 'deer' | 'boar' | 'wolf' | 'bear';
 export type LivestockSpecies = 'pig' | 'goat' | 'sheep' | 'cow' | 'dog';
 export type AnimalSex = 'male' | 'female';
 export type AnimalStage = 'baby' | 'adult';
@@ -550,63 +550,63 @@ export const VILLAGE_NPCS: NpcDef[] = [
     name: 'Sven',
     role: 'Master Hunter',
     level: 55,
-    x: -45,
-    z: -100.2,
-    homeX: -45,
-    homeZ: -100.2,
-    rotY: 0,
+    x: -56.5,
+    z: -106.2,
+    homeX: -56.5,
+    homeZ: -106.2,
+    rotY: Math.PI,
     tunicColor: 0x354f34,
     cloakColor: 0x5c3e24,
     hasBeard: true,
     hairColor: 0x4a3525,
-    greeting: 'Step lightly out the barracks back gate, friend. Deer graze past the pine clearing, and wolves have been prowling closer since dusk.',
+    greeting: 'We moved the lodge west onto the fence facing the pines. Deer graze past the clearing—watch out for forest bears, and let me know if you want to rent our meat & hide locker (10g/week).',
   },
   {
     id: 'hunter_signe',
     name: 'Signe',
     role: 'Forest Tracker',
     level: 42,
-    x: -51.5,
-    z: -112.5,
-    homeX: -49.5,
-    homeZ: -103.5,
+    x: -63.0,
+    z: -110.5,
+    homeX: -61.5,
+    homeZ: -107.2,
     rotY: Math.PI,
     tunicColor: 0x2c4a3e,
     cloakColor: 0x6b4f35,
     gender: 'female',
     hairColor: 0x7d4c2a,
-    greeting: 'Fresh hoofprints lead straight north toward the old ridge. Keep an arrow nocked—the cave trolls get bolder at night.',
+    greeting: 'Fresh bear tracks cut straight across the north trail. Keep your bow drawn and give the big browns room unless you want a charge.',
   },
   {
     id: 'hunter_birk',
     name: 'Birk',
     role: 'Trapper & Skinner',
     level: 28,
-    x: -38.8,
-    z: -105.0,
-    homeX: -39.5,
-    homeZ: -103.5,
-    rotY: -1.35,
+    x: -52.2,
+    z: -103.8,
+    homeX: -53.2,
+    homeZ: -105.0,
+    rotY: 2.5,
     tunicColor: 0x59442e,
     cloakColor: 0x3d3024,
     hasBeard: true,
     hairColor: 0x634832,
-    greeting: 'Clean cuts save the hide! Bring wolf pelts and boar leather by the cabin anytime you want to see how real trappers cure fur.',
+    greeting: 'Clean cuts save the hide! Rent our cold storage locker for 10g a week if your pack gets heavy with raw meat and pelts.',
   },
   {
     id: 'hunter_rolf',
     name: 'Rolf',
     role: 'Scout Archer',
     level: 36,
-    x: -39.5,
-    z: -114.2,
-    homeX: -41.5,
-    homeZ: -104.5,
+    x: -49.5,
+    z: -109.2,
+    homeX: -51.0,
+    homeZ: -107.8,
     rotY: Math.PI,
     tunicColor: 0x3e4f3a,
     cloakColor: 0x4c4034,
     hairColor: 0x3a2c22,
-    greeting: 'The outpost archers up on the high tower watch our backs from the wall while we sweep the treeline for boars and stray raiders.',
+    greeting: 'The outpost archers right above our cabin watch our backs from the wall while we sweep the treeline for boars, bears, and stray raiders.',
   },
 ];
 
@@ -5556,6 +5556,15 @@ export interface SaveState {
   formationXp?: number;
   shrineBlessing?: ShrineBlessingKind | null;
   shrineBlessingUntilDay?: number;
+  lastPrayDay?: number;
+  shrinePrayDays?: number;
+  magicScrollRevealed?: boolean;
+  magicUnlocked?: boolean;
+  hunterStorageRented?: boolean;
+  hunterStorageOverdue?: boolean;
+  hunterStorageNextDueDay?: number;
+  hunterStorageMeat?: number;
+  hunterStorageHides?: number;
   trainingSessionsToday: number;
   trainedStatsToday: CombatStatKey[];
   lastTrainedStat: CombatStatKey | null;
@@ -5797,6 +5806,15 @@ export function createInitialSave(): SaveState {
     formationXp: 0,
     shrineBlessing: null,
     shrineBlessingUntilDay: 0,
+    lastPrayDay: 0,
+    shrinePrayDays: 0,
+    magicScrollRevealed: false,
+    magicUnlocked: false,
+    hunterStorageRented: false,
+    hunterStorageOverdue: false,
+    hunterStorageNextDueDay: 0,
+    hunterStorageMeat: 0,
+    hunterStorageHides: 0,
     trainingSessionsToday: 0,
     trainedStatsToday: [],
     lastTrainedStat: null,
@@ -6293,6 +6311,8 @@ export interface ContextPrompt {
     | 'trigger_raid'
     | 'loot_shrine'
     | 'pray_shrine'
+    | 'read_magic_scroll'
+    | 'hunter_storage'
     | 'tend_eagle'
     | 'harvest_eagle_boar'
     | 'build_eagle_post'
@@ -6593,6 +6613,21 @@ export interface HudSnapshot {
   formationXp: number;
   shrineBlessing: ShrineBlessingKind | null;
   shrineBlessingDaysLeft: number;
+  shrinePrayDays: number;
+  shrinePrayedToday: boolean;
+  magicScrollRevealed: boolean;
+  magicUnlocked: boolean;
+  hunterStorage: {
+    rented: boolean;
+    overdue: boolean;
+    nextDueDay: number;
+    daysLeft: number;
+    meat: number;
+    hides: number;
+    used: number;
+    max: number;
+    weeklyCost: number;
+  };
   runicWardTimer: number;
   inCave: boolean;
   caveState: CaveHudState | null;

@@ -55,9 +55,19 @@ export function VirtualJoystick({ onChange }: VirtualJoystickProps) {
       onPointerUp={(e) => {
         if (activePointerId.current !== e.pointerId) return;
         e.stopPropagation();
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        }
         reset();
       }}
-      onPointerCancel={() => reset()}
+      onPointerCancel={(e) => {
+        if (activePointerId.current !== e.pointerId) return;
+        e.stopPropagation();
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        }
+        reset();
+      }}
       className="relative w-32 h-32 sm:w-36 sm:h-36 rounded-full border border-white/25 touch-none flex items-center justify-center"
       style={{
         backgroundColor: active ? 'rgba(14, 18, 24, 0.72)' : 'rgba(14, 18, 24, 0.52)',

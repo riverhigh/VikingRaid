@@ -81,6 +81,7 @@ export default function App() {
   const [inventoryOpen, setInventoryOpen] = useState(false);
   const [transferTarget, setTransferTarget] = useState<'chest' | 'wagon' | null>(null);
   const [taskBoardOpen, setTaskBoardOpen] = useState(false);
+  const [hunterStorageOpen, setHunterStorageOpen] = useState(false);
   const [confirmNewGame, setConfirmNewGame] = useState(false);
   const [settings, setSettings] = useState<GameSettings>(DEFAULT_GAME_SETTINGS);
   const [bootError, setBootError] = useState<string | null>(null);
@@ -103,11 +104,14 @@ export default function App() {
       if (detail === 'chest' || detail === 'wagon') setTransferTarget(detail);
     };
     const onOpenTaskBoard = () => setTaskBoardOpen(true);
+    const onOpenHunterStorage = () => setHunterStorageOpen(true);
     window.addEventListener('fjordfall:open-transfer', onOpenTransfer);
     window.addEventListener('fjordfall:open-task-board', onOpenTaskBoard);
+    window.addEventListener('fjordfall:open-hunter-storage', onOpenHunterStorage);
     return () => {
       window.removeEventListener('fjordfall:open-transfer', onOpenTransfer);
       window.removeEventListener('fjordfall:open-task-board', onOpenTaskBoard);
+      window.removeEventListener('fjordfall:open-hunter-storage', onOpenHunterStorage);
       engine?.dispose();
       engineRef.current = null;
     };
@@ -600,19 +604,21 @@ export default function App() {
                               </div>
                             </div>
                           </div>
-                          <div className="mt-1.5 grid grid-cols-2 gap-1.5">
-                            <div>
-                              <div className="flex justify-between text-[9px] text-indigo-200/90 tabular-nums mb-0.5">
-                                <span>Focus</span>
-                                <span>{Math.round(hud.focus ?? 0)}/{Math.round(hud.maxFocus ?? 100)}</span>
+                          <div className={`mt-1.5 grid ${hud.magicUnlocked ? 'grid-cols-2' : 'grid-cols-1'} gap-1.5`}>
+                            {hud.magicUnlocked && (
+                              <div>
+                                <div className="flex justify-between text-[9px] text-indigo-200/90 tabular-nums mb-0.5">
+                                  <span>Mana</span>
+                                  <span>{Math.round(hud.focus ?? 0)}/{Math.round(hud.maxFocus ?? 100)}</span>
+                                </div>
+                                <div className="h-1 rounded-sm bg-black/50 overflow-hidden">
+                                  <div
+                                    className="h-full bg-indigo-400 transition-all duration-200"
+                                    style={{ width: `${Math.max(0, Math.min(100, ((hud.focus ?? 0) / Math.max(1, hud.maxFocus ?? 100)) * 100))}%` }}
+                                  />
+                                </div>
                               </div>
-                              <div className="h-1 rounded-sm bg-black/50 overflow-hidden">
-                                <div
-                                  className="h-full bg-indigo-400 transition-all duration-200"
-                                  style={{ width: `${Math.max(0, Math.min(100, ((hud.focus ?? 0) / Math.max(1, hud.maxFocus ?? 100)) * 100))}%` }}
-                                />
-                              </div>
-                            </div>
+                            )}
                             <div>
                               <div className="flex justify-between text-[9px] text-sky-200/90 tabular-nums mb-0.5">
                                 <span>Lv.{hud.playerLevel} XP</span>
@@ -1017,6 +1023,10 @@ export default function App() {
                       : null
                   }
                   onSelect={(wId) => engineRef.current?.selectWeapon(wId)}
+                  magicUnlocked={hud.magicUnlocked}
+                  focus={hud.focus}
+                  maxFocus={hud.maxFocus}
+                  onCastSpell={(id) => engineRef.current?.castNorseRitual(id)}
                 />
               </div>
             )}
@@ -1202,6 +1212,10 @@ export default function App() {
                         : null
                     }
                     onSelect={(wId) => engineRef.current?.selectWeapon(wId)}
+                    magicUnlocked={hud.magicUnlocked}
+                    focus={hud.focus}
+                    maxFocus={hud.maxFocus}
+                    onCastSpell={(id) => engineRef.current?.castNorseRitual(id)}
                   />
                 )}
                 <div className="flex items-center justify-end gap-2">
@@ -1318,6 +1332,9 @@ export default function App() {
                   {!hud.mounted && (
                     <button
                       type="button"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onPointerUp={(e) => e.stopPropagation()}
+                      onPointerCancel={(e) => e.stopPropagation()}
                       onClick={handleToggleRun}
                       aria-pressed={runEnabled}
                       className={`flex items-center gap-1 px-3 py-3 rounded-full border font-semibold text-xs active:scale-95 transition-colors cursor-pointer whitespace-nowrap ${
@@ -1332,6 +1349,9 @@ export default function App() {
                     </button>
                   )}
                   <button
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onPointerUp={(e) => e.stopPropagation()}
+                    onPointerCancel={(e) => e.stopPropagation()}
                     onClick={() => engineRef.current?.dodge()}
                     className="flex items-center gap-1 px-3 py-3 rounded-full border border-white/25 text-stone-100 font-semibold text-xs active:scale-95 cursor-pointer whitespace-nowrap"
                     style={{ backgroundColor: 'rgba(14, 18, 24, 0.86)' }}
@@ -1633,7 +1653,113 @@ export default function App() {
           onCompleteEarlTask={() => engineRef.current?.completeEarlTask()}
           onAbandonEarlTask={() => engineRef.current?.abandonEarlTask()}
           onBuyBakeryItem={(itemId, eatNow) => engineRef.current?.buyBakeryItem(itemId, eatNow) ?? false}
+          onRentHunterStorage={() => engineRef.current?.rentHunterStorage()}
+          onDepositHunterStorage={(kind, qty) => engineRef.current?.depositHunterStorage(kind, qty)}
+          onWithdrawHunterStorage={(kind, qty) => engineRef.current?.withdrawHunterStorage(kind, qty)}
         />
+      )}
+
+      {/* HUNTER'S CABIN STORAGE LOCKER MODAL (10g/week Meat & Hides) */}
+      {hud && hud.phase === 'playing' && hunterStorageOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          style={{ backgroundColor: 'rgba(8, 12, 16, 0.78)' }}
+          onClick={() => setHunterStorageOpen(false)}
+        >
+          <div
+            className="w-full max-w-sm rounded-lg border border-amber-400/35 text-[#f2ede4] overflow-hidden shadow-2xl p-5 space-y-4"
+            style={{ backgroundColor: 'rgba(18, 23, 29, 0.98)' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between">
+              <div>
+                <h2 className="font-display text-lg font-bold text-amber-200">Hunter&apos;s Cabin Locker</h2>
+                <p className="text-xs text-stone-400">
+                  Cold storage for raw meat &amp; hides · 10g / week
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setHunterStorageOpen(false)}
+                className="px-2 py-1 rounded text-xs text-stone-300 hover:bg-white/10 cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+            <div className="flex items-center justify-between text-xs px-3 py-2 rounded bg-black/35 border border-white/10 tabular-nums">
+              <span className="text-stone-300">
+                {hud.hunterStorage.rented
+                  ? hud.hunterStorage.overdue
+                    ? 'Status: Rent Overdue'
+                    : `Rented · ${hud.hunterStorage.daysLeft}d until renewal`
+                  : 'Status: Not Rented'}
+              </span>
+              <span className="font-bold text-amber-200">
+                {hud.hunterStorage.used}/{hud.hunterStorage.max}
+              </span>
+            </div>
+            {(!hud.hunterStorage.rented || hud.hunterStorage.overdue) && (
+              <button
+                type="button"
+                disabled={hud.gold < hud.hunterStorage.weeklyCost}
+                onClick={() => engineRef.current?.rentHunterStorage()}
+                className={`w-full py-2.5 rounded font-bold text-xs cursor-pointer ${
+                  hud.gold >= hud.hunterStorage.weeklyCost
+                    ? 'bg-amber-400 hover:bg-amber-300 text-stone-950'
+                    : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                }`}
+              >
+                {hud.hunterStorage.overdue ? 'Pay Overdue Rent · 10g' : 'Rent Locker · 10g / week'}
+              </button>
+            )}
+            {hud.hunterStorage.rented && (
+              <div className="space-y-2">
+                {(['meat', 'hides'] as const).map((kind) => {
+                  const label = kind === 'meat' ? 'Raw Meat' : 'Animal Hides';
+                  const bagQty = kind === 'meat' ? hud.inventory.meat : hud.inventory.hides;
+                  const storedQty = kind === 'meat' ? hud.hunterStorage.meat : hud.hunterStorage.hides;
+                  const canDep = !hud.hunterStorage.overdue && bagQty > 0 && hud.hunterStorage.used < hud.hunterStorage.max;
+                  return (
+                    <div key={kind} className="flex items-center justify-between gap-2 p-2.5 rounded border border-white/10 bg-white/[0.03]">
+                      <div>
+                        <div className="text-xs font-semibold text-stone-100">{label}</div>
+                        <div className="text-[10.5px] text-stone-400 tabular-nums">
+                          Bag: {bagQty} · Stored: {storedQty}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          disabled={!canDep}
+                          onClick={() => engineRef.current?.depositHunterStorage(kind, 1)}
+                          className="px-2 py-1.5 rounded text-[10.5px] font-semibold bg-emerald-500/20 text-emerald-200 border border-emerald-400/35 disabled:opacity-35 cursor-pointer"
+                        >
+                          +1
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!canDep}
+                          onClick={() => engineRef.current?.depositHunterStorage(kind, bagQty)}
+                          className="px-2 py-1.5 rounded text-[10.5px] font-semibold bg-emerald-500/20 text-emerald-200 border border-emerald-400/35 disabled:opacity-35 cursor-pointer"
+                        >
+                          All
+                        </button>
+                        <button
+                          type="button"
+                          disabled={storedQty <= 0}
+                          onClick={() => engineRef.current?.withdrawHunterStorage(kind, 1)}
+                          className="px-2 py-1.5 rounded text-[10.5px] font-semibold bg-white/10 text-stone-100 border border-white/20 disabled:opacity-35 cursor-pointer"
+                        >
+                          Take
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
       )}
 
       {/* HARBOR TASK BOARD MODAL */}

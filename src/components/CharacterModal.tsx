@@ -361,65 +361,78 @@ export function CharacterModal({
             </div>
           </div>
 
-          {/* Norse Magic & Rituals (Scaled by Intelligence) */}
+          {/* Norse Magic & Rituals (Unlocked via 28-Day Shrine Pilgrimage + Hidden Scroll; cast via Radial Weapon Dial) */}
           <div className="space-y-2.5 pt-2 border-t border-white/10">
             <div className="flex items-center justify-between text-xs">
               <span className="font-semibold text-stone-200 uppercase tracking-wide flex items-center gap-1.5">
                 <Sparkles className="w-3.5 h-3.5 text-indigo-300" />
                 <span>Norse Magic &amp; Rituals</span>
               </span>
-              <span className="text-indigo-200 tabular-nums text-[10.5px]">
-                INT {totalStats.int} · Focus {focusCur}/{focusMax}
-              </span>
+              {hud.magicUnlocked ? (
+                <span className="text-indigo-200 tabular-nums text-[10.5px]">
+                  INT {totalStats.int} · Mana {focusCur}/{focusMax}
+                </span>
+              ) : (
+                <span className="text-amber-200 tabular-nums text-[10.5px]">
+                  Pilgrimage {hud.shrinePrayDays ?? 0}/28d
+                </span>
+              )}
             </div>
-            {(hud.runicWardTimer ?? 0) > 0 && (
-              <div className="px-2.5 py-1.5 rounded border border-indigo-400/35 bg-indigo-500/15 text-[10.5px] text-indigo-100 tabular-nums">
-                Runic Ward active ({Math.ceil(hud.runicWardTimer ?? 0)}s left — 35% damage reduction)
+            {!hud.magicUnlocked ? (
+              <div className="p-3 rounded border border-amber-400/25 bg-amber-950/15 space-y-1.5 text-[11px] text-stone-300">
+                <div className="font-semibold text-amber-200">
+                  {hud.magicScrollRevealed
+                    ? 'Hidden Scroll Revealed!'
+                    : 'Magic Sealed — Shrine Pilgrimage Required'}
+                </div>
+                <p className="leading-snug text-stone-300">
+                  {hud.magicScrollRevealed
+                    ? 'Travel to the far northern ruins (near x:-18, z:-166) and read the glowing Hidden Scroll to awaken Seiðr, Galdr, and Rune magic plus your Mana bar.'
+                    : `Pray once per day at Spirit Shrines (${hud.shrinePrayDays ?? 0}/28 days completed). After 28 days, a clue reveals the Hidden Scroll that unlocks spells and your Mana bar.`}
+                </p>
               </div>
-            )}
-            <div className="grid grid-cols-1 gap-2">
-              {(Object.keys(NORSE_RITUAL_DEFS) as NorseRitualId[]).map((rid) => {
-                const def = NORSE_RITUAL_DEFS[rid];
-                const backfirePct = Math.round(
-                  computeRitualBackfireChance(totalStats.int, def.baseBackfirePct) * 100,
-                );
-                const canCast = focusCur >= def.focusCost;
-                return (
-                  <div
-                    key={rid}
-                    className="flex items-center justify-between gap-2.5 p-2.5 rounded border border-white/10 bg-white/[0.03]"
-                  >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="text-xs font-bold text-stone-100">{def.name}</span>
-                        <span className="text-[9.5px] px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-200 border border-indigo-400/30">
-                          {def.school}
-                        </span>
-                      </div>
-                      <p className="text-[10px] text-stone-400 mt-0.5">{def.description}</p>
-                      <p className="text-[9.5px] text-stone-400 mt-0.5 tabular-nums">
-                        Cost: <strong className="text-indigo-200">{def.focusCost} Focus</strong> · Backfire:{' '}
-                        <strong className={backfirePct >= 25 ? 'text-rose-300' : backfirePct >= 12 ? 'text-amber-300' : 'text-emerald-300'}>
-                          {backfirePct}%
-                        </strong>
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={!canCast}
-                      onClick={() => onCastRitual(rid)}
-                      className={`px-3 py-1.5 rounded text-[11px] font-bold shrink-0 cursor-pointer ${
-                        canCast
-                          ? 'bg-indigo-400 hover:bg-indigo-300 text-stone-950'
-                          : 'bg-white/5 text-stone-500 cursor-not-allowed'
-                      }`}
-                    >
-                      Cast
-                    </button>
+            ) : (
+              <>
+                {(hud.runicWardTimer ?? 0) > 0 && (
+                  <div className="px-2.5 py-1.5 rounded border border-indigo-400/35 bg-indigo-500/15 text-[10.5px] text-indigo-100 tabular-nums">
+                    Runic Ward active ({Math.ceil(hud.runicWardTimer ?? 0)}s left — 35% damage reduction)
                   </div>
-                );
-              })}
-            </div>
+                )}
+                <p className="text-[10.5px] text-indigo-200/85">
+                  Cast spells directly from your <strong className="text-amber-200">Radial Weapon Dial</strong>. Intelligence expands Max Mana, boosts potency, and lowers backfire risk.
+                </p>
+                <div className="grid grid-cols-1 gap-1.5">
+                  {(Object.keys(NORSE_RITUAL_DEFS) as NorseRitualId[]).map((rid) => {
+                    const def = NORSE_RITUAL_DEFS[rid];
+                    const backfirePct = Math.round(
+                      computeRitualBackfireChance(totalStats.int, def.baseBackfirePct) * 100,
+                    );
+                    return (
+                      <div
+                        key={rid}
+                        className="flex items-center justify-between gap-2.5 px-2.5 py-2 rounded border border-white/10 bg-white/[0.03]"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-xs font-bold text-stone-100">{def.name}</span>
+                            <span className="text-[9.5px] px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-200 border border-indigo-400/30">
+                              {def.school}
+                            </span>
+                          </div>
+                          <p className="text-[10px] text-stone-400 mt-0.5">{def.description}</p>
+                        </div>
+                        <div className="text-right text-[9.5px] tabular-nums shrink-0 text-stone-400">
+                          <div className="text-indigo-200 font-semibold">{def.focusCost} Mana</div>
+                          <div className={backfirePct >= 25 ? 'text-rose-300' : backfirePct >= 12 ? 'text-amber-300' : 'text-emerald-300'}>
+                            {backfirePct}% risk
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
+            )}
           </div>
 
           {/* Weapon Mastery Tracks (Lv. 1–100) */}

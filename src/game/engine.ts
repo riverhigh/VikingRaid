@@ -45,6 +45,7 @@ import {
   buildLivestockStall,
   buildLonghouse,
   buildLongship,
+  buildMagicScrollMesh,
   buildMarketStall,
   buildNpcCharacter,
   buildOreNode,
@@ -747,8 +748,8 @@ export class FjordfallEngine {
   private watchtowerPos = new THREE.Vector3(40, 0, 178);
   private harborWatchtowerWestPos = new THREE.Vector3(-38, 0, 178);
   private earlWatchtowerPos = new THREE.Vector3(-57.5, 0, -32.5);
-  private forestOutpostPos = new THREE.Vector3(-31.5, 0, -90.5);
-  private huntersCabinPos = new THREE.Vector3(-45, 0, -106.5);
+  private forestOutpostPos = new THREE.Vector3(-58, 0, -90.5);
+  private huntersCabinPos = new THREE.Vector3(-58, 0, -99.2);
   private watchtowers: TowerStructure[] = [];
   private towerArchers: StickmanRig[] = [];
   private activeLadderClimb: {
@@ -835,6 +836,8 @@ export class FjordfallEngine {
   private streamedShrine: { group: THREE.Group; pos: THREE.Vector3; looted: boolean; proxy: THREE.Mesh; shard?: THREE.Mesh } | null = null;
   private skagenShrinePos = new THREE.Vector3(58, 0, -138);
   private skagenShrineShard: THREE.Mesh | null = null;
+  private magicScrollPos = new THREE.Vector3(-18, 0, -166);
+  private magicScrollRig: { group: THREE.Group; scroll: THREE.Mesh; ring: THREE.Mesh } | null = null;
   private eagleClearingPos = new THREE.Vector3(34, 0, -108);
   private eaglePostPos = new THREE.Vector3(-78, 0, 24);
   private eaglePostMesh: THREE.Group | null = null;
@@ -1248,6 +1251,7 @@ export class FjordfallEngine {
   private onPointerDownBound: (e: PointerEvent) => void;
   private onPointerUpBound: (e: PointerEvent) => void;
   private onPointerMoveBound: (e: PointerEvent) => void;
+  private onPointerCancelBound: (e: PointerEvent) => void;
   private onContextMenuBound: (e: MouseEvent) => void;
   private onResizeBound: () => void;
 
@@ -1273,6 +1277,7 @@ export class FjordfallEngine {
     this.onPointerDownBound = (e) => this.handlePointerDown(e);
     this.onPointerUpBound = (e) => this.handlePointerUp(e);
     this.onPointerMoveBound = (e) => this.handlePointerMove(e);
+    this.onPointerCancelBound = (e) => this.handlePointerUp(e);
     this.onContextMenuBound = (e) => e.preventDefault();
     this.onResizeBound = () => this.handleResize();
 
@@ -1525,6 +1530,15 @@ export class FjordfallEngine {
       if (typeof parsed.dragonBone !== 'number') parsed.dragonBone = 0;
       if (!Array.isArray(parsed.lootedShrineIslandIds)) parsed.lootedShrineIslandIds = [];
       if (!parsed.blessedShrineDays || typeof parsed.blessedShrineDays !== 'object') parsed.blessedShrineDays = {};
+      if (typeof parsed.lastPrayDay !== 'number' || !Number.isFinite(parsed.lastPrayDay)) parsed.lastPrayDay = 0;
+      if (typeof parsed.shrinePrayDays !== 'number' || !Number.isFinite(parsed.shrinePrayDays)) parsed.shrinePrayDays = 0;
+      if (typeof parsed.magicScrollRevealed !== 'boolean') parsed.magicScrollRevealed = (parsed.shrinePrayDays ?? 0) >= 28;
+      if (typeof parsed.magicUnlocked !== 'boolean') parsed.magicUnlocked = false;
+      if (typeof parsed.hunterStorageRented !== 'boolean') parsed.hunterStorageRented = false;
+      if (typeof parsed.hunterStorageOverdue !== 'boolean') parsed.hunterStorageOverdue = false;
+      if (typeof parsed.hunterStorageNextDueDay !== 'number' || !Number.isFinite(parsed.hunterStorageNextDueDay)) parsed.hunterStorageNextDueDay = 0;
+      if (typeof parsed.hunterStorageMeat !== 'number' || !Number.isFinite(parsed.hunterStorageMeat) || parsed.hunterStorageMeat < 0) parsed.hunterStorageMeat = 0;
+      if (typeof parsed.hunterStorageHides !== 'number' || !Number.isFinite(parsed.hunterStorageHides) || parsed.hunterStorageHides < 0) parsed.hunterStorageHides = 0;
       if (!parsed.eagleEventState) parsed.eagleEventState = 'locked';
       if (!parsed.eagleStatus || parsed.eagleStatus === 'flying') parsed.eagleStatus = 'perched';
       if (typeof parsed.eaglePostBuilt !== 'boolean') parsed.eaglePostBuilt = false;
@@ -3734,28 +3748,35 @@ export class FjordfallEngine {
       backBanner.position.set(-45, bgy + 3.85, -95.6);
       this.skagenTownGroup.add(lintel, backBanner);
 
-      // Stone footpath from rear of barracks through doorway out to Hunter's Cabin porch
+      // Stone footpath from rear of barracks through doorway north toward forest clearing & west spur to Hunter's Cabin
       const trailMat = new THREE.MeshStandardMaterial({ color: 0x6f695f, roughness: 0.95, map: this.textures.stone });
-      const backPath = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.1, 39), trailMat);
-      backPath.position.set(-45, bgy - 0.03, -84.5);
+      const backPath = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.1, 46), trailMat);
+      backPath.position.set(-45, bgy - 0.03, -88.0);
       backPath.receiveShadow = true;
-      this.skagenTownGroup.add(backPath);
+      const cabinSpur = new THREE.Mesh(new THREE.BoxGeometry(15, 0.1, 3.4), trailMat);
+      cabinSpur.position.set(-51.5, bgy - 0.03, -106.5);
+      cabinSpur.receiveShadow = true;
+      this.skagenTownGroup.add(backPath, cabinSpur);
     }
 
-    // Hunter's Cabin directly behind the Barracks Back Doorway (-45, -106.5)
+    // Hunter's Cabin — smaller, rotated to face NORTH into the forest, tucked LEFT of the barracks doorway against the fence (-58, -99.2)
+    // Directly beneath the High Archer Outpost at (-58, -90.5) inside the compound wall!
     {
       const hcX = this.huntersCabinPos.x;
       const hcZ = this.huntersCabinPos.z;
       const hcY = islandHeightAt(skagen, hcX, hcZ);
+      const hcScale = 0.76;
       const huntersCabin = buildHuntersCabin(this.textures);
+      huntersCabin.group.scale.setScalar(hcScale);
+      huntersCabin.group.rotation.y = Math.PI;
       huntersCabin.group.position.set(hcX, hcY - 0.08, hcZ);
       this.skagenTownGroup.add(huntersCabin.group);
       this.huntersCabinPos.y = hcY;
       this.nightWindowMats.push(...huntersCabin.windowMats);
       this.nightLights.push(...huntersCabin.lanternLights);
-      addSolidRect(hcX, hcZ, 8.2, 5.9);        // Main cabin body
-      addSolidRect(hcX - 5.6, hcZ, 1.2, 2.9);  // West pelt drying rack
-      addSolidRect(hcX + 5.35, hcZ, 1.3, 2.9); // East firewood & stump
+      addSolidRect(hcX, hcZ, 8.2 * hcScale, 5.9 * hcScale);              // Scaled cabin body
+      addSolidRect(hcX + 5.6 * hcScale, hcZ, 1.2 * hcScale, 2.9 * hcScale);  // Flipped pelt drying rack (east side)
+      addSolidRect(hcX - 5.35 * hcScale, hcZ, 1.3 * hcScale, 2.9 * hcScale); // Flipped firewood & stump (west side)
     }
 
     // Wide stone parade apron across the expanded Earl compound courtyard
@@ -3801,9 +3822,9 @@ export class FjordfallEngine {
     addFence(-14.0, 192, -59, 186);
     addFence(14.0, 192, 59, 186);
 
-    // 7. OUTER TIMBER PALISADE WALLS pushed north to z = -112 (with trail gap at x = -55..-34 behind Hunter's Cabin!)
+    // 7. OUTER TIMBER PALISADE WALLS pushed north to z = -112 (open clearing at x = -67..-34 in front of Hunter's Cabin & Barracks Back Gate!)
     const palSegments: [number, number, number][] = [
-      [-126, -112, 48], [-79, -112, 48], [-22, -112, 24], [34, -112, 48], [78, -112, 48], [126, -112, 48],
+      [-126, -112, 48], [-84, -112, 34], [-22, -112, 24], [34, -112, 48], [78, -112, 48], [126, -112, 48],
     ];
     for (const [px, pz, len] of palSegments) {
       const pw = buildPalisadeWall(len, this.textures);
@@ -4385,6 +4406,9 @@ export class FjordfallEngine {
       ['boar', 6, -156],
       ['wolf', -46, -152],
       ['wolf', 44, -156],
+      ['bear', -32, -162],
+      ['bear', 28, -158],
+      ['bear', -6, -172],
     ];
     this.animals = [];
     for (const [kind, ax, az] of spawns) {
@@ -4392,12 +4416,13 @@ export class FjordfallEngine {
       const rig = buildAnimal(this.textures, kind);
       rig.group.position.set(ax, ay, az);
       this.scene.add(rig.group);
-      const maxHp = kind === 'deer' ? 42 : kind === 'boar' ? 62 : 74;
-      const animalLevel = kind === 'deer' ? 2 : kind === 'boar' ? 4 : 6;
+      const maxHp = kind === 'bear' ? 165 : kind === 'deer' ? 42 : kind === 'boar' ? 62 : 74;
+      const animalLevel = kind === 'bear' ? 14 : kind === 'deer' ? 2 : kind === 'boar' ? 4 : 6;
+      const animalLabel = kind === 'bear' ? 'Bear' : kind === 'deer' ? 'Deer' : kind === 'boar' ? 'Boar' : 'Wolf';
       const initPlayerLv = this.getPlayerBattleLevel();
       const tc = getThreatColorInfo(initPlayerLv, animalLevel);
-      const levelSprite = createLevelLabelSprite(animalLevel, tc.hex, kind === 'deer' ? 'Deer' : kind === 'boar' ? 'Boar' : 'Wolf');
-      levelSprite.position.set(0, kind === 'deer' ? 2.55 : 2.1, 0);
+      const levelSprite = createLevelLabelSprite(animalLevel, tc.hex, animalLabel);
+      levelSprite.position.set(0, kind === 'bear' ? 2.7 : kind === 'deer' ? 2.55 : 2.1, 0);
       rig.group.add(levelSprite);
       this.animals.push({
         id: this.nextEntityId++,
@@ -4409,7 +4434,7 @@ export class FjordfallEngine {
         yaw: Math.random() * Math.PI * 2,
         hp: maxHp,
         maxHp,
-        speed: kind === 'deer' ? 6.8 : kind === 'wolf' ? 6.4 : 4.2,
+        speed: kind === 'bear' ? 5.6 : kind === 'deer' ? 6.8 : kind === 'wolf' ? 6.4 : 4.2,
         aggressive: kind === 'wolf',
         attackTimer: 0,
         hitFlash: 0,
@@ -4439,6 +4464,15 @@ export class FjordfallEngine {
     skShrine.group.position.set(this.skagenShrinePos.x, shrineY - 0.12, this.skagenShrinePos.z);
     this.skagenTownGroup.add(skShrine.group);
     this.skagenShrineShard = skShrine.shard;
+
+    // Hidden Ancient Magic Scroll Pedestal (revealed after 28 cumulative shrine prayer days!)
+    const scrollY = islandHeightAt(skagen, this.magicScrollPos.x, this.magicScrollPos.z);
+    this.magicScrollPos.y = scrollY;
+    const scrollRig = buildMagicScrollMesh();
+    scrollRig.group.position.set(this.magicScrollPos.x, scrollY - 0.05, this.magicScrollPos.z);
+    scrollRig.group.visible = Boolean(this.save.magicScrollRevealed && !this.save.magicUnlocked);
+    this.skagenTownGroup.add(scrollRig.group);
+    this.magicScrollRig = scrollRig;
 
     // Giant Golden Eagle World Event: injured clearing spawn, farm Eagle Post, companion eagle, & gift boar
     const eClearY = islandHeightAt(skagen, this.eagleClearingPos.x, this.eagleClearingPos.z);
@@ -5454,6 +5488,10 @@ export class FjordfallEngine {
       this.lootHiddenShrine(prompt.targetId);
     } else if (prompt.action === 'pray_shrine' && prompt.targetId) {
       this.prayAtShrine(prompt.targetId);
+    } else if (prompt.action === 'read_magic_scroll') {
+      this.readHiddenMagicScroll();
+    } else if (prompt.action === 'hunter_storage') {
+      window.dispatchEvent(new CustomEvent('fjordfall:open-hunter-storage'));
     } else if (prompt.action === 'tend_eagle') {
       this.tendInjuredEagle();
     } else if (prompt.action === 'harvest_eagle_boar') {
@@ -8406,11 +8444,22 @@ export class FjordfallEngine {
   }
 
   public castNorseRitual(ritualId: NorseRitualId): boolean {
+    if (!this.save.magicUnlocked) {
+      const days = this.save.shrinePrayDays ?? 0;
+      this.showBanner(
+        days >= 28
+          ? 'Find and read the Hidden Scroll in the northern ruins to unlock magic.'
+          : `Magic locked — pray at Spirit Shrines (${days}/28 days) to uncover the Hidden Scroll.`,
+        'neutral',
+        3.4,
+      );
+      return false;
+    }
     const def = NORSE_RITUAL_DEFS[ritualId];
     if (!def) return false;
     const maxFocus = this.getMaxFocus();
     if (this.playerFocus < def.focusCost) {
-      this.showBanner(`Need ${def.focusCost} Focus (${Math.round(this.playerFocus)}/${maxFocus}). Raise Intelligence to expand Focus.`, 'danger', 2.8);
+      this.showBanner(`Need ${def.focusCost} Mana (${Math.round(this.playerFocus)}/${maxFocus}). Raise Intelligence to expand Mana.`, 'danger', 2.8);
       return false;
     }
     const { total } = this.getEffectiveStats();
@@ -8449,6 +8498,97 @@ export class FjordfallEngine {
       this.showBanner(`Protection Rune active (${Math.round(this.runicWardTimer)}s · -35% damage taken)!`, 'gold', 3.0);
     }
     this.audio.playShrineChime();
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public readHiddenMagicScroll(): void {
+    if (!this.save.magicScrollRevealed || this.save.magicUnlocked) return;
+    this.save.magicUnlocked = true;
+    this.playerFocus = this.getMaxFocus();
+    if (this.magicScrollRig) {
+      this.magicScrollRig.group.visible = false;
+    }
+    this.audio.playVictoryFanfare();
+    this.spawnParticles(this.playerPos.clone().add(new THREE.Vector3(0, 1.4, 0)), 0x818cf8, 28, 7.5, 1.2);
+    this.showBanner('Ancient Scroll Learned! Seiðr, Galdr & Rune spells unlocked in the Weapon Dial · Mana bar revealed!', 'gold', 5.2);
+    this.persistSave();
+    this.emitHud();
+  }
+
+  public rentHunterStorage(): boolean {
+    const weeklyCost = 10;
+    const today = this.save.totalDaysPassed ?? 1;
+    if (this.save.hunterStorageRented && !this.save.hunterStorageOverdue) {
+      return true;
+    }
+    if (this.save.gold < weeklyCost) {
+      this.showBanner(`Need ${weeklyCost}g to rent the Hunter's Cabin storage locker.`, 'danger', 2.6);
+      return false;
+    }
+    this.save.gold -= weeklyCost;
+    this.save.hunterStorageRented = true;
+    this.save.hunterStorageOverdue = false;
+    this.save.hunterStorageNextDueDay = today + 7;
+    this.audio.playCoin();
+    this.showBanner(`Hunter's Storage rented! (${weeklyCost}g/week · Meat & Hides locker unlocked)`, 'gold', 3.2);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public depositHunterStorage(kind: 'meat' | 'hides', qty: number): boolean {
+    if (!this.save.hunterStorageRented || this.save.hunterStorageOverdue) {
+      this.showBanner('Rent or pay overdue Hunter\'s Storage (10g/week) before depositing.', 'danger', 2.8);
+      return false;
+    }
+    const maxCap = 120;
+    const curMeat = this.save.hunterStorageMeat ?? 0;
+    const curHides = this.save.hunterStorageHides ?? 0;
+    const used = curMeat + curHides;
+    const avail = kind === 'meat' ? (this.save.inventory.meat ?? 0) : (this.save.inventory.hides ?? 0);
+    const space = Math.max(0, maxCap - used);
+    const move = Math.min(Math.max(1, Math.floor(qty)), avail, space);
+    if (move <= 0) {
+      this.showBanner(space <= 0 ? 'Hunter\'s locker is full (120/120).' : `No ${kind} in your pack.`, 'danger', 2.2);
+      return false;
+    }
+    if (kind === 'meat') {
+      this.save.inventory.meat -= move;
+      this.save.hunterStorageMeat = curMeat + move;
+    } else {
+      this.save.inventory.hides -= move;
+      this.save.hunterStorageHides = curHides + move;
+    }
+    this.audio.playCoin();
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public withdrawHunterStorage(kind: 'meat' | 'hides', qty: number): boolean {
+    const curMeat = this.save.hunterStorageMeat ?? 0;
+    const curHides = this.save.hunterStorageHides ?? 0;
+    const stored = kind === 'meat' ? curMeat : curHides;
+    const move = Math.min(Math.max(1, Math.floor(qty)), stored);
+    if (move <= 0) return false;
+    const weight = CARGO_WEIGHTS[kind];
+    const maxCargo = this.getEffectiveMaxCargo();
+    const roomCount = Math.floor(Math.max(0, maxCargo - getCargoUsed(this.save.inventory)) / Math.max(0.1, weight));
+    const take = Math.min(move, roomCount);
+    if (take <= 0) {
+      this.showBanner('Pack is full — free cargo space first.', 'danger', 2.2);
+      return false;
+    }
+    if (kind === 'meat') {
+      this.save.hunterStorageMeat = curMeat - take;
+      this.save.inventory.meat += take;
+    } else {
+      this.save.hunterStorageHides = curHides - take;
+      this.save.inventory.hides += take;
+    }
+    this.audio.playCoin();
     this.persistSave();
     this.emitHud();
     return true;
@@ -10708,6 +10848,24 @@ export class FjordfallEngine {
       this.syncInnRoomSigns();
     }
 
+    // Weekly Hunter's Cabin Storage rental (10g every 7 in-game days — never deletes stored meat/hides if broke!)
+    if (this.save.hunterStorageRented && (this.save.totalDaysPassed ?? 1) >= (this.save.hunterStorageNextDueDay ?? 0)) {
+      const weeklyCost = 10;
+      if (this.save.gold >= weeklyCost) {
+        this.save.gold -= weeklyCost;
+        this.save.hunterStorageOverdue = false;
+        this.save.hunterStorageNextDueDay = (this.save.totalDaysPassed ?? 1) + 7;
+        if (!silent) {
+          this.showBanner(`Hunter's Storage renewed: -${weeklyCost}g (next due in 7d)`, 'neutral', 3.0);
+        }
+      } else if (!this.save.hunterStorageOverdue) {
+        this.save.hunterStorageOverdue = true;
+        if (!silent) {
+          this.showBanner(`Hunter's Storage rent overdue (10g)! Deposits paused — stored meat & hides kept safe.`, 'danger', 4.2);
+        }
+      }
+    }
+
     // Monthly Skagen Town Tax & Employee Payroll cycle (every 28 days / 13 months per year)
     if (this.save.taxDueDays > 0 && this.save.taxOwed > 0) {
       this.save.taxDueDays = Math.max(0, this.save.taxDueDays - 1);
@@ -11936,6 +12094,19 @@ export class FjordfallEngine {
   public prayAtShrine(islandId: string): void {
     const today = this.save.totalDaysPassed ?? 1;
     if (!this.save.blessedShrineDays) this.save.blessedShrineDays = {};
+    if ((this.save.lastPrayDay ?? 0) >= today) {
+      this.showBanner(
+        `Already prayed today (${this.save.shrinePrayDays ?? 0}/28 days). Return tomorrow after dawn.`,
+        'neutral',
+        3.2,
+      );
+      return;
+    }
+
+    this.save.lastPrayDay = today;
+    this.save.shrinePrayDays = (this.save.shrinePrayDays ?? 0) + 1;
+    const daysTotal = this.save.shrinePrayDays;
+
     this.audio.playShrineChime();
     this.playerHp = this.playerMaxHp;
     this.playerStamina = this.playerMaxStamina;
@@ -11953,9 +12124,26 @@ export class FjordfallEngine {
     if ((this.save.blessedShrineDays[islandId] ?? 0) < today) {
       this.save.blessedShrineDays[islandId] = today;
       this.save.reputation = (this.save.reputation ?? 0) + 10;
-      this.showBanner(`${bDef.name} (${bDef.durationDays}d) · ${bDef.description} · +10 Rep`, 'gold', 4.4);
+    }
+
+    if (daysTotal >= 28 && !this.save.magicScrollRevealed && !this.save.magicUnlocked) {
+      this.save.magicScrollRevealed = true;
+      if (this.magicScrollRig) {
+        this.magicScrollRig.group.visible = true;
+      }
+      this.showBanner(
+        `28-Day Pilgrimage Complete! A glowing Hidden Scroll appeared in the far northern ruins (near x:-18, z:-166).`,
+        'gold',
+        5.8,
+      );
+    } else if (!this.save.magicUnlocked) {
+      this.showBanner(
+        `${bDef.name} (${bDef.durationDays}d) · Pilgrimage ${daysTotal}/28 days · +10 Rep`,
+        'gold',
+        4.4,
+      );
     } else {
-      this.showBanner(`${bDef.name} renewed (${bDef.durationDays}d) · HP/Stamina/Focus restored`, 'neutral', 3.2);
+      this.showBanner(`${bDef.name} (${bDef.durationDays}d) · ${bDef.description} · +10 Rep`, 'gold', 4.4);
     }
     this.persistSave();
     this.emitHud();
@@ -12710,15 +12898,15 @@ export class FjordfallEngine {
     a.vel.addScaledVector(knockDir, 5.5);
     this.audio.playHit(false);
     this.spawnParticles(a.pos.clone().add(new THREE.Vector3(0, 0.9, 0)), 0xd6483b, 5, 5, 0.7);
-    if (a.kind === 'boar') a.aggressive = true;
+    if (a.kind === 'boar' || a.kind === 'bear') a.aggressive = true;
 
     if (a.hp <= 0) {
       a.dead = true;
-      a.respawnTimer = 26;
+      a.respawnTimer = a.kind === 'bear' ? 42 : 26;
       a.rig.group.visible = false;
       this.save.huntsWon++;
-      const meatDrop = a.kind === 'boar' ? 2 : 1;
-      const hideDrop = a.kind === 'deer' ? 2 : 1;
+      const meatDrop = a.kind === 'bear' ? 4 : a.kind === 'boar' ? 2 : 1;
+      const hideDrop = a.kind === 'bear' ? 3 : a.kind === 'deer' ? 2 : 1;
       const maxCargo = getMaxCargo(this.save);
       let gainedMeat = 0;
       let gainedHide = 0;
@@ -12734,8 +12922,8 @@ export class FjordfallEngine {
           gainedHide++;
         }
       }
-      this.save.renown += a.kind === 'wolf' ? 12 : 6;
-      const animalRating = a.kind === 'wolf' ? 18 : a.kind === 'boar' ? 14 : 9;
+      this.save.renown += a.kind === 'bear' ? 28 : a.kind === 'wolf' ? 12 : 6;
+      const animalRating = a.kind === 'bear' ? 42 : a.kind === 'wolf' ? 18 : a.kind === 'boar' ? 14 : 9;
       this.awardBattleXp(animalRating, `Hunted ${a.kind}`);
       if (a.kind === 'wolf' && this.save.activeRequest && this.save.activeRequest.kind === 'wolves') {
         this.save.activeRequest.progress = Math.min(
@@ -13149,6 +13337,7 @@ export class FjordfallEngine {
     window.addEventListener('keyup', this.onKeyUpBound);
     this.renderer.domElement.addEventListener('pointerdown', this.onPointerDownBound);
     window.addEventListener('pointerup', this.onPointerUpBound);
+    window.addEventListener('pointercancel', this.onPointerCancelBound);
     window.addEventListener('pointermove', this.onPointerMoveBound);
     this.renderer.domElement.addEventListener('contextmenu', this.onContextMenuBound);
     window.addEventListener('resize', this.onResizeBound);
@@ -13215,13 +13404,9 @@ export class FjordfallEngine {
     this.audio.unlock();
     if (this.phase !== 'playing') return;
     if (e.button === 0) {
-      if (this.mode === 'sail') {
-        // Clicking/dragging canvas while sailing pans the camera; arrows ONLY fire via the explicit Shoot button!
-        this.fpvLookPointerId = e.pointerId;
-        this.lastPointerX = e.clientX;
-        this.lastPointerY = e.clientY;
-        this.draggingCam = true;
-      } else if (this.cameraMode === 'first' && this.mode === 'land') {
+      if (this.mode === 'sail' || (this.cameraMode === 'first' && this.mode === 'land')) {
+        // Strict multi-touch pointer isolation: ignore secondary fingers while camera drag already owns a pointerId!
+        if (this.fpvLookPointerId !== null) return;
         this.fpvLookPointerId = e.pointerId;
         this.lastPointerX = e.clientX;
         this.lastPointerY = e.clientY;
@@ -13233,6 +13418,7 @@ export class FjordfallEngine {
     } else if (e.button === 2) {
       if (!this.mouseDownRight) this.blockPressTimestamp = this.elapsed;
       this.mouseDownRight = true;
+      this.fpvLookPointerId = e.pointerId;
       this.draggingCam = true;
       this.lastPointerX = e.clientX;
       this.lastPointerY = e.clientY;
@@ -13240,25 +13426,30 @@ export class FjordfallEngine {
   }
 
   private handlePointerUp(e: PointerEvent): void {
+    if (this.fpvLookPointerId === e.pointerId) {
+      this.fpvLookPointerId = null;
+      this.draggingCam = false;
+    }
     if (e.button === 0) {
       this.mouseDownLeft = false;
-      if (this.fpvLookPointerId === e.pointerId) {
-        this.fpvLookPointerId = null;
-        this.draggingCam = false;
-      }
     }
     if (e.button === 2) {
       this.mouseDownRight = false;
-      this.draggingCam = false;
     }
   }
 
   private handlePointerMove(e: PointerEvent): void {
     if (!this.draggingCam) return;
-    const dx = e.clientX - this.lastPointerX;
-    const dy = e.clientY - this.lastPointerY;
+    // Never allow other touches (joystick, Run, Dodge, Attack, Weapon Dial) to overwrite camera drag!
+    if (this.fpvLookPointerId === null || e.pointerId !== this.fpvLookPointerId) return;
+    const rawDx = e.clientX - this.lastPointerX;
+    const rawDy = e.clientY - this.lastPointerY;
     this.lastPointerX = e.clientX;
     this.lastPointerY = e.clientY;
+    // Ignore spurious pointer-ID swap jumps & clamp per-event deltas cleanly
+    if (!Number.isFinite(rawDx) || !Number.isFinite(rawDy) || Math.hypot(rawDx, rawDy) > 120) return;
+    const dx = THREE.MathUtils.clamp(rawDx, -44, 44);
+    const dy = THREE.MathUtils.clamp(rawDy, -44, 44);
     const sens = this.settings.touchSensitivity ?? 1.0;
     if (this.cameraMode === 'first' && this.mode === 'land') {
       this.playerYaw -= dx * 0.0068 * sens;
@@ -16026,7 +16217,8 @@ export class FjordfallEngine {
       a.rig.hpBar.lookAt(this.camera.position);
       if (a.levelSprite) {
         const tc = getThreatColorInfo(this.getPlayerBattleLevel(), a.level);
-        updateLevelLabelSprite(a.levelSprite, a.level, tc.hex, a.kind === 'deer' ? 'Deer' : a.kind === 'boar' ? 'Boar' : 'Wolf');
+        const label = a.kind === 'bear' ? 'Bear' : a.kind === 'deer' ? 'Deer' : a.kind === 'boar' ? 'Boar' : 'Wolf';
+        updateLevelLabelSprite(a.levelSprite, a.level, tc.hex, label);
       }
       if ((a.burnTimer ?? 0) > 0) {
         a.burnTimer = Math.max(0, (a.burnTimer ?? 0) - dt);
@@ -16041,19 +16233,36 @@ export class FjordfallEngine {
 
       const onSkagen = this.phase === 'playing' && this.mode === 'land' && this.activeIslandId === 'skagen';
       const distToPlayer = onSkagen ? a.pos.distanceTo(this.playerPos) : 999;
+      const distFromHome = a.pos.distanceTo(a.homePos);
+
+      // Forest bears aggro if player approaches within 14m (or hits them), and leash cleanly at 32m from home
+      if (a.kind === 'bear') {
+        if (distToPlayer < 14 && distFromHome < 32) {
+          a.aggressive = true;
+        } else if (a.aggressive && (distFromHome > 32 || distToPlayer > 28)) {
+          a.aggressive = false;
+          a.hp = Math.min(a.maxHp, a.hp + a.maxHp * 0.25);
+          a.rig.hpBar.visible = false;
+        }
+      }
 
       let moving = false;
-      if (a.aggressive && distToPlayer < 13) {
+      const chaseRange = a.kind === 'bear' ? 24 : 13;
+      const atkRange = a.kind === 'bear' ? 2.7 : 2.2;
+      if (a.aggressive && distToPlayer < chaseRange && (a.kind !== 'bear' || distFromHome < 32)) {
         const dx = this.playerPos.x - a.pos.x;
         const dz = this.playerPos.z - a.pos.z;
         a.yaw += angleDiff(a.yaw, Math.atan2(dx, dz)) * Math.min(1, dt * 8);
-        if (distToPlayer > 2.2) {
+        if (distToPlayer > atkRange) {
           moving = true;
-          a.vel.x = THREE.MathUtils.damp(a.vel.x, (dx / distToPlayer) * a.speed, 6, dt);
-          a.vel.z = THREE.MathUtils.damp(a.vel.z, (dz / distToPlayer) * a.speed, 6, dt);
+          const chargeMult = a.kind === 'bear' ? 1.28 : 1.0;
+          a.vel.x = THREE.MathUtils.damp(a.vel.x, (dx / distToPlayer) * a.speed * chargeMult, 6, dt);
+          a.vel.z = THREE.MathUtils.damp(a.vel.z, (dz / distToPlayer) * a.speed * chargeMult, 6, dt);
         } else if (a.attackTimer <= 0) {
-          a.attackTimer = 1.25;
-          this.damagePlayer(a.kind === 'wolf' ? 12 : 9, a.kind === 'wolf' ? 'a wild wolf' : 'a charging boar');
+          a.attackTimer = a.kind === 'bear' ? 1.45 : 1.25;
+          const dmg = a.kind === 'bear' ? 24 : a.kind === 'wolf' ? 12 : 9;
+          const src = a.kind === 'bear' ? 'a forest bear' : a.kind === 'wolf' ? 'a wild wolf' : 'a charging boar';
+          this.damagePlayer(dmg, src);
         }
       } else if (a.kind === 'deer' && distToPlayer < 9) {
         // Deer flees gently
@@ -16083,12 +16292,12 @@ export class FjordfallEngine {
       a.pos.x += a.vel.x * dt;
       a.pos.z += a.vel.z * dt;
       // Keep ALL wildlife strictly inside the pushed-back northern hunting forest (behind palisade z = -112)
-      // so boars, deer, and wolves NEVER wander into town or inside the joined Earl/Barracks compound!
+      // so boars, deer, wolves, and bears NEVER wander into town or inside the joined Earl/Barracks compound!
       const preX = a.pos.x;
       const preZ = a.pos.z;
       a.pos.x = THREE.MathUtils.clamp(a.pos.x, -96, 96);
       a.pos.z = THREE.MathUtils.clamp(a.pos.z, -172, -118);
-      this.resolveSolidCollision(a.pos, a.kind === 'boar' ? 0.72 : 0.65);
+      this.resolveSolidCollision(a.pos, a.kind === 'bear' ? 0.95 : a.kind === 'boar' ? 0.72 : 0.65);
       if (Math.hypot(a.pos.x - preX, a.pos.z - preZ) > 0.02) {
         a.wanderAngle = Math.atan2(a.homePos.x - a.pos.x, a.homePos.z - a.pos.z) + (Math.random() - 0.5) * 0.9;
       }
@@ -16934,9 +17143,13 @@ export class FjordfallEngine {
       this.horsePitchBob = THREE.MathUtils.damp(this.horsePitchBob, targetHorsePitch, 9, dt);
 
       const bowZoom = this.weapon === 'bow' && !this.drivingWagon ? this.bowDrawPct * 11 : 0;
-      const targetFov = (galloping ? 72.5 : 68) - bowZoom;
+      const targetFov = THREE.MathUtils.clamp((galloping ? 72.5 : 68) - bowZoom, 58, 76);
       if (Math.abs(this.camera.fov - targetFov) > 0.05) {
-        this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, bowZoom > 0 ? 7.5 : 5.5, dt);
+        this.camera.fov = THREE.MathUtils.clamp(
+          THREE.MathUtils.damp(this.camera.fov, targetFov, bowZoom > 0 ? 7.5 : 5.5, dt),
+          58,
+          76,
+        );
         this.camera.updateProjectionMatrix();
       }
 
@@ -17898,12 +18111,37 @@ export class FjordfallEngine {
       if (this.activeIslandId === 'skagen') {
         if (this.playerPos.distanceTo(this.skagenShrinePos) < 5.6) {
           const looted = (this.save.lootedShrineIslandIds ?? []).includes('skagen');
+          const prayedToday = (this.save.lastPrayDay ?? 0) >= (this.save.totalDaysPassed ?? 1);
           primary = {
             key: 'E',
-            label: looted ? 'Skagen Shrine (Pray for Blessing)' : 'Skagen Ancient Shrine (Claim)',
-            shortLabel: looted ? 'Pray' : 'Claim',
+            label: !looted
+              ? 'Skagen Ancient Shrine (Claim)'
+              : prayedToday
+                ? `Skagen Shrine (Prayed Today · ${this.save.shrinePrayDays ?? 0}/28d)`
+                : `Skagen Shrine (Pray · ${this.save.shrinePrayDays ?? 0}/28d)`,
+            shortLabel: !looted ? 'Claim' : prayedToday ? 'Prayed' : 'Pray',
             action: looted ? 'pray_shrine' : 'loot_shrine',
             targetId: 'skagen',
+          };
+        } else if (
+          this.save.magicScrollRevealed &&
+          !this.save.magicUnlocked &&
+          this.playerPos.distanceTo(this.magicScrollPos) < 5.0
+        ) {
+          primary = {
+            key: 'E',
+            label: 'Read Hidden Ancient Magic Scroll',
+            shortLabel: 'Read Scroll',
+            action: 'read_magic_scroll',
+          };
+        } else if (this.playerPos.distanceTo(this.huntersCabinPos) < 6.4) {
+          primary = {
+            key: 'E',
+            label: this.save.hunterStorageRented
+              ? `Hunter's Meat & Hide Storage (${(this.save.hunterStorageMeat ?? 0) + (this.save.hunterStorageHides ?? 0)}/120)`
+              : "Rent Hunter's Cabin Storage (10g/wk)",
+            shortLabel: this.save.hunterStorageRented ? 'Locker' : 'Rent 10g',
+            action: 'hunter_storage',
           };
         } else if (
           this.save.eagleEventState === 'spawned' &&
@@ -18420,6 +18658,23 @@ export class FjordfallEngine {
       formationXp: Math.round(this.save.formationXp ?? 0),
       shrineBlessing: this.getActiveShrineBlessing()?.kind ?? null,
       shrineBlessingDaysLeft: this.getActiveShrineBlessing()?.daysLeft ?? 0,
+      shrinePrayDays: this.save.shrinePrayDays ?? 0,
+      shrinePrayedToday: (this.save.lastPrayDay ?? 0) >= (this.save.totalDaysPassed ?? 1),
+      magicScrollRevealed: Boolean(this.save.magicScrollRevealed),
+      magicUnlocked: Boolean(this.save.magicUnlocked),
+      hunterStorage: {
+        rented: Boolean(this.save.hunterStorageRented),
+        overdue: Boolean(this.save.hunterStorageOverdue),
+        nextDueDay: this.save.hunterStorageNextDueDay ?? 0,
+        daysLeft: this.save.hunterStorageRented
+          ? Math.max(0, (this.save.hunterStorageNextDueDay ?? 0) - (this.save.totalDaysPassed ?? 1))
+          : 0,
+        meat: this.save.hunterStorageMeat ?? 0,
+        hides: this.save.hunterStorageHides ?? 0,
+        used: (this.save.hunterStorageMeat ?? 0) + (this.save.hunterStorageHides ?? 0),
+        max: 120,
+        weeklyCost: 10,
+      },
       runicWardTimer: Math.max(0, Math.round(this.runicWardTimer)),
       inCave: this.inCave,
       caveState: this.buildCaveHudState(),
@@ -20150,6 +20405,7 @@ export class FjordfallEngine {
     window.removeEventListener('keyup', this.onKeyUpBound);
     this.renderer.domElement.removeEventListener('pointerdown', this.onPointerDownBound);
     window.removeEventListener('pointerup', this.onPointerUpBound);
+    window.removeEventListener('pointercancel', this.onPointerCancelBound);
     window.removeEventListener('pointermove', this.onPointerMoveBound);
     this.renderer.domElement.removeEventListener('contextmenu', this.onContextMenuBound);
     window.removeEventListener('resize', this.onResizeBound);

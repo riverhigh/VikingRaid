@@ -1803,36 +1803,36 @@ export function buildMarketStall(textures: GameTextures): THREE.Group {
 export function buildAnimal(textures: GameTextures, kind: AnimalKind): AnimalRig {
   const group = new THREE.Group();
   const shadow = new THREE.Mesh(
-    new THREE.PlaneGeometry(kind === 'deer' ? 2.4 : 2.0, kind === 'deer' ? 1.6 : 1.4),
+    new THREE.PlaneGeometry(kind === 'bear' ? 2.8 : kind === 'deer' ? 2.4 : 2.0, kind === 'bear' ? 1.9 : kind === 'deer' ? 1.6 : 1.4),
     new THREE.MeshBasicMaterial({
       map: textures.contactShadow,
       transparent: true,
       depthWrite: false,
-      opacity: 0.48,
+      opacity: kind === 'bear' ? 0.56 : 0.48,
     }),
   );
   shadow.rotation.x = -Math.PI / 2;
   shadow.position.y = 0.04;
   group.add(shadow);
 
-  const coatHex = kind === 'boar' ? 0x523929 : kind === 'wolf' ? 0x676f78 : 0xa37448;
-  const bellyHex = kind === 'boar' ? 0x3b2a1f : kind === 'wolf' ? 0xadb4ba : 0xdcc4a0;
-  const bodyMat = makeMat(coatHex, 0.84, 0.02);
+  const coatHex = kind === 'bear' ? 0x4b3322 : kind === 'boar' ? 0x523929 : kind === 'wolf' ? 0x676f78 : 0xa37448;
+  const bellyHex = kind === 'bear' ? 0x6d4e35 : kind === 'boar' ? 0x3b2a1f : kind === 'wolf' ? 0xadb4ba : 0xdcc4a0;
+  const bodyMat = makeMat(coatHex, 0.86, 0.02);
   const bellyMat = makeMat(bellyHex, 0.9, 0.0);
-  const accentMat = makeMat(kind === 'boar' ? 0xf2ead6 : 0x2f251d, 0.55, 0.05);
+  const accentMat = makeMat(kind === 'boar' ? 0xf2ead6 : kind === 'bear' ? 0x261c15 : 0x2f251d, 0.55, 0.05);
   const noseMat = makeMat(0x1f1c1a, 0.4, 0.15);
 
   const body = new THREE.Group();
-  const bodyY = kind === 'deer' ? 1.18 : kind === 'wolf' ? 0.9 : 0.72;
+  const bodyY = kind === 'bear' ? 1.02 : kind === 'deer' ? 1.18 : kind === 'wolf' ? 0.9 : 0.72;
   body.position.y = bodyY;
   group.add(body);
 
   // Sculpted rounded torso (capsule + haunch/chest spheres — zero boxy cubes!)
-  const torsoRadius = kind === 'deer' ? 0.36 : kind === 'wolf' ? 0.28 : 0.42;
-  const torsoLen = kind === 'deer' ? 1.0 : kind === 'wolf' ? 0.92 : 0.72;
+  const torsoRadius = kind === 'bear' ? 0.54 : kind === 'deer' ? 0.36 : kind === 'wolf' ? 0.28 : 0.42;
+  const torsoLen = kind === 'bear' ? 1.18 : kind === 'deer' ? 1.0 : kind === 'wolf' ? 0.92 : 0.72;
   const torso = new THREE.Mesh(new THREE.CapsuleGeometry(torsoRadius, torsoLen, 6, 10), bodyMat);
   torso.rotation.x = Math.PI / 2;
-  torso.scale.set(kind === 'boar' ? 1.08 : 0.92, 1.0, kind === 'boar' ? 0.95 : 1.08);
+  torso.scale.set(kind === 'bear' ? 1.12 : kind === 'boar' ? 1.08 : 0.92, 1.0, kind === 'boar' ? 0.95 : 1.08);
   torso.castShadow = true;
   body.add(torso);
 
@@ -1846,15 +1846,24 @@ export function buildAnimal(textures: GameTextures, kind: AnimalKind): AnimalRig
   body.add(belly);
 
   // Rounded chest / shoulder hump
-  const chest = new THREE.Mesh(new THREE.SphereGeometry(torsoRadius * 1.04, 10, 8), bodyMat);
-  chest.position.set(0, kind === 'boar' ? 0.1 : 0.06, torsoLen * 0.44);
-  chest.scale.set(0.95, kind === 'boar' ? 1.08 : 1.0, 0.95);
+  const chest = new THREE.Mesh(new THREE.SphereGeometry(torsoRadius * 1.06, 10, 8), bodyMat);
+  chest.position.set(0, kind === 'bear' ? 0.16 : kind === 'boar' ? 0.1 : 0.06, torsoLen * 0.44);
+  chest.scale.set(kind === 'bear' ? 1.05 : 0.95, kind === 'bear' ? 1.14 : kind === 'boar' ? 1.08 : 1.0, 0.96);
   chest.castShadow = true;
   body.add(chest);
 
+  // Sculpted shoulder muscle contours & dorsal neck bridge
+  for (const s of [-1, 1]) {
+    const sh = new THREE.Mesh(new THREE.SphereGeometry(torsoRadius * 0.56, 8, 7), bodyMat);
+    sh.position.set(s * torsoRadius * 0.58, -0.02, torsoLen * 0.36);
+    sh.scale.set(0.75, 1.1, 0.92);
+    body.add(sh);
+  }
+
   // Rounded rump
-  const rump = new THREE.Mesh(new THREE.SphereGeometry(torsoRadius * 0.98, 10, 8), bodyMat);
+  const rump = new THREE.Mesh(new THREE.SphereGeometry(torsoRadius * 1.0, 10, 8), bodyMat);
   rump.position.set(0, 0.02, -torsoLen * 0.42);
+  rump.scale.set(1.02, 1.04, 0.95);
   rump.castShadow = true;
   body.add(rump);
 
@@ -1945,6 +1954,49 @@ export function buildAnimal(textures: GameTextures, kind: AnimalKind): AnimalRig
     tail.position.set(0, 0.12, -0.72);
     tail.rotation.x = -0.8;
     body.add(tail);
+  } else if (kind === 'bear') {
+    // Sculpted Forest Brown Bear — thick shoulder hump, broad skull, round ears, tapered muzzle & claws
+    const hump = new THREE.Mesh(new THREE.SphereGeometry(0.42, 10, 8), bodyMat);
+    hump.position.set(0, 0.44, 0.42);
+    hump.scale.set(1.06, 0.72, 1.02);
+    hump.castShadow = true;
+    body.add(hump);
+
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.44, 0.52, 9), bodyMat);
+    neck.rotation.x = Math.PI * 0.38;
+    neck.position.set(0, 0.24, 0.76);
+    body.add(neck);
+
+    headGroup.position.set(0, 0.34, 0.98);
+    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.36, 10, 8), bodyMat);
+    skull.scale.set(1.06, 0.94, 1.06);
+    const muzzle = new THREE.Mesh(new THREE.CapsuleGeometry(0.16, 0.22, 5, 8), bellyMat);
+    muzzle.rotation.x = Math.PI * 0.52;
+    muzzle.position.set(0, -0.08, 0.32);
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.085, 7, 6), noseMat);
+    nose.position.set(0, -0.05, 0.52);
+    headGroup.add(skull, muzzle, nose);
+
+    for (const s of [-1, 1]) {
+      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.105, 7, 6), bodyMat);
+      ear.scale.set(0.85, 0.95, 0.58);
+      ear.position.set(s * 0.26, 0.28, -0.04);
+      const innerEar = new THREE.Mesh(new THREE.SphereGeometry(0.055, 6, 5), bellyMat);
+      innerEar.position.set(s * 0.26, 0.28, 0.01);
+      const eye = new THREE.Mesh(
+        new THREE.SphereGeometry(0.032, 6, 5),
+        makeMat(0x2a180d, 0.2, 0.2),
+      );
+      eye.position.set(s * 0.14, 0.08, 0.28);
+      const brow = new THREE.Mesh(new THREE.SphereGeometry(0.06, 6, 5), bodyMat);
+      brow.position.set(s * 0.14, 0.15, 0.24);
+      brow.scale.set(1.2, 0.65, 0.8);
+      headGroup.add(ear, innerEar, eye, brow);
+    }
+
+    const tail = new THREE.Mesh(new THREE.SphereGeometry(0.13, 6, 6), bodyMat);
+    tail.position.set(0, 0.06, -0.92);
+    body.add(tail);
   } else {
     // Sculpted Wolf
     const ruff = new THREE.Mesh(new THREE.SphereGeometry(0.31, 9, 8), bellyMat);
@@ -1983,9 +2035,9 @@ export function buildAnimal(textures: GameTextures, kind: AnimalKind): AnimalRig
   }
   body.add(headGroup);
 
-  // Tapered organic legs with rounded upper haunches & hooves/paws
+  // Tapered organic legs with rounded upper haunches & hooves/paws/claws
   const legs: THREE.Group[] = [];
-  const legLen = kind === 'deer' ? 0.96 : kind === 'wolf' ? 0.72 : 0.52;
+  const legLen = kind === 'bear' ? 0.78 : kind === 'deer' ? 0.96 : kind === 'wolf' ? 0.72 : 0.52;
   const legOffsets: [number, number][] = [
     [-torsoRadius * 0.62, torsoLen * 0.44],
     [torsoRadius * 0.62, torsoLen * 0.44],
@@ -1995,30 +2047,52 @@ export function buildAnimal(textures: GameTextures, kind: AnimalKind): AnimalRig
   for (const [lx, lz] of legOffsets) {
     const leg = new THREE.Group();
     leg.position.set(lx, -0.14, lz);
-    const thigh = new THREE.Mesh(new THREE.SphereGeometry(kind === 'deer' ? 0.13 : 0.12, 7, 6), bodyMat);
-    thigh.scale.set(0.85, 1.25, 1.0);
-    thigh.position.y = -0.08;
+    const thighR = kind === 'bear' ? 0.22 : kind === 'deer' ? 0.13 : 0.12;
+    const thigh = new THREE.Mesh(new THREE.SphereGeometry(thighR, 7, 6), bodyMat);
+    thigh.scale.set(0.88, 1.25, 1.04);
+    thigh.position.y = -0.1;
     const shin = new THREE.Mesh(
-      new THREE.CylinderGeometry(kind === 'deer' ? 0.075 : 0.082, 0.052, legLen, 7),
+      new THREE.CylinderGeometry(
+        kind === 'bear' ? 0.155 : kind === 'deer' ? 0.075 : 0.082,
+        kind === 'bear' ? 0.125 : 0.052,
+        legLen,
+        7,
+      ),
       bodyMat,
     );
     shin.position.y = -legLen * 0.5;
     shin.castShadow = true;
-    const hoof = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.068, 0.1, 7), accentMat);
+    const hoof = new THREE.Mesh(
+      new THREE.CylinderGeometry(
+        kind === 'bear' ? 0.135 : 0.055,
+        kind === 'bear' ? 0.15 : 0.068,
+        kind === 'bear' ? 0.12 : 0.1,
+        7,
+      ),
+      accentMat,
+    );
     hoof.position.y = -legLen + 0.02;
     leg.add(thigh, shin, hoof);
+    if (kind === 'bear') {
+      for (const cOff of [-0.07, 0, 0.07]) {
+        const claw = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.12, 4), makeMat(0xded5c5, 0.4, 0.1));
+        claw.rotation.x = Math.PI * 0.48;
+        claw.position.set(cOff, -legLen + 0.01, 0.15);
+        leg.add(claw);
+      }
+    }
     body.add(leg);
     legs.push(leg);
   }
 
   const hpBar = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.15, 0.14),
+    new THREE.PlaneGeometry(kind === 'bear' ? 1.45 : 1.15, 0.14),
     new THREE.MeshBasicMaterial({ color: 0x16191e, side: THREE.DoubleSide }),
   );
-  hpBar.position.set(0, bodyY + (kind === 'deer' ? 1.65 : 1.1), 0);
+  hpBar.position.set(0, bodyY + (kind === 'bear' ? 1.55 : kind === 'deer' ? 1.65 : 1.1), 0);
   const hpBarFill = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.06, 0.085),
-    new THREE.MeshBasicMaterial({ color: kind === 'wolf' ? 0xe05544 : 0xdcb244, side: THREE.DoubleSide }),
+    new THREE.PlaneGeometry(kind === 'bear' ? 1.36 : 1.06, 0.085),
+    new THREE.MeshBasicMaterial({ color: kind === 'wolf' || kind === 'bear' ? 0xe05544 : 0xdcb244, side: THREE.DoubleSide }),
   );
   hpBarFill.position.z = 0.01;
   hpBar.add(hpBarFill);
@@ -2036,6 +2110,42 @@ export function buildAnimal(textures: GameTextures, kind: AnimalKind): AnimalRig
       bodyMat.emissiveIntensity = active ? 0.45 : 0;
     },
   };
+}
+
+export function buildMagicScrollMesh(): { group: THREE.Group; scroll: THREE.Mesh; ring: THREE.Mesh } {
+  const group = new THREE.Group();
+  const stoneMat = makeMat(0x525861, 0.92, 0.05);
+  const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.88, 1.05, 8), stoneMat);
+  pedestal.position.y = 0.52;
+  pedestal.castShadow = true;
+  pedestal.receiveShadow = true;
+  group.add(pedestal);
+
+  const ring = new THREE.Mesh(
+    new THREE.TorusGeometry(0.85, 0.06, 6, 20),
+    makeMat(0x60a5fa, 0.2, 0.4, { emissive: 0x38bdf8, emissiveIntensity: 1.2 }),
+  );
+  ring.rotation.x = Math.PI / 2;
+  ring.position.y = 1.48;
+  group.add(ring);
+
+  const scroll = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.11, 0.11, 0.68, 10),
+    makeMat(0xf5e8c8, 0.55, 0.08, { emissive: 0x818cf8, emissiveIntensity: 0.75 }),
+  );
+  scroll.rotation.z = 0.35;
+  scroll.position.y = 1.52;
+  scroll.castShadow = true;
+  group.add(scroll);
+
+  const capMat = makeMat(0xd4a23a, 0.25, 0.85);
+  for (const s of [-1, 1]) {
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.07, 10), capMat);
+    cap.position.y = s * 0.36;
+    scroll.add(cap);
+  }
+
+  return { group, scroll, ring };
 }
 
 export function buildStashChest(textures: GameTextures): THREE.Group {

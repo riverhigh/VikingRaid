@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Axe, Hand, Swords } from 'lucide-react';
-import { WeaponId, WEAPONS } from '../game/types';
+import { Axe, Hand, Sparkles, Swords } from 'lucide-react';
+import { NORSE_RITUAL_DEFS, NorseRitualId, WeaponId, WEAPONS } from '../game/types';
 
 export interface RadialWeaponDialProps {
   weapon: WeaponId;
@@ -8,8 +8,18 @@ export interface RadialWeaponDialProps {
   extraWeaponTypes?: WeaponId[];
   craftedBadge?: { label: string; damage: number; badgeClass: string } | null;
   onSelect: (w: WeaponId) => void;
+  magicUnlocked?: boolean;
+  focus?: number;
+  maxFocus?: number;
+  onCastSpell?: (id: NorseRitualId) => void;
   disabled?: boolean;
 }
+
+const SPELL_ORDER: { id: NorseRitualId; label: string }[] = [
+  { id: 'seidr', label: 'Seiðr' },
+  { id: 'galdr', label: 'Galdr' },
+  { id: 'rune_ward', label: 'Ward' },
+];
 
 const WEAPON_ORDER: WeaponId[] = ['sword', 'spear', 'bow', 'axe', 'unarmed'];
 
@@ -75,6 +85,10 @@ export function RadialWeaponDial({
   extraWeaponTypes,
   craftedBadge,
   onSelect,
+  magicUnlocked = false,
+  focus = 0,
+  maxFocus = 100,
+  onCastSpell,
   disabled = false,
 }: RadialWeaponDialProps) {
   const [open, setOpen] = useState(false);
@@ -269,6 +283,52 @@ export function RadialWeaponDial({
               </button>
             );
           })}
+          {magicUnlocked && onCastSpell && (
+            <div
+              className="absolute flex items-center gap-1.5 z-30"
+              style={{
+                transform: 'translate(-128px, -112px)',
+              }}
+              onPointerDown={(e) => e.stopPropagation()}
+            >
+              {SPELL_ORDER.map((sp) => {
+                const def = NORSE_RITUAL_DEFS[sp.id];
+                const canCast = focus >= def.focusCost;
+                return (
+                  <button
+                    key={sp.id}
+                    type="button"
+                    disabled={!canCast}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onCastSpell(sp.id);
+                      setOpen(false);
+                      setHovered(null);
+                    }}
+                    title={`${def.name} (${def.focusCost} Mana)`}
+                    className={`flex flex-col items-center justify-center w-[42px] h-[42px] rounded-full border shadow-xl cursor-pointer transition-transform active:scale-95 ${
+                      canCast
+                        ? 'text-indigo-100 border-indigo-400/70 hover:bg-indigo-500/40'
+                        : 'text-stone-500 border-white/10 cursor-not-allowed opacity-70'
+                    }`}
+                    style={{ backgroundColor: 'rgba(18, 16, 36, 0.94)' }}
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-indigo-300 shrink-0" />
+                    <span className="text-[7.5px] font-bold leading-none mt-0.5">{sp.label}</span>
+                    <span className="text-[6.5px] leading-none text-indigo-300/90 tabular-nums">{def.focusCost}m</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          {magicUnlocked && onCastSpell && (
+            <div
+              className="pointer-events-none absolute text-[9px] font-semibold text-indigo-200 tabular-nums px-1.5 py-0.5 rounded border border-indigo-400/35 whitespace-nowrap"
+              style={{ transform: 'translate(-128px, -142px)', backgroundColor: 'rgba(12, 14, 28, 0.92)' }}
+            >
+              Mana {Math.round(focus)}/{Math.round(maxFocus)}
+            </div>
+          )}
         </>
       )}
 

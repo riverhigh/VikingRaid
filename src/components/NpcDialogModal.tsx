@@ -98,6 +98,9 @@ interface NpcDialogModalProps {
   onCompleteEarlTask?: () => void;
   onAbandonEarlTask?: () => void;
   onBuyBakeryItem?: (itemId: BakeryItemId, eatNow?: boolean) => boolean | void;
+  onRentHunterStorage?: () => void;
+  onDepositHunterStorage?: (kind: 'meat' | 'hides', qty: number) => void;
+  onWithdrawHunterStorage?: (kind: 'meat' | 'hides', qty: number) => void;
 }
 
 export function NpcDialogModal({
@@ -128,6 +131,9 @@ export function NpcDialogModal({
   onCompleteEarlTask,
   onAbandonEarlTask,
   onBuyBakeryItem,
+  onRentHunterStorage,
+  onDepositHunterStorage,
+  onWithdrawHunterStorage,
 }: NpcDialogModalProps) {
   const [selectedKit, setSelectedKit] = useState<EnlistKitId>('sword');
   const [bakeryMsg, setBakeryMsg] = useState<{ text: string; ok: boolean } | null>(null);
@@ -1241,6 +1247,82 @@ export function NpcDialogModal({
                       </button>
                     )}
                   </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* HUNTER'S CABIN STORAGE LOCKER (SVEN & BIRK — 10g/week for Meat & Hides) */}
+          {(npcId === 'hunter_sven' || npcId === 'hunter_birk') && onRentHunterStorage && (
+            <div className="mt-3 p-3 rounded border border-amber-400/35 bg-amber-950/15 space-y-2.5 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-amber-200">Hunter&apos;s Cabin Cold Locker</span>
+                <span className="text-[10.5px] text-stone-300 tabular-nums">
+                  {hud.hunterStorage.rented
+                    ? hud.hunterStorage.overdue
+                      ? 'Overdue (10g)'
+                      : `${hud.hunterStorage.used}/${hud.hunterStorage.max} · ${hud.hunterStorage.daysLeft}d left`
+                    : '10g / week'}
+                </span>
+              </div>
+              {(!hud.hunterStorage.rented || hud.hunterStorage.overdue) && (
+                <button
+                  type="button"
+                  disabled={hud.gold < hud.hunterStorage.weeklyCost}
+                  onClick={onRentHunterStorage}
+                  className={`w-full py-2 rounded font-bold text-xs cursor-pointer ${
+                    hud.gold >= hud.hunterStorage.weeklyCost
+                      ? 'bg-amber-400 hover:bg-amber-300 text-stone-950'
+                      : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                  }`}
+                >
+                  {hud.hunterStorage.overdue ? 'Pay Overdue Rent · 10g' : 'Rent Locker · 10g / week'}
+                </button>
+              )}
+              {hud.hunterStorage.rented && (
+                <div className="space-y-1.5">
+                  {(['meat', 'hides'] as const).map((kind) => {
+                    const label = kind === 'meat' ? 'Raw Meat' : 'Animal Hides';
+                    const bagQty = kind === 'meat' ? hud.inventory.meat : hud.inventory.hides;
+                    const storedQty = kind === 'meat' ? hud.hunterStorage.meat : hud.hunterStorage.hides;
+                    const canDep = !hud.hunterStorage.overdue && bagQty > 0 && hud.hunterStorage.used < hud.hunterStorage.max;
+                    return (
+                      <div key={kind} className="flex items-center justify-between gap-2 py-1 border-t border-white/10">
+                        <div>
+                          <div className="font-semibold text-stone-100">{label}</div>
+                          <div className="text-[10px] text-stone-400 tabular-nums">
+                            Bag: {bagQty} · Locker: {storedQty}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={!canDep}
+                            onClick={() => onDepositHunterStorage?.(kind, 1)}
+                            className="px-2 py-1 rounded text-[10.5px] font-semibold bg-emerald-500/20 text-emerald-200 border border-emerald-400/35 disabled:opacity-35 cursor-pointer"
+                          >
+                            +1
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!canDep}
+                            onClick={() => onDepositHunterStorage?.(kind, bagQty)}
+                            className="px-2 py-1 rounded text-[10.5px] font-semibold bg-emerald-500/20 text-emerald-200 border border-emerald-400/35 disabled:opacity-35 cursor-pointer"
+                          >
+                            Store All
+                          </button>
+                          <button
+                            type="button"
+                            disabled={storedQty <= 0}
+                            onClick={() => onWithdrawHunterStorage?.(kind, 1)}
+                            className="px-2 py-1 rounded text-[10.5px] font-semibold bg-white/10 text-stone-100 border border-white/20 disabled:opacity-35 cursor-pointer"
+                          >
+                            Take
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>
