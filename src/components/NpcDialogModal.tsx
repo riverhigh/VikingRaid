@@ -924,7 +924,7 @@ export function NpcDialogModal({
                 <CoinDisplay gold={hud.gold} silver={hud.silver} size="xs" />
               </div>
               <div className="text-[11px] text-stone-400 tabular-nums">
-                Departing in ~{Math.ceil(hud.merchantTimeLeft / 60)} min · Sky-Iron Ingots: <strong className="text-sky-300">{hud.exoticIngots}</strong> · Spices: <strong className="text-amber-200">{hud.exoticSpices}</strong>
+                Sails out at dawn · Returns every 3 days · Sky-Iron Ingots: <strong className="text-sky-300">{hud.exoticIngots}</strong> · Spices: <strong className="text-amber-200">{hud.exoticSpices}</strong>
               </div>
 
               {/* Consistent Staple Supplies (always carried on every visit) */}
@@ -1252,7 +1252,7 @@ export function NpcDialogModal({
             </div>
           )}
 
-          {/* HUNTER'S CABIN STORAGE LOCKER (SVEN & BIRK — 10g/week for Meat & Hides) */}
+          {/* HUNTER'S CABIN STORAGE LOCKER (SVEN & BIRK — 10g every 28 days for Meat & Hides) */}
           {(npcId === 'hunter_sven' || npcId === 'hunter_birk') && onRentHunterStorage && (
             <div className="mt-3 p-3 rounded border border-amber-400/35 bg-amber-950/15 space-y-2.5 text-xs">
               <div className="flex items-center justify-between gap-2">
@@ -1262,7 +1262,7 @@ export function NpcDialogModal({
                     ? hud.hunterStorage.overdue
                       ? 'Overdue (10g)'
                       : `${hud.hunterStorage.used}/${hud.hunterStorage.max} · ${hud.hunterStorage.daysLeft}d left`
-                    : '10g / week'}
+                    : '10g / 28 days'}
                 </span>
               </div>
               {(!hud.hunterStorage.rented || hud.hunterStorage.overdue) && (
@@ -1276,7 +1276,7 @@ export function NpcDialogModal({
                       : 'bg-white/5 text-stone-500 cursor-not-allowed'
                   }`}
                 >
-                  {hud.hunterStorage.overdue ? 'Pay Overdue Rent · 10g' : 'Rent Locker · 10g / week'}
+                  {hud.hunterStorage.overdue ? 'Pay Overdue Rent · 10g' : 'Rent Locker · 10g / 28 days'}
                 </button>
               )}
               {hud.hunterStorage.rented && (

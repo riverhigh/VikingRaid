@@ -66,6 +66,7 @@ import {
   buildTreeStump,
   buildVillagerHouse,
   buildVisitorBoat,
+  buildNpcHarborShip,
   buildWagonRig,
   buildWatchtower,
   buildWell,
@@ -991,6 +992,10 @@ export class FjordfallEngine {
   private visitorBoatState: 'away' | 'arriving' | 'docked' | 'leaving' = 'away';
   private visitorBoatTimer = 30;
   private visitorBoatZ = 295;
+  private orikShip: THREE.Group | null = null;
+  private orikShipState: 'away' | 'arriving' | 'docked' | 'leaving' = 'docked';
+  private orikShipZ = 228;
+  private npcHarborShips: { group: THREE.Group; baseX: number; baseZ: number; phase: number; amp: number }[] = [];
   private visitorNpcs: { rig: NpcRig; pos: THREE.Vector3; target: THREE.Vector3; phase: 'to_tavern' | 'dine' | 'to_market' | 'to_dock'; timer: number }[] = [];
   private tavernPatronTimer = 10;
   private oreNodes: { id: string; mesh: THREE.Group; pos: THREE.Vector3; respawnTimer: number }[] = [];
@@ -1152,7 +1157,6 @@ export class FjordfallEngine {
   private pierFishingOpen = false;
   private needsWarningTimer = 0;
   private merchantHere = true;
-  private merchantTimer = 140;
   private merchantPriceMult = 1.0;
   private merchantVisitCount = 1;
   private merchantStock: MerchantStockState = generateRotatingMerchantStock(1);
@@ -1539,6 +1543,12 @@ export class FjordfallEngine {
       if (typeof parsed.hunterStorageNextDueDay !== 'number' || !Number.isFinite(parsed.hunterStorageNextDueDay)) parsed.hunterStorageNextDueDay = 0;
       if (typeof parsed.hunterStorageMeat !== 'number' || !Number.isFinite(parsed.hunterStorageMeat) || parsed.hunterStorageMeat < 0) parsed.hunterStorageMeat = 0;
       if (typeof parsed.hunterStorageHides !== 'number' || !Number.isFinite(parsed.hunterStorageHides) || parsed.hunterStorageHides < 0) parsed.hunterStorageHides = 0;
+      if (typeof parsed.lastOrikDay !== 'number' || !Number.isFinite(parsed.lastOrikDay) || parsed.lastOrikDay <= 0) {
+        parsed.lastOrikDay = parsed.totalDaysPassed ?? 1;
+      }
+      if (typeof parsed.orikVisitCount !== 'number' || !Number.isFinite(parsed.orikVisitCount) || parsed.orikVisitCount < 1) {
+        parsed.orikVisitCount = 1;
+      }
       if (!parsed.eagleEventState) parsed.eagleEventState = 'locked';
       if (!parsed.eagleStatus || parsed.eagleStatus === 'flying') parsed.eagleStatus = 'perched';
       if (typeof parsed.eaglePostBuilt !== 'boolean') parsed.eaglePostBuilt = false;
@@ -1792,11 +1802,19 @@ export class FjordfallEngine {
           const r = migrateWeaponRarity(cw.rarity);
           cw.rarity = r;
           const rDef = WEAPON_RARITY_DEFS[r] ?? WEAPON_RARITY_DEFS.Common;
-          if (typeof cw.maxDurability !== 'number' || !Number.isFinite(cw.maxDurability)) {
+          const prevMax = typeof cw.maxDurability === 'number' && Number.isFinite(cw.maxDurability) && cw.maxDurability > 0
+            ? cw.maxDurability
+            : rDef.durability;
+          const prevCur = typeof cw.durability === 'number' && Number.isFinite(cw.durability)
+            ? cw.durability
+            : prevMax;
+          if (prevMax < rDef.durability) {
+            const pct = Math.max(0, Math.min(1, prevCur / prevMax));
             cw.maxDurability = rDef.durability;
-          }
-          if (typeof cw.durability !== 'number' || !Number.isFinite(cw.durability)) {
-            cw.durability = cw.maxDurability;
+            cw.durability = Math.round(rDef.durability * pct);
+          } else {
+            cw.maxDurability = prevMax;
+            cw.durability = Math.max(0, Math.min(prevMax, prevCur));
           }
         }
       }
@@ -3931,6 +3949,28 @@ export class FjordfallEngine {
     this.visitorBoat.visible = false;
     this.scene.add(this.visitorBoat);
 
+    // ORIK'S DEDICATED MERCHANT SHIP (arrives every 3 in-game days)
+    this.orikShip = buildNpcHarborShip(this.textures, 'merchant_orik');
+    this.orikShip.position.set(14, 0, this.orikShipZ);
+    this.orikShip.rotation.y = Math.PI;
+    this.orikShip.visible = this.merchantHere;
+    this.scene.add(this.orikShip);
+
+    // 4 ADDITIONAL DISTINCT NPC HARBOR SHIP CLASSES moored around Skagen harbor
+    const harborFleet: Array<{ kind: 'fishing_smack' | 'cargo_cog' | 'patrol_knarr' | 'heavy_longship'; x: number; z: number; rotY: number; amp: number; phase: number }> = [
+      { kind: 'fishing_smack', x: -34, z: 224, rotY: 0.55, amp: 0.16, phase: 0.4 },
+      { kind: 'cargo_cog', x: -56, z: 232, rotY: 1.15, amp: 0.11, phase: 1.8 },
+      { kind: 'patrol_knarr', x: 36, z: 226, rotY: -0.62, amp: 0.13, phase: 3.1 },
+      { kind: 'heavy_longship', x: 62, z: 234, rotY: -1.25, amp: 0.12, phase: 4.5 },
+    ];
+    this.npcHarborShips = harborFleet.map((cfg) => {
+      const grp = buildNpcHarborShip(this.textures, cfg.kind);
+      grp.position.set(cfg.x, 0, cfg.z);
+      grp.rotation.y = cfg.rotY;
+      this.scene.add(grp);
+      return { group: grp, baseX: cfg.x, baseZ: cfg.z, phase: cfg.phase, amp: cfg.amp };
+    });
+
     // NAMED VILLAGE NPCs & TRAVELING MERCHANT CART (Skip earl_hakon outdoors — Earl stays strictly inside!)
     this.npcRigs = [];
     for (const npc of VILLAGE_NPCS) {
@@ -5055,6 +5095,7 @@ export class FjordfallEngine {
       this.resetWorldToSave();
     }
     this.phase = 'playing';
+    this.syncOrikScheduleFromSave();
     this.recomputePlayerStats();
     this.playerHp = this.playerMaxHp;
     this.playerShipHp = this.playerShipMaxHp;
@@ -8157,7 +8198,6 @@ export class FjordfallEngine {
     }
     // Advance boat/merchant/tavern pacing timers cleanly
     this.visitorBoatTimer = Math.max(1, this.visitorBoatTimer - Math.min(realEqSec, 120));
-    this.merchantTimer = Math.max(1, this.merchantTimer - Math.min(realEqSec, 180));
     this.tavernPatronTimer = Math.max(1, this.tavernPatronTimer - Math.min(realEqSec, 60));
     // Accumulate modest outpost tax income across skipped hours
     const taxMinutes = realEqSec / 60;
@@ -8518,21 +8558,21 @@ export class FjordfallEngine {
   }
 
   public rentHunterStorage(): boolean {
-    const weeklyCost = 10;
+    const monthlyCost = 10;
     const today = this.save.totalDaysPassed ?? 1;
     if (this.save.hunterStorageRented && !this.save.hunterStorageOverdue) {
       return true;
     }
-    if (this.save.gold < weeklyCost) {
-      this.showBanner(`Need ${weeklyCost}g to rent the Hunter's Cabin storage locker.`, 'danger', 2.6);
+    if (this.save.gold < monthlyCost) {
+      this.showBanner(`Need ${monthlyCost}g to rent the Hunter's Cabin storage locker.`, 'danger', 2.6);
       return false;
     }
-    this.save.gold -= weeklyCost;
+    this.save.gold -= monthlyCost;
     this.save.hunterStorageRented = true;
     this.save.hunterStorageOverdue = false;
-    this.save.hunterStorageNextDueDay = today + 7;
+    this.save.hunterStorageNextDueDay = today + 28;
     this.audio.playCoin();
-    this.showBanner(`Hunter's Storage rented! (${weeklyCost}g/week · Meat & Hides locker unlocked)`, 'gold', 3.2);
+    this.showBanner(`Hunter's Storage rented! (${monthlyCost}g every 28 days · Meat & Hides locker unlocked)`, 'gold', 3.2);
     this.persistSave();
     this.emitHud();
     return true;
@@ -8540,7 +8580,7 @@ export class FjordfallEngine {
 
   public depositHunterStorage(kind: 'meat' | 'hides', qty: number): boolean {
     if (!this.save.hunterStorageRented || this.save.hunterStorageOverdue) {
-      this.showBanner('Rent or pay overdue Hunter\'s Storage (10g/week) before depositing.', 'danger', 2.8);
+      this.showBanner('Rent or pay overdue Hunter\'s Storage (10g/28d) before depositing.', 'danger', 2.8);
       return false;
     }
     const maxCap = 120;
@@ -10848,15 +10888,15 @@ export class FjordfallEngine {
       this.syncInnRoomSigns();
     }
 
-    // Weekly Hunter's Cabin Storage rental (10g every 7 in-game days — never deletes stored meat/hides if broke!)
+    // Monthly Hunter's Cabin Storage rental (10g every 28 in-game days — never deletes stored meat/hides if broke!)
     if (this.save.hunterStorageRented && (this.save.totalDaysPassed ?? 1) >= (this.save.hunterStorageNextDueDay ?? 0)) {
-      const weeklyCost = 10;
-      if (this.save.gold >= weeklyCost) {
-        this.save.gold -= weeklyCost;
+      const monthlyCost = 10;
+      if (this.save.gold >= monthlyCost) {
+        this.save.gold -= monthlyCost;
         this.save.hunterStorageOverdue = false;
-        this.save.hunterStorageNextDueDay = (this.save.totalDaysPassed ?? 1) + 7;
+        this.save.hunterStorageNextDueDay = (this.save.totalDaysPassed ?? 1) + 28;
         if (!silent) {
-          this.showBanner(`Hunter's Storage renewed: -${weeklyCost}g (next due in 7d)`, 'neutral', 3.0);
+          this.showBanner(`Hunter's Storage renewed: -${monthlyCost}g (next due in 28d)`, 'neutral', 3.0);
         }
       } else if (!this.save.hunterStorageOverdue) {
         this.save.hunterStorageOverdue = true;
@@ -10864,6 +10904,35 @@ export class FjordfallEngine {
           this.showBanner(`Hunter's Storage rent overdue (10g)! Deposits paused — stored meat & hides kept safe.`, 'danger', 4.2);
         }
       }
+    }
+
+    // Orik the Merchant 3-day ship arrival/departure schedule
+    {
+      const today = this.save.totalDaysPassed ?? 1;
+      const lastDay = this.save.lastOrikDay ?? 0;
+      if (today === 1 || today - lastDay >= 3) {
+        this.save.lastOrikDay = today;
+        this.save.orikVisitCount = (this.save.orikVisitCount ?? 0) + 1;
+        this.merchantVisitCount = this.save.orikVisitCount;
+        this.merchantPriceMult = 0.85 + Math.random() * 0.45;
+        this.merchantStock = generateRotatingMerchantStock(this.merchantVisitCount);
+        this.merchantHere = true;
+        this.orikShipState = 'arriving';
+        this.orikShipZ = 288;
+        if (this.orikShip) this.orikShip.visible = true;
+        if (!silent) {
+          this.showBanner('Orik the Merchant sailed into Skagen harbor with fresh rotating stock!', 'gold', 4.2);
+        }
+      } else if (this.merchantHere && today > lastDay) {
+        this.merchantHere = false;
+        this.orikShipState = 'leaving';
+        if (this.talkingNpcId === 'orik') this.talkingNpcId = null;
+        const daysLeft = Math.max(1, 3 - (today - lastDay));
+        if (!silent) {
+          this.showBanner(`Orik set sail on his merchant ship (returns in ${daysLeft} day${daysLeft === 1 ? '' : 's'})`, 'neutral', 3.0);
+        }
+      }
+      if (this.merchantCart) this.merchantCart.visible = this.merchantHere;
     }
 
     // Monthly Skagen Town Tax & Employee Payroll cycle (every 28 days / 13 months per year)
@@ -10941,6 +11010,30 @@ export class FjordfallEngine {
         }
       }
     }
+  }
+
+  private syncOrikScheduleFromSave(): void {
+    const today = this.save.totalDaysPassed ?? 1;
+    const lastDay = this.save.lastOrikDay ?? 1;
+    this.merchantVisitCount = Math.max(1, this.save.orikVisitCount ?? 1);
+    const shouldBeHere = today === lastDay || today - lastDay >= 3;
+    if (today - lastDay >= 3) {
+      this.save.lastOrikDay = today;
+      this.save.orikVisitCount = this.merchantVisitCount + 1;
+      this.merchantVisitCount = this.save.orikVisitCount;
+      this.merchantPriceMult = 0.85 + Math.random() * 0.45;
+      this.merchantStock = generateRotatingMerchantStock(this.merchantVisitCount);
+    } else if (this.merchantStock.visitNumber !== this.merchantVisitCount) {
+      this.merchantStock = generateRotatingMerchantStock(this.merchantVisitCount);
+    }
+    this.merchantHere = shouldBeHere;
+    this.orikShipState = shouldBeHere ? 'docked' : 'away';
+    this.orikShipZ = shouldBeHere ? 228 : 305;
+    if (this.orikShip) {
+      this.orikShip.visible = shouldBeHere;
+      this.orikShip.position.set(14, 0, this.orikShipZ);
+    }
+    if (this.merchantCart) this.merchantCart.visible = shouldBeHere;
   }
 
   private advanceMultipleDays(days: number): void {
@@ -11498,7 +11591,7 @@ export class FjordfallEngine {
       this.showBanner(
         isRarityRepairable(rarity)
           ? `${item.name} is broken! Repair it at Torvald's Blacksmith first.`
-          : `${item.name} is shattered and cannot be repaired.`,
+          : `${item.name} is shattered. Cannot be repaired — replace or forge a higher tier.`,
         'danger',
         2.8,
       );
@@ -11535,7 +11628,7 @@ export class FjordfallEngine {
     if (!item) return false;
     const rarity = migrateWeaponRarity(item.rarity);
     if (!isRarityRepairable(rarity)) {
-      this.showBanner('Common weapons cannot be repaired — forge an Uncommon or higher blade!', 'danger', 2.8);
+      this.showBanner('Cannot be repaired — replace or forge a higher tier', 'danger', 2.8);
       return false;
     }
     const maxDur = item.maxDurability ?? WEAPON_RARITY_DEFS[rarity].durability;
@@ -11582,7 +11675,7 @@ export class FjordfallEngine {
           this.save.equippedCraftedId = null;
           this.selectWeapon('unarmed');
           this.rebuildPlayerRig();
-          this.showBanner(`${item.name} shattered! Common weapons cannot be repaired.`, 'danger', 3.4);
+          this.showBanner(`${item.name} shattered! Cannot be repaired — replace or forge a higher tier.`, 'danger', 3.4);
         }
         this.persistSave();
       } else if (next <= 5) {
@@ -11603,7 +11696,7 @@ export class FjordfallEngine {
       delete this.save.normalWeaponDurability[this.weapon];
       this.selectWeapon('unarmed');
       this.rebuildPlayerRig();
-      this.showBanner(`${wName} shattered! Common weapons cannot be repaired.`, 'danger', 3.4);
+      this.showBanner(`${wName} shattered! Cannot be repaired — replace or forge a higher tier.`, 'danger', 3.4);
       this.persistSave();
     } else if (nextNormal <= 5) {
       this.showBanner(`${WEAPONS[this.weapon].shortName} nearly broken (${nextNormal}/${maxNormal})`, 'danger', 1.8);
@@ -14457,6 +14550,44 @@ export class FjordfallEngine {
       }
     }
 
+    // Orik's dedicated merchant ship sailing animation (strictly 3-day schedule driven by advanceInGameDay)
+    if (this.orikShip) {
+      if (this.orikShipState === 'arriving') {
+        this.orikShip.visible = true;
+        this.orikShipZ -= 14 * dt;
+        this.orikShip.position.set(14, Math.sin(this.elapsed * 1.8 + 0.9) * 0.14, this.orikShipZ);
+        if (this.orikShipZ <= 228) {
+          this.orikShipZ = 228;
+          this.orikShipState = 'docked';
+        }
+      } else if (this.orikShipState === 'docked') {
+        this.orikShip.visible = true;
+        this.orikShip.position.set(14, Math.sin(this.elapsed * 1.8 + 0.9) * 0.14, 228);
+        this.orikShip.rotation.z = Math.sin(this.elapsed * 1.2 + 0.7) * 0.025;
+      } else if (this.orikShipState === 'leaving') {
+        this.orikShip.visible = true;
+        this.orikShipZ += 14 * dt;
+        this.orikShip.position.set(14, Math.sin(this.elapsed * 1.8 + 0.9) * 0.14, this.orikShipZ);
+        if (this.orikShipZ >= 305) {
+          this.orikShip.visible = false;
+          this.orikShipState = 'away';
+        }
+      } else {
+        this.orikShip.visible = false;
+      }
+    }
+
+    // Gentle bobbing & roll for the 4 moored NPC harbor ships
+    for (const hs of this.npcHarborShips) {
+      hs.group.position.set(
+        hs.baseX,
+        Math.sin(this.elapsed * 1.55 + hs.phase) * hs.amp,
+        hs.baseZ,
+      );
+      hs.group.rotation.z = Math.sin(this.elapsed * 1.05 + hs.phase * 1.3) * 0.022;
+      hs.group.rotation.x = Math.cos(this.elapsed * 0.9 + hs.phase) * 0.012;
+    }
+
     // Move visiting NPCs from harbor pier -> harbor markets -> tavern -> harbor pier
     for (let i = this.visitorNpcs.length - 1; i >= 0; i--) {
       const v = this.visitorNpcs[i];
@@ -15111,22 +15242,7 @@ export class FjordfallEngine {
       }
     }
 
-    // 3. Traveling Merchant Orik arrival / departure cycle
-    this.merchantTimer -= dt;
-    if (this.merchantTimer <= 0) {
-      this.merchantHere = !this.merchantHere;
-      if (this.merchantHere) {
-        this.merchantTimer = 110; // stays ~1m50s
-        this.merchantPriceMult = 0.85 + Math.random() * 0.45; // fluctuating trade rates
-        this.merchantVisitCount++;
-        this.merchantStock = generateRotatingMerchantStock(this.merchantVisitCount);
-        this.showBanner('Orik the Traveling Merchant arrived with fresh rotating stock!', 'gold', 4.0);
-      } else {
-        this.merchantTimer = 140; // departs for ~2m20s
-        if (this.talkingNpcId === 'orik') this.talkingNpcId = null;
-        this.showBanner('Orik packed his wagon and rode onward', 'neutral', 2.8);
-      }
-    }
+    // 3. Traveling Merchant Orik cart visibility (3-day ship schedule handled in advanceInGameDay)
     if (this.merchantCart) this.merchantCart.visible = this.merchantHere;
 
     // 4. Occasional Special Requests from named villagers
@@ -17195,12 +17311,12 @@ export class FjordfallEngine {
         const swayY = Math.sin(this.playerWalkPhase * 2) * bobAmp * 0.55;
         const idleBreath = Math.sin(this.elapsed * 2.1) * 0.008;
 
-        // Left hand / Shield raise + recoil on block
+        // Left hand / Shield raise + recoil on block (nudged lower-left for clear FPV crosshair sightlines)
         const recoilZ = this.fpvBlockRecoil * 0.12;
         this.fpvHands.leftHand.position.set(
-          THREE.MathUtils.lerp(-0.36, -0.11, this.fpvBlockLerp) - swayX * 0.6,
-          THREE.MathUtils.lerp(-0.34, -0.17, this.fpvBlockLerp) + swayY * 0.6 + idleBreath,
-          THREE.MathUtils.lerp(-0.58, -0.44, this.fpvBlockLerp) + recoilZ,
+          THREE.MathUtils.lerp(-0.40, -0.16, this.fpvBlockLerp) - swayX * 0.6,
+          THREE.MathUtils.lerp(-0.38, -0.23, this.fpvBlockLerp) + swayY * 0.6 + idleBreath,
+          THREE.MathUtils.lerp(-0.60, -0.46, this.fpvBlockLerp) + recoilZ,
         );
         this.fpvHands.leftHand.rotation.set(
           THREE.MathUtils.lerp(0, -0.18, this.fpvBlockLerp),
@@ -18139,7 +18255,7 @@ export class FjordfallEngine {
             key: 'E',
             label: this.save.hunterStorageRented
               ? `Hunter's Meat & Hide Storage (${(this.save.hunterStorageMeat ?? 0) + (this.save.hunterStorageHides ?? 0)}/120)`
-              : "Rent Hunter's Cabin Storage (10g/wk)",
+              : "Rent Hunter's Cabin Storage (10g/28d)",
             shortLabel: this.save.hunterStorageRented ? 'Locker' : 'Rent 10g',
             action: 'hunter_storage',
           };
@@ -18490,7 +18606,8 @@ export class FjordfallEngine {
       ownedHouseFurniture: [...(this.save.ownedHouseFurniture ?? [])],
       placingFurniture: this.placingFurniture,
       merchantHere: this.merchantHere,
-      merchantTimeLeft: Math.ceil(Math.max(0, this.merchantTimer)),
+      merchantTimeLeft: Math.ceil(Math.max(0, (1 - (this.save.timeOfDay ?? 0.34)) * this.dayLengthSeconds)),
+      merchantNextDays: Math.max(1, 3 - ((this.save.totalDaysPassed ?? 1) - (this.save.lastOrikDay ?? 1))),
       merchantPriceMult: Number(this.merchantPriceMult.toFixed(2)),
       merchantStock: this.merchantHere
         ? {

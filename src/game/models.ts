@@ -3103,14 +3103,14 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
   const rightHand = makeArm(1);
   const leftHand = makeArm(-1);
 
-  // Shield on left hand
+  // Shield on left hand (compact FPV profile, nudged lower-left for clear sightlines)
   const shield = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.32, 0.32, 0.045, 16),
+    new THREE.CylinderGeometry(0.24, 0.24, 0.04, 16),
     makeMat(0xffffff, 0.58, 0.16, { map: textures.shieldPlayer }),
   );
   shield.rotation.x = Math.PI / 2;
   shield.rotation.z = -0.22;
-  shield.position.set(0.08, 0.1, -0.14);
+  shield.position.set(0.01, 0.01, -0.16);
   leftHand.add(shield);
 
   // Weapon meshes positioned cleanly pointing forward-up in FPV
@@ -6490,6 +6490,244 @@ export function buildVisitorBoat(textures: GameTextures): THREE.Group {
   const lantern = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.34, 0.26), new THREE.MeshBasicMaterial({ color: 0xffd26b }));
   lantern.position.set(0, 1.65, 4.4);
   g.add(hull, prow, mast, sail, lantern);
+  return g;
+}
+
+export type NpcHarborShipKind =
+  | 'merchant_orik'
+  | 'fishing_smack'
+  | 'cargo_cog'
+  | 'patrol_knarr'
+  | 'heavy_longship';
+
+export function buildNpcHarborShip(textures: GameTextures, kind: NpcHarborShipKind): THREE.Group {
+  const g = new THREE.Group();
+  const wood = makeMat(0x694629, 0.85, 0.04, { map: textures.wood });
+  const darkWood = makeMat(0x3a2515, 0.88, 0.05, { map: textures.wood });
+  const tarredWood = makeMat(0x2d2219, 0.84, 0.08, { map: textures.wood });
+  const iron = makeMat(0x4c5259, 0.45, 0.65);
+  const gold = makeMat(0xd4a442, 0.4, 0.6);
+  const glowMat = new THREE.MeshBasicMaterial({ color: 0xffcf6a });
+  const ropeMat = makeMat(0x9b8259, 0.92, 0);
+
+  const addShieldRow = (zStart: number, zEnd: number, count: number, xHalf: number, yPos: number, colors: number[]) => {
+    const shieldGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.08, 10);
+    shieldGeo.rotateZ(Math.PI / 2);
+    for (let i = 0; i < count; i++) {
+      const t = count === 1 ? 0.5 : i / (count - 1);
+      const z = zStart + (zEnd - zStart) * t;
+      const mat = makeMat(colors[i % colors.length], 0.68, 0.14);
+      const sL = new THREE.Mesh(shieldGeo, mat);
+      sL.position.set(-xHalf, yPos, z);
+      const sR = new THREE.Mesh(shieldGeo, mat);
+      sR.position.set(xHalf, yPos, z);
+      g.add(sL, sR);
+    }
+  };
+
+  if (kind === 'fishing_smack') {
+    // Compact single-mast coastal fishing smack with gaff sail, baskets & coiled net
+    const hull = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.95, 6.4), wood);
+    hull.position.y = 0.34;
+    hull.castShadow = true;
+    const bow = new THREE.Mesh(new THREE.ConeGeometry(1.18, 2.0, 4), wood);
+    bow.rotation.x = Math.PI / 2;
+    bow.position.set(0, 0.48, 3.8);
+    const stern = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.72, 0.55), darkWood);
+    stern.position.set(0, 0.72, -3.1);
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.12, 5.4), darkWood);
+    deck.position.y = 0.78;
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 5.2, 6), darkWood);
+    mast.position.set(0, 3.2, 0.3);
+    const boom = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 3.4, 6), darkWood);
+    boom.rotation.x = Math.PI / 2 - 0.12;
+    boom.position.set(0, 1.9, -1.1);
+    const sailMat = makeMat(0xdfd6c1, 0.92, 0, { side: THREE.DoubleSide });
+    const sail = new THREE.Mesh(new THREE.PlaneGeometry(3.0, 2.7), sailMat);
+    sail.rotation.y = Math.PI / 2 + 0.18;
+    sail.position.set(0.28, 3.35, -0.75);
+    const basketMat = makeMat(0xa8824c, 0.9, 0);
+    for (const [bx, bz] of [[-0.48, 0.8], [0.45, 0.35], [-0.35, -0.9]]) {
+      const b = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.25, 0.42, 7), basketMat);
+      b.position.set(bx, 1.04, bz);
+      g.add(b);
+    }
+    const netRoll = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 1.5, 7), ropeMat);
+    netRoll.rotation.z = Math.PI / 2;
+    netRoll.position.set(0, 0.98, 2.0);
+    const lantern = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.24, 0.18), glowMat);
+    lantern.position.set(0, 1.28, 3.15);
+    g.add(hull, bow, stern, deck, mast, boom, sail, netRoll, lantern);
+    return g;
+  }
+
+  if (kind === 'cargo_cog') {
+    // Wide, high-sided medieval cargo cog with raised stern castle & stacked trade crates
+    const hull = new THREE.Mesh(new THREE.BoxGeometry(4.3, 1.95, 10.6), darkWood);
+    hull.position.y = 0.82;
+    hull.castShadow = true;
+    const bow = new THREE.Mesh(new THREE.ConeGeometry(2.35, 3.2, 4), darkWood);
+    bow.rotation.x = Math.PI / 2;
+    bow.position.set(0, 1.02, 6.4);
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.18, 9.6), wood);
+    deck.position.y = 1.72;
+    const sternCastle = new THREE.Mesh(new THREE.BoxGeometry(4.0, 1.45, 2.9), wood);
+    sternCastle.position.set(0, 2.48, -3.55);
+    sternCastle.castShadow = true;
+    const castleRoof = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.22, 3.1), darkWood);
+    castleRoof.position.set(0, 3.26, -3.55);
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.2, 8.2, 7), darkWood);
+    mast.position.set(0, 5.6, 0.4);
+    const yard = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 5.6, 6), darkWood);
+    yard.rotation.z = Math.PI / 2;
+    yard.position.set(0, 7.6, 0.52);
+    const sailMat = makeMat(0x9a5638, 0.9, 0);
+    const sail = new THREE.Mesh(new THREE.BoxGeometry(5.1, 4.4, 0.14), sailMat);
+    sail.position.set(0, 5.5, 0.58);
+    sail.castShadow = true;
+    const crateMat = makeMat(0x8e6b43, 0.88, 0);
+    for (const [cx, cy, cz, sx, sy, sz] of [
+      [-0.95, 2.2, 1.8, 1.1, 0.85, 1.1],
+      [0.85, 2.15, 1.4, 0.95, 0.78, 1.3],
+      [-0.1, 2.22, -0.5, 1.35, 0.92, 1.2],
+      [-0.1, 3.05, -0.45, 0.85, 0.72, 0.85],
+    ]) {
+      const crate = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), crateMat);
+      crate.position.set(cx, cy, cz);
+      g.add(crate);
+    }
+    const barrelGeo = new THREE.CylinderGeometry(0.32, 0.34, 0.85, 8);
+    for (const [bx, bz] of [[1.15, -1.1], [1.1, -0.3], [-1.25, 0.2]]) {
+      const bar = new THREE.Mesh(barrelGeo, wood);
+      bar.position.set(bx, 2.22, bz);
+      g.add(bar);
+    }
+    const lantern = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.36, 0.28), glowMat);
+    lantern.position.set(0, 3.65, -4.95);
+    g.add(hull, bow, deck, sternCastle, castleRoof, mast, yard, sail, lantern);
+    return g;
+  }
+
+  if (kind === 'patrol_knarr') {
+    // Sleek patrol knarr with navy/gold trim, gunwale shields & bow watch lantern
+    const hull = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.35, 11.4), wood);
+    hull.position.y = 0.56;
+    hull.castShadow = true;
+    const bow = new THREE.Mesh(new THREE.ConeGeometry(1.78, 3.4, 4), darkWood);
+    bow.rotation.x = Math.PI / 2;
+    bow.position.set(0, 0.78, 6.8);
+    const stemPost = new THREE.Mesh(new THREE.BoxGeometry(0.28, 2.3, 0.36), darkWood);
+    stemPost.position.set(0, 1.9, 6.2);
+    stemPost.rotation.x = -0.32;
+    const sternPost = new THREE.Mesh(new THREE.BoxGeometry(0.26, 2.0, 0.34), darkWood);
+    sternPost.position.set(0, 1.72, -5.65);
+    sternPost.rotation.x = 0.28;
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.17, 7.6, 6), darkWood);
+    mast.position.set(0, 4.7, 0.2);
+    const yard = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 5.1, 6), darkWood);
+    yard.rotation.z = Math.PI / 2;
+    yard.position.set(0, 6.9, 0.44);
+    const sailBase = new THREE.Mesh(new THREE.BoxGeometry(4.7, 3.9, 0.12), makeMat(0x23446c, 0.88, 0));
+    sailBase.position.set(0, 4.95, 0.48);
+    const stripeL = new THREE.Mesh(new THREE.BoxGeometry(0.95, 3.92, 0.14), makeMat(0xdfc071, 0.86, 0));
+    stripeL.position.set(-1.15, 4.95, 0.49);
+    const stripeR = stripeL.clone();
+    stripeR.position.x = 1.15;
+    addShieldRow(-3.8, 3.8, 6, 1.74, 1.02, [0x22446f, 0xd8b153, 0x22446f, 0x8b2f26]);
+    const lantern = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.34, 0.26), glowMat);
+    lantern.position.set(0, 2.95, 6.42);
+    g.add(hull, bow, stemPost, sternPost, mast, yard, sailBase, stripeL, stripeR, lantern);
+    return g;
+  }
+
+  if (kind === 'heavy_longship') {
+    // Imposing double-masted war drakkar with dragon prow, crimson sails & full shield wall
+    const hull = new THREE.Mesh(new THREE.BoxGeometry(4.1, 1.55, 16.8), tarredWood);
+    hull.position.y = 0.64;
+    hull.castShadow = true;
+    const bow = new THREE.Mesh(new THREE.ConeGeometry(2.08, 4.2, 4), tarredWood);
+    bow.rotation.x = Math.PI / 2;
+    bow.position.set(0, 0.88, 9.8);
+    const dragonNeck = new THREE.Mesh(new THREE.BoxGeometry(0.42, 3.8, 0.56), tarredWood);
+    dragonNeck.position.set(0, 2.75, 9.2);
+    dragonNeck.rotation.x = -0.35;
+    const dragonHead = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.62, 1.35), gold);
+    dragonHead.position.set(0, 4.55, 9.95);
+    const dragonSnout = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.8, 4), gold);
+    dragonSnout.rotation.x = Math.PI / 2;
+    dragonSnout.position.set(0, 4.5, 10.85);
+    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.36, 3.2, 0.48), tarredWood);
+    tail.position.set(0, 2.45, -8.5);
+    tail.rotation.x = 0.36;
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.16, 15.6), wood);
+    deck.position.y = 1.38;
+
+    // Twin masts + striped crimson/charcoal war sails
+    for (const [mz, mh, sw, sh] of [[2.8, 8.6, 5.4, 4.2], [-3.2, 7.4, 4.6, 3.6]] as const) {
+      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.19, mh, 7), darkWood);
+      mast.position.set(0, 1.4 + mh * 0.5, mz);
+      const yard = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, sw + 0.5, 6), darkWood);
+      yard.rotation.z = Math.PI / 2;
+      yard.position.set(0, 1.4 + mh - 0.8, mz + 0.25);
+      const sail = new THREE.Mesh(new THREE.BoxGeometry(sw, sh, 0.13), makeMat(0x7c1f24, 0.88, 0));
+      sail.position.set(0, 1.4 + mh - 0.8 - sh * 0.5, mz + 0.3);
+      sail.castShadow = true;
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(1.1, sh + 0.02, 0.15), makeMat(0x1e1d20, 0.9, 0));
+      stripe.position.set(0, 1.4 + mh - 0.8 - sh * 0.5, mz + 0.31);
+      g.add(mast, yard, sail, stripe);
+    }
+
+    addShieldRow(-6.2, 6.2, 9, 2.1, 1.15, [0x8b2126, 0x222226, 0xd1a442]);
+    const prowLantern = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.38, 0.28), glowMat);
+    prowLantern.position.set(0, 2.2, 10.2);
+    const spearGeo = new THREE.CylinderGeometry(0.04, 0.04, 2.4, 5);
+    for (const sx of [-1.25, 1.25]) {
+      const rack = new THREE.Mesh(spearGeo, iron);
+      rack.position.set(sx, 2.15, -0.4);
+      rack.rotation.z = sx < 0 ? 0.15 : -0.15;
+      g.add(rack);
+    }
+    g.add(hull, bow, dragonNeck, dragonHead, dragonSnout, tail, deck, prowLantern);
+    return g;
+  }
+
+  // 'merchant_orik': Orik's dedicated exotic merchant vessel with striped burgundy/gold sail & canopy
+  const hull = new THREE.Mesh(new THREE.BoxGeometry(3.8, 1.55, 11.2), wood);
+  hull.position.y = 0.65;
+  hull.castShadow = true;
+  const trim = new THREE.Mesh(new THREE.BoxGeometry(3.96, 0.18, 11.3), gold);
+  trim.position.y = 1.32;
+  const bow = new THREE.Mesh(new THREE.ConeGeometry(2.0, 3.2, 4), wood);
+  bow.rotation.x = Math.PI / 2;
+  bow.position.set(0, 0.86, 6.6);
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.14, 10.2), darkWood);
+  deck.position.y = 1.4;
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.19, 8.0, 7), darkWood);
+  mast.position.set(0, 5.2, 0.5);
+  const yard = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 5.6, 6), darkWood);
+  yard.rotation.z = Math.PI / 2;
+  yard.position.set(0, 7.55, 0.68);
+  const sail = new THREE.Mesh(new THREE.BoxGeometry(5.0, 4.1, 0.13), makeMat(0x7d2b46, 0.86, 0));
+  sail.position.set(0, 5.5, 0.72);
+  sail.castShadow = true;
+  const sailStripe = new THREE.Mesh(new THREE.BoxGeometry(1.15, 4.12, 0.15), makeMat(0xf0deb4, 0.86, 0));
+  sailStripe.position.set(0, 5.5, 0.73);
+  const canopy = new THREE.Mesh(new THREE.BoxGeometry(2.9, 0.18, 3.2), makeMat(0xa83a32, 0.86, 0));
+  canopy.position.set(0, 2.95, -2.85);
+  for (const [px, pz] of [[-1.3, -1.4], [1.3, -1.4], [-1.3, -4.3], [1.3, -4.3]]) {
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 1.55, 6), gold);
+    post.position.set(px, 2.15, pz);
+    g.add(post);
+  }
+  const spiceCrate = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.75, 1.0), makeMat(0xc48b2d, 0.84, 0));
+  spiceCrate.position.set(-0.7, 1.82, 2.1);
+  const silkBale = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.65, 1.15), makeMat(0x6e3a7a, 0.86, 0));
+  silkBale.position.set(0.75, 1.78, 1.9);
+  const lanternBow = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.38, 0.3), glowMat);
+  lanternBow.position.set(0, 2.3, 6.2);
+  const lanternStern = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.38, 0.3), glowMat);
+  lanternStern.position.set(0, 3.32, -4.4);
+  g.add(hull, trim, bow, deck, mast, yard, sail, sailStripe, canopy, spiceCrate, silkBale, lanternBow, lanternStern);
   return g;
 }
 

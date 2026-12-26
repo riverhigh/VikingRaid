@@ -317,7 +317,10 @@ export function BlacksmithView({
                     <span className="font-semibold text-sm">{w.name}</span>
                   </div>
                   <div className="text-[11px] text-stone-300 mt-0.5 tabular-nums">
-                    DMG {w.damage} · Dur {owned ? (hud.normalWeaponDurability?.[id] ?? WEAPON_RARITY_DEFS.Common.durability) : WEAPON_RARITY_DEFS.Common.durability}/{WEAPON_RARITY_DEFS.Common.durability} · <span className="text-rose-300/90">Non-repairable</span> · Wt {w.weight}
+                    DMG {w.damage} · Dur {owned ? (hud.normalWeaponDurability?.[id] ?? WEAPON_RARITY_DEFS.Common.durability) : WEAPON_RARITY_DEFS.Common.durability}/{WEAPON_RARITY_DEFS.Common.durability} · Wt {w.weight}
+                  </div>
+                  <div className="text-[10px] text-rose-300/90 mt-0.5">
+                    Cannot be repaired — replace or forge a higher tier
                   </div>
                 </div>
                 {owned ? (
@@ -934,6 +937,11 @@ export function BlacksmithView({
                       {' · '}
                       {item.weight} wt · {item.quality}
                     </div>
+                    {!repairable && (
+                      <div className="text-[10px] text-rose-300/90 mt-0.5">
+                        Cannot be repaired — replace or forge a higher tier
+                      </div>
+                    )}
                     {perkDef && (
                       <div className="text-[10.5px] text-orange-300 mt-0.5 font-medium">
                         ★ {perkDef.name}: {perkDef.description}

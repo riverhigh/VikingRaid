@@ -1659,7 +1659,7 @@ export default function App() {
         />
       )}
 
-      {/* HUNTER'S CABIN STORAGE LOCKER MODAL (10g/week Meat & Hides) */}
+      {/* HUNTER'S CABIN STORAGE LOCKER MODAL (10g every 28 days Meat & Hides) */}
       {hud && hud.phase === 'playing' && hunterStorageOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4"
@@ -1675,7 +1675,7 @@ export default function App() {
               <div>
                 <h2 className="font-display text-lg font-bold text-amber-200">Hunter&apos;s Cabin Locker</h2>
                 <p className="text-xs text-stone-400">
-                  Cold storage for raw meat &amp; hides · 10g / week
+                  Cold storage for raw meat &amp; hides · 10g every 28 days
                 </p>
               </div>
               <button
@@ -1709,7 +1709,7 @@ export default function App() {
                     : 'bg-white/5 text-stone-500 cursor-not-allowed'
                 }`}
               >
-                {hud.hunterStorage.overdue ? 'Pay Overdue Rent · 10g' : 'Rent Locker · 10g / week'}
+                {hud.hunterStorage.overdue ? 'Pay Overdue Rent · 10g' : 'Rent Locker · 10g / 28 days'}
               </button>
             )}
             {hud.hunterStorage.rented && (

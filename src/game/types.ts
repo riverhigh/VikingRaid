@@ -559,7 +559,7 @@ export const VILLAGE_NPCS: NpcDef[] = [
     cloakColor: 0x5c3e24,
     hasBeard: true,
     hairColor: 0x4a3525,
-    greeting: 'We moved the lodge west onto the fence facing the pines. Deer graze past the clearing—watch out for forest bears, and let me know if you want to rent our meat & hide locker (10g/week).',
+    greeting: 'We moved the lodge west onto the fence facing the pines. Deer graze past the clearing—watch out for forest bears, and let me know if you want to rent our meat & hide locker (10g every 28 days).',
   },
   {
     id: 'hunter_signe',
@@ -591,7 +591,7 @@ export const VILLAGE_NPCS: NpcDef[] = [
     cloakColor: 0x3d3024,
     hasBeard: true,
     hairColor: 0x634832,
-    greeting: 'Clean cuts save the hide! Rent our cold storage locker for 10g a week if your pack gets heavy with raw meat and pelts.',
+    greeting: 'Clean cuts save the hide! Rent our cold storage locker for 10g every 28 days if your pack gets heavy with raw meat and pelts.',
   },
   {
     id: 'hunter_rolf',
@@ -2764,7 +2764,7 @@ export const WEAPON_RARITY_DEFS: Record<WeaponRarity, WeaponRarityDef> = {
     badgeClass: 'bg-[#A0A0A0]/15 text-[#D6D6D6] border-[#A0A0A0]/50',
     dmgMult: 1.0,
     sellMult: 1.0,
-    durability: 75,
+    durability: 100,
     bowSpeedMult: 1.0,
     bowGravityMult: 1.0,
     bowRangeMult: 1.0,
@@ -2772,7 +2772,7 @@ export const WEAPON_RARITY_DEFS: Record<WeaponRarity, WeaponRarityDef> = {
     armorPenBonus: 0,
     critBonus: 0,
     parryWindowMult: 1.0,
-    description: 'Low damage, basic range, standard durability.',
+    description: 'Low damage, basic range, 100 durability (cannot be repaired).',
   },
   Uncommon: {
     id: 'Uncommon',
@@ -2783,7 +2783,7 @@ export const WEAPON_RARITY_DEFS: Record<WeaponRarity, WeaponRarityDef> = {
     badgeClass: 'bg-[#4CAF50]/20 text-[#9BE79E] border-[#4CAF50]/55',
     dmgMult: 1.18,
     sellMult: 1.4,
-    durability: 140,
+    durability: 200,
     bowSpeedMult: 1.16,
     bowGravityMult: 0.86,
     bowRangeMult: 1.22,
@@ -2791,7 +2791,7 @@ export const WEAPON_RARITY_DEFS: Record<WeaponRarity, WeaponRarityDef> = {
     armorPenBonus: 0.06,
     critBonus: 0.04,
     parryWindowMult: 1.1,
-    description: 'Modest bump in damage, range, and draw/swing speed.',
+    description: 'Modest bump in damage, range, and draw/swing speed (cannot be repaired).',
   },
   Unique: {
     id: 'Unique',
@@ -2802,7 +2802,7 @@ export const WEAPON_RARITY_DEFS: Record<WeaponRarity, WeaponRarityDef> = {
     badgeClass: 'bg-[#FF8C00]/20 text-[#FFD08A] border-[#FF8C00]/65',
     dmgMult: 1.32,
     sellMult: 2.0,
-    durability: 200,
+    durability: 600,
     bowSpeedMult: 1.24,
     bowGravityMult: 0.78,
     bowRangeMult: 1.32,
@@ -2821,7 +2821,7 @@ export const WEAPON_RARITY_DEFS: Record<WeaponRarity, WeaponRarityDef> = {
     badgeClass: 'bg-[#2196F3]/20 text-[#90CAF9] border-[#2196F3]/60',
     dmgMult: 1.5,
     sellMult: 2.8,
-    durability: 280,
+    durability: 400,
     bowSpeedMult: 1.38,
     bowGravityMult: 0.66,
     bowRangeMult: 1.48,
@@ -2840,7 +2840,7 @@ export const WEAPON_RARITY_DEFS: Record<WeaponRarity, WeaponRarityDef> = {
     badgeClass: 'bg-[#FFD700]/20 text-[#FFE97D] border-[#FFD700]/75 shadow-[0_0_8px_rgba(255,215,0,0.28)]',
     dmgMult: 1.82,
     sellMult: 4.8,
-    durability: 400,
+    durability: 800,
     bowSpeedMult: 1.6,
     bowGravityMult: 0.48,
     bowRangeMult: 1.78,
@@ -2859,7 +2859,7 @@ export const WEAPON_RARITY_DEFS: Record<WeaponRarity, WeaponRarityDef> = {
     badgeClass: 'bg-[#D500F9]/22 text-[#F3B3FF] border-[#D500F9]/80 shadow-[0_0_12px_rgba(213,0,249,0.42)]',
     dmgMult: 2.25,
     sellMult: 1.0, // Mythical sell prices use computeMysticalSellValue (20k–200k gold)
-    durability: 600,
+    durability: 1000,
     bowSpeedMult: 1.85,
     bowGravityMult: 0.3,
     bowRangeMult: 2.2,
@@ -2948,7 +2948,7 @@ export const UNIQUE_WORLD_FINDS: UniqueWorldFindDef[] = [
 ];
 
 export function isRarityRepairable(rarity: WeaponRarity = 'Common'): boolean {
-  return rarity !== 'Common';
+  return rarity !== 'Common' && rarity !== 'Uncommon';
 }
 
 const MYSTICAL_SELL_TABLE: Partial<Record<BlueprintId, Record<CraftedQuality, number>>> = {
@@ -3045,9 +3045,9 @@ export function getWeaponRepairCost(item: CraftedWeaponItem): number {
   const missingFrac = (maxDur - curDur) / maxDur;
   const fullRepairSilverByRarity: Record<WeaponRarity, number> = {
     Common: 0,
-    Uncommon: 180,   // up to 1g 80s
-    Unique: 320,     // up to 3g 20s
-    Rare: 480,       // up to 4g 80s
+    Uncommon: 0,
+    Unique: 480,     // up to 4g 80s
+    Rare: 340,       // up to 3g 40s
     Legendary: 720,  // up to 7g 20s
     Mythical: 1000,  // up to 10g
   };
@@ -4468,8 +4468,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     breaksShield: false,
     canBlock: false,
     horseBonus: 1.75,
-    unlockCost: 162,
-    sellValue: 86,
+    unlockCost: 48,
+    sellValue: 24,
     weight: 3,
     speedLabel: 'Medium',
     blockLabel: 'Low',
@@ -4488,8 +4488,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     breaksShield: false,
     canBlock: false,
     horseBonus: 1.0,
-    unlockCost: 252,
-    sellValue: 131,
+    unlockCost: 36,
+    sellValue: 18,
     weight: 2,
     speedLabel: 'Steady',
     blockLabel: 'None',
@@ -4508,8 +4508,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     breaksShield: false,
     canBlock: true,
     horseBonus: 1.1,
-    unlockCost: 378,
-    sellValue: 198,
+    unlockCost: 72,
+    sellValue: 36,
     weight: 4,
     speedLabel: 'Fast',
     blockLabel: 'High',
@@ -4528,8 +4528,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     breaksShield: true,
     canBlock: false,
     horseBonus: 1.2,
-    unlockCost: 585,
-    sellValue: 306,
+    unlockCost: 148,
+    sellValue: 74,
     weight: 6,
     speedLabel: 'Heavy',
     blockLabel: 'Breaks',
@@ -5565,6 +5565,8 @@ export interface SaveState {
   hunterStorageNextDueDay?: number;
   hunterStorageMeat?: number;
   hunterStorageHides?: number;
+  lastOrikDay?: number;
+  orikVisitCount?: number;
   trainingSessionsToday: number;
   trainedStatsToday: CombatStatKey[];
   lastTrainedStat: CombatStatKey | null;
@@ -5815,6 +5817,8 @@ export function createInitialSave(): SaveState {
     hunterStorageNextDueDay: 0,
     hunterStorageMeat: 0,
     hunterStorageHides: 0,
+    lastOrikDay: 1,
+    orikVisitCount: 1,
     trainingSessionsToday: 0,
     trainedStatsToday: [],
     lastTrainedStat: null,
@@ -6464,6 +6468,7 @@ export interface HudSnapshot {
   placingFurniture: HouseFurnitureType | null;
   merchantHere: boolean;
   merchantTimeLeft: number;
+  merchantNextDays?: number;
   merchantPriceMult: number;
   visitorBoatHere: boolean;
   activeRequest: NpcRequest | null;
