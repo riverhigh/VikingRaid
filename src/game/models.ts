@@ -10118,91 +10118,580 @@ export interface GoldenEagleRig {
   group: THREE.Group;
   wingL: THREE.Group;
   wingR: THREE.Group;
-  tail: THREE.Mesh;
+  tail: THREE.Group;
   head: THREE.Group;
   carriedPrey: THREE.Group;
 }
 
 export function buildGoldenEagleRig(): GoldenEagleRig {
   const group = new THREE.Group();
-  const bodyMat = new THREE.MeshStandardMaterial({ color: 0x5c3a1e, roughness: 0.8, flatShading: true });
-  const goldMantleMat = new THREE.MeshStandardMaterial({ color: 0xd99b26, roughness: 0.62, metalness: 0.14, flatShading: true });
-  const tipMat = new THREE.MeshStandardMaterial({ color: 0x2a1b10, roughness: 0.85, flatShading: true });
-  const beakMat = new THREE.MeshStandardMaterial({ color: 0xf4c542, roughness: 0.4, metalness: 0.2 });
 
-  // Torso (scaled noticeably larger than a wild boar)
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.78, 1.65), bodyMat);
-  torso.position.set(0, 0.72, 0);
+  // Rich raptor PBR material palette with varied roughness/metalness for natural sheen
+  const plumageMat = new THREE.MeshStandardMaterial({
+    color: 0x4f3018,
+    roughness: 0.78,
+    metalness: 0.04,
+  });
+  const plumageDarkMat = new THREE.MeshStandardMaterial({
+    color: 0x26170c,
+    roughness: 0.84,
+    metalness: 0.05,
+  });
+  const plumageUnderMat = new THREE.MeshStandardMaterial({
+    color: 0x7b4f26,
+    roughness: 0.82,
+    metalness: 0.02,
+  });
+  const goldMantleMat = new THREE.MeshStandardMaterial({
+    color: 0xd99b26,
+    roughness: 0.52,
+    metalness: 0.18,
+  });
+  const goldTipMat = new THREE.MeshStandardMaterial({
+    color: 0xe9ba4d,
+    roughness: 0.48,
+    metalness: 0.22,
+  });
+  const beakMat = new THREE.MeshStandardMaterial({
+    color: 0xecb52b,
+    roughness: 0.34,
+    metalness: 0.14,
+  });
+  const beakTipMat = new THREE.MeshStandardMaterial({
+    color: 0x24211f,
+    roughness: 0.26,
+    metalness: 0.22,
+  });
+  const cereMat = new THREE.MeshStandardMaterial({
+    color: 0xf4c842,
+    roughness: 0.44,
+    metalness: 0.06,
+  });
+  const legMat = new THREE.MeshStandardMaterial({
+    color: 0xdca226,
+    roughness: 0.48,
+    metalness: 0.1,
+  });
+  const talonMat = new THREE.MeshStandardMaterial({
+    color: 0x171514,
+    roughness: 0.22,
+    metalness: 0.32,
+  });
+  const eyeIrisMat = new THREE.MeshStandardMaterial({
+    color: 0xf5b31a,
+    roughness: 0.14,
+    metalness: 0.12,
+    emissive: 0x784400,
+    emissiveIntensity: 0.4,
+  });
+  const pupilMat = new THREE.MeshStandardMaterial({
+    color: 0x090909,
+    roughness: 0.06,
+    metalness: 0.25,
+  });
+  const eyeGlintMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+
+  // Helper: create a tapered, slightly arched feather blade geometry (extends along -Z, width along X)
+  const makeFeatherGeo = (len: number, wBase: number, wMid: number, thickness: number, curveTipX = 0): THREE.BufferGeometry => {
+    const shape = new THREE.Shape();
+    shape.moveTo(0, 0);
+    shape.bezierCurveTo(-wBase * 0.6, len * 0.18, -wMid * 0.62, len * 0.62, curveTipX - wMid * 0.14, len * 0.9);
+    shape.quadraticCurveTo(curveTipX, len * 1.03, curveTipX + wMid * 0.18, len * 0.88);
+    shape.bezierCurveTo(wMid * 0.56, len * 0.6, wBase * 0.58, len * 0.18, 0, 0);
+    const geo = new THREE.ExtrudeGeometry(shape, {
+      depth: thickness,
+      bevelEnabled: true,
+      bevelThickness: thickness * 0.45,
+      bevelSize: thickness * 0.45,
+      bevelSegments: 1,
+      curveSegments: 6,
+    });
+    // Lay flat: shape X stays X, shape Y becomes -Z, extrusion depth becomes Y centered
+    geo.translate(0, 0, -thickness * 0.5);
+    geo.rotateX(-Math.PI * 0.5);
+    return geo;
+  };
+
+  // Helper: tapered curved claw geometry along a CatmullRomCurve3
+  const makeCurvedClaw = (pts: THREE.Vector3[], baseRadius: number): THREE.Mesh => {
+    const curve = new THREE.CatmullRomCurve3(pts);
+    const geo = new THREE.TubeGeometry(curve, 10, baseRadius, 7, false);
+    const pos = geo.attributes.position;
+    const center = new THREE.Vector3();
+    const v = new THREE.Vector3();
+    for (let i = 0; i < pos.count; i++) {
+      const ringIdx = Math.floor(i / 8);
+      const t = Math.min(1, ringIdx / 10);
+      curve.getPointAt(t, center);
+      v.fromBufferAttribute(pos, i).sub(center);
+      const scale = Math.max(0.08, 1 - Math.pow(t, 0.82));
+      v.multiplyScalar(scale).add(center);
+      pos.setXYZ(i, v.x, v.y, v.z);
+    }
+    geo.computeVertexNormals();
+    const m = new THREE.Mesh(geo, talonMat);
+    m.castShadow = true;
+    return m;
+  };
+
+  // =========================================================================
+  // 1. SCULPTED BODY / TORSO (Tapered avian fuselage tilted slightly upward)
+  // =========================================================================
+  const bodyGroup = new THREE.Group();
+  bodyGroup.position.set(0, 0.84, 0.02);
+  bodyGroup.rotation.x = -0.26; // proud upward chest tilt
+  group.add(bodyGroup);
+
+  const torsoProfile: THREE.Vector2[] = [
+    new THREE.Vector2(0.001, -0.92), // rump tip
+    new THREE.Vector2(0.18, -0.78),
+    new THREE.Vector2(0.32, -0.52),
+    new THREE.Vector2(0.42, -0.18),
+    new THREE.Vector2(0.46, 0.16), // broad muscular ribcage
+    new THREE.Vector2(0.42, 0.44), // full chest
+    new THREE.Vector2(0.31, 0.64),
+    new THREE.Vector2(0.21, 0.78), // neck base
+    new THREE.Vector2(0.001, 0.84),
+  ];
+  const torsoGeo = new THREE.LatheGeometry(torsoProfile, 16);
+  torsoGeo.rotateX(Math.PI * 0.5); // align along +Z
+  torsoGeo.scale(0.98, 0.92, 1.0);
+  const torso = new THREE.Mesh(torsoGeo, plumageMat);
   torso.castShadow = true;
-  const chest = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.56, 0.72), goldMantleMat);
-  chest.position.set(0, 0.82, 0.55);
-  group.add(torso, chest);
+  torso.receiveShadow = true;
+  bodyGroup.add(torso);
 
-  // Head + golden nape + hooked beak
+  // Soft tawny chest keel / breast plumage curve
+  const breastGeo = new THREE.SphereGeometry(0.39, 14, 12);
+  breastGeo.scale(0.86, 0.78, 1.48);
+  const breast = new THREE.Mesh(breastGeo, plumageUnderMat);
+  breast.position.set(0, -0.12, 0.16);
+  breast.castShadow = true;
+  bodyGroup.add(breast);
+
+  // Sculpted dark dorsal mantle ridge along back
+  const backRidgeGeo = new THREE.SphereGeometry(0.36, 12, 10);
+  backRidgeGeo.scale(0.95, 0.56, 1.55);
+  const backRidge = new THREE.Mesh(backRidgeGeo, plumageDarkMat);
+  backRidge.position.set(0, 0.19, -0.08);
+  bodyGroup.add(backRidge);
+
+  // Golden-amber feathered ruff / chest mantle wrapping around neck & shoulders
+  const ruffGeo = new THREE.LatheGeometry(
+    [
+      new THREE.Vector2(0.22, -0.12),
+      new THREE.Vector2(0.43, 0.02),
+      new THREE.Vector2(0.45, 0.16),
+      new THREE.Vector2(0.34, 0.34),
+      new THREE.Vector2(0.23, 0.44),
+    ],
+    14,
+  );
+  ruffGeo.rotateX(Math.PI * 0.46);
+  ruffGeo.scale(1.02, 0.92, 1.0);
+  const ruff = new THREE.Mesh(ruffGeo, goldMantleMat);
+  ruff.position.set(0, 0.08, 0.42);
+  ruff.castShadow = true;
+  bodyGroup.add(ruff);
+
+  // Overlapping golden hackle feathers draping over chest & shoulders
+  const hackleGeo = makeFeatherGeo(0.34, 0.16, 0.14, 0.022);
+  const hackleCount = 12;
+  for (let i = 0; i < hackleCount; i++) {
+    const a = (i / hackleCount) * Math.PI * 2;
+    const isTop = Math.sin(a) > 0.25;
+    const f = new THREE.Mesh(hackleGeo, i % 2 === 0 ? goldMantleMat : goldTipMat);
+    f.position.set(Math.cos(a) * 0.34, Math.sin(a) * 0.27 + 0.06, 0.46);
+    f.rotation.order = 'YXZ';
+    f.rotation.y = Math.cos(a) * -0.45;
+    f.rotation.x = isTop ? 0.35 : -0.32;
+    f.rotation.z = Math.sin(a) * 0.18;
+    bodyGroup.add(f);
+  }
+
+  // =========================================================================
+  // 2. HEAD, FIERCE BROW RIDGE, AMBER EYES & HOOKED RAPTOR BEAK
+  // =========================================================================
   const head = new THREE.Group();
-  head.position.set(0, 1.15, 0.82);
-  const skull = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.48, 0.62), goldMantleMat);
-  const beak = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.42, 5), beakMat);
-  beak.rotation.x = Math.PI * 0.56;
-  beak.position.set(0, -0.02, 0.46);
-  const eyeMat = new THREE.MeshBasicMaterial({ color: 0x111111 });
-  const eyeL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.08), eyeMat);
-  eyeL.position.set(-0.27, 0.08, 0.18);
-  const eyeR = eyeL.clone();
-  eyeR.position.x = 0.27;
-  head.add(skull, beak, eyeL, eyeR);
+  head.position.set(0, 1.24, 0.72);
   group.add(head);
 
-  // Wide hinged wings (wingspan ~3.8m)
-  const wingL = new THREE.Group();
-  wingL.position.set(-0.46, 0.88, 0.05);
-  const wLInner = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.14, 0.92), bodyMat);
-  wLInner.position.set(-0.68, 0, -0.05);
-  wLInner.castShadow = true;
-  const wLGold = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.16, 0.45), goldMantleMat);
-  wLGold.position.set(-0.55, 0.02, 0.22);
-  const wLTip = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.09, 0.62), tipMat);
-  wLTip.position.set(-1.62, -0.02, -0.15);
-  wingL.add(wLInner, wLGold, wLTip);
+  // Sleek feathered neck bridge smoothly entering the mantle
+  const neckGeo = new THREE.LatheGeometry(
+    [
+      new THREE.Vector2(0.28, -0.32),
+      new THREE.Vector2(0.24, -0.14),
+      new THREE.Vector2(0.21, 0.04),
+      new THREE.Vector2(0.18, 0.16),
+    ],
+    12,
+  );
+  neckGeo.rotateX(0.35);
+  const neck = new THREE.Mesh(neckGeo, goldMantleMat);
+  neck.position.set(0, -0.06, -0.12);
+  neck.castShadow = true;
+  head.add(neck);
 
-  const wingR = new THREE.Group();
-  wingR.position.set(0.46, 0.88, 0.05);
-  const wRInner = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.14, 0.92), bodyMat);
-  wRInner.position.set(0.68, 0, -0.05);
-  wRInner.castShadow = true;
-  const wRGold = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.16, 0.45), goldMantleMat);
-  wRGold.position.set(0.55, 0.02, 0.22);
-  const wRTip = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.09, 0.62), tipMat);
-  wRTip.position.set(1.62, -0.02, -0.15);
-  wingR.add(wRInner, wRGold, wRTip);
+  // Sleek aerodynamic raptor skull (NOT a box)
+  const skullGeo = new THREE.SphereGeometry(0.245, 16, 12);
+  skullGeo.scale(0.92, 0.84, 1.24);
+  const skull = new THREE.Mesh(skullGeo, plumageMat);
+  skull.position.set(0, 0.08, 0.04);
+  skull.castShadow = true;
+  head.add(skull);
 
-  // Fan tail
-  const tail = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.09, 0.88), tipMat);
-  tail.position.set(0, 0.66, -1.12);
+  // Luminous golden-amber crown & nape cap
+  const crownGeo = new THREE.SphereGeometry(0.23, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.62);
+  crownGeo.scale(0.94, 0.84, 1.3);
+  const crown = new THREE.Mesh(crownGeo, goldTipMat);
+  crown.position.set(0, 0.115, 0.02);
+  crown.rotation.x = -0.14;
+  head.add(crown);
+
+  // Swept-back golden nape plumes
+  const napeGeo = makeFeatherGeo(0.26, 0.12, 0.1, 0.018);
+  for (let i = -1; i <= 1; i++) {
+    const np = new THREE.Mesh(napeGeo, i === 0 ? goldTipMat : goldMantleMat);
+    np.position.set(i * 0.075, 0.16, -0.12);
+    np.rotation.x = 0.42;
+    np.rotation.y = i * -0.18;
+    head.add(np);
+  }
+
+  // Fierce overhanging supraorbital brow ridges (classic eagle stare)
+  const browGeo = new THREE.BoxGeometry(0.08, 0.042, 0.2);
+  const browL = new THREE.Mesh(browGeo, plumageDarkMat);
+  browL.position.set(-0.185, 0.155, 0.14);
+  browL.rotation.set(0.22, -0.26, 0.22);
+  const browR = browL.clone();
+  browR.position.x = 0.185;
+  browR.rotation.set(0.22, 0.26, -0.22);
+  head.add(browL, browR);
+
+  // Amber-gold raptor eyes + sharp dark pupils + specular glint
+  const makeEye = (side: -1 | 1) => {
+    const eg = new THREE.Group();
+    eg.position.set(side * 0.19, 0.105, 0.155);
+    eg.rotation.y = side * 0.48;
+    const iris = new THREE.Mesh(new THREE.SphereGeometry(0.052, 10, 8), eyeIrisMat);
+    iris.scale.set(1, 1, 0.72);
+    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.028, 8, 6), pupilMat);
+    pupil.position.set(0, 0, 0.032);
+    const glint = new THREE.Mesh(new THREE.SphereGeometry(0.01, 6, 5), eyeGlintMat);
+    glint.position.set(side * -0.012, 0.014, 0.048);
+    eg.add(iris, pupil, glint);
+    return eg;
+  };
+  head.add(makeEye(-1), makeEye(1));
+
+  // Hooked raptor beak: fleshy golden cere + curved ExtrudeGeometry upper mandible + dark tip + lower mandible
+  const cereGeo = new THREE.SphereGeometry(0.115, 10, 8);
+  cereGeo.scale(0.86, 0.76, 0.92);
+  const cere = new THREE.Mesh(cereGeo, cereMat);
+  cere.position.set(0, 0.058, 0.285);
+  head.add(cere);
+
+  // Side profile of curved upper beak (X = forward +Z, Y = vertical +Y)
+  const upperShape = new THREE.Shape();
+  upperShape.moveTo(0, 0.095); // top cere join
+  upperShape.bezierCurveTo(0.16, 0.105, 0.30, 0.05, 0.35, -0.08); // arched culmen curving sharply down
+  upperShape.quadraticCurveTo(0.36, -0.15, 0.30, -0.19); // deadly recurved hook point
+  upperShape.quadraticCurveTo(0.27, -0.11, 0.21, -0.06); // cutting edge rising back
+  upperShape.quadraticCurveTo(0.11, -0.05, 0, -0.045); // mouth corner
+  upperShape.closePath();
+
+  const upperBeakGeo = new THREE.ExtrudeGeometry(upperShape, {
+    depth: 0.11,
+    bevelEnabled: true,
+    bevelThickness: 0.025,
+    bevelSize: 0.016,
+    bevelSegments: 2,
+    curveSegments: 10,
+  });
+  upperBeakGeo.translate(0, 0, -0.055);
+  // Rotate so shape X -> +Z (forward), shape Y -> +Y (up)
+  upperBeakGeo.rotateY(-Math.PI * 0.5);
+  const upperBeak = new THREE.Mesh(upperBeakGeo, beakMat);
+  upperBeak.position.set(0, 0.025, 0.275);
+  upperBeak.castShadow = true;
+  head.add(upperBeak);
+
+  // Dark horn tip accent capping the recurved hook
+  const hookShape = new THREE.Shape();
+  hookShape.moveTo(0.20, 0.072);
+  hookShape.bezierCurveTo(0.29, 0.035, 0.34, -0.04, 0.362, -0.13);
+  hookShape.quadraticCurveTo(0.345, -0.195, 0.292, -0.205);
+  hookShape.quadraticCurveTo(0.275, -0.11, 0.205, -0.052);
+  hookShape.closePath();
+  const hookGeo = new THREE.ExtrudeGeometry(hookShape, {
+    depth: 0.065,
+    bevelEnabled: true,
+    bevelThickness: 0.018,
+    bevelSize: 0.01,
+    bevelSegments: 1,
+    curveSegments: 8,
+  });
+  hookGeo.translate(0, 0, -0.0325);
+  hookGeo.rotateY(-Math.PI * 0.5);
+  const hookTip = new THREE.Mesh(hookGeo, beakTipMat);
+  hookTip.position.set(0, 0.022, 0.28);
+  head.add(hookTip);
+
+  // Smaller nestled lower mandible
+  const lowerShape = new THREE.Shape();
+  lowerShape.moveTo(0, -0.02);
+  lowerShape.lineTo(0.22, -0.042);
+  lowerShape.quadraticCurveTo(0.24, -0.075, 0.16, -0.088);
+  lowerShape.lineTo(0, -0.076);
+  lowerShape.closePath();
+  const lowerGeo = new THREE.ExtrudeGeometry(lowerShape, {
+    depth: 0.082,
+    bevelEnabled: true,
+    bevelThickness: 0.014,
+    bevelSize: 0.01,
+    bevelSegments: 1,
+  });
+  lowerGeo.translate(0, 0, -0.041);
+  lowerGeo.rotateY(-Math.PI * 0.5);
+  const lowerBeak = new THREE.Mesh(lowerGeo, beakMat);
+  lowerBeak.position.set(0, 0.022, 0.265);
+  head.add(lowerBeak);
+
+  // =========================================================================
+  // 3. LAYERED FEATHERED ARCHED WINGS (Wingspan ~4.4m — multi-plate airfoil!)
+  // =========================================================================
+  const buildWing = (side: -1 | 1): THREE.Group => {
+    const wg = new THREE.Group();
+    wg.position.set(side * 0.36, 0.98, 0.2);
+
+    // Swept leading-edge skeletal arch (inner shoulder up, sweeping gently out and slightly back)
+    const sparCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0, 0.08),
+      new THREE.Vector3(side * 0.58, 0.15, 0.2),
+      new THREE.Vector3(side * 1.18, 0.11, 0.12),
+      new THREE.Vector3(side * 1.65, -0.02, -0.08),
+    ]);
+    const sparGeo = new THREE.TubeGeometry(sparCurve, 12, 0.075, 8, false);
+    const spar = new THREE.Mesh(sparGeo, plumageDarkMat);
+    spar.castShadow = true;
+    wg.add(spar);
+
+    // Arched muscular shoulder / covert airfoil pad
+    const innerPadGeo = makeFeatherGeo(0.72, 1.05, 0.92, 0.095);
+    const innerPad = new THREE.Mesh(innerPadGeo, plumageMat);
+    innerPad.position.set(side * 0.52, 0.09, 0.21);
+    innerPad.rotation.set(0.08, side * -0.1, side * 0.18);
+    innerPad.castShadow = true;
+    wg.add(innerPad);
+
+    // Luminous golden-amber leading-edge shoulder coverts
+    const covertGeo = makeFeatherGeo(0.38, 0.92, 0.72, 0.068);
+    const covert = new THREE.Mesh(covertGeo, goldMantleMat);
+    covert.position.set(side * 0.46, 0.145, 0.24);
+    covert.rotation.set(0.06, side * -0.14, side * 0.18);
+    wg.add(covert);
+
+    // Secondary golden covert scale layer along mid-wing
+    const midCovertGeo = makeFeatherGeo(0.34, 0.72, 0.56, 0.052);
+    const midCovert = new THREE.Mesh(midCovertGeo, goldTipMat);
+    midCovert.position.set(side * 0.96, 0.125, 0.17);
+    midCovert.rotation.set(0.04, side * -0.22, side * 0.02);
+    wg.add(midCovert);
+
+    // Inner Secondary flight feathers (6 overlapping tapered vanes)
+    const secGeo = makeFeatherGeo(0.86, 0.28, 0.24, 0.024);
+    for (let i = 0; i < 6; i++) {
+      const t = i / 5;
+      const sx = side * (0.18 + t * 0.88);
+      const sy = 0.04 + Math.sin(t * Math.PI) * 0.07;
+      const sz = 0.12 + Math.sin(t * Math.PI) * 0.07;
+      const f = new THREE.Mesh(secGeo, i % 2 === 0 ? plumageMat : plumageDarkMat);
+      f.position.set(sx, sy - i * 0.005, sz);
+      f.rotation.order = 'YXZ';
+      f.rotation.y = side * (0.04 - t * 0.28);
+      f.rotation.x = 0.06;
+      f.rotation.z = side * (0.12 - t * 0.16);
+      f.castShadow = true;
+      wg.add(f);
+    }
+
+    // Sweeping Primary flight feathers ("fingers" fanning outward with dark tips!)
+    const priGeo = makeFeatherGeo(1.06, 0.22, 0.16, 0.02, side * 0.06);
+    for (let i = 0; i < 7; i++) {
+      const t = i / 6;
+      const lenScale = 0.88 + Math.sin(t * Math.PI * 0.85) * 0.34;
+      const px = side * (1.06 + t * 0.56);
+      const py = 0.06 - t * 0.06;
+      const pz = 0.1 - t * 0.22;
+      const f = new THREE.Mesh(priGeo, i >= 2 ? plumageDarkMat : plumageMat);
+      f.scale.set(0.95 - t * 0.18, 1, lenScale);
+      f.position.set(px, py, pz);
+      f.rotation.order = 'YXZ';
+      // Fan aggressively outward toward wingtip with gentle raptor upturned curl
+      f.rotation.y = side * (-0.42 - t * 1.05);
+      f.rotation.x = -0.05 - t * 0.09;
+      f.rotation.z = side * (-0.06 - t * 0.14);
+      f.castShadow = true;
+      wg.add(f);
+    }
+
+    // Underwing warm tawny covert lining (looks great when soaring overhead)
+    const underGeo = makeFeatherGeo(0.56, 0.92, 0.72, 0.045);
+    const under = new THREE.Mesh(underGeo, plumageUnderMat);
+    under.position.set(side * 0.55, 0.02, 0.18);
+    under.rotation.set(0.06, side * -0.1, side * 0.18);
+    wg.add(under);
+
+    return wg;
+  };
+
+  const wingL = buildWing(-1);
+  const wingR = buildWing(1);
+  group.add(wingL, wingR);
+
+  // =========================================================================
+  // 4. WIDE FANNED TAIL (9 overlapping dark-brown/golden-tipped feather blades)
+  // =========================================================================
+  const tail = new THREE.Group();
+  tail.position.set(0, 0.68, -0.78);
   tail.rotation.x = -0.18;
+  group.add(tail);
 
-  // Talons
-  const legL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.46, 0.14), beakMat);
-  legL.position.set(-0.26, 0.22, 0.02);
-  const legR = legL.clone();
-  legR.position.x = 0.26;
-  group.add(wingL, wingR, tail, legL, legR);
+  const tailFeatherGeo = makeFeatherGeo(1.02, 0.22, 0.26, 0.024);
+  const tailCount = 9;
+  for (let i = 0; i < tailCount; i++) {
+    const u = (i / (tailCount - 1)) * 2 - 1; // -1 .. +1
+    const f = new THREE.Mesh(tailFeatherGeo, plumageDarkMat);
+    f.scale.set(0.95, 1, 1.02 - Math.abs(u) * 0.14);
+    f.position.set(u * 0.09, Math.abs(u) * -0.028 + 0.015, 0);
+    f.rotation.order = 'YXZ';
+    f.rotation.y = u * 0.58;
+    f.rotation.x = -0.04;
+    f.rotation.z = u * -0.08;
+    f.castShadow = true;
+    tail.add(f);
 
-  // Carried prey silhouette underneath talons
+    // Golden-amber mid-band accent on each tail blade
+    const band = new THREE.Mesh(makeFeatherGeo(0.46, 0.19, 0.21, 0.028), i % 2 === 0 ? goldMantleMat : goldTipMat);
+    band.position.set(0, 0.004, -0.04);
+    f.add(band);
+  }
+
+  // Upper tail covert transition shield blending rump into tail fan
+  const tailCovert = new THREE.Mesh(makeFeatherGeo(0.46, 0.52, 0.42, 0.065), plumageMat);
+  tailCovert.position.set(0, 0.055, 0.08);
+  tail.add(tailCovert);
+
+  // =========================================================================
+  // 5. FEATHERED THIGHS, SCALY GOLDEN LEGS & CURVED GRIPPING TALONS
+  // =========================================================================
+  const buildLeg = (side: -1 | 1): THREE.Group => {
+    const lg = new THREE.Group();
+    lg.position.set(side * 0.26, 0.62, 0.04);
+
+    // Feathered muscular thigh ("eagle trousers") tapering downward
+    const thighGeo = new THREE.LatheGeometry(
+      [
+        new THREE.Vector2(0.06, -0.34),
+        new THREE.Vector2(0.11, -0.22),
+        new THREE.Vector2(0.165, -0.06),
+        new THREE.Vector2(0.18, 0.06),
+        new THREE.Vector2(0.14, 0.18),
+      ],
+      10,
+    );
+    const thigh = new THREE.Mesh(thighGeo, plumageMat);
+    thigh.position.set(0, -0.02, 0);
+    thigh.rotation.x = -0.18;
+    thigh.castShadow = true;
+    lg.add(thigh);
+
+    // Golden feathered cuff band at ankle transition
+    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.072, 0.09, 9), goldMantleMat);
+    cuff.position.set(0, -0.32, -0.04);
+    lg.add(cuff);
+
+    // Thicker golden-yellow scaly lower leg (tarsus) angling forward to grounded knuckle
+    const tarsus = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.048, 0.29, 8), legMat);
+    tarsus.position.set(0, -0.46, 0.01);
+    tarsus.rotation.x = 0.24;
+    tarsus.castShadow = true;
+    lg.add(tarsus);
+
+    // Foot knuckle perched cleanly at ground Y = 0 (lg.y = 0.62 -> footY = -0.58)
+    const foot = new THREE.Group();
+    foot.position.set(0, -0.58, 0.05);
+    const pad = new THREE.Mesh(new THREE.SphereGeometry(0.058, 8, 6), legMat);
+    pad.scale.set(1.1, 0.68, 1.2);
+    foot.add(pad);
+
+    // 3 forward gripping toes + curved obsidian talons
+    const toeAngles = [-0.46, 0, 0.46];
+    toeAngles.forEach((ang, idx) => {
+      const toeLen = idx === 1 ? 0.24 : 0.19;
+      const dx = Math.sin(ang) * toeLen;
+      const dz = Math.cos(ang) * toeLen;
+      const toeCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, 0.01, 0),
+        new THREE.Vector3(dx * 0.55, 0.02, dz * 0.55),
+        new THREE.Vector3(dx, -0.015, dz),
+      ]);
+      const toeMesh = new THREE.Mesh(new THREE.TubeGeometry(toeCurve, 6, 0.026, 6, false), legMat);
+      toeMesh.castShadow = true;
+      foot.add(toeMesh);
+
+      const claw = makeCurvedClaw(
+        [
+          new THREE.Vector3(dx, -0.01, dz),
+          new THREE.Vector3(dx * 1.25, -0.015, dz * 1.25),
+          new THREE.Vector3(dx * 1.38, -0.068, dz * 1.35),
+        ],
+        0.022,
+      );
+      foot.add(claw);
+    });
+
+    // Powerful rear hallux gripping toe + recurved talon
+    const halluxCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0.01, -0.01),
+      new THREE.Vector3(0, 0.012, -0.11),
+      new THREE.Vector3(0, -0.018, -0.18),
+    ]);
+    const hallux = new THREE.Mesh(new THREE.TubeGeometry(halluxCurve, 6, 0.028, 6, false), legMat);
+    foot.add(hallux);
+    const halluxClaw = makeCurvedClaw(
+      [
+        new THREE.Vector3(0, -0.014, -0.175),
+        new THREE.Vector3(0, -0.028, -0.24),
+        new THREE.Vector3(0, -0.072, -0.22),
+      ],
+      0.024,
+    );
+    foot.add(halluxClaw);
+
+    lg.add(foot);
+    return lg;
+  };
+
+  group.add(buildLeg(-1), buildLeg(1));
+
+  // Carried prey silhouette underneath talons (sculpted boar bundle)
   const carriedPrey = new THREE.Group();
-  carriedPrey.position.set(0, -0.35, 0.05);
+  carriedPrey.position.set(0, -0.28, 0.08);
   carriedPrey.visible = false;
   const pBody = new THREE.Mesh(
-    new THREE.BoxGeometry(0.52, 0.44, 0.86),
-    new THREE.MeshStandardMaterial({ color: 0x3b2c23, roughness: 0.9, flatShading: true }),
+    new THREE.CapsuleGeometry(0.24, 0.48, 6, 10),
+    new THREE.MeshStandardMaterial({ color: 0x3b2c23, roughness: 0.92 }),
   );
-  const pTusk = new THREE.Mesh(
-    new THREE.ConeGeometry(0.05, 0.22, 4),
-    new THREE.MeshStandardMaterial({ color: 0xf4eee0, roughness: 0.4 }),
-  );
-  pTusk.position.set(0.16, -0.06, 0.46);
-  pTusk.rotation.x = Math.PI * 0.4;
-  carriedPrey.add(pBody, pTusk);
+  pBody.rotation.x = Math.PI * 0.5;
+  const pTuskGeo = new THREE.ConeGeometry(0.04, 0.2, 6);
+  const pTuskMat = new THREE.MeshStandardMaterial({ color: 0xf4eee0, roughness: 0.35 });
+  const pTuskL = new THREE.Mesh(pTuskGeo, pTuskMat);
+  pTuskL.position.set(-0.14, -0.06, 0.44);
+  pTuskL.rotation.x = Math.PI * 0.38;
+  const pTuskR = pTuskL.clone();
+  pTuskR.position.x = 0.14;
+  carriedPrey.add(pBody, pTuskL, pTuskR);
   group.add(carriedPrey);
 
   return { group, wingL, wingR, tail, head, carriedPrey };

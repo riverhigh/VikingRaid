@@ -4585,10 +4585,10 @@ export class FjordfallEngine {
     const eClearY = islandHeightAt(skagen, this.eagleClearingPos.x, this.eagleClearingPos.z);
     this.eagleClearingPos.y = eClearY;
     const injRig = buildGoldenEagleRig();
-    injRig.group.position.set(this.eagleClearingPos.x, eClearY + 0.05, this.eagleClearingPos.z);
-    injRig.group.scale.setScalar(1.18);
-    injRig.wingL.rotation.z = 0.65;
-    injRig.wingR.rotation.z = -0.65;
+    injRig.group.position.set(this.eagleClearingPos.x, eClearY + 0.04, this.eagleClearingPos.z);
+    injRig.group.scale.setScalar(1.22);
+    injRig.wingL.rotation.set(0.18, -0.14, 0.46);
+    injRig.wingR.rotation.set(0.18, 0.14, -0.46);
     injRig.group.visible = false;
     this.skagenTownGroup.add(injRig.group);
     this.injuredEagleRig = injRig;
@@ -21420,8 +21420,8 @@ export class FjordfallEngine {
         this.companionEagleRig.group.visible = true;
         this.companionEagleRig.group.position.copy(this.getEaglePerchTopPos());
         this.companionEagleRig.group.rotation.set(0, Math.PI * 0.4, 0);
-        this.companionEagleRig.wingL.rotation.z = 0.85;
-        this.companionEagleRig.wingR.rotation.z = -0.85;
+        this.companionEagleRig.wingL.rotation.set(0.24, -0.18, 1.02);
+        this.companionEagleRig.wingR.rotation.set(0.24, 0.18, -1.02);
         this.companionEagleRig.carriedPrey.visible = false;
       } else {
         this.companionEagleRig.group.visible = false;
@@ -21674,9 +21674,18 @@ export class FjordfallEngine {
 
     // 2. Injured eagle breathing/distress idle animation
     if (this.injuredEagleRig?.group.visible) {
-      const breath = Math.sin(this.elapsed * 2.6) * 0.04;
-      this.injuredEagleRig.group.scale.set(1.18 + breath * 0.5, 1.18 - breath, 1.18);
-      this.injuredEagleRig.head.rotation.z = Math.sin(this.elapsed * 1.4) * 0.14;
+      const breath = Math.sin(this.elapsed * 2.4) * 0.025;
+      this.injuredEagleRig.group.scale.set(1.22 + breath * 0.4, 1.22 - breath * 0.7, 1.22);
+      this.injuredEagleRig.head.rotation.set(Math.sin(this.elapsed * 1.1) * 0.06, Math.sin(this.elapsed * 0.7) * 0.22, Math.sin(this.elapsed * 1.4) * 0.12);
+      this.injuredEagleRig.wingL.rotation.set(0.18, -0.14, 0.44 + breath * 1.8);
+      this.injuredEagleRig.wingR.rotation.set(0.18, 0.14, -(0.44 + breath * 1.8));
+      this.injuredEagleRig.tail.rotation.x = -0.2 + breath * 1.2;
+    }
+
+    // 2b. Perched companion eagle subtle regal idle scan
+    if (this.companionEagleRig?.group.visible && !this.eagleInFlight && this.eagleDepartingTimer <= 0) {
+      this.companionEagleRig.head.rotation.set(0.04, Math.sin(this.elapsed * 0.65) * 0.32, Math.sin(this.elapsed * 0.4) * 0.05);
+      this.companionEagleRig.tail.rotation.x = -0.18 + Math.sin(this.elapsed * 1.8) * 0.03;
     }
 
     // 3. Departure circling animation after rescue or Send on Hunt
@@ -21693,9 +21702,11 @@ export class FjordfallEngine {
         this.eagleDepartingStart.z + Math.sin(angle) * r,
       );
       this.companionEagleRig.group.rotation.set(-0.2, -angle, 0.28);
-      const flap = Math.sin(this.eagleWingPhase) * 0.58;
-      this.companionEagleRig.wingL.rotation.z = flap;
-      this.companionEagleRig.wingR.rotation.z = -flap;
+      const flap = Math.sin(this.eagleWingPhase) * 0.56;
+      this.companionEagleRig.wingL.rotation.set(0, 0, flap);
+      this.companionEagleRig.wingR.rotation.set(0, 0, -flap);
+      this.companionEagleRig.head.rotation.set(0, 0, 0);
+      this.companionEagleRig.tail.rotation.x = -0.14 + flap * 0.1;
       if (this.eagleDepartingTimer <= 0) {
         this.syncEagleVisuals();
       }
@@ -21755,8 +21766,10 @@ export class FjordfallEngine {
       this.companionEagleRig.group.position.copy(this.eagleFlyPos);
       this.companionEagleRig.group.rotation.order = 'YXZ';
       this.companionEagleRig.group.rotation.set(dive ? 0.42 : climb ? -0.22 : 0.02, this.eagleFlyYaw, this.eagleBank);
-      this.companionEagleRig.wingL.rotation.z = flap;
-      this.companionEagleRig.wingR.rotation.z = -flap;
+      this.companionEagleRig.wingL.rotation.set(0, 0, flap);
+      this.companionEagleRig.wingR.rotation.set(0, 0, -flap);
+      this.companionEagleRig.head.rotation.set(dive ? -0.15 : 0.05, 0, 0);
+      this.companionEagleRig.tail.rotation.x = dive ? -0.02 : climb ? -0.28 : -0.12 + flap * 0.08;
       this.companionEagleRig.carriedPrey.visible = Boolean(this.eagleCarryingPrey);
 
       // Manual aerial hunting: swoop near wild animals to snatch them!
