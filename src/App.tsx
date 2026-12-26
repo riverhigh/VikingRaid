@@ -1395,6 +1395,30 @@ export default function App() {
                       <span>{hud.shieldDurability < 95 ? `Block ${hud.shieldDurability}%` : 'Block'}</span>
                     </button>
                   )}
+                  {hud.weapon === 'spear' && !hud.spearThrown && !hud.drivingWagon && (
+                    <button
+                      type="button"
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        engineRef.current?.throwSpear();
+                      }}
+                      onPointerUp={(e) => e.stopPropagation()}
+                      onPointerCancel={(e) => e.stopPropagation()}
+                      className="flex items-center gap-1 px-3 py-3 rounded-full bg-amber-600 hover:bg-amber-500 border border-amber-300/75 text-stone-950 font-bold text-xs active:scale-95 shadow-lg cursor-pointer whitespace-nowrap"
+                    >
+                      <Swords className="w-3.5 h-3.5 shrink-0" />
+                      <span>Throw</span>
+                    </button>
+                  )}
+                  {hud.spearThrown && (
+                    <div
+                      className="flex items-center gap-1 px-2.5 py-2 rounded-full border border-amber-400/55 text-amber-200 font-semibold text-[11px] whitespace-nowrap tabular-nums"
+                      style={{ backgroundColor: 'rgba(14, 18, 24, 0.86)' }}
+                    >
+                      <Swords className="w-3 h-3 shrink-0" />
+                      <span>{hud.spearThrownDist > 0 ? `Spear ${hud.spearThrownDist}m` : 'Spear thrown'}</span>
+                    </div>
+                  )}
                   {hud.weapon === 'bow' && (
                     ARROW_TYPE_LIST.some((t) => t !== 'standard' && (hud.specialArrows?.[t as SpecialArrowType] ?? 0) > 0) && (
                       <div className="flex flex-wrap justify-end items-center gap-1 max-w-[260px]">

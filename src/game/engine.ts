@@ -625,6 +625,9 @@ interface Projectile {
   isUllrShot?: boolean;
   isEmberDart?: boolean;
   arrowType?: ArrowType;
+  isThrownSpear?: boolean;
+  thrownSpearRelicId?: string;
+  thrownSpearCrit?: boolean;
 }
 
 interface Particle {
@@ -1113,6 +1116,18 @@ export class FjordfallEngine {
   private torchAttackTimer = 0;
   private torchSwingAnim = 0;
   private torchComboDir: 1 | -1 = 1;
+  private thrownSpear: {
+    inFlight: boolean;
+    lodged: boolean;
+    mesh: THREE.Group | null;
+    glowRing: THREE.Mesh | null;
+    pos: THREE.Vector3;
+    zone: string;
+    age: number;
+    craftedId: string | null;
+    relicId?: string;
+    damage: number;
+  } | null = null;
   private playerHitFlash = 0;
   private dodgeTimer = 0;
   private dodgeDuration = 0.28;
@@ -5296,6 +5311,7 @@ export class FjordfallEngine {
     this.projectiles = [];
     for (const sa of this.stuckArrows) this.scene.remove(sa.mesh);
     this.stuckArrows = [];
+    this.clearThrownSpear(false);
     this.farmPlots.forEach((fp, idx) => {
       const s = this.save.farmPlots[idx] ?? { stage: 'empty', progress: 0 };
       fp.rig.setStage(s.stage, s.progress);
@@ -5387,6 +5403,10 @@ export class FjordfallEngine {
   }
 
   public selectWeapon(w: WeaponId, opts?: { keepCrafted?: boolean }): void {
+    if (w === 'spear' && this.thrownSpear) {
+      this.showBanner('Your spear is stuck out there — retrieve it manually!', 'danger', 2.2);
+      return;
+    }
     const allowedByCrafted = Boolean(opts?.keepCrafted && this.save.equippedCraftedId);
     const matchingCrafted =
       !opts?.keepCrafted && !this.save.unlockedWeapons.includes(w)
@@ -5547,6 +5567,8 @@ export class FjordfallEngine {
       this.startLadderClimb(prompt.targetId, 'down');
     } else if (prompt.action === 'pickup_arrow' && prompt.targetId) {
       this.pickupStuckArrow(prompt.targetId);
+    } else if (prompt.action === 'pickup_spear') {
+      this.retrieveThrownSpear();
     } else if (prompt.action === 'market') {
       this.openVillage(this.activeIslandId ?? 'skagen', 'market');
     } else if (prompt.action === 'livestock') {
@@ -9009,20 +9031,298 @@ export class FjordfallEngine {
     this.emitHud();
   }
 
-  private awardBattleXp(enemyRating: number, label: string): void {
+  private buildThrownSpearMesh(relicId?: string): THREE.Group {
+    const group = new THREE.Group();
+    if (relicId === 'gungnir') {
+      const gungnir = buildGungnirMesh();
+      // Rotate so spearhead points along +Z for projectile lookAt alignment
+      gungnir.rotation.x = Math.PI / 2;
+      group.add(gungnir);
+      return group;
+    }
+    const shaftMat = new THREE.MeshStandardMaterial({ color: 0x6b4728, roughness: 0.78 });
+    const gripMat = new THREE.MeshStandardMaterial({ color: 0x2b1d14, roughness: 0.92 });
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0xd9e1ea, metalness: 0.85, roughness: 0.22 });
+    const goldMat = new THREE.MeshStandardMaterial({ color: 0xc9a03d, metalness: 0.78, roughness: 0.3 });
+
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.042, 2.35, 8), shaftMat);
+    shaft.rotation.x = Math.PI / 2;
+    shaft.position.set(0, 0, -0.05);
+    shaft.castShadow = true;
+    group.add(shaft);
+
+    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.42, 8), gripMat);
+    grip.rotation.x = Math.PI / 2;
+    grip.position.set(0, 0, -0.18);
+    group.add(grip);
+
+    const buttCap = new THREE.Mesh(new THREE.ConeGeometry(0.042, 0.16, 6), steelMat);
+    buttCap.rotation.x = -Math.PI / 2;
+    buttCap.position.set(0, 0, -1.28);
+    group.add(buttCap);
+
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.048, 0.14, 8), goldMat);
+    collar.rotation.x = Math.PI / 2;
+    collar.position.set(0, 0, 1.06);
+    group.add(collar);
+
+    const wingGeo = new THREE.BoxGeometry(0.24, 0.028, 0.06);
+    const wings = new THREE.Mesh(wingGeo, goldMat);
+    wings.position.set(0, 0, 1.08);
+    group.add(wings);
+
+    const blade = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.56, 4), steelMat);
+    blade.rotation.x = Math.PI / 2;
+    blade.scale.set(1.0, 1.0, 0.36);
+    blade.position.set(0, 0, 1.38);
+    blade.castShadow = true;
+    group.add(blade);
+
+    return group;
+  }
+
+  public throwSpear(): void {
+    if (this.phase !== 'playing' || this.mode !== 'land' || this.drivingWagon || this.activeLadderClimb) return;
+    if (this.weapon !== 'spear') {
+      this.showBanner('Equip a spear to throw it!', 'neutral', 1.8);
+      return;
+    }
+    if (this.thrownSpear) {
+      this.showBanner('Your spear is already out there — retrieve it manually!', 'danger', 2.2);
+      return;
+    }
+    const stamCost = 14;
+    if (this.playerStamina < stamCost) {
+      this.showBanner('Low stamina — catch your breath!', 'neutral', 1.4);
+      return;
+    }
+    this.audio.unlock();
+    this.playerStamina = Math.max(0, this.playerStamina - stamCost);
+
+    const def = WEAPONS.spear;
+    const { total } = this.getEffectiveStats();
+    const strAbove = Math.max(0, total.str - 10);
+    const dexAbove = Math.max(0, total.dex - 10);
+    const equippedCrafted = this.save.equippedCraftedId
+      ? this.save.craftedWeapons.find((c) => c.id === this.save.equippedCraftedId && c.weaponType === 'spear')
+      : undefined;
+    const rDef = WEAPON_RARITY_DEFS[migrateWeaponRarity(equippedCrafted?.rarity)];
+    const relicId = equippedCrafted && !equippedCrafted.sealed ? equippedCrafted.relicId : undefined;
+
+    const baseDmg = equippedCrafted ? equippedCrafted.damage : def.damage;
+    const durMult = equippedCrafted
+      ? getWeaponDurabilityDamageMult(equippedCrafted.durability ?? rDef.durability, equippedCrafted.maxDurability ?? rDef.durability)
+      : 1.0;
+    // Throw damage scales directly with BOTH Strength and Dexterity
+    const statMult = 1 + strAbove * 0.045 + dexAbove * 0.038;
+    const critChance = Math.min(0.6, 0.08 + rDef.critBonus + dexAbove * 0.014);
+    const isCrit = Math.random() < critChance;
+    const throwDmg = Math.round(
+      baseDmg *
+        durMult *
+        (1 + (this.save.weaponLevel - 1) * 0.24 + this.save.damageBonus) *
+        statMult *
+        (this.mounted ? def.horseBonus : 1) *
+        (isCrit ? 1.5 : 1.0),
+    );
+    const throwSpeed = 29 + Math.min(20, strAbove * 0.55 + dexAbove * 0.65);
+    const throwGravity = Math.max(7.2, 13.5 - dexAbove * 0.16);
+
+    // Apply normal weapon wear before removing from hand
+    this.applyEquippedWeaponWear(1);
+
+    const savedCraftedId = equippedCrafted?.id ?? null;
+    this.camera.getWorldDirection(_vecA);
+    const targetPt = this.camera.position.clone().addScaledVector(_vecA, 32);
+    const origin = this.camera.position.clone().addScaledVector(_vecA, 1.15);
+    origin.y -= 0.1;
+    const dir = targetPt.sub(origin).normalize();
+    const vel = dir.multiplyScalar(throwSpeed);
+
+    const spearMesh = this.buildThrownSpearMesh(relicId);
+    const trailMat = this.arrowTrailMat.clone();
+    trailMat.color.setHex(relicId === 'gungnir' ? 0xfbbf24 : isCrit ? 0xfde68a : 0xe2e8f0);
+    trailMat.opacity = 0.52;
+    const trailMesh = new THREE.Mesh(this.arrowTrailGeo, trailMat);
+    trailMesh.scale.set(1.5, 1.5, 1.85);
+    trailMesh.position.set(0, 0, -1.65);
+    spearMesh.add(trailMesh);
+    spearMesh.position.copy(origin);
+    spearMesh.lookAt(_vecA.copy(origin).add(vel));
+    this.scene.add(spearMesh);
+
+    this.thrownSpear = {
+      inFlight: true,
+      lodged: false,
+      mesh: null,
+      glowRing: null,
+      pos: origin.clone(),
+      zone: this.getTorchZoneKey(),
+      age: 0,
+      craftedId: savedCraftedId,
+      relicId,
+      damage: throwDmg,
+    };
+
+    // Empty the player's hand until manually retrieved
+    this.save.equippedCraftedId = null;
+    this.weapon = 'unarmed';
+    this.playerRig.setWeapon('unarmed');
+    this.playerRig.setShieldVisible(false);
+    this.fpvHands.setWeapon('unarmed');
+    this.playerAttackTimer = 0.42;
+    this.playerSwingAnim = 1.0;
+
+    this.projectiles.push({
+      mesh: spearMesh,
+      trailMesh,
+      pos: origin,
+      vel,
+      faction: 'player',
+      damage: throwDmg,
+      life: 4.5,
+      maxLife: 4.5,
+      gravity: throwGravity,
+      isPlayerShot: true,
+      drawPower: 1.0,
+      isThrownSpear: true,
+      thrownSpearRelicId: relicId,
+      thrownSpearCrit: isCrit,
+    });
+
+    this.audio.playSwordSwing(true);
+    this.showBanner(`Spear thrown! (${throwDmg} DMG · STR+DEX) — Retrieve it manually!`, isCrit ? 'gold' : 'neutral', 2.4);
+    this.emitHud();
+  }
+
+  private lodgeThrownSpearAt(pos: THREE.Vector3, vel: THREE.Vector3, keepHeight = false): void {
+    if (!this.thrownSpear) return;
+    if (this.thrownSpear.mesh) {
+      this.scene.remove(this.thrownSpear.mesh);
+      this.disposeObject3D(this.thrownSpear.mesh);
+    }
+    if (this.thrownSpear.glowRing) {
+      this.scene.remove(this.thrownSpear.glowRing);
+      this.thrownSpear.glowRing.geometry.dispose();
+      (this.thrownSpear.glowRing.material as THREE.Material).dispose();
+    }
+
+    const lodgePos = pos.clone();
+    let surfaceY = this.playerPos.y;
+    const activeIsl = this.islands.find((i) => i.def.id === this.activeIslandId) ?? this.islands[0];
+    if (!this.inCave && !this.insideHouse && !this.insideEarlHall && !this.insideTavern && activeIsl) {
+      const groundY = walkSurfaceHeightAt(activeIsl.def, lodgePos.x, lodgePos.z);
+      surfaceY = groundY > 0.05 ? groundY : 0.06;
+      lodgePos.y = keepHeight ? Math.max(lodgePos.y, surfaceY + 0.08) : surfaceY + 0.08;
+    } else if (this.inCave || this.insideHouse || this.insideEarlHall || this.insideTavern) {
+      surfaceY = this.playerPos.y;
+      lodgePos.y = keepHeight ? Math.max(lodgePos.y, surfaceY + 0.08) : surfaceY + 0.08;
+    }
+
+    const mesh = this.buildThrownSpearMesh(this.thrownSpear.relicId);
+    mesh.position.copy(lodgePos);
+    const dir = vel.lengthSq() > 0.01 ? vel.clone().normalize() : new THREE.Vector3(0, -1, 0.25).normalize();
+    if (!keepHeight) {
+      // Embed visibly tip-down into ground/water so the shaft angles upward cleanly
+      dir.y = Math.min(dir.y, -0.58);
+      dir.normalize();
+    }
+    const lookTarget = lodgePos.clone().add(dir);
+    mesh.lookAt(lookTarget);
+    mesh.translateZ(keepHeight ? -0.45 : -0.95);
+    this.scene.add(mesh);
+
+    const ringGeo = new THREE.RingGeometry(0.32, 0.45, 24);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: this.thrownSpear.relicId === 'gungnir' ? 0xfbbf24 : 0xf5c86b,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+    });
+    const glowRing = new THREE.Mesh(ringGeo, ringMat);
+    glowRing.rotation.x = -Math.PI / 2;
+    glowRing.position.set(lodgePos.x, surfaceY + 0.06, lodgePos.z);
+    this.scene.add(glowRing);
+
+    this.thrownSpear.inFlight = false;
+    this.thrownSpear.lodged = true;
+    this.thrownSpear.mesh = mesh;
+    this.thrownSpear.glowRing = glowRing;
+    this.thrownSpear.pos.copy(lodgePos);
+    this.thrownSpear.zone = this.getTorchZoneKey();
+    this.thrownSpear.age = 0;
+    this.audio.playArrowStick();
+    this.emitHud();
+  }
+
+  public retrieveThrownSpear(): void {
+    if (!this.thrownSpear || !this.thrownSpear.lodged) return;
+    if (this.thrownSpear.zone !== this.getTorchZoneKey()) return;
+    const savedCraftedId = this.thrownSpear.craftedId;
+    this.clearThrownSpear(false);
+    const ownedCrafted = savedCraftedId
+      ? this.save.craftedWeapons.find((c) => c.id === savedCraftedId && c.weaponType === 'spear' && (c.durability ?? 1) > 0)
+      : undefined;
+    if (ownedCrafted) {
+      this.save.equippedCraftedId = ownedCrafted.id;
+      this.selectWeapon('spear', { keepCrafted: true });
+    } else {
+      this.selectWeapon('spear');
+    }
+    this.audio.playArrowStick();
+    this.audio.playCoin();
+    this.showBanner('Retrieved your spear!', 'gold', 1.9);
+    this.emitHud();
+  }
+
+  private clearThrownSpear(returnToHand: boolean): void {
+    if (!this.thrownSpear) return;
+    const savedCraftedId = this.thrownSpear.craftedId;
+    if (this.thrownSpear.mesh) {
+      this.scene.remove(this.thrownSpear.mesh);
+      this.disposeObject3D(this.thrownSpear.mesh);
+    }
+    if (this.thrownSpear.glowRing) {
+      this.scene.remove(this.thrownSpear.glowRing);
+      this.thrownSpear.glowRing.geometry.dispose();
+      (this.thrownSpear.glowRing.material as THREE.Material).dispose();
+    }
+    this.thrownSpear = null;
+    if (returnToHand) {
+      const ownedCrafted = savedCraftedId
+        ? this.save.craftedWeapons.find((c) => c.id === savedCraftedId && c.weaponType === 'spear' && (c.durability ?? 1) > 0)
+        : undefined;
+      if (ownedCrafted) {
+        this.save.equippedCraftedId = ownedCrafted.id;
+        this.selectWeapon('spear', { keepCrafted: true });
+      } else if (this.save.unlockedWeapons.includes('spear')) {
+        this.selectWeapon('spear');
+      }
+    }
+  }
+
+  private awardBattleXp(
+    enemyRating: number,
+    label: string,
+    suppressBanner = false,
+  ): { xpGained: number; levelsGained: number; pointsGained: number } {
     const xpAmount = Math.max(15, Math.round(enemyRating * 2.8));
     this.combatMeleeHits = 0;
     this.combatBlocks = 0;
     this.combatHitsTaken = 0;
     this.combatDodges = 0;
     const res = this.grantPlayerXp(xpAmount, label);
-    this.showBanner(
-      res.levelsGained > 0
-        ? `${label}! +${res.xpGained} XP · LEVEL ${this.save.playerLevel}! (+${res.pointsGained} Stat Points)`
-        : `${label}! +${res.xpGained} XP`,
-      'gold',
-      res.levelsGained > 0 ? 4.4 : 2.8,
-    );
+    if (!suppressBanner) {
+      this.showBanner(
+        res.levelsGained > 0
+          ? `${label}! +${res.xpGained} XP · LEVEL ${this.save.playerLevel}! (+${res.pointsGained} Stat Points)`
+          : `${label}! +${res.xpGained} XP`,
+        'gold',
+        res.levelsGained > 0 ? 4.4 : 2.8,
+      );
+    }
+    return res;
   }
 
   public isEligibleForEarlRaid(): boolean {
@@ -12438,6 +12738,7 @@ export class FjordfallEngine {
     this.diedOfOldAge = false;
     this.playerHorseRig.group.visible = false;
     this.fpvHands?.setDrivingReins(false);
+    this.clearThrownSpear(true);
     this.fpvHands?.setWeapon(this.weapon);
     this.playerHp = Math.round(this.playerMaxHp * hpFraction);
     this.playerShipHp = this.playerShipMaxHp;
@@ -13105,9 +13406,26 @@ export class FjordfallEngine {
       );
     }
     this.audio.playHit(false);
-    this.showBanner(`Hitched ${h.name} (${ids.length}/${MAX_HITCHED_HORSES} horses on team)! Look at wagon to drive.`, 'gold', 2.8);
+    const { speedMult } = this.getWagonTeamPower(ids);
+    this.showBanner(`Hitched ${h.name} (${ids.length}/${MAX_HITCHED_HORSES} horses · ${speedMult.toFixed(1)}× speed)! Look at wagon to drive.`, 'gold', 2.8);
     this.persistSave();
     this.emitHud();
+  }
+
+  private getWagonTeamPower(teamIds: string[]): { power: number; speedMult: number; count: number } {
+    if (teamIds.length === 0) return { power: 0, speedMult: 0, count: 0 };
+    const cares = teamIds
+      .map((id) => {
+        const h = this.save.horses.find((x) => x.id === id);
+        return h ? THREE.MathUtils.clamp(Math.min(h.water, h.feed) / 100, 0, 1) : 0.7;
+      })
+      .sort((a, b) => b - a);
+    // Healthiest horse leads (0.62..1.00); each additional hitched horse strictly adds hauling power (+0.28..+0.38)
+    let power = 0.62 + 0.38 * cares[0];
+    for (let i = 1; i < cares.length; i++) {
+      power += 0.28 + 0.1 * cares[i];
+    }
+    return { power, speedMult: power, count: cares.length };
   }
 
   public unhitchHorseFromWagon(horseIdOverride?: string): void {
@@ -13141,9 +13459,10 @@ export class FjordfallEngine {
       }
     }
     this.audio.playHit(false);
+    const { speedMult } = this.getWagonTeamPower(nextIds);
     this.showBanner(
       nextIds.length > 0
-        ? `Unhitched ${h?.name ?? 'horse'} (${nextIds.length}/${MAX_HITCHED_HORSES} remaining on team)`
+        ? `Unhitched ${h?.name ?? 'horse'} (${nextIds.length}/${MAX_HITCHED_HORSES} left · ${speedMult.toFixed(1)}× speed)`
         : `Unhitched ${h?.name ?? 'horse'} — stays here until told Go Home`,
       'neutral',
       2.4,
@@ -14244,6 +14563,9 @@ export class FjordfallEngine {
     else if (e.code === 'KeyH' && !e.repeat) {
       if (this.holdingTorch !== 'none' && !this.torchPlanted) this.performTorchAttack();
     }
+    else if (e.code === 'KeyV' && !e.repeat) {
+      if (this.weapon === 'spear' && !this.thrownSpear) this.throwSpear();
+    }
     else if (e.code === 'KeyQ' && !e.repeat) {
       this.blockPressTimestamp = this.elapsed;
     }
@@ -15193,7 +15515,7 @@ export class FjordfallEngine {
             ? 'gallop'
             : 'trot'
           : isHitched
-            ? wagonSpeed > 5.0 ? 'trot' : 'walk'
+            ? wagonSpeed > 13.2 ? 'gallop' : wagonSpeed > 5.0 ? 'trot' : 'walk'
             : isLed
               ? playerSpeed > 5.2 ? 'trot' : 'walk'
               : 'walk';
@@ -16681,12 +17003,7 @@ export class FjordfallEngine {
       const HITCH_DIST = 4.05;
       const MAX_HITCH_ANGLE = 0.88; // ~50 deg clamp prevents jackknifing / leg clipping
       const teamIds = this.getHitchedHorseIds();
-      const teamHorses = teamIds.map((id) => this.save.horses.find((h) => h.id === id)).filter(Boolean);
-      const avgCare = teamHorses.length > 0
-        ? teamHorses.reduce((sum, h) => sum + (h ? Math.min(h.water, h.feed) / 100 : 0.7), 0) / teamHorses.length
-        : 0.7;
-      const teamSpeedBonus = 1 + Math.max(0, teamIds.length - 1) * 0.1;
-      const careFactor = (0.58 + 0.42 * avgCare) * teamSpeedBonus;
+      const { power: teamPower, count: teamCount } = this.getWagonTeamPower(teamIds);
       this.wagonSteerSmooth = THREE.MathUtils.damp(this.wagonSteerSmooth, moveR, 8, dt);
 
       // Steer the front horse naturally FIRST; wagon trails along articulated hitch pivot!
@@ -16699,11 +17016,13 @@ export class FjordfallEngine {
         this.hitchedHorseYaw = proposedHorseYaw;
       }
 
-      const targetSpeed = (moveF > 0.05 ? 10.8 : moveF < -0.05 ? -4.4 : 0) * Math.abs(moveF) * careFactor;
+      // Strictly increasing forward speed: 1 healthy ~9.8, 2 ~13.5, 3 ~17.2, 4 ~21.0
+      const targetSpeed = (moveF > 0.05 ? 9.8 * teamPower : moveF < -0.05 ? -4.4 * Math.min(1.3, teamPower) : 0) * Math.abs(moveF);
+      const accelDamp = 6.2 + Math.max(0, teamCount - 1) * 1.4;
       const hfx = Math.sin(this.hitchedHorseYaw);
       const hfz = Math.cos(this.hitchedHorseYaw);
-      this.playerVel.x = THREE.MathUtils.damp(this.playerVel.x, hfx * targetSpeed, 6.5, dt);
-      this.playerVel.z = THREE.MathUtils.damp(this.playerVel.z, hfz * targetSpeed, 6.5, dt);
+      this.playerVel.x = THREE.MathUtils.damp(this.playerVel.x, hfx * targetSpeed, accelDamp, dt);
+      this.playerVel.z = THREE.MathUtils.damp(this.playerVel.z, hfz * targetSpeed, accelDamp, dt);
 
       const oldWx = this.wagonPos.x;
       const oldWz = this.wagonPos.z;
@@ -17808,22 +18127,28 @@ export class FjordfallEngine {
                 const vLen = Math.max(0.001, p.vel.length());
                 _vecTmp.set(hitX - (p.vel.x / vLen) * 0.18, hitY - (p.vel.y / vLen) * 0.18, hitZ - (p.vel.z / vLen) * 0.18);
                 this.audio.playArrowStick();
-                this.spawnParticles(_vecTmp, 0xd8b45c, 6, 4.5, 0.55);
-                this.stickArrowAt(_vecTmp, p.vel, true, true);
-                if (p.isFireArrow) {
-                  this.spawnBurningTargetFlame(_vecTmp.clone());
+                this.spawnParticles(_vecTmp, 0xd8b45c, p.isThrownSpear ? 10 : 6, 4.5, 0.55);
+                if (p.isThrownSpear) {
+                  this.lodgeThrownSpearAt(_vecTmp, p.vel, true);
+                  this.grantMasteryXp('sword', 10);
+                  this.showBanner(`Spear impaled ${isDummy ? 'Dummy' : 'Target'}! Retrieve it manually.`, 'gold', 2.0);
+                } else {
+                  this.stickArrowAt(_vecTmp, p.vel, true, true);
+                  if (p.isFireArrow) {
+                    this.spawnBurningTargetFlame(_vecTmp.clone());
+                  }
+                  const archXp = Math.max(2, Math.round(5 + (p.drawPower ?? 0.5) * 6));
+                  this.grantMasteryXp('archery', archXp);
+                  this.showBanner(
+                    p.isFireArrow
+                      ? `Ignited ${isDummy ? 'Dummy' : 'Target'}! +${archXp} Archery XP`
+                      : isDummy
+                        ? `Dummy Hit! +${archXp} Archery XP`
+                        : `Bullseye! +${archXp} Archery XP`,
+                    'gold',
+                    1.5,
+                  );
                 }
-                const archXp = Math.max(2, Math.round(5 + (p.drawPower ?? 0.5) * 6));
-                this.grantMasteryXp('archery', archXp);
-                this.showBanner(
-                  p.isFireArrow
-                    ? `Ignited ${isDummy ? 'Dummy' : 'Target'}! +${archXp} Archery XP`
-                    : isDummy
-                      ? `Dummy Hit! +${archXp} Archery XP`
-                      : `Bullseye! +${archXp} Archery XP`,
-                  'gold',
-                  1.5,
-                );
                 remove = true;
                 break;
               }
@@ -17834,29 +18159,42 @@ export class FjordfallEngine {
               if (u.dead || u.faction === 'player') continue;
               _vecTmp.copy(u.pos);
               _vecTmp.y += 1.3;
-              if (p.pos.distanceToSquared(_vecTmp) < 2.35) {
+              if (p.pos.distanceToSquared(_vecTmp) < (p.isThrownSpear ? 3.0 : 2.35)) {
                 const isHeadshot = p.pos.y >= u.pos.y + 1.82;
-                const dmg = isHeadshot ? Math.round(p.damage * 1.85) : p.damage;
-                this.damageUnit(u, dmg, _vecB.copy(p.vel).normalize(), isHeadshot ? 8 : 5, false, {
+                const dmg = isHeadshot ? Math.round(p.damage * (p.isThrownSpear ? 1.55 : 1.85)) : p.damage;
+                const isGungnir = p.thrownSpearRelicId === 'gungnir';
+                this.damageUnit(u, dmg, _vecB.copy(p.vel).normalize(), p.isThrownSpear ? 10 : isHeadshot ? 8 : 5, Boolean(p.isThrownSpear && (isGungnir || p.thrownSpearCrit)), {
                   isHeadshot,
-                  sourceWeapon: 'bow',
+                  sourceWeapon: p.isThrownSpear ? 'spear' : 'bow',
                   bleed: p.bleed,
+                  armorPen: isGungnir ? 1.0 : p.isThrownSpear ? 0.35 : 0,
                 });
-                if ((p.isFireArrow || p.isEmberDart) && !u.dead) {
-                  u.burnTimer = 5.5;
-                  u.burnTickTimer = 0.55;
-                  const fRig = this.ensureEntityFlame(u, u.rig.group, 0.95, 1.45, true);
-                  fRig.setVisible(true);
-                  this.spawnParticles(u.pos.clone().add(new THREE.Vector3(0, 1.4, 0)), p.isEmberDart ? 0xff2e00 : 0xff6a00, 14, 5.2, 0.72);
-                }
-                if (p.arrowType === 'ice' && !u.dead) {
-                  u.frozenTimer = 4.0;
-                  this.spawnParticles(u.pos.clone().add(new THREE.Vector3(0, 1.4, 0)), 0x7dd3fc, 10, 4.0, 0.7);
-                  this.showBanner('FROZEN! Smash in melee to Shatter!', 'gold', 1.8);
-                }
-                if (p.isPlayerShot) {
-                  this.grantMasteryXp('archery', isHeadshot ? 12 : 5);
-                  if (u.dead) this.stickArrowAt(p.pos, p.vel, true, false);
+                if (p.isThrownSpear) {
+                  this.spawnMeleeImpactSparks(p.pos.clone(), p.thrownSpearCrit ? 'heavy' : 'steel');
+                  this.grantMasteryXp('sword', isHeadshot ? 14 : 7);
+                  this.showBanner(
+                    `${isHeadshot ? 'Headshot ' : ''}Spear Throw! ${dmg} DMG${p.thrownSpearCrit ? ' CRIT' : ''}`,
+                    'gold',
+                    1.9,
+                  );
+                  this.lodgeThrownSpearAt(p.pos, p.vel);
+                } else {
+                  if ((p.isFireArrow || p.isEmberDart) && !u.dead) {
+                    u.burnTimer = 5.5;
+                    u.burnTickTimer = 0.55;
+                    const fRig = this.ensureEntityFlame(u, u.rig.group, 0.95, 1.45, true);
+                    fRig.setVisible(true);
+                    this.spawnParticles(u.pos.clone().add(new THREE.Vector3(0, 1.4, 0)), p.isEmberDart ? 0xff2e00 : 0xff6a00, 14, 5.2, 0.72);
+                  }
+                  if (p.arrowType === 'ice' && !u.dead) {
+                    u.frozenTimer = 4.0;
+                    this.spawnParticles(u.pos.clone().add(new THREE.Vector3(0, 1.4, 0)), 0x7dd3fc, 10, 4.0, 0.7);
+                    this.showBanner('FROZEN! Smash in melee to Shatter!', 'gold', 1.8);
+                  }
+                  if (p.isPlayerShot) {
+                    this.grantMasteryXp('archery', isHeadshot ? 12 : 5);
+                    if (u.dead) this.stickArrowAt(p.pos, p.vel, true, false);
+                  }
                 }
                 remove = true;
                 break;
@@ -17868,28 +18206,35 @@ export class FjordfallEngine {
               if (a.dead) continue;
               _vecTmp.copy(a.pos);
               _vecTmp.y += 1.0;
-              if (p.pos.distanceToSquared(_vecTmp) < 2.4) {
+              if (p.pos.distanceToSquared(_vecTmp) < (p.isThrownSpear ? 3.1 : 2.4)) {
                 const isHeadshot = p.pos.y >= a.pos.y + 1.38;
                 const beastMult = p.isUllrShot ? 1.45 : 1.0;
-                const dmg = Math.round((isHeadshot ? p.damage * 1.7 : p.damage) * beastMult);
+                const dmg = Math.round((isHeadshot ? p.damage * (p.isThrownSpear ? 1.55 : 1.7) : p.damage) * beastMult);
                 if (isHeadshot) {
                   this.audio.playHeadshot();
                   this.headshotFlash = 1.0;
                 }
                 this.damageAnimal(a, dmg, _vecB.copy(p.vel).normalize());
-                if ((p.isFireArrow || p.isEmberDart) && !a.dead) {
-                  a.burnTimer = 5.5;
-                  a.burnTickTimer = 0.55;
-                  const fRig = this.ensureEntityFlame(a, a.rig.group, a.kind === 'bear' ? 1.05 : 0.72, a.kind === 'bear' ? 1.8 : 1.25, true);
-                  fRig.setVisible(true);
-                  this.spawnParticles(a.pos.clone().add(new THREE.Vector3(0, 1.0, 0)), 0xff6a00, 14, 5.0, 0.72);
+                if (p.isThrownSpear) {
+                  this.spawnMeleeImpactSparks(p.pos.clone(), p.thrownSpearCrit ? 'heavy' : 'steel');
+                  this.grantMasteryXp('sword', isHeadshot ? 10 : 5);
+                  this.showBanner(`Spear Throw! ${dmg} DMG${p.thrownSpearCrit ? ' CRIT' : ''}`, 'gold', 1.8);
+                  this.lodgeThrownSpearAt(p.pos, p.vel);
+                } else {
+                  if ((p.isFireArrow || p.isEmberDart) && !a.dead) {
+                    a.burnTimer = 5.5;
+                    a.burnTickTimer = 0.55;
+                    const fRig = this.ensureEntityFlame(a, a.rig.group, a.kind === 'bear' ? 1.05 : 0.72, a.kind === 'bear' ? 1.8 : 1.25, true);
+                    fRig.setVisible(true);
+                    this.spawnParticles(a.pos.clone().add(new THREE.Vector3(0, 1.0, 0)), 0xff6a00, 14, 5.0, 0.72);
+                  }
+                  if (p.arrowType === 'ice' && !a.dead) {
+                    a.frozenTimer = 4.0;
+                    this.spawnParticles(a.pos.clone().add(new THREE.Vector3(0, 1.0, 0)), 0x7dd3fc, 10, 4.0, 0.7);
+                    this.showBanner('FROZEN! Smash in melee to Shatter!', 'gold', 1.8);
+                  }
+                  if (p.isPlayerShot) this.grantMasteryXp('archery', isHeadshot ? 8 : 4);
                 }
-                if (p.arrowType === 'ice' && !a.dead) {
-                  a.frozenTimer = 4.0;
-                  this.spawnParticles(a.pos.clone().add(new THREE.Vector3(0, 1.0, 0)), 0x7dd3fc, 10, 4.0, 0.7);
-                  this.showBanner('FROZEN! Smash in melee to Shatter!', 'gold', 1.8);
-                }
-                if (p.isPlayerShot) this.grantMasteryXp('archery', isHeadshot ? 8 : 4);
                 remove = true;
                 break;
               }
@@ -17900,16 +18245,25 @@ export class FjordfallEngine {
               if (cb.dead) continue;
               _vecTmp.copy(cb.pos);
               _vecTmp.y += cb.isBoss ? 2.2 : 1.4;
-              const hitRad = cb.isBoss ? 2.8 : 1.7;
+              const hitRad = (cb.isBoss ? 2.8 : 1.7) + (p.isThrownSpear ? 0.35 : 0);
               if (p.pos.distanceTo(_vecTmp) < hitRad) {
                 const beastDmg = p.isUllrShot ? Math.round(p.damage * 1.45) : p.damage;
                 this.damageCaveBeast(cb, beastDmg, _vecB.copy(p.vel).normalize(), Boolean(p.isFireArrow || p.isEmberDart));
-                if (p.arrowType === 'ice' && !cb.dead) {
-                  cb.frozenTimer = 4.0;
-                  this.spawnParticles(cb.pos.clone().add(new THREE.Vector3(0, 1.8, 0)), 0x7dd3fc, 12, 4.8, 0.75);
-                  this.showBanner('FROZEN! Smash in melee to Shatter!', 'gold', 1.8);
+                if (p.isThrownSpear) {
+                  this.spawnMeleeImpactSparks(p.pos.clone(), p.thrownSpearCrit ? 'heavy' : 'steel');
+                  this.grantMasteryXp('sword', 9);
+                  if (!cb.dead) {
+                    this.showBanner(`Spear Throw! ${beastDmg} DMG${p.thrownSpearCrit ? ' CRIT' : ''}`, 'gold', 1.8);
+                  }
+                  this.lodgeThrownSpearAt(p.pos, p.vel);
+                } else {
+                  if (p.arrowType === 'ice' && !cb.dead) {
+                    cb.frozenTimer = 4.0;
+                    this.spawnParticles(cb.pos.clone().add(new THREE.Vector3(0, 1.8, 0)), 0x7dd3fc, 12, 4.8, 0.75);
+                    this.showBanner('FROZEN! Smash in melee to Shatter!', 'gold', 1.8);
+                  }
+                  if (p.isPlayerShot) this.grantMasteryXp('archery', 7);
                 }
-                if (p.isPlayerShot) this.grantMasteryXp('archery', 7);
                 remove = true;
                 break;
               }
@@ -17923,15 +18277,36 @@ export class FjordfallEngine {
               if (p.pos.distanceTo(_vecTmp) < 4.8) {
                 es.hp -= p.damage;
                 this.audio.playHit(false);
-                this.spawnParticles(p.pos, 0xa87e4e, 5, 6, 0.7);
+                this.spawnParticles(p.pos, 0xa87e4e, p.isThrownSpear ? 9 : 5, 6, 0.7);
                 if (es.hp <= 0) this.sinkEnemyShip(es);
+                if (p.isThrownSpear) this.lodgeThrownSpearAt(p.pos, p.vel);
                 remove = true;
                 break;
               }
             }
           }
+          // Lodge thrown spear into any island ground, cave floor, or interior floor so it is never lost
+          if (!remove && p.isThrownSpear && this.mode === 'land') {
+            if (this.inCave || this.insideHouse || this.insideEarlHall || this.insideTavern) {
+              if (p.pos.y <= this.playerPos.y + 0.14) {
+                p.pos.y = this.playerPos.y + 0.08;
+                this.lodgeThrownSpearAt(p.pos, p.vel);
+                remove = true;
+              }
+            } else {
+              const activeIslDef = this.islands.find((isl) => isl.def.id === this.activeIslandId)?.def ?? skagen;
+              if (activeIslDef) {
+                const gy = walkSurfaceHeightAt(activeIslDef, p.pos.x, p.pos.z);
+                if (p.pos.y <= gy + 0.12 && gy > 0.05) {
+                  p.pos.y = gy + 0.08;
+                  this.lodgeThrownSpearAt(p.pos, p.vel);
+                  remove = true;
+                }
+              }
+            }
+          }
           // Stick missed player arrows into ground so they can be retrieved
-          if (!remove && p.isPlayerShot && skagen && this.mode === 'land') {
+          if (!remove && !p.isThrownSpear && p.isPlayerShot && skagen && this.mode === 'land') {
             const gy = islandHeightAt(skagen, p.pos.x, p.pos.z);
             if (p.pos.y <= gy + 0.08 && gy > 0.1) {
               this.audio.playArrowStick();
@@ -17979,6 +18354,9 @@ export class FjordfallEngine {
       }
 
       if (remove) {
+        if (p.isThrownSpear && this.thrownSpear?.inFlight) {
+          this.lodgeThrownSpearAt(p.pos, p.vel);
+        }
         if (p.trailMesh) {
           (p.trailMesh.material as THREE.Material).dispose();
         }
@@ -19325,6 +19703,28 @@ export class FjordfallEngine {
       }
     }
 
+    // Manual retrieval prompt for lodged thrown spear (never auto-picked up)
+    if (!primary && this.mode === 'land' && this.thrownSpear?.lodged && this.thrownSpear.zone === this.getTorchZoneKey()) {
+      const spPos = this.thrownSpear.pos;
+      const d = Math.hypot(this.playerPos.x - spPos.x, this.playerPos.z - spPos.z);
+      let hitSpear = d < 4.4 && Math.abs(this.playerPos.y + 1.1 - spPos.y) < 3.4;
+      if (!hitSpear && this.thrownSpear.mesh) {
+        this.raycaster.setFromCamera(this.centerNdc, this.camera);
+        const shits = this.raycaster.intersectObject(this.thrownSpear.mesh, true);
+        if (shits.some((h) => h.distance <= 5.5)) {
+          hitSpear = true;
+        }
+      }
+      if (hitSpear) {
+        primary = {
+          key: 'E',
+          label: 'Retrieve Spear',
+          shortLabel: 'Take Spear',
+          action: 'pickup_spear',
+        };
+      }
+    }
+
     // Check retrievable stuck arrows in front of crosshair or right beside the player (targets, dummies, walls, ground)
     if (!primary && this.mode === 'land' && this.stuckArrows.length > 0) {
       let nearestNearby: StuckArrow | null = null;
@@ -19741,6 +20141,11 @@ export class FjordfallEngine {
       mastery: { ...(this.save.mastery ?? INITIAL_MASTERY_LEVELS) },
       masteryXp: { ...(this.save.masteryXp ?? { sword: 0, archery: 0, shield: 0 }) },
       arrows: this.save.inventory.arrows ?? 0,
+      spearThrown: Boolean(this.thrownSpear),
+      spearThrownDist:
+        this.thrownSpear?.lodged && this.thrownSpear.zone === this.getTorchZoneKey()
+          ? Math.round(Math.hypot(this.playerPos.x - this.thrownSpear.pos.x, this.playerPos.z - this.thrownSpear.pos.z))
+          : 0,
       bowDrawPct: this.bowDrawPct,
       swordChargePct: this.swordChargePct,
       swordComboStep: this.swordComboStep,
@@ -20549,9 +20954,30 @@ export class FjordfallEngine {
       this.save.inventory.hides = (this.save.inventory.hides ?? 0) + def.drops.hides;
       this.save.inventory.meat = (this.save.inventory.meat ?? 0) + def.drops.meat;
       this.save.renown += cb.isBoss ? 220 : 65;
-      // Dramatically increased cave XP payout so clearing waves feels truly rewarding!
-      const caveXpRating = cb.isBoss ? 480 + cb.level * 8 : 165 + cb.level * 3;
-      this.awardBattleXp(caveXpRating, `Slayed ${cb.name} (Lv.${cb.level})`);
+      // Tiered cave monster XP (every cave beast > normal wildlife; trolls > forest bears, bosses scale sharply)
+      const caveXpRating =
+        cb.kind === 'troll'
+          ? 115 + cb.level * 4
+          : cb.kind === 'golem'
+            ? 175 + cb.level * 5
+            : cb.kind === 'iron_wolf'
+              ? 215 + cb.level * 5
+              : cb.kind === 'giant_bear'
+                ? 420 + cb.level * 8
+                : cb.kind === 'hydra'
+                  ? 540 + cb.level * 9
+                  : cb.kind === 'moonlight_golem'
+                    ? 680 + cb.level * 10
+                    : cb.kind === 'dragon'
+                      ? 920 + cb.level * 12
+                      : cb.isBoss
+                        ? 480 + cb.level * 8
+                        : 150 + cb.level * 4;
+      const xpRes = this.awardBattleXp(caveXpRating, `Slayed ${cb.name} (Lv.${cb.level})`, true);
+      const xpTag =
+        xpRes.levelsGained > 0
+          ? ` +${xpRes.xpGained} XP · LVL ${this.save.playerLevel}! (+${xpRes.pointsGained} pts)`
+          : ` +${xpRes.xpGained} XP`;
       this.spawnParticles(cb.pos.clone().add(new THREE.Vector3(0, 1.6, 0)), 0xf2c14e, 14, 7.5, 0.9);
       this.audio.playCoin();
 
@@ -20571,9 +20997,9 @@ export class FjordfallEngine {
         if (this.caveWaveIndex + 1 < totalWaves) {
           this.caveWaveTransitionTimer = 1.65;
           this.showBanner(
-            `Wave ${this.caveWaveIndex + 1}/${totalWaves} cleared!${keyNotice} Wave ${this.caveWaveIndex + 2} incoming...`,
+            `Wave ${this.caveWaveIndex + 1}/${totalWaves} cleared!${xpTag}${keyNotice} Wave ${this.caveWaveIndex + 2} incoming...`,
             'gold',
-            2.4,
+            xpRes.levelsGained > 0 ? 4.2 : 2.8,
           );
         } else {
           this.caveLayerCleared = true;
@@ -20585,7 +21011,7 @@ export class FjordfallEngine {
             gMat.opacity = 0.65;
           }
           if (this.hasNextCaveLayer()) {
-            this.showBanner(`Layer ${this.caveLayerIndex + 1} cleared!${keyNotice} Gate unsealed — descend north!`, 'gold', 3.8);
+            this.showBanner(`Layer ${this.caveLayerIndex + 1} cleared!${xpTag}${keyNotice} Gate unsealed — descend north!`, 'gold', 4.2);
           } else {
             if (this.caveEnteredSolo) {
               this.save.soloCaveClears = (this.save.soloCaveClears ?? 0) + 1;
@@ -20595,12 +21021,12 @@ export class FjordfallEngine {
             const extra = isValgard && (this.save.runicKeys ?? 0) <= 0
               ? (smithRank >= SMITH_RUNE_HINT_RANK ? ' (Underworld Seal: requires Runic Key from Hydra/Dragon!)' : ' (Locked Underworld Chest — needs a Runic Key)')
               : '';
-            this.showBanner(`Guardian defeated!${keyNotice} Open the Relic Chest at the north wall!${extra}`, 'gold', 4.4);
+            this.showBanner(`Guardian defeated!${xpTag}${keyNotice} Open the Relic Chest north!${extra}`, 'gold', 4.6);
             if (this.caveChamber) this.caveChamber.chestMesh.visible = true;
           }
         }
       } else {
-        this.showBanner(`Slayed ${cb.name}! Dropped forging materials.${keyNotice}`, 'gold', 2.4);
+        this.showBanner(`Slayed ${cb.name}!${xpTag}${keyNotice}`, 'gold', xpRes.levelsGained > 0 ? 4.0 : 2.5);
       }
       this.persistSave();
       this.emitHud();
@@ -21720,6 +22146,13 @@ export class FjordfallEngine {
         }
         this.emitHud();
       }
+    }
+
+    if (this.thrownSpear?.lodged) {
+      const sameZone = this.mode === 'land' && this.getTorchZoneKey() === this.thrownSpear.zone;
+      if (this.thrownSpear.mesh) this.thrownSpear.mesh.visible = sameZone;
+      if (this.thrownSpear.glowRing) this.thrownSpear.glowRing.visible = sameZone;
+      this.thrownSpear.age += dt;
     }
 
     if (this.holdingTorch !== 'none' && this.torchMeshRig) {

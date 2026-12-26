@@ -6639,6 +6639,7 @@ export interface ContextPrompt {
     | 'climb_ladder'
     | 'descend_ladder'
     | 'pickup_arrow'
+    | 'pickup_spear'
     | 'wagon_storage'
     | 'pickup_bundle'
     | 'task_board'
@@ -6940,6 +6941,8 @@ export interface HudSnapshot {
   masteryXp: WeaponMasteryLevels;
   trainedMasteriesToday: WeaponMasteryKey[];
   arrows: number;
+  spearThrown: boolean;
+  spearThrownDist: number;
   bowDrawPct: number;
   swordChargePct: number;
   swordComboStep: number;

@@ -4025,56 +4025,56 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
   const _shoulder = new THREE.Vector3();
   const _defaultDrawHand = new THREE.Vector3();
 
-  // Connected Left Arm (Bow-Holding Arm): COMPACT proportions matching sword/shield/axe hands!
+  // Connected Left Arm (Bow-Holding Arm): matches unified hand proportions and anchors solidly past bottom-left edge!
   const bowGripHand = new THREE.Group();
-  const bgHandPos = new THREE.Vector3(0.0, -0.022, -0.056);
-  const bgWristPos = new THREE.Vector3(-0.016, -0.050, -0.008);
-  const bgElbowPos = new THREE.Vector3(-0.088, -0.148, 0.118);
-  const bgShoulderPos = new THREE.Vector3(-0.185, -0.245, 0.235);
+  const bgHandPos = new THREE.Vector3(0.0, -0.020, -0.056);
+  const bgWristPos = new THREE.Vector3(-0.016, -0.044, 0.006);
+  const bgElbowPos = new THREE.Vector3(-0.135, -0.165, 0.205);
+  const bgShoulderPos = new THREE.Vector3(-0.36, -0.49, 0.72);
 
-  attachUnifiedHandGear(bowGripHand, bgHandPos, -1, 0.88);
+  attachUnifiedHandGear(bowGripHand, bgHandPos, -1, 0.94);
   const bgWristJoint = new THREE.Mesh(wristJointGeo, skinMat);
   bgWristJoint.position.copy(bgWristPos);
-  bgWristJoint.scale.setScalar(0.88);
-  attachForearmGear(bowGripHand, bgWristPos, bgElbowPos, 0.88);
+  bgWristJoint.scale.setScalar(0.94);
+  attachForearmGear(bowGripHand, bgWristPos, bgElbowPos, 0.94);
   const bgCuff = new THREE.Mesh(cuffRingGeo, sleeveTrimMat);
   bgCuff.position.copy(bgElbowPos);
-  bgCuff.scale.setScalar(0.88);
+  bgCuff.scale.setScalar(0.94);
   const bgElbowJoint = new THREE.Mesh(elbowJointGeo, sleeveMat);
   bgElbowJoint.position.copy(bgElbowPos);
-  bgElbowJoint.scale.setScalar(0.88);
+  bgElbowJoint.scale.setScalar(0.94);
   const bgSleeve = new THREE.Mesh(sleeveSegGeo, sleeveMat);
   positionSegment(bgSleeve, bgElbowPos, bgShoulderPos);
-  bgSleeve.scale.x *= 0.88;
-  bgSleeve.scale.z *= 0.88;
+  bgSleeve.scale.x *= 0.94;
+  bgSleeve.scale.z *= 0.94;
   bgCuff.quaternion.copy(bgSleeve.quaternion);
   bowGripHand.add(bgWristJoint, bgCuff, bgElbowJoint, bgSleeve);
   bow.add(bowGripHand);
 
-  // Connected Right Arm (Draw/String Arm): COMPACT proportions matching sword/shield/axe hands!
+  // Connected Right Arm (Draw/String Arm): matches unified hand proportions and anchors solidly past bottom-right edge!
   const bowDrawHand = new THREE.Group();
-  const bdHandRoot = attachUnifiedHandGear(bowDrawHand, new THREE.Vector3(), 1, 0.86);
+  const bdHandRoot = attachUnifiedHandGear(bowDrawHand, new THREE.Vector3(), 1, 0.92);
   const bdWristJoint = new THREE.Mesh(wristJointGeo, skinMat);
-  bdWristJoint.scale.setScalar(0.86);
-  const bdFore = attachForearmGear(bowDrawHand, new THREE.Vector3(0, 0, 0), new THREE.Vector3(0.1, -0.1, 0.15), 0.86);
+  bdWristJoint.scale.setScalar(0.92);
+  const bdFore = attachForearmGear(bowDrawHand, new THREE.Vector3(0, 0, 0), new THREE.Vector3(0.11, -0.125, 0.235), 0.92);
   const bdCuff = new THREE.Mesh(cuffRingGeo, sleeveTrimMat);
-  bdCuff.scale.setScalar(0.86);
+  bdCuff.scale.setScalar(0.92);
   const bdElbowJoint = new THREE.Mesh(elbowJointGeo, sleeveMat);
-  bdElbowJoint.scale.setScalar(0.86);
+  bdElbowJoint.scale.setScalar(0.92);
   const bdSleeve = new THREE.Mesh(sleeveSegGeo, sleeveMat);
   bowDrawHand.add(bdWristJoint, bdCuff, bdElbowJoint, bdSleeve);
   bow.add(bowDrawHand);
 
   const updateBowDrawArm = (handPos: THREE.Vector3) => {
     bdHandRoot.position.copy(handPos);
-    _wrist.set(handPos.x + 0.016, handPos.y - 0.018, handPos.z + 0.042);
-    _elbow.set(handPos.x + 0.095, handPos.y - 0.115, handPos.z + 0.155);
-    _shoulder.set(handPos.x + 0.195, handPos.y - 0.215, handPos.z + 0.275);
+    _wrist.set(handPos.x + 0.014, handPos.y - 0.016, handPos.z + 0.056);
+    _elbow.set(handPos.x + 0.11, handPos.y - 0.125, handPos.z + 0.235);
+    _shoulder.set(handPos.x + 0.30, handPos.y - 0.48, handPos.z + 0.70);
 
     bdWristJoint.position.copy(_wrist);
     positionSegment(bdFore.bareFore, _wrist, _elbow);
-    bdFore.bareFore.scale.x *= 0.86;
-    bdFore.bareFore.scale.z *= 0.86;
+    bdFore.bareFore.scale.x *= 0.92;
+    bdFore.bareFore.scale.z *= 0.92;
 
     // Position the forearm gauntlet layer segments so they always hug the dynamically bent draw arm
     const updateLayerForearm = (grp: THREE.Group, thickness: number, addTopCuff: boolean, addWristBand: boolean) => {
@@ -4097,14 +4097,14 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
         grp.children[2].quaternion.copy(base.quaternion);
       }
     };
-    updateLayerForearm(bdFore.cwG, 0.86 * 1.04, false, false);
-    updateLayerForearm(bdFore.hbG, 0.86, true, false);
-    updateLayerForearm(bdFore.svG, 0.86 * 1.06, true, true);
+    updateLayerForearm(bdFore.cwG, 0.92 * 1.04, false, false);
+    updateLayerForearm(bdFore.hbG, 0.92, true, false);
+    updateLayerForearm(bdFore.svG, 0.92 * 1.06, true, true);
 
     bdElbowJoint.position.copy(_elbow);
     positionSegment(bdSleeve, _elbow, _shoulder);
-    bdSleeve.scale.x *= 0.86;
-    bdSleeve.scale.z *= 0.86;
+    bdSleeve.scale.x *= 0.92;
+    bdSleeve.scale.z *= 0.92;
     bdCuff.position.copy(_elbow);
     bdCuff.quaternion.copy(bdSleeve.quaternion);
   };
