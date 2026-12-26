@@ -826,6 +826,10 @@ export interface EmployeeRoleDef {
   description: string;
 }
 
+export const BASKET_MAX_ITEMS = 200;
+export const CROP_BASKET_COST = 65;
+export const EGG_BASKET_COST = 65;
+
 export const EMPLOYEE_DEFS: Record<EmployeeRole, EmployeeRoleDef> = {
   farmhand: {
     role: 'farmhand',
@@ -834,7 +838,7 @@ export const EMPLOYEE_DEFS: Record<EmployeeRole, EmployeeRoleDef> = {
     monthlySalary: 123,
     tunicColor: 0x4d7c43,
     cloakColor: 0x705436,
-    description: 'Automatically waters & harvests crops on your homestead.',
+    description: 'Waters crops and harvests ready crops into your Crop Basket (up to 200).',
   },
   tender: {
     role: 'tender',
@@ -843,7 +847,7 @@ export const EMPLOYEE_DEFS: Record<EmployeeRole, EmployeeRoleDef> = {
     monthlySalary: 141,
     tunicColor: 0x8a5e32,
     cloakColor: 0x4a3b2a,
-    description: 'Automatically feeds & waters pen animals, coop birds, and horses.',
+    description: 'Fills water from the well, buys feed using your Staff Fund, and places eggs in the Straw Egg Basket (up to 200).',
   },
   barkeep: {
     role: 'barkeep',
@@ -4329,6 +4333,11 @@ export interface SaveState {
   employees: HiredEmployeeSave[];
   wagesOwed: number;
   lastPayrollMonth: number;
+  staffFundSilver: number;
+  cropBasketBuilt: boolean;
+  cropBasketItems: Partial<Record<CropType, number>>;
+  eggBasketBuilt: boolean;
+  eggBasketCount: number;
   activeRequest: NpcRequest | null;
   nextRequestCooldown: number;
   houseGoldVault: number;
@@ -4532,6 +4541,11 @@ export function createInitialSave(): SaveState {
     employees: [],
     wagesOwed: 0,
     lastPayrollMonth: 1,
+    staffFundSilver: 0,
+    cropBasketBuilt: false,
+    cropBasketItems: {},
+    eggBasketBuilt: false,
+    eggBasketCount: 0,
     activeRequest: null,
     nextRequestCooldown: 35,
     houseGoldVault: 0,
@@ -4654,6 +4668,10 @@ export function getInventorySlotsUsed(save: SaveState): number {
   count += Object.values(save.bakeryItems ?? {}).reduce((a, b) => a + (b || 0), 0);
   count += (save.exoticIngots ?? 0) + (save.exoticSpices ?? 0);
   return count;
+}
+
+export function getCropBasketTotal(save: Pick<SaveState, 'cropBasketItems'>): number {
+  return Object.values(save.cropBasketItems ?? {}).reduce((a, b) => a + (b || 0), 0);
 }
 
 export function getWagonStorageMax(save: SaveState): number {
@@ -4946,6 +4964,10 @@ export interface ContextPrompt {
     | 'coop_feed'
     | 'coop_eggs'
     | 'coop_manage'
+    | 'crop_basket'
+    | 'egg_basket'
+    | 'buy_crop_basket'
+    | 'buy_egg_basket'
     | 'build_pond'
     | 'upgrade_pond'
     | 'stock_pond'
@@ -5113,6 +5135,12 @@ export interface HudSnapshot {
   employees: HiredEmployeeSave[];
   wagesOwed: number;
   monthlyPayroll: number;
+  staffFundSilver: number;
+  cropBasketBuilt: boolean;
+  cropBasketItems: Partial<Record<CropType, number>>;
+  cropBasketTotal: number;
+  eggBasketBuilt: boolean;
+  eggBasketCount: number;
   pondBuilt: boolean;
   pondTier: 1 | 2 | 3 | 4;
   pondMaxFish: number;

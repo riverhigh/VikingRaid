@@ -1327,6 +1327,12 @@ export default function App() {
           onHireEmployee={(role) => engineRef.current?.hireEmployee(role)}
           onFireEmployee={(id) => engineRef.current?.fireEmployee(id)}
           onPayEmployeeWages={() => engineRef.current?.payEmployeeWages()}
+          onBuyCropBasket={() => engineRef.current?.buyCropBasket()}
+          onBuyEggBasket={() => engineRef.current?.buyEggBasket()}
+          onCollectCropBasket={() => engineRef.current?.collectCropBasket()}
+          onCollectEggBasket={() => engineRef.current?.collectEggBasket()}
+          onGiveStaffFund={(amt) => engineRef.current?.giveStaffFund(amt)}
+          onWithdrawStaffFund={() => engineRef.current?.withdrawStaffFund()}
           onSellWeapon={(w) => engineRef.current?.sellWeapon(w)}
           onBuyArmor={(a) => engineRef.current?.buyArmor(a)}
           onSellArmor={(a) => engineRef.current?.sellArmor(a)}

@@ -1388,6 +1388,175 @@ export function buildFarmPlot(): FarmPlotRig {
   };
 }
 
+export interface HarvestBasketRig {
+  group: THREE.Group;
+  hitProxy: THREE.Mesh;
+  setBuilt(built: boolean): void;
+  setCount(count: number, max?: number): void;
+}
+
+export function buildHarvestBasket(textures: GameTextures, kind: 'crop' | 'egg'): HarvestBasketRig {
+  const group = new THREE.Group();
+
+  const wickerMat = makeMat(kind === 'egg' ? 0xb88b4e : 0x9b6d38, 0.92, 0.02, { map: textures.wood });
+  const rimMat = makeMat(kind === 'egg' ? 0x8e6432 : 0x6f4820, 0.88, 0.04);
+  const darkInnerMat = makeMat(0x4a3118, 0.96, 0.0);
+  const strawMat = makeMat(0xe5c158, 0.94, 0.02);
+  const strawDarkMat = makeMat(0xc89d3b, 0.94, 0.02);
+
+  // Subtle woven base mat / plank collar so basket sits firmly grounded
+  const pad = new THREE.Mesh(new THREE.CylinderGeometry(1.06, 1.12, 0.1, 14), makeMat(0x523b24, 0.92, 0.02));
+  pad.position.y = 0.05;
+  pad.receiveShadow = true;
+  group.add(pad);
+
+  // Main wide tapered woven basket body (slightly larger so clearly readable in yard!)
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.92, 0.68, 0.82, 14, 1, true), wickerMat);
+  body.material.side = THREE.DoubleSide;
+  body.position.y = 0.51;
+  body.castShadow = true;
+  body.receiveShadow = true;
+  group.add(body);
+
+  // Solid bottom floor inside basket
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(0.67, 14), darkInnerMat);
+  floor.rotation.x = -Math.PI / 2;
+  floor.position.y = 0.14;
+  group.add(floor);
+
+  // Horizontal woven wicker bands & sturdy top rim
+  for (const [y, r, thick] of [
+    [0.24, 0.72, 0.042],
+    [0.48, 0.8, 0.04],
+    [0.72, 0.88, 0.04],
+    [0.92, 0.93, 0.068],
+  ] as [number, number, number][]) {
+    const band = new THREE.Mesh(new THREE.TorusGeometry(r, thick, 6, 18), y > 0.85 ? rimMat : wickerMat);
+    band.rotation.x = Math.PI / 2;
+    band.position.y = y;
+    band.castShadow = y > 0.85;
+    group.add(band);
+  }
+
+  // Twin curved carrying handles on opposite sides
+  for (const side of [-1, 1]) {
+    const handle = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.04, 6, 10, Math.PI), rimMat);
+    handle.position.set(side * 0.92, 0.92, 0);
+    handle.rotation.z = side * -Math.PI / 2;
+    handle.rotation.y = Math.PI / 2;
+    handle.castShadow = true;
+    group.add(handle);
+  }
+
+  // Fill contents group
+  const fillGroup = new THREE.Group();
+  group.add(fillGroup);
+  const itemMeshes: THREE.Mesh[] = [];
+
+  if (kind === 'egg') {
+    // Lush golden straw bed inside the basket + crisp straw stalks spilling over rim
+    const strawBed = new THREE.Mesh(new THREE.CylinderGeometry(0.84, 0.68, 0.56, 12), strawMat);
+    strawBed.position.y = 0.44;
+    strawBed.receiveShadow = true;
+    group.add(strawBed);
+    for (let i = 0; i < 18; i++) {
+      const a = (i / 18) * Math.PI * 2;
+      const stalk = new THREE.Mesh(
+        new THREE.BoxGeometry(0.055, 0.032, 0.58 + (i % 3) * 0.14),
+        i % 2 === 0 ? strawMat : strawDarkMat,
+      );
+      const rad = 0.48 + (i % 3) * 0.15;
+      stalk.position.set(Math.cos(a) * rad, 0.72 + (i % 2) * 0.05, Math.sin(a) * rad);
+      stalk.rotation.set((i % 3 - 1) * 0.25, a + 0.5, (i % 2 - 0.5) * 0.35);
+      group.add(stalk);
+    }
+    // 20 low-poly cream/warm-brown eggs visually stacking as count grows 0..200
+    const eggMatWhite = makeMat(0xf7f0df, 0.48, 0.04);
+    const eggMatBrown = makeMat(0xdcb888, 0.52, 0.04);
+    for (let i = 0; i < 20; i++) {
+      const layer = i < 9 ? 0 : i < 16 ? 1 : 2;
+      const idx = i < 9 ? i : i < 16 ? i - 9 : i - 16;
+      const total = layer === 0 ? 9 : layer === 1 ? 7 : 4;
+      const r = layer === 0 ? (idx === 0 ? 0 : 0.42) : layer === 1 ? 0.28 : 0.14;
+      const a = layer === 0 && idx === 0 ? 0 : (idx / (layer === 0 ? total - 1 : total)) * Math.PI * 2 + layer * 0.6;
+      const egg = new THREE.Mesh(
+        new THREE.SphereGeometry(0.115, 7, 6),
+        i % 3 === 0 ? eggMatBrown : eggMatWhite,
+      );
+      egg.scale.set(0.88, 1.18, 0.88);
+      egg.position.set(Math.cos(a) * r, 0.8 + layer * 0.16, Math.sin(a) * r);
+      egg.rotation.set((i % 3 - 1) * 0.45, a, (i % 2 - 0.5) * 0.4);
+      egg.visible = false;
+      egg.castShadow = true;
+      fillGroup.add(egg);
+      itemMeshes.push(egg);
+    }
+  } else {
+    // Earthy crop bundle pile filling up with wheat/barley sheaves, turnips, carrots & pumpkins
+    const bundlePalette = [0xd8b24c, 0xc98932, 0xe0702c, 0x8f56a0, 0x5ea142, 0xd9483b];
+    for (let i = 0; i < 18; i++) {
+      const layer = i < 8 ? 0 : i < 14 ? 1 : 2;
+      const idx = i < 8 ? i : i < 14 ? i - 8 : i - 14;
+      const total = layer === 0 ? 8 : layer === 1 ? 6 : 4;
+      const r = layer === 0 ? (idx === 0 ? 0 : 0.46) : layer === 1 ? 0.34 : 0.18;
+      const a = layer === 0 && idx === 0 ? 0 : (idx / (layer === 0 ? total - 1 : total)) * Math.PI * 2 + layer * 0.7;
+      const color = bundlePalette[i % bundlePalette.length];
+      const geo =
+        i % 3 === 0
+          ? new THREE.DodecahedronGeometry(0.24, 0)
+          : new THREE.CylinderGeometry(0.18, 0.14, 0.36, 7);
+      const crop = new THREE.Mesh(geo, makeMat(color, 0.84, 0.02));
+      crop.position.set(Math.cos(a) * r, 0.58 + layer * 0.24, Math.sin(a) * r);
+      crop.rotation.set(0.2 * (i % 3 - 1), a, 0.25 * (i % 2 - 0.5));
+      crop.visible = false;
+      crop.castShadow = true;
+      fillGroup.add(crop);
+      itemMeshes.push(crop);
+    }
+  }
+
+  // Subtle glowing amber ground ring so players spot the basket clearly
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(1.18, 1.32, 24),
+    new THREE.MeshBasicMaterial({
+      color: kind === 'egg' ? 0xf2d16b : 0x76d66b,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.42,
+    }),
+  );
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.06;
+  group.add(ring);
+
+  // Invisible hit proxy for tap/interact
+  const hitProxy = new THREE.Mesh(
+    new THREE.BoxGeometry(2.3, 1.7, 2.3),
+    new THREE.MeshBasicMaterial({ visible: false }),
+  );
+  hitProxy.position.y = 0.85;
+  group.add(hitProxy);
+
+  return {
+    group,
+    hitProxy,
+    setBuilt(built: boolean) {
+      group.visible = built;
+      hitProxy.visible = built;
+    },
+    setCount(count: number, max = 200) {
+      const ratio = Math.max(0, Math.min(1, count / Math.max(1, max)));
+      const showCount = count <= 0 ? 0 : Math.max(1, Math.ceil(ratio * itemMeshes.length));
+      for (let i = 0; i < itemMeshes.length; i++) {
+        itemMeshes[i].visible = i < showCount;
+      }
+      const rMat = ring.material as THREE.MeshBasicMaterial;
+      rMat.color.setHex(count >= max ? 0xff7b3a : kind === 'egg' ? 0xf2d16b : 0x76d66b);
+      rMat.opacity = count > 0 ? 0.58 : 0.28;
+    },
+  };
+}
+
 export function buildWell(textures: GameTextures): THREE.Group {
   const g = new THREE.Group();
   const stone = makeMat(0x889096, 0.88, 0.05, { map: textures.stone });

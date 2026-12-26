@@ -35,6 +35,7 @@ import {
   buildHarborDockZone,
   buildHarborJetty,
   buildHarborWatchtower,
+  buildHarvestBasket,
   buildHorse,
   buildHouseFurnitureMesh,
   buildHouseInterior,
@@ -77,6 +78,7 @@ import {
   FishPondRig,
   FpvHandsRig,
   HarborDockZoneRig,
+  HarvestBasketRig,
   HorseRig,
   HouseInteriorRig,
   LivestockDisplayPenRig,
@@ -99,10 +101,13 @@ import {
   ArmorId,
   ARROW_BUNDLE_SILVER,
   ARROW_BUNDLE_SIZE,
+  BASKET_MAX_ITEMS,
   BattleFormation,
   BattleOrder,
   BAKERY_ITEMS,
   BakeryItemId,
+  CROP_BASKET_COST,
+  EGG_BASKET_COST,
   createEmptyBakeryItems,
   TAVERN_DINE_MENU,
   TavernDineItemId,
@@ -180,6 +185,7 @@ import {
   getCargoUsed,
   getCoopBarrelMax,
   getCoopTier,
+  getCropBasketTotal,
   getEnlistedMonthlySalary,
   getHouseMaxStorage,
   getInventorySlotsMax,
@@ -705,6 +711,10 @@ export class FjordfallEngine {
   private playerHorseStableRig!: PlayerHorseStableRig;
   private smithRig: BlacksmithCompoundRig | null = null;
   private coopRig!: ChickenCoopRig;
+  private cropBasketRig!: HarvestBasketRig;
+  private eggBasketRig!: HarvestBasketRig;
+  private cropBasketPos = new THREE.Vector3(-71.8, 0, 4.0);
+  private eggBasketPos = new THREE.Vector3(-68.6, 0, 40.2);
   private birdEntities: { id: string; species: BirdSpecies; mesh: THREE.Group; pos: THREE.Vector3; yaw: number; wanderTimer: number; wanderAngle: number; hitProxy?: THREE.Mesh }[] = [];
   private wagonRig!: WagonRig;
   private wagonPos = new THREE.Vector3(-67, 0, 22);
@@ -1229,6 +1239,15 @@ export class FjordfallEngine {
       if (typeof parsed.wagesOwed !== 'number') parsed.wagesOwed = 0;
       if (typeof parsed.lastPayrollMonth !== 'number') {
         parsed.lastPayrollMonth = Math.max(1, parsed.taxMonth ?? 1);
+      }
+      if (typeof parsed.staffFundSilver !== 'number' || !Number.isFinite(parsed.staffFundSilver) || parsed.staffFundSilver < 0) {
+        parsed.staffFundSilver = 0;
+      }
+      if (typeof parsed.cropBasketBuilt !== 'boolean') parsed.cropBasketBuilt = false;
+      if (!parsed.cropBasketItems || typeof parsed.cropBasketItems !== 'object') parsed.cropBasketItems = {};
+      if (typeof parsed.eggBasketBuilt !== 'boolean') parsed.eggBasketBuilt = false;
+      if (typeof parsed.eggBasketCount !== 'number' || !Number.isFinite(parsed.eggBasketCount) || parsed.eggBasketCount < 0) {
+        parsed.eggBasketCount = 0;
       }
       if (typeof parsed.timeOfDay !== 'number' || !Number.isFinite(parsed.timeOfDay)) parsed.timeOfDay = 0.34;
       if (typeof parsed.lastSleptDay !== 'number' || !Number.isFinite(parsed.lastSleptDay)) parsed.lastSleptDay = 0;
@@ -2309,6 +2328,24 @@ export class FjordfallEngine {
     this.coopPos.y = cpY;
     this.syncBirdMeshes();
 
+    // Crop Harvest Basket (right beside the 6 crop plots, 200 crop limit)
+    const cbY = islandHeightAt(skagen, this.cropBasketPos.x, this.cropBasketPos.z);
+    this.cropBasketRig = buildHarvestBasket(this.textures, 'crop');
+    this.cropBasketRig.group.position.set(this.cropBasketPos.x, cbY - 0.03, this.cropBasketPos.z);
+    this.cropBasketRig.setBuilt(Boolean(this.save.cropBasketBuilt));
+    this.cropBasketRig.setCount(getCropBasketTotal(this.save), BASKET_MAX_ITEMS);
+    this.skagenTownGroup.add(this.cropBasketRig.group);
+    this.cropBasketPos.y = cbY;
+
+    // Straw Egg Basket (right beside the Chicken Coop, 200 egg limit)
+    const ebY = islandHeightAt(skagen, this.eggBasketPos.x, this.eggBasketPos.z);
+    this.eggBasketRig = buildHarvestBasket(this.textures, 'egg');
+    this.eggBasketRig.group.position.set(this.eggBasketPos.x, ebY - 0.03, this.eggBasketPos.z);
+    this.eggBasketRig.setBuilt(Boolean(this.save.eggBasketBuilt));
+    this.eggBasketRig.setCount(this.save.eggBasketCount ?? 0, BASKET_MAX_ITEMS);
+    this.skagenTownGroup.add(this.eggBasketRig.group);
+    this.eggBasketPos.y = ebY;
+
     // Buildable Player Horse Stable (-98, -8)
     const phsY = islandHeightAt(skagen, this.playerHorseStablePos.x, this.playerHorseStablePos.z);
     this.playerHorseStableRig = buildPlayerHorseStable(this.textures);
@@ -3264,6 +3301,13 @@ export class FjordfallEngine {
       key: 'Tap', label: 'Collect Eggs', shortLabel: 'Eggs', action: 'coop_eggs', maxDist: 6.5,
     };
     this.interactables.push(this.coopRig.waterHit, this.coopRig.feedHit, this.coopRig.eggsHit);
+    this.cropBasketRig.hitProxy.userData.interact = {
+      key: 'Tap', label: 'Crop Harvest Basket', shortLabel: 'Crop Basket', action: 'crop_basket', maxDist: 5.8,
+    };
+    this.eggBasketRig.hitProxy.userData.interact = {
+      key: 'Tap', label: 'Straw Egg Basket', shortLabel: 'Egg Basket', action: 'egg_basket', maxDist: 5.8,
+    };
+    this.interactables.push(this.cropBasketRig.hitProxy, this.eggBasketRig.hitProxy);
     addHitProxy(this.smithPos.x, this.smithPos.y, this.smithPos.z, 12.6, 5.4, 15.8, {
       key: 'Tap',
       label: 'Blacksmith Compound',
@@ -4070,6 +4114,14 @@ export class FjordfallEngine {
       this.coopRig.setTier(getCoopTier(this.save));
       this.coopRig.setState(this.save.coopWater, this.save.coopFeed, this.save.coopEggs, getCoopBarrelMax(this.save));
     }
+    if (this.cropBasketRig) {
+      this.cropBasketRig.setBuilt(Boolean(this.save.cropBasketBuilt));
+      this.cropBasketRig.setCount(getCropBasketTotal(this.save), BASKET_MAX_ITEMS);
+    }
+    if (this.eggBasketRig) {
+      this.eggBasketRig.setBuilt(Boolean(this.save.eggBasketBuilt));
+      this.eggBasketRig.setCount(this.save.eggBasketCount ?? 0, BASKET_MAX_ITEMS);
+    }
     if (this.playerHorseStableRig) this.playerHorseStableRig.setBuilt(this.save.horseStableBuilt);
     if (this.troughsRig) {
       this.troughsRig.setTier(getPenTier(this.save));
@@ -4263,6 +4315,14 @@ export class FjordfallEngine {
       this.collectCoopEggs();
     } else if (prompt.action === 'coop_manage') {
       this.openVillage('skagen', 'coop');
+    } else if (prompt.action === 'crop_basket') {
+      this.collectCropBasket();
+    } else if (prompt.action === 'egg_basket') {
+      this.collectEggBasket();
+    } else if (prompt.action === 'buy_crop_basket') {
+      this.buyCropBasket();
+    } else if (prompt.action === 'buy_egg_basket') {
+      this.buyEggBasket();
     } else if (prompt.action === 'smith') {
       this.openVillage('skagen', 'smith');
     } else if (prompt.action === 'mine_ore' && prompt.targetId) {
@@ -8179,6 +8239,157 @@ export class FjordfallEngine {
     return true;
   }
 
+  public buyCropBasket(): boolean {
+    if (this.save.cropBasketBuilt) {
+      this.showBanner('Crop Harvest Basket already placed by your crops', 'neutral', 2.0);
+      return false;
+    }
+    if (this.save.gold < CROP_BASKET_COST) {
+      this.showBanner(`Need ${CROP_BASKET_COST}g for the Crop Harvest Basket`, 'danger', 2.4);
+      return false;
+    }
+    this.save.gold -= CROP_BASKET_COST;
+    this.save.cropBasketBuilt = true;
+    this.save.cropBasketItems = this.save.cropBasketItems ?? {};
+    this.cropBasketRig?.setBuilt(true);
+    this.cropBasketRig?.setCount(getCropBasketTotal(this.save), BASKET_MAX_ITEMS);
+    this.spawnParticles(this.cropBasketPos.clone().add(new THREE.Vector3(0, 0.9, 0)), 0x9b6d38, 12, 4.5, 0.7);
+    this.audio.playCoin();
+    this.showBanner(`Placed Crop Basket near your crops (max ${BASKET_MAX_ITEMS} crops)!`, 'gold', 3.0);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public buyEggBasket(): boolean {
+    if (this.save.eggBasketBuilt) {
+      this.showBanner('Straw Egg Basket already placed near the coop', 'neutral', 2.0);
+      return false;
+    }
+    if (this.save.gold < EGG_BASKET_COST) {
+      this.showBanner(`Need ${EGG_BASKET_COST}g for the Straw Egg Basket`, 'danger', 2.4);
+      return false;
+    }
+    this.save.gold -= EGG_BASKET_COST;
+    this.save.eggBasketBuilt = true;
+    this.save.eggBasketCount = this.save.eggBasketCount ?? 0;
+    this.eggBasketRig?.setBuilt(true);
+    this.eggBasketRig?.setCount(this.save.eggBasketCount, BASKET_MAX_ITEMS);
+    this.spawnParticles(this.eggBasketPos.clone().add(new THREE.Vector3(0, 0.9, 0)), 0xe5c158, 12, 4.5, 0.7);
+    this.audio.playCoin();
+    this.showBanner(`Placed Straw Egg Basket near your coop (max ${BASKET_MAX_ITEMS} eggs)!`, 'gold', 3.0);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public collectCropBasket(): void {
+    if (!this.save.cropBasketBuilt) return;
+    const totalInBasket = getCropBasketTotal(this.save);
+    if (totalInBasket <= 0) {
+      this.showBanner(`Crop Basket is empty (0/${BASKET_MAX_ITEMS})`, 'neutral', 1.8);
+      return;
+    }
+    let collected = 0;
+    let remainingSlots = Math.max(0, getInventorySlotsMax(this.save) - getInventorySlotsUsed(this.save));
+    let remainingWeight = Math.max(0, getMaxCargo(this.save) - getCargoUsed(this.save.inventory));
+    const bag = this.save.cropBasketItems ?? {};
+    for (const ct of CROP_TYPES_LIST) {
+      const avail = bag[ct] ?? 0;
+      if (avail <= 0) continue;
+      const unitWt = CROP_DEFS[ct]?.weight ?? CARGO_WEIGHTS.crops;
+      const fitByWt = unitWt > 0 ? Math.floor(remainingWeight / unitWt) : avail;
+      const take = Math.max(0, Math.min(avail, remainingSlots, fitByWt));
+      if (take <= 0) continue;
+      bag[ct] = avail - take;
+      if ((bag[ct] ?? 0) <= 0) delete bag[ct];
+      this.save.inventory.cropsByType[ct] = (this.save.inventory.cropsByType[ct] ?? 0) + take;
+      remainingSlots -= take;
+      remainingWeight -= take * unitWt;
+      collected += take;
+    }
+    this.syncCropTotals();
+    const left = getCropBasketTotal(this.save);
+    this.cropBasketRig?.setCount(left, BASKET_MAX_ITEMS);
+    if (collected <= 0) {
+      this.showBanner('Bag is full! Make space before collecting crops.', 'danger', 2.4);
+      return;
+    }
+    this.audio.playCoin();
+    this.showBanner(
+      left > 0
+        ? `Collected +${collected} crops (${left}/${BASKET_MAX_ITEMS} left in basket)`
+        : `Collected +${collected} crops from basket!`,
+      'gold',
+      2.4,
+    );
+    this.persistSave();
+    this.emitHud();
+  }
+
+  public collectEggBasket(): void {
+    if (!this.save.eggBasketBuilt) return;
+    const avail = Math.floor(this.save.eggBasketCount ?? 0);
+    if (avail <= 0) {
+      this.showBanner(`Straw Egg Basket is empty (0/${BASKET_MAX_ITEMS})`, 'neutral', 1.8);
+      return;
+    }
+    const remainingSlots = Math.max(0, getInventorySlotsMax(this.save) - getInventorySlotsUsed(this.save));
+    const remainingWeight = Math.max(0, getMaxCargo(this.save) - getCargoUsed(this.save.inventory));
+    const fitByWt = CARGO_WEIGHTS.eggs > 0 ? Math.floor(remainingWeight / CARGO_WEIGHTS.eggs) : avail;
+    const take = Math.max(0, Math.min(avail, remainingSlots, fitByWt));
+    if (take <= 0) {
+      this.showBanner('Bag is full! Make space before collecting eggs.', 'danger', 2.4);
+      return;
+    }
+    this.save.eggBasketCount = avail - take;
+    this.save.inventory.eggs = (this.save.inventory.eggs ?? 0) + take;
+    this.eggBasketRig?.setCount(this.save.eggBasketCount, BASKET_MAX_ITEMS);
+    this.audio.playCoin();
+    this.showBanner(
+      this.save.eggBasketCount > 0
+        ? `Collected +${take} eggs (${this.save.eggBasketCount}/${BASKET_MAX_ITEMS} left in basket)`
+        : `Collected +${take} eggs from straw basket!`,
+      'gold',
+      2.4,
+    );
+    this.persistSave();
+    this.emitHud();
+  }
+
+  public giveStaffFund(goldAmount: number): boolean {
+    const amt = Math.max(0, Math.floor(goldAmount));
+    if (amt <= 0) return false;
+    if (this.save.gold < amt) {
+      this.showBanner(`Need ${amt}g to fund your hired help`, 'danger', 2.2);
+      return false;
+    }
+    this.save.gold -= amt;
+    this.save.staffFundSilver = Math.max(0, Math.round(this.save.staffFundSilver ?? 0)) + amt * SILVER_PER_GOLD;
+    this.audio.playCoin();
+    this.showBanner(`Gave +${amt}g to hired help (Fund: ${formatMoney(this.save.staffFundSilver)})`, 'gold', 2.5);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public withdrawStaffFund(): boolean {
+    const availSilver = Math.max(0, Math.round(this.save.staffFundSilver ?? 0));
+    if (availSilver <= 0) {
+      this.showBanner('Staff Feed Fund is empty', 'neutral', 1.8);
+      return false;
+    }
+    this.save.staffFundSilver = 0;
+    const totalSilver = this.getTotalSilver() + availSilver;
+    this.save.gold = Math.floor(totalSilver / SILVER_PER_GOLD);
+    this.save.silver = totalSilver % SILVER_PER_GOLD;
+    this.audio.playCoin();
+    this.showBanner(`Withdrew ${formatMoney(availSilver)} from Staff Feed Fund`, 'neutral', 2.2);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
   private syncInnRoomSigns(): void {
     if (!this.tavernInterior) return;
     (this.save.innRooms ?? []).forEach((room, i) => {
@@ -8283,18 +8494,24 @@ export class FjordfallEngine {
         ent.rig.group.rotation.y += angleDiff(ent.rig.group.rotation.y, Math.atan2(dx, dz)) * Math.min(1, dt * 8);
         moving = true;
       } else if (ent.timer <= 0) {
-        ent.timer = 4.5 + Math.random() * 4.5;
+        ent.timer = 4.2 + Math.random() * 4.0;
         if (ent.role === 'farmhand' && this.farmPlots.length > 0) {
-          const plot = this.farmPlots[Math.floor(Math.random() * this.farmPlots.length)];
-          ent.target.set(plot.pos.x + (Math.random() - 0.5) * 1.4, 0, plot.pos.z + (Math.random() - 0.5) * 1.4);
+          if (this.save.cropBasketBuilt && Math.random() < 0.38) {
+            ent.target.set(this.cropBasketPos.x + (Math.random() - 0.5) * 1.4, 0, this.cropBasketPos.z + (Math.random() - 0.5) * 1.4);
+          } else {
+            const plot = this.farmPlots[Math.floor(Math.random() * this.farmPlots.length)];
+            ent.target.set(plot.pos.x + (Math.random() - 0.5) * 1.4, 0, plot.pos.z + (Math.random() - 0.5) * 1.4);
+          }
         } else {
           const stops: [number, number][] = [
-            [this.penPos.x, this.penPos.z + 4.2],
-            [this.coopPos.x, this.coopPos.z + 3.2],
+            [this.wellPos.x + 1.8, this.wellPos.z + 1.5],
+            [this.penPos.x, this.penPos.z + 4.4],
+            [this.coopPos.x, this.coopPos.z + 3.4],
             [this.playerHorseStablePos.x, this.playerHorseStablePos.z + 4.0],
           ];
+          if (this.save.eggBasketBuilt) stops.push([this.eggBasketPos.x, this.eggBasketPos.z]);
           const s = stops[Math.floor(Math.random() * stops.length)];
-          ent.target.set(s[0] + (Math.random() - 0.5) * 2.2, 0, s[1] + (Math.random() - 0.5) * 1.6);
+          ent.target.set(s[0] + (Math.random() - 0.5) * 2.0, 0, s[1] + (Math.random() - 0.5) * 1.6);
         }
       }
       ent.pos.y = walkSurfaceHeightAt(skagen, ent.pos.x, ent.pos.z);
@@ -8302,23 +8519,32 @@ export class FjordfallEngine {
       ent.rig.setWalkAnim(moving, this.elapsed + i * 1.37, 0.95);
     }
 
-    // Periodic automatic chores by active employees
+    // Periodic automatic chores by active, PAID employees (unpaid staff stop all work!)
     this.employeeWorkTimer -= dt;
     if (this.employeeWorkTimer <= 0) {
       this.employeeWorkTimer = 6.0;
+      if ((this.save.wagesOwed ?? 0) > 0) return;
       const hasFarmhand = (this.save.employees ?? []).some((e) => e.role === 'farmhand' && e.active);
       const hasTender = (this.save.employees ?? []).some((e) => e.role === 'tender' && e.active);
       let changed = false;
 
       if (hasFarmhand) {
+        if (!this.save.cropBasketItems) this.save.cropBasketItems = {};
         this.save.farmPlots.forEach((plot, idx) => {
           if (plot.stage === 'ready') {
+            // Farmhands only harvest crops into the placed Crop Basket (strictly crops, max 200 items)
+            if (!this.save.cropBasketBuilt) return;
+            const currentTotal = getCropBasketTotal(this.save);
+            if (currentTotal >= BASKET_MAX_ITEMS) return;
+            const space = BASKET_MAX_ITEMS - currentTotal;
+            const harvestQty = Math.min(2, space);
+            if (harvestQty <= 0) return;
             const ct = plot.cropType ?? 'wheat';
-            this.save.inventory.cropsByType[ct] = (this.save.inventory.cropsByType[ct] ?? 0) + 2;
-            this.syncCropTotals();
+            this.save.cropBasketItems[ct] = (this.save.cropBasketItems[ct] ?? 0) + harvestQty;
             plot.stage = 'empty';
             plot.progress = 0;
             this.farmPlots[idx]?.rig.setStage('empty', 0, ct);
+            this.cropBasketRig?.setCount(getCropBasketTotal(this.save), BASKET_MAX_ITEMS);
             changed = true;
           } else if (plot.stage === 'planted') {
             plot.stage = 'watered';
@@ -8329,20 +8555,68 @@ export class FjordfallEngine {
       }
 
       if (hasTender) {
+        const feedCostSilver = MARKET_PRICES.feedBuy; // Exact market feed cost deducted from Staff Fund
+        const tryBuyFeedFor = (current: number, maxCap: number, fillAmount: number): number => {
+          if (current >= maxCap * 0.85) return current;
+          const fund = Math.max(0, Math.round(this.save.staffFundSilver ?? 0));
+          if (fund < feedCostSilver) return current;
+          this.save.staffFundSilver = fund - feedCostSilver;
+          changed = true;
+          return Math.min(maxCap, current + fillAmount);
+        };
+
+        // 1) Collect eggs from coop into the Straw Egg Basket (up to 200 eggs)
+        if (this.save.coopBuilt && this.save.eggBasketBuilt && this.save.coopEggs > 0) {
+          const curBasket = Math.floor(this.save.eggBasketCount ?? 0);
+          if (curBasket < BASKET_MAX_ITEMS) {
+            const take = Math.min(this.save.coopEggs, BASKET_MAX_ITEMS - curBasket);
+            if (take > 0) {
+              this.save.coopEggs -= take;
+              this.save.eggBasketCount = curBasket + take;
+              this.coopRig?.setState(this.save.coopWater, this.save.coopFeed, this.save.coopEggs, getCoopBarrelMax(this.save));
+              this.eggBasketRig?.setCount(this.save.eggBasketCount, BASKET_MAX_ITEMS);
+              changed = true;
+            }
+          }
+        }
+
+        // 2) Animal Pen: fetch water from well (free) + buy feed from Staff Fund into barrel
         if (this.save.penBuilt) {
           const pMax = getPenBarrelMax(this.save);
-          if (this.save.penWater < pMax * 0.85) { this.save.penWater = pMax; changed = true; }
-          if (this.save.penFeed < pMax * 0.85) { this.save.penFeed = pMax; changed = true; }
+          if (this.save.penWater < pMax * 0.85) {
+            this.save.penWater = Math.min(pMax, this.save.penWater + 70);
+            changed = true;
+          }
+          const nextPenFeed = tryBuyFeedFor(this.save.penFeed, pMax, 45);
+          if (nextPenFeed !== this.save.penFeed) this.save.penFeed = nextPenFeed;
+          this.troughsRig?.setLevels(this.save.penWater, this.save.penFeed, pMax);
         }
+
+        // 3) Chicken Coop: fetch water from well (free) + buy feed from Staff Fund into barrel
         if (this.save.coopBuilt) {
           const cMax = getCoopBarrelMax(this.save);
-          if (this.save.coopWater < cMax * 0.85) { this.save.coopWater = cMax; changed = true; }
-          if (this.save.coopFeed < cMax * 0.85) { this.save.coopFeed = cMax; changed = true; }
+          if (this.save.coopWater < cMax * 0.85) {
+            this.save.coopWater = Math.min(cMax, this.save.coopWater + 60);
+            changed = true;
+          }
+          const nextCoopFeed = tryBuyFeedFor(this.save.coopFeed, cMax, 50);
+          if (nextCoopFeed !== this.save.coopFeed) this.save.coopFeed = nextCoopFeed;
+          this.coopRig?.setState(this.save.coopWater, this.save.coopFeed, this.save.coopEggs, cMax);
         }
+
+        // 4) Fish Pond: buy feed from Staff Fund into pond barrel
+        if (this.save.pondBuilt) {
+          const pondMax = getPondBarrelMax(this.save);
+          const nextPondFeed = tryBuyFeedFor(this.save.pondFeed, pondMax, 50);
+          if (nextPondFeed !== this.save.pondFeed) this.save.pondFeed = nextPondFeed;
+        }
+
+        // 5) Horse Stable: water from well (free) + buy feed from Staff Fund
         if (this.save.horseStableBuilt) {
           for (const h of this.save.horses ?? []) {
             if (h.water < 85) { h.water = 100; changed = true; }
-            if (h.feed < 85) { h.feed = 100; changed = true; }
+            const nextHFeed = tryBuyFeedFor(h.feed, 100, 50);
+            if (nextHFeed !== h.feed) h.feed = nextHFeed;
           }
         }
       }
@@ -14491,6 +14765,26 @@ export class FjordfallEngine {
             } else if (data.action === 'coop_feed') {
               if (!this.save.coopBuilt) continue;
               primary = { key: 'Tap', label: `Fill Coop Feed (${Math.round(this.save.coopFeed)}%)`, shortLabel: 'Coop Feed', action: 'coop_feed' };
+            } else if (data.action === 'crop_basket') {
+              if (!this.save.cropBasketBuilt) continue;
+              const tot = getCropBasketTotal(this.save);
+              primary = {
+                key: 'Tap',
+                label: `Crop Basket (${tot}/${BASKET_MAX_ITEMS})${tot >= BASKET_MAX_ITEMS ? ' · FULL' : ''}`,
+                inspectDetail: 'Crops only · Hired farmhands deposit harvested crops here',
+                shortLabel: tot > 0 ? `Collect (${tot})` : 'Crop Basket',
+                action: 'crop_basket',
+              };
+            } else if (data.action === 'egg_basket') {
+              if (!this.save.eggBasketBuilt) continue;
+              const tot = Math.floor(this.save.eggBasketCount ?? 0);
+              primary = {
+                key: 'Tap',
+                label: `Straw Egg Basket (${tot}/${BASKET_MAX_ITEMS})${tot >= BASKET_MAX_ITEMS ? ' · FULL' : ''}`,
+                inspectDetail: 'Lined with straw · Hired help collects coop eggs here',
+                shortLabel: tot > 0 ? `Eggs (${tot})` : 'Egg Basket',
+                action: 'egg_basket',
+              };
             } else if (
               data.action === 'train_str' ||
               data.action === 'train_def' ||
@@ -14987,6 +15281,12 @@ export class FjordfallEngine {
       employees: (this.save.employees ?? []).map((e) => ({ ...e })),
       wagesOwed: Math.round(this.save.wagesOwed ?? 0),
       monthlyPayroll: this.getMonthlyPayroll(),
+      staffFundSilver: Math.max(0, Math.round(this.save.staffFundSilver ?? 0)),
+      cropBasketBuilt: Boolean(this.save.cropBasketBuilt),
+      cropBasketItems: { ...(this.save.cropBasketItems ?? {}) },
+      cropBasketTotal: getCropBasketTotal(this.save),
+      eggBasketBuilt: Boolean(this.save.eggBasketBuilt),
+      eggBasketCount: Math.floor(this.save.eggBasketCount ?? 0),
       pondBuilt: Boolean(this.save.pondBuilt),
       pondTier: getPondTier(this.save),
       pondMaxFish: getMaxPondFish(this.save),

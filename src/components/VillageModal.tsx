@@ -24,6 +24,7 @@ import {
   ArmorId,
   ARROW_BUNDLE_SILVER,
   ARROW_BUNDLE_SIZE,
+  BASKET_MAX_ITEMS,
   BIRD_DEFS,
   BirdSpecies,
   BlueprintId,
@@ -32,9 +33,11 @@ import {
   COOP_BUILD_COST,
   CraftedQuality,
   CraftedWeaponItem,
+  CROP_BASKET_COST,
   CROP_DEFS,
   CROP_TYPES_LIST,
   CropType,
+  EGG_BASKET_COST,
   EXTRA_CHEST_BONUS,
   EXTRA_CHEST_COST,
   FISH_DEFS,
@@ -141,6 +144,12 @@ interface VillageModalProps {
   onHireEmployee: (role: EmployeeRole) => void;
   onFireEmployee: (id: string) => void;
   onPayEmployeeWages: () => void;
+  onBuyCropBasket?: () => void;
+  onBuyEggBasket?: () => void;
+  onCollectCropBasket?: () => void;
+  onCollectEggBasket?: () => void;
+  onGiveStaffFund?: (goldAmount: number) => void;
+  onWithdrawStaffFund?: () => void;
   onSellWeapon: (w: WeaponId) => void;
   onBuyArmor: (a: ArmorId) => void;
   onSellArmor: (a: ArmorId) => void;
@@ -499,6 +508,46 @@ export function VillageModal(props: VillageModalProps) {
                       }`}
                     >
                       {hud.hasFishingRod ? 'Owned' : `Buy · ${formatMoney(FISHING_ROD_COST_SILVER)}`}
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between py-3 gap-3">
+                    <div>
+                      <div className="font-medium text-sm">Crop Harvest Basket ({BASKET_MAX_ITEMS} max)</div>
+                      <p className="text-xs text-stone-400 tabular-nums">
+                        Placed beside your crops · Crops only · Hired farmhands deposit harvests here ·{' '}
+                        {hud.cropBasketBuilt ? `Placed (${hud.cropBasketTotal}/${BASKET_MAX_ITEMS})` : 'Not placed'}
+                      </p>
+                    </div>
+                    <button
+                      onClick={props.onBuyCropBasket}
+                      disabled={hud.cropBasketBuilt || hud.gold < CROP_BASKET_COST}
+                      className={`px-3.5 py-2 rounded text-xs font-semibold tabular-nums whitespace-nowrap cursor-pointer ${
+                        !hud.cropBasketBuilt && hud.gold >= CROP_BASKET_COST
+                          ? 'bg-amber-400 text-stone-950 hover:bg-amber-300'
+                          : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                      }`}
+                    >
+                      {hud.cropBasketBuilt ? 'Placed' : `Buy · ${CROP_BASKET_COST}g`}
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between py-3 gap-3">
+                    <div>
+                      <div className="font-medium text-sm">Straw Egg Basket ({BASKET_MAX_ITEMS} max)</div>
+                      <p className="text-xs text-stone-400 tabular-nums">
+                        Lined with straw beside the Chicken Coop · Hired help collects eggs here ·{' '}
+                        {hud.eggBasketBuilt ? `Placed (${hud.eggBasketCount}/${BASKET_MAX_ITEMS})` : 'Not placed'}
+                      </p>
+                    </div>
+                    <button
+                      onClick={props.onBuyEggBasket}
+                      disabled={hud.eggBasketBuilt || hud.gold < EGG_BASKET_COST}
+                      className={`px-3.5 py-2 rounded text-xs font-semibold tabular-nums whitespace-nowrap cursor-pointer ${
+                        !hud.eggBasketBuilt && hud.gold >= EGG_BASKET_COST
+                          ? 'bg-amber-400 text-stone-950 hover:bg-amber-300'
+                          : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                      }`}
+                    >
+                      {hud.eggBasketBuilt ? 'Placed' : `Buy · ${EGG_BASKET_COST}g`}
                     </button>
                   </div>
                 </div>
@@ -1316,6 +1365,40 @@ export function VillageModal(props: VillageModalProps) {
                         </button>
                       </div>
                     </div>
+                    {/* Straw Egg Basket beside the coop */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-white/8 text-xs">
+                      <div className="min-w-0">
+                        <div className="font-semibold text-amber-200 tabular-nums">
+                          Straw Egg Basket {hud.eggBasketBuilt ? `· ${hud.eggBasketCount}/${BASKET_MAX_ITEMS} eggs` : '· Not Placed'}
+                        </div>
+                        <p className="text-[11px] text-stone-400">
+                          Hired help collects eggs and places them in this straw basket (max {BASKET_MAX_ITEMS}).
+                        </p>
+                      </div>
+                      {hud.eggBasketBuilt ? (
+                        <button
+                          type="button"
+                          onClick={props.onCollectEggBasket}
+                          disabled={hud.eggBasketCount <= 0}
+                          className={`px-3 py-1.5 rounded text-xs font-bold cursor-pointer whitespace-nowrap ${
+                            hud.eggBasketCount > 0 ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                          }`}
+                        >
+                          Collect ({hud.eggBasketCount})
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={props.onBuyEggBasket}
+                          disabled={hud.gold < EGG_BASKET_COST}
+                          className={`px-3 py-1.5 rounded text-xs font-bold tabular-nums cursor-pointer whitespace-nowrap ${
+                            hud.gold >= EGG_BASKET_COST ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                          }`}
+                        >
+                          Buy · {EGG_BASKET_COST}g
+                        </button>
+                      )}
+                    </div>
                     {hud.coopTier < 4 && props.onUpgradeCoop && (() => {
                       const next = COOP_UPGRADES[(hud.coopTier + 1) as 2 | 3 | 4];
                       const canAfford = totalPurseSilver >= next.costGold * SILVER_PER_GOLD;
@@ -1706,6 +1789,113 @@ export function VillageModal(props: VillageModalProps) {
                           Pay Overdue Wages · {hud.wagesOwed.toLocaleString()}g
                         </button>
                       )}
+
+                      {/* Staff Feed Allowance Fund & Homestead Baskets */}
+                      <div className="p-3 rounded border border-white/10 bg-white/[0.03] space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <div className="font-semibold text-stone-100">Staff Feed &amp; Supply Fund</div>
+                            <div className="text-[11px] text-stone-400 tabular-nums">
+                              Help buys feed ({formatMoney(MARKET_PRICES.feedBuy)} each) into animal barrels and fills water free from the well.
+                            </div>
+                          </div>
+                          <div className="text-right tabular-nums">
+                            <div className="text-[10px] text-stone-400">Balance</div>
+                            <div className={`font-bold ${hud.staffFundSilver >= MARKET_PRICES.feedBuy ? 'text-emerald-300' : 'text-amber-300'}`}>
+                              {formatMoney(hud.staffFundSilver)}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {[5, 20, 50].map((amt) => (
+                            <button
+                              key={amt}
+                              type="button"
+                              onClick={() => props.onGiveStaffFund?.(amt)}
+                              disabled={hud.gold < amt}
+                              className={`px-2.5 py-1.5 rounded text-[11px] font-bold tabular-nums cursor-pointer ${
+                                hud.gold >= amt ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                              }`}
+                            >
+                              Give +{amt}g
+                            </button>
+                          ))}
+                          <button
+                            type="button"
+                            onClick={() => props.onWithdrawStaffFund?.()}
+                            disabled={hud.staffFundSilver <= 0}
+                            className={`px-2.5 py-1.5 rounded text-[11px] font-semibold cursor-pointer ${
+                              hud.staffFundSilver > 0 ? 'bg-white/12 text-stone-100 hover:bg-white/20' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                            }`}
+                          >
+                            Withdraw
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-white/10">
+                          <div className="flex items-center justify-between gap-2 p-2 rounded bg-black/25 border border-white/8">
+                            <div className="min-w-0">
+                              <div className="font-semibold text-stone-100 truncate">Crop Basket</div>
+                              <div className="text-[10px] text-stone-400 tabular-nums">
+                                {hud.cropBasketBuilt ? `${hud.cropBasketTotal}/${BASKET_MAX_ITEMS} crops` : 'Not placed (crops only)'}
+                              </div>
+                            </div>
+                            {hud.cropBasketBuilt ? (
+                              <button
+                                type="button"
+                                onClick={props.onCollectCropBasket}
+                                disabled={hud.cropBasketTotal <= 0}
+                                className={`px-2.5 py-1 rounded text-[11px] font-bold cursor-pointer ${
+                                  hud.cropBasketTotal > 0 ? 'bg-emerald-400 text-stone-950 hover:bg-emerald-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                                }`}
+                              >
+                                Collect
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={props.onBuyCropBasket}
+                                disabled={hud.gold < CROP_BASKET_COST}
+                                className={`px-2.5 py-1 rounded text-[11px] font-bold cursor-pointer tabular-nums ${
+                                  hud.gold >= CROP_BASKET_COST ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                                }`}
+                              >
+                                {CROP_BASKET_COST}g
+                              </button>
+                            )}
+                          </div>
+                          <div className="flex items-center justify-between gap-2 p-2 rounded bg-black/25 border border-white/8">
+                            <div className="min-w-0">
+                              <div className="font-semibold text-stone-100 truncate">Straw Egg Basket</div>
+                              <div className="text-[10px] text-stone-400 tabular-nums">
+                                {hud.eggBasketBuilt ? `${hud.eggBasketCount}/${BASKET_MAX_ITEMS} eggs` : 'Not placed (by coop)'}
+                              </div>
+                            </div>
+                            {hud.eggBasketBuilt ? (
+                              <button
+                                type="button"
+                                onClick={props.onCollectEggBasket}
+                                disabled={hud.eggBasketCount <= 0}
+                                className={`px-2.5 py-1 rounded text-[11px] font-bold cursor-pointer ${
+                                  hud.eggBasketCount > 0 ? 'bg-emerald-400 text-stone-950 hover:bg-emerald-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                                }`}
+                              >
+                                Collect
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={props.onBuyEggBasket}
+                                disabled={hud.gold < EGG_BASKET_COST}
+                                className={`px-2.5 py-1 rounded text-[11px] font-bold cursor-pointer tabular-nums ${
+                                  hud.gold >= EGG_BASKET_COST ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                                }`}
+                              >
+                                {EGG_BASKET_COST}g
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
 
                       {hud.reputation < EMPLOYEE_UNLOCK_REPUTATION ? (
                         <div className="p-3 rounded border border-amber-400/30 bg-amber-500/10 space-y-1.5">
