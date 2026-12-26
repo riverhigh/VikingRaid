@@ -14603,7 +14603,7 @@ export class FjordfallEngine {
             s.rig.legL.rotation.x = -Math.sin(unisonPhase) * 0.46;
             s.rig.armR.rotation.x = -0.32 + Math.sin(unisonPhase) * 0.14;
             s.rig.armL.rotation.x = -Math.sin(unisonPhase) * 0.12;
-            s.rig.body.position.y = Math.abs(Math.sin(unisonPhase)) * 0.04;
+            s.rig.body.position.y = 1.05 + Math.abs(Math.sin(unisonPhase)) * 0.04;
             marchRankIdx++;
           } else {
             s.rig.group.position.x = s.baseX + streamedMarchOffset;
@@ -14611,7 +14611,7 @@ export class FjordfallEngine {
             s.rig.legL.rotation.x = -Math.sin(unisonPhase) * 0.44;
             s.rig.armR.rotation.x = -0.32 + Math.sin(unisonPhase) * 0.12;
             s.rig.armL.rotation.x = -Math.sin(unisonPhase) * 0.1;
-            s.rig.body.position.y = Math.abs(Math.sin(unisonPhase)) * 0.035;
+            s.rig.body.position.y = 1.05 + Math.abs(Math.sin(unisonPhase)) * 0.035;
             s.rig.group.rotation.y = streamedMarchYaw;
           }
         } else if (s.role === 'spar') {
