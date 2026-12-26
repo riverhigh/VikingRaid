@@ -78,6 +78,7 @@ import {
   PEN_UPGRADES,
   POND_BUILD_COST,
   POND_UPGRADES,
+  SEED_WEIGHT,
   SHIP_TIERS,
   SHIP_UPGRADE_DEFS,
   SHIP_UPGRADE_KEYS,
@@ -132,6 +133,8 @@ interface VillageModalProps {
   onWithdrawFry?: (species: FishSpecies, qty?: number) => void;
   onDepositMisc?: (key: MiscStashKey, qty?: number) => void;
   onWithdrawMisc?: (key: MiscStashKey, qty?: number) => void;
+  onDepositSeed?: (crop: CropType, qty?: number) => void;
+  onWithdrawSeed?: (crop: CropType, qty?: number) => void;
   onBuyLeatherBag: () => void;
   onBuyHorseSaddlebag: () => void;
   onBuildPen: () => void;
@@ -2097,20 +2100,32 @@ export function VillageModal(props: VillageModalProps) {
                 </div>
               </div>
 
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-stone-300">Stored Goods</span>
-                <button
-                  onClick={props.onDepositAll}
-                  disabled={!hasAnyBagGoods || hud.safeHouseUsed >= hud.safeHouseMax}
-                  className={`flex items-center gap-1 px-3 py-1.5 rounded text-xs font-semibold cursor-pointer ${
-                    hasAnyBagGoods && hud.safeHouseUsed < hud.safeHouseMax
-                      ? 'bg-emerald-400 text-stone-950 hover:bg-emerald-300'
-                      : 'bg-white/5 text-stone-500 cursor-not-allowed'
-                  }`}
-                >
-                  <ArrowDownToLine className="w-3.5 h-3.5" />
-                  <span>Store All</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      window.dispatchEvent(new CustomEvent('fjordfall:open-transfer', { detail: 'chest' }));
+                    }}
+                    className="px-2.5 py-1.5 rounded text-xs font-semibold bg-sky-500/20 border border-sky-400/40 text-sky-200 hover:bg-sky-500/30 cursor-pointer"
+                  >
+                    Open Full Transfer (Weapons, Food &amp; Supplies)
+                  </button>
+                  <button
+                    onClick={props.onDepositAll}
+                    disabled={!hasAnyBagGoods || hud.safeHouseUsed >= hud.safeHouseMax}
+                    className={`flex items-center gap-1 px-3 py-1.5 rounded text-xs font-semibold cursor-pointer ${
+                      hasAnyBagGoods && hud.safeHouseUsed < hud.safeHouseMax
+                        ? 'bg-emerald-400 text-stone-950 hover:bg-emerald-300'
+                        : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                    }`}
+                  >
+                    <ArrowDownToLine className="w-3.5 h-3.5" />
+                    <span>Store All</span>
+                  </button>
+                </div>
               </div>
 
               <div className="divide-y divide-white/8 border-t border-b border-white/10">
@@ -2159,6 +2174,68 @@ export function VillageModal(props: VillageModalProps) {
                         </button>
                         <button
                           onClick={() => props.onWithdraw(id, inStash)}
+                          disabled={!canTake}
+                          className={`px-2 py-1.5 rounded text-[11px] font-bold cursor-pointer ${
+                            canTake ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                          }`}
+                        >
+                          All
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="pt-2 text-xs font-semibold text-emerald-300">Crop Seeds ({SEED_WEIGHT} wt each)</div>
+              <div className="divide-y divide-white/8 border-t border-b border-white/10">
+                {CROP_TYPES_LIST.map((ct) => {
+                  const inBag = hud.inventory.seedsByCrop?.[ct] ?? 0;
+                  const inStash = hud.safeHouse.seedsByCrop?.[ct] ?? 0;
+                  const canStore =
+                    inBag > 0 && hud.safeHouseUsed + SEED_WEIGHT <= hud.safeHouseMax + 0.001 && Boolean(props.onDepositSeed);
+                  const canTake =
+                    inStash > 0 && hud.cargoUsed + SEED_WEIGHT <= hud.cargoMax + 0.001 && Boolean(props.onWithdrawSeed);
+                  return (
+                    <div key={`hseed_${ct}`} className="flex items-center justify-between py-2 gap-3">
+                      <div className="min-w-0 text-sm">
+                        <span className="font-medium">{CROP_DEFS[ct].seedName}</span>
+                        <span className="text-xs text-stone-400 ml-2 tabular-nums">
+                          Bag {inBag} · Chest {inStash} · {SEED_WEIGHT} wt
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-end gap-1 shrink-0">
+                        <button
+                          onClick={() => props.onDepositSeed?.(ct, 1)}
+                          disabled={!canStore}
+                          className={`flex items-center gap-0.5 px-2 py-1.5 rounded text-[11px] font-semibold cursor-pointer ${
+                            canStore ? 'bg-emerald-500/85 text-stone-950 hover:bg-emerald-400' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                          }`}
+                        >
+                          <ArrowDownToLine className="w-3 h-3" />
+                          <span>1</span>
+                        </button>
+                        <button
+                          onClick={() => props.onDepositSeed?.(ct, inBag)}
+                          disabled={!canStore}
+                          className={`px-2 py-1.5 rounded text-[11px] font-bold cursor-pointer ${
+                            canStore ? 'bg-emerald-400 text-stone-950 hover:bg-emerald-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                          }`}
+                        >
+                          All
+                        </button>
+                        <button
+                          onClick={() => props.onWithdrawSeed?.(ct, 1)}
+                          disabled={!canTake}
+                          className={`flex items-center gap-0.5 px-2 py-1.5 rounded text-[11px] font-semibold cursor-pointer ${
+                            canTake ? 'bg-amber-500/85 text-stone-950 hover:bg-amber-400' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                          }`}
+                        >
+                          <ArrowUpFromLine className="w-3 h-3" />
+                          <span>1</span>
+                        </button>
+                        <button
+                          onClick={() => props.onWithdrawSeed?.(ct, inStash)}
                           disabled={!canTake}
                           className={`px-2 py-1.5 rounded text-[11px] font-bold cursor-pointer ${
                             canTake ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'

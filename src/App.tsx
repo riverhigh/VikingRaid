@@ -1425,6 +1425,8 @@ export default function App() {
           onWithdrawFry={(sp, qty) => engineRef.current?.withdrawFryFromSafeHouse(sp, qty ?? 1)}
           onDepositMisc={(k, qty) => engineRef.current?.depositMiscToSafeHouse(k, qty ?? 1)}
           onWithdrawMisc={(k, qty) => engineRef.current?.withdrawMiscFromSafeHouse(k, qty ?? 1)}
+          onDepositSeed={(crop, qty) => engineRef.current?.depositSeedToSafeHouse(crop, qty ?? 1)}
+          onWithdrawSeed={(crop, qty) => engineRef.current?.withdrawSeedFromSafeHouse(crop, qty ?? 1)}
           onBuyLeatherBag={() => engineRef.current?.buyLeatherBag()}
           onBuyHorseSaddlebag={() => engineRef.current?.buyHorseSaddlebag()}
           onBuildPen={() => engineRef.current?.buildAnimalPen()}
@@ -1787,6 +1789,16 @@ export default function App() {
           onWithdrawMiscChest={(k, qty) => engineRef.current?.withdrawMiscFromSafeHouse(k, qty)}
           onDepositMiscWagon={(k, qty) => engineRef.current?.depositMiscToWagon(k, qty)}
           onWithdrawMiscWagon={(k, qty) => engineRef.current?.withdrawMiscFromWagon(k, qty)}
+          onDepositCraftedWeapon={(t, id) => engineRef.current?.depositCraftedWeapon(t, id)}
+          onWithdrawCraftedWeapon={(t, id) => engineRef.current?.withdrawCraftedWeapon(t, id)}
+          onDepositStandardWeapon={(t, wId) => engineRef.current?.depositStandardWeapon(t, wId)}
+          onWithdrawStandardWeapon={(t, wId) => engineRef.current?.withdrawStandardWeapon(t, wId)}
+          onDepositSupply={(t, k, q) => engineRef.current?.depositSupply(t, k, q)}
+          onWithdrawSupply={(t, k, q) => engineRef.current?.withdrawSupply(t, k, q)}
+          onDepositCookedFood={(t, id, q) => engineRef.current?.depositCookedFood(t, id, q)}
+          onWithdrawCookedFood={(t, id, q) => engineRef.current?.withdrawCookedFood(t, id, q)}
+          onDepositBakeryItem={(t, id, q) => engineRef.current?.depositBakeryItem(t, id, q)}
+          onWithdrawBakeryItem={(t, id, q) => engineRef.current?.withdrawBakeryItem(t, id, q)}
           onClose={() => setTransferTarget(null)}
         />
       )}
@@ -1946,7 +1958,7 @@ export default function App() {
       {/* FOREST CAVE LAYER HUD */}
       {hud && hud.phase === 'playing' && hud.inCave && hud.caveState && (
         <div
-          className="fixed top-16 left-1/2 -translate-x-1/2 z-30 w-[min(92vw,420px)] rounded-xl border border-sky-400/45 px-3.5 py-2.5 text-stone-100 shadow-2xl space-y-1.5 pointer-events-auto"
+          className="fixed top-16 left-1/2 -translate-x-1/2 z-30 w-[min(92vw,440px)] rounded-xl border border-sky-400/45 px-3.5 py-2.5 text-stone-100 shadow-2xl space-y-1.5 pointer-events-auto"
           style={{ backgroundColor: 'rgba(12, 16, 22, 0.92)' }}
         >
           <div className="flex items-center justify-between gap-2 text-xs">
@@ -1954,9 +1966,29 @@ export default function App() {
               {hud.caveState.islandName} Cave · L{hud.caveState.layer}/{hud.caveState.totalLayers}: {hud.caveState.layerTitle}
             </span>
             <span className="text-[11px] font-semibold text-amber-300 tabular-nums whitespace-nowrap">
-              {hud.caveState.beastsRemaining > 0 ? `${hud.caveState.beastsRemaining} left` : 'Cleared'}
+              {hud.caveState.layerCleared
+                ? 'Layer Cleared'
+                : hud.caveState.waveCleared
+                  ? `Next wave in ${hud.caveState.waveCountdown.toFixed(1)}s`
+                  : `Wave ${hud.caveState.wave}/${hud.caveState.totalWaves} · ${hud.caveState.beastsRemaining} left`}
             </span>
           </div>
+          {hud.caveState.layer < hud.caveState.totalLayers && (
+            <div className="flex items-center justify-between text-[10px]">
+              <span className="text-stone-400">
+                Wave {hud.caveState.wave} of {hud.caveState.totalWaves}
+              </span>
+              <span
+                className={`px-1.5 py-0.5 rounded font-semibold ${
+                  hud.caveState.gateOpen
+                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
+                    : 'bg-rose-500/20 text-rose-300 border border-rose-400/40'
+                }`}
+              >
+                {hud.caveState.gateOpen ? 'Gate Open' : 'Gate Sealed'}
+              </span>
+            </div>
+          )}
           {hud.caveState.bossName && hud.caveState.bossMaxHp > 0 && (
             <div className="space-y-0.5">
               <div className="flex justify-between text-[10px] text-rose-200 font-semibold">

@@ -1671,6 +1671,10 @@ export function statXpForNext(level: number): number {
 
 export function playerLevelXpForNext(level: number): number {
   const lv = Math.max(1, Math.round(level));
+  if (lv >= 200) {
+    const over = lv - 200;
+    return Math.round(300_000 + over * 18_500 + Math.pow(over, 1.55) * 420);
+  }
   return Math.round(80 + lv * 42 + Math.pow(lv - 1, 1.48) * 14);
 }
 
@@ -3683,16 +3687,16 @@ export interface CaveBeastDef {
 export const CAVE_BEAST_DEFS: Record<CaveBeastKind, CaveBeastDef> = {
   troll: {
     kind: 'troll',
-    name: 'Rock Troll',
-    baseLevel: 4,
-    baseHp: 95,
-    baseDamage: 14,
-    speed: 3.1,
-    attackRange: 17,
-    attackCooldown: 2.3,
-    scale: 1.35,
+    name: 'Swarm Troll',
+    baseLevel: 3,
+    baseHp: 58,
+    baseDamage: 10,
+    speed: 4.9,
+    attackRange: 14.5,
+    attackCooldown: 1.65,
+    scale: 0.78,
     ranged: true,
-    drops: { ore: 3, meteoricIron: 0, runeSteel: 0, dragonBone: 0, exoticIngots: 1, hides: 1, meat: 1 },
+    drops: { ore: 2, meteoricIron: 0, runeSteel: 0, dragonBone: 0, exoticIngots: 0, hides: 1, meat: 1 },
   },
   golem: {
     kind: 'golem',
@@ -3779,6 +3783,7 @@ export interface CaveLayerConfig {
   title: string;
   subtitle: string;
   beasts: { kind: CaveBeastKind; count: number }[];
+  waves: { kind: CaveBeastKind; count: number }[][];
   isDeepest?: boolean;
   isDragonLair?: boolean;
 }
@@ -3789,36 +3794,62 @@ export const CAVE_MYTHICAL_DROP_CHANCE = 0.001; // 0.10%
 export function getCaveLayersForIsland(islandId: string, tier: number): CaveLayerConfig[] {
   const isHome = islandId === 'skagen';
   const isDragonIsland = islandId === 'valgard';
+  const extra = isHome ? 0 : Math.min(2, Math.floor((tier - 1) / 2));
   const layers: CaveLayerConfig[] = [
     {
       layer: 1,
       title: 'Trolls’ Hollow',
-      subtitle: 'Rock-throwing Trolls',
-      beasts: [{ kind: 'troll', count: isHome ? 2 : Math.min(4, 2 + tier - 1) }],
+      subtitle: 'Small stone-throwing Swarm Trolls',
+      beasts: [{ kind: 'troll', count: 4 + extra }],
+      waves: [
+        [{ kind: 'troll', count: 4 + extra }],
+        [{ kind: 'troll', count: 5 + extra }],
+        [{ kind: 'troll', count: 6 + extra }],
+      ],
     },
     {
       layer: 2,
       title: 'Golem Vault',
       subtitle: 'Heavy Stone Golems',
-      beasts: [{ kind: 'golem', count: isHome ? 2 : Math.min(4, 2 + Math.floor(tier / 2)) }],
+      beasts: [{ kind: 'golem', count: 2 + extra }],
+      waves: [
+        [{ kind: 'golem', count: 2 + extra }],
+        [{ kind: 'golem', count: 2 }, { kind: 'troll', count: 3 + extra }],
+        [{ kind: 'golem', count: 3 + extra }],
+      ],
     },
     {
       layer: 3,
       title: 'Iron-Fang Den',
-      subtitle: 'Fast flanking pack',
-      beasts: [{ kind: 'iron_wolf', count: isHome ? 3 : Math.min(5, 3 + Math.floor(tier / 2)) }],
+      subtitle: 'Fast flanking wolf pack',
+      beasts: [{ kind: 'iron_wolf', count: 4 + extra }],
+      waves: [
+        [{ kind: 'iron_wolf', count: 4 + extra }],
+        [{ kind: 'iron_wolf', count: 5 + extra }],
+        [{ kind: 'iron_wolf', count: 4 + extra }, { kind: 'golem', count: 1 }],
+      ],
     },
     {
       layer: 4,
       title: 'Bear Cavern',
       subtitle: 'Giant Bear Beast',
       beasts: [{ kind: 'giant_bear', count: 1 }],
+      waves: [
+        [{ kind: 'iron_wolf', count: 3 + extra }],
+        [{ kind: 'troll', count: 3 + extra }, { kind: 'iron_wolf', count: 2 }],
+        [{ kind: 'giant_bear', count: 1 }, { kind: 'iron_wolf', count: 2 }],
+      ],
     },
     {
       layer: 5,
       title: 'Hydra Abyss',
       subtitle: 'Multi-headed serpent',
       beasts: [{ kind: 'hydra', count: 1 }],
+      waves: [
+        [{ kind: 'golem', count: 2 }, { kind: 'troll', count: 3 + extra }],
+        [{ kind: 'iron_wolf', count: 4 + extra }, { kind: 'golem', count: 1 }],
+        [{ kind: 'hydra', count: 1 }],
+      ],
     },
     {
       layer: 6,
@@ -3827,6 +3858,11 @@ export function getCaveLayersForIsland(islandId: string, tier: number): CaveLaye
       beasts: isDragonIsland
         ? [{ kind: 'dragon', count: 1 }]
         : [{ kind: 'moonlight_golem', count: 1 }],
+      waves: [
+        [{ kind: 'troll', count: 4 + extra }, { kind: 'golem', count: 2 }],
+        [{ kind: 'giant_bear', count: 1 }, { kind: 'iron_wolf', count: 3 + extra }],
+        [isDragonIsland ? { kind: 'dragon', count: 1 } : { kind: 'moonlight_golem', count: 1 }],
+      ],
       isDeepest: true,
       isDragonLair: isDragonIsland,
     },
@@ -3840,6 +3876,11 @@ export interface CaveHudState {
   layer: number;
   totalLayers: number;
   layerTitle: string;
+  wave: number;
+  totalWaves: number;
+  waveCleared: boolean;
+  waveCountdown: number;
+  gateOpen: boolean;
   beastsRemaining: number;
   totalBeastsInLayer: number;
   layerCleared: boolean;
@@ -4998,6 +5039,27 @@ export type InventoryCategory =
   | 'merge'
   | 'misc';
 
+export type StashSupplyKey =
+  | 'arrows'
+  | 'fireArrows'
+  | 'unlitTorches'
+  | 'oilCount'
+  | 'clothCount'
+  | 'runicKeys';
+
+export const STASH_SUPPLY_ITEMS: { key: StashSupplyKey; label: string; weight: number }[] = [
+  { key: 'arrows', label: 'Arrows', weight: 0.05 },
+  { key: 'fireArrows', label: 'Fire Arrows', weight: 0.08 },
+  { key: 'unlitTorches', label: 'Unlit Torches', weight: 0.4 },
+  { key: 'oilCount', label: 'Animal Oil', weight: 0.3 },
+  { key: 'clothCount', label: 'Cloth Rags', weight: 0.2 },
+  { key: 'runicKeys', label: 'Runic Keys', weight: 0.2 },
+];
+
+export const COOKED_FOOD_STASH_WEIGHT = 0.6;
+export const BAKERY_ITEM_STASH_WEIGHT = 0.4;
+export const STANDARD_WEAPON_STASH_WEIGHT = 2.5;
+
 export interface StashState {
   crops: number;
   meat: number;
@@ -5015,11 +5077,37 @@ export interface StashState {
   meteoricIron?: number;
   runeSteel?: number;
   dragonBone?: number;
+  weapons?: CraftedWeaponItem[];
+  standardWeapons?: WeaponId[];
+  cookedFoods?: Partial<Record<CookedFoodId, number>>;
+  bakeryItems?: Partial<Record<BakeryItemId, number>>;
+  arrows?: number;
+  fireArrows?: number;
+  unlitTorches?: number;
+  oilCount?: number;
+  clothCount?: number;
+  runicKeys?: number;
 }
 
 export type StashItemKey = Exclude<
   keyof StashState,
-  'seedsByCrop' | 'fingerlingsBySpecies' | 'exoticIngots' | 'exoticSpices' | 'meteoricIron' | 'runeSteel' | 'dragonBone'
+  | 'seedsByCrop'
+  | 'fingerlingsBySpecies'
+  | 'exoticIngots'
+  | 'exoticSpices'
+  | 'meteoricIron'
+  | 'runeSteel'
+  | 'dragonBone'
+  | 'weapons'
+  | 'standardWeapons'
+  | 'cookedFoods'
+  | 'bakeryItems'
+  | 'arrows'
+  | 'fireArrows'
+  | 'unlitTorches'
+  | 'oilCount'
+  | 'clothCount'
+  | 'runicKeys'
 >;
 
 export interface InventoryState {
@@ -5704,6 +5792,19 @@ export function getCargoUsed(inv: StashState): number {
     (inv.meteoricIron ?? 0) * MISC_STASH_WEIGHTS.meteoricIron +
     (inv.runeSteel ?? 0) * MISC_STASH_WEIGHTS.runeSteel +
     (inv.dragonBone ?? 0) * MISC_STASH_WEIGHTS.dragonBone;
+  const craftedWeaponsWeight = (inv.weapons ?? []).reduce(
+    (sum, w) => sum + (Number.isFinite(w.weight) ? w.weight : STANDARD_WEAPON_STASH_WEIGHT),
+    0,
+  );
+  const stdWeaponsWeight = (inv.standardWeapons ?? []).length * STANDARD_WEAPON_STASH_WEIGHT;
+  const cookedWeight =
+    Object.values(inv.cookedFoods ?? {}).reduce((a, b) => a + (b || 0), 0) * COOKED_FOOD_STASH_WEIGHT;
+  const bakeryWeight =
+    Object.values(inv.bakeryItems ?? {}).reduce((a, b) => a + (b || 0), 0) * BAKERY_ITEM_STASH_WEIGHT;
+  const suppliesWeight = STASH_SUPPLY_ITEMS.reduce(
+    (sum, def) => sum + (inv[def.key] ?? 0) * def.weight,
+    0,
+  );
   const total =
     inv.crops * CARGO_WEIGHTS.crops +
     inv.meat * CARGO_WEIGHTS.meat +
@@ -5715,7 +5816,12 @@ export function getCargoUsed(inv: StashState): number {
     (inv.wood ?? 0) * CARGO_WEIGHTS.wood +
     inv.plunder * CARGO_WEIGHTS.plunder +
     seedQty * SEED_WEIGHT +
-    miscWeight;
+    miscWeight +
+    craftedWeaponsWeight +
+    stdWeaponsWeight +
+    cookedWeight +
+    bakeryWeight +
+    suppliesWeight;
   return Math.round(total * 10) / 10;
 }
 

@@ -403,6 +403,11 @@ import {
   PondFishSave,
   SEED_WEIGHT,
   SILVER_PER_GOLD,
+  BAKERY_ITEM_STASH_WEIGHT,
+  COOKED_FOOD_STASH_WEIGHT,
+  STANDARD_WEAPON_STASH_WEIGHT,
+  STASH_SUPPLY_ITEMS,
+  StashSupplyKey,
   UNIQUE_PERK_DEFS,
   UNIQUE_WORLD_FINDS,
   UniquePerkId,
@@ -881,6 +886,9 @@ export class FjordfallEngine {
   private inCave = false;
   private caveIslandId: string | null = null;
   private caveLayerIndex = 0; // 0-based
+  private caveWaveIndex = 0; // 0-based within current layer
+  private caveWaveTransitionTimer = 0;
+  private caveTotalBeastsInWave = 0;
   private readonly caveOriginZ = -2600;
   private caveChamber: BuiltCaveChamber | null = null;
   private caveReturnPos = new THREE.Vector3(0, 0, 0);
@@ -908,6 +916,8 @@ export class FjordfallEngine {
     burnTimer: number;
     burnTickTimer: number;
     phase: number;
+    throwAnim: number;
+    strafeSign: number;
   }[] = [];
   private caveTotalBeastsInLayer = 0;
   private caveLayerCleared = false;
@@ -1426,7 +1436,15 @@ export class FjordfallEngine {
       if (typeof parsed.safeHouse.fish !== 'number') parsed.safeHouse.fish = 0;
       if (!parsed.safeHouse.seedsByCrop || typeof parsed.safeHouse.seedsByCrop !== 'object') {
         parsed.safeHouse.seedsByCrop = { wheat: 0, carrot: 0, barley: 0, tomato: 0, pumpkin: 0 };
+      } else {
+        for (const ct of CROP_TYPES_LIST) {
+          if (typeof parsed.safeHouse.seedsByCrop[ct] !== 'number') parsed.safeHouse.seedsByCrop[ct] = 0;
+        }
       }
+      if (!Array.isArray(parsed.safeHouse.weapons)) parsed.safeHouse.weapons = [];
+      if (!Array.isArray(parsed.safeHouse.standardWeapons)) parsed.safeHouse.standardWeapons = [];
+      if (!parsed.safeHouse.cookedFoods || typeof parsed.safeHouse.cookedFoods !== 'object') parsed.safeHouse.cookedFoods = {};
+      if (!parsed.safeHouse.bakeryItems || typeof parsed.safeHouse.bakeryItems !== 'object') parsed.safeHouse.bakeryItems = {};
       if (!parsed.safeHouse.fingerlingsBySpecies || typeof parsed.safeHouse.fingerlingsBySpecies !== 'object') {
         parsed.safeHouse.fingerlingsBySpecies = { perch: 0, trout: 0, salmon: 0, char: 0, pike: 0, sturgeon: 0, moonfin: 0 };
       }
@@ -1453,11 +1471,23 @@ export class FjordfallEngine {
           meteoricIron: 0,
           runeSteel: 0,
           dragonBone: 0,
+          weapons: [],
+          standardWeapons: [],
+          cookedFoods: {},
+          bakeryItems: {},
         };
       } else {
         if (!parsed.wagonStorage.seedsByCrop || typeof parsed.wagonStorage.seedsByCrop !== 'object') {
           parsed.wagonStorage.seedsByCrop = { wheat: 0, carrot: 0, barley: 0, tomato: 0, pumpkin: 0 };
+        } else {
+          for (const ct of CROP_TYPES_LIST) {
+            if (typeof parsed.wagonStorage.seedsByCrop[ct] !== 'number') parsed.wagonStorage.seedsByCrop[ct] = 0;
+          }
         }
+        if (!Array.isArray(parsed.wagonStorage.weapons)) parsed.wagonStorage.weapons = [];
+        if (!Array.isArray(parsed.wagonStorage.standardWeapons)) parsed.wagonStorage.standardWeapons = [];
+        if (!parsed.wagonStorage.cookedFoods || typeof parsed.wagonStorage.cookedFoods !== 'object') parsed.wagonStorage.cookedFoods = {};
+        if (!parsed.wagonStorage.bakeryItems || typeof parsed.wagonStorage.bakeryItems !== 'object') parsed.wagonStorage.bakeryItems = {};
         if (!parsed.wagonStorage.fingerlingsBySpecies || typeof parsed.wagonStorage.fingerlingsBySpecies !== 'object') {
           parsed.wagonStorage.fingerlingsBySpecies = { perch: 0, trout: 0, salmon: 0, char: 0, pike: 0, sturgeon: 0, moonfin: 0 };
         }
@@ -1742,7 +1772,7 @@ export class FjordfallEngine {
       if (!parsed.wagonStorage) {
         parsed.wagonStorage = { crops: 0, meat: 0, hides: 0, eggs: 0, feed: 0, fish: 0, ore: 0, wood: 0, plunder: 0 };
       } else {
-        for (const k of ['crops', 'meat', 'hides', 'eggs', 'feed', 'fish', 'ore', 'wood', 'plunder'] as (keyof StashState)[]) {
+        for (const k of ['crops', 'meat', 'hides', 'eggs', 'feed', 'fish', 'ore', 'wood', 'plunder'] as StashItemKey[]) {
           if (typeof parsed.wagonStorage[k] !== 'number') parsed.wagonStorage[k] = 0;
         }
       }
@@ -6103,6 +6133,260 @@ export class FjordfallEngine {
       if (getCargoUsed(this.save.inventory) + weight > maxBag + 0.001) break;
       this.save.wagonStorage[key] = (this.save.wagonStorage[key] ?? 0) - 1;
       this.save[key] = (this.save[key] ?? 0) + 1;
+      moved++;
+    }
+    if (moved <= 0) {
+      this.showBanner('Your bag is full! Free weight first', 'danger', 2.4);
+      return false;
+    }
+    this.audio.playCoin();
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  private getStashTarget(target: 'chest' | 'wagon'): { store: StashState; max: number; label: string } | null {
+    if (target === 'wagon') {
+      if ((this.save.wagonTier ?? 0) <= 0) {
+        this.showBanner("Buy a wagon at Gunnar's Stable first", 'danger', 2.4);
+        return null;
+      }
+      if (!this.save.wagonStorage) {
+        this.save.wagonStorage = { crops: 0, meat: 0, hides: 0, eggs: 0, feed: 0, fish: 0, ore: 0, wood: 0, plunder: 0 };
+      }
+      return { store: this.save.wagonStorage, max: getWagonStorageMax(this.save), label: 'Wagon cargo' };
+    }
+    return { store: this.save.safeHouse, max: getHouseMaxStorage(this.save), label: 'House chest' };
+  }
+
+  public depositCraftedWeapon(target: 'chest' | 'wagon', weaponId: string): boolean {
+    const t = this.getStashTarget(target);
+    if (!t) return false;
+    if (this.save.equippedCraftedId === weaponId) {
+      this.showBanner('Unequip this weapon first before storing it!', 'danger', 2.4);
+      return false;
+    }
+    const idx = this.save.craftedWeapons.findIndex((c) => c.id === weaponId);
+    if (idx < 0) return false;
+    const item = this.save.craftedWeapons[idx];
+    const wt = Number.isFinite(item.weight) ? item.weight : 2.5;
+    if (getCargoUsed(t.store) + wt > t.max + 0.001) {
+      this.showBanner(`${t.label} is full (${t.max} kg)!`, 'danger', 2.4);
+      return false;
+    }
+    if (!Array.isArray(t.store.weapons)) t.store.weapons = [];
+    this.save.craftedWeapons.splice(idx, 1);
+    t.store.weapons.push({ ...item });
+    this.audio.playCoin();
+    this.showBanner(`Stored ${item.name} in ${t.label.toLowerCase()}`, 'gold', 2.0);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public withdrawCraftedWeapon(target: 'chest' | 'wagon', weaponId: string): boolean {
+    const t = this.getStashTarget(target);
+    if (!t || !Array.isArray(t.store.weapons)) return false;
+    const idx = t.store.weapons.findIndex((c) => c.id === weaponId);
+    if (idx < 0) return false;
+    const item = t.store.weapons[idx];
+    const wt = Number.isFinite(item.weight) ? item.weight : 2.5;
+    if (getCargoUsed(this.save.inventory) + wt > this.getEffectiveMaxCargo() + 0.001) {
+      this.showBanner('Your bag is full! Free weight first', 'danger', 2.4);
+      return false;
+    }
+    t.store.weapons.splice(idx, 1);
+    this.save.craftedWeapons.push({ ...item });
+    this.audio.playCoin();
+    this.showBanner(`Took ${item.name} into your bag`, 'gold', 2.0);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public depositStandardWeapon(target: 'chest' | 'wagon', wId: WeaponId): boolean {
+    if (wId === 'unarmed') return false;
+    const t = this.getStashTarget(target);
+    if (!t) return false;
+    if (this.weapon === wId && !this.save.equippedCraftedId) {
+      this.showBanner('Unequip this weapon first before storing it!', 'danger', 2.4);
+      return false;
+    }
+    const idx = this.save.unlockedWeapons.indexOf(wId);
+    if (idx < 0) return false;
+    if (getCargoUsed(t.store) + STANDARD_WEAPON_STASH_WEIGHT > t.max + 0.001) {
+      this.showBanner(`${t.label} is full (${t.max} kg)!`, 'danger', 2.4);
+      return false;
+    }
+    if (!Array.isArray(t.store.standardWeapons)) t.store.standardWeapons = [];
+    this.save.unlockedWeapons.splice(idx, 1);
+    if (!t.store.standardWeapons.includes(wId)) t.store.standardWeapons.push(wId);
+    this.audio.playCoin();
+    this.showBanner(`Stored ${WEAPONS[wId].name} in ${t.label.toLowerCase()}`, 'gold', 2.0);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public withdrawStandardWeapon(target: 'chest' | 'wagon', wId: WeaponId): boolean {
+    const t = this.getStashTarget(target);
+    if (!t || !Array.isArray(t.store.standardWeapons)) return false;
+    const idx = t.store.standardWeapons.indexOf(wId);
+    if (idx < 0) return false;
+    if (getCargoUsed(this.save.inventory) + STANDARD_WEAPON_STASH_WEIGHT > this.getEffectiveMaxCargo() + 0.001) {
+      this.showBanner('Your bag is full! Free weight first', 'danger', 2.4);
+      return false;
+    }
+    t.store.standardWeapons.splice(idx, 1);
+    if (!this.save.unlockedWeapons.includes(wId)) this.save.unlockedWeapons.push(wId);
+    this.audio.playCoin();
+    this.showBanner(`Took ${WEAPONS[wId].name} into your bag`, 'gold', 2.0);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public depositSupply(target: 'chest' | 'wagon', key: StashSupplyKey, qty = 1): boolean {
+    const t = this.getStashTarget(target);
+    if (!t || qty <= 0) return false;
+    const def = STASH_SUPPLY_ITEMS.find((i) => i.key === key);
+    if (!def) return false;
+    const have = key === 'arrows' ? (this.save.inventory.arrows ?? 0) : (this.save[key] ?? 0);
+    if (have <= 0) return false;
+    let moved = 0;
+    const goal = Math.min(have, qty);
+    for (let i = 0; i < goal; i++) {
+      if (getCargoUsed(t.store) + def.weight > t.max + 0.001) break;
+      if (key === 'arrows') this.save.inventory.arrows = (this.save.inventory.arrows ?? 0) - 1;
+      else this.save[key] = (this.save[key] ?? 0) - 1;
+      t.store[key] = (t.store[key] ?? 0) + 1;
+      moved++;
+    }
+    if (moved <= 0) {
+      this.showBanner(`${t.label} is full (${t.max} kg)!`, 'danger', 2.4);
+      return false;
+    }
+    this.audio.playCoin();
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public withdrawSupply(target: 'chest' | 'wagon', key: StashSupplyKey, qty = 1): boolean {
+    const t = this.getStashTarget(target);
+    if (!t || qty <= 0) return false;
+    const def = STASH_SUPPLY_ITEMS.find((i) => i.key === key);
+    if (!def) return false;
+    const have = t.store[key] ?? 0;
+    if (have <= 0) return false;
+    const maxBag = this.getEffectiveMaxCargo();
+    let moved = 0;
+    const goal = Math.min(have, qty);
+    for (let i = 0; i < goal; i++) {
+      if (getCargoUsed(this.save.inventory) + def.weight > maxBag + 0.001) break;
+      t.store[key] = (t.store[key] ?? 0) - 1;
+      if (key === 'arrows') this.save.inventory.arrows = (this.save.inventory.arrows ?? 0) + 1;
+      else this.save[key] = (this.save[key] ?? 0) + 1;
+      moved++;
+    }
+    if (moved <= 0) {
+      this.showBanner('Your bag is full! Free weight first', 'danger', 2.4);
+      return false;
+    }
+    this.audio.playCoin();
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public depositCookedFood(target: 'chest' | 'wagon', foodId: CookedFoodId, qty = 1): boolean {
+    const t = this.getStashTarget(target);
+    if (!t || qty <= 0) return false;
+    const have = this.save.cookedFoods?.[foodId] ?? 0;
+    if (have <= 0) return false;
+    if (!t.store.cookedFoods) t.store.cookedFoods = {};
+    let moved = 0;
+    const goal = Math.min(have, qty);
+    for (let i = 0; i < goal; i++) {
+      if (getCargoUsed(t.store) + COOKED_FOOD_STASH_WEIGHT > t.max + 0.001) break;
+      this.save.cookedFoods![foodId] = (this.save.cookedFoods![foodId] ?? 0) - 1;
+      t.store.cookedFoods[foodId] = (t.store.cookedFoods[foodId] ?? 0) + 1;
+      moved++;
+    }
+    if (moved <= 0) {
+      this.showBanner(`${t.label} is full (${t.max} kg)!`, 'danger', 2.4);
+      return false;
+    }
+    this.audio.playCoin();
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public withdrawCookedFood(target: 'chest' | 'wagon', foodId: CookedFoodId, qty = 1): boolean {
+    const t = this.getStashTarget(target);
+    if (!t || qty <= 0) return false;
+    const have = t.store.cookedFoods?.[foodId] ?? 0;
+    if (have <= 0) return false;
+    if (!this.save.cookedFoods) {
+      this.save.cookedFoods = { roasted_meat: 0, grilled_fish: 0, carrot_soup: 0, pumpkin_broth: 0, viking_stew: 0, seafood_chowder: 0 };
+    }
+    const maxBag = this.getEffectiveMaxCargo();
+    let moved = 0;
+    const goal = Math.min(have, qty);
+    for (let i = 0; i < goal; i++) {
+      if (getCargoUsed(this.save.inventory) + COOKED_FOOD_STASH_WEIGHT > maxBag + 0.001) break;
+      t.store.cookedFoods![foodId] = (t.store.cookedFoods![foodId] ?? 0) - 1;
+      this.save.cookedFoods[foodId] = (this.save.cookedFoods[foodId] ?? 0) + 1;
+      moved++;
+    }
+    if (moved <= 0) {
+      this.showBanner('Your bag is full! Free weight first', 'danger', 2.4);
+      return false;
+    }
+    this.audio.playCoin();
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public depositBakeryItem(target: 'chest' | 'wagon', itemId: BakeryItemId, qty = 1): boolean {
+    const t = this.getStashTarget(target);
+    if (!t || qty <= 0) return false;
+    const have = this.save.bakeryItems?.[itemId] ?? 0;
+    if (have <= 0) return false;
+    if (!t.store.bakeryItems) t.store.bakeryItems = {};
+    let moved = 0;
+    const goal = Math.min(have, qty);
+    for (let i = 0; i < goal; i++) {
+      if (getCargoUsed(t.store) + BAKERY_ITEM_STASH_WEIGHT > t.max + 0.001) break;
+      this.save.bakeryItems![itemId] = (this.save.bakeryItems![itemId] ?? 0) - 1;
+      t.store.bakeryItems[itemId] = (t.store.bakeryItems[itemId] ?? 0) + 1;
+      moved++;
+    }
+    if (moved <= 0) {
+      this.showBanner(`${t.label} is full (${t.max} kg)!`, 'danger', 2.4);
+      return false;
+    }
+    this.audio.playCoin();
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public withdrawBakeryItem(target: 'chest' | 'wagon', itemId: BakeryItemId, qty = 1): boolean {
+    const t = this.getStashTarget(target);
+    if (!t || qty <= 0) return false;
+    const have = t.store.bakeryItems?.[itemId] ?? 0;
+    if (have <= 0) return false;
+    if (!this.save.bakeryItems) this.save.bakeryItems = createEmptyBakeryItems();
+    const maxBag = this.getEffectiveMaxCargo();
+    let moved = 0;
+    const goal = Math.min(have, qty);
+    for (let i = 0; i < goal; i++) {
+      if (getCargoUsed(this.save.inventory) + BAKERY_ITEM_STASH_WEIGHT > maxBag + 0.001) break;
+      t.store.bakeryItems![itemId] = (t.store.bakeryItems![itemId] ?? 0) - 1;
+      this.save.bakeryItems[itemId] = (this.save.bakeryItems[itemId] ?? 0) + 1;
       moved++;
     }
     if (moved <= 0) {
@@ -17674,6 +17958,16 @@ export class FjordfallEngine {
         meteoricIron: this.save.safeHouse.meteoricIron ?? 0,
         runeSteel: this.save.safeHouse.runeSteel ?? 0,
         dragonBone: this.save.safeHouse.dragonBone ?? 0,
+        weapons: (this.save.safeHouse.weapons ?? []).map((w) => ({ ...w })),
+        standardWeapons: [...(this.save.safeHouse.standardWeapons ?? [])],
+        cookedFoods: { ...(this.save.safeHouse.cookedFoods ?? {}) },
+        bakeryItems: { ...(this.save.safeHouse.bakeryItems ?? {}) },
+        arrows: this.save.safeHouse.arrows ?? 0,
+        fireArrows: this.save.safeHouse.fireArrows ?? 0,
+        unlitTorches: this.save.safeHouse.unlitTorches ?? 0,
+        oilCount: this.save.safeHouse.oilCount ?? 0,
+        clothCount: this.save.safeHouse.clothCount ?? 0,
+        runicKeys: this.save.safeHouse.runicKeys ?? 0,
       },
       penBuilt: this.save.penBuilt,
       penTier: getPenTier(this.save),
@@ -17940,6 +18234,16 @@ export class FjordfallEngine {
         meteoricIron: this.save.wagonStorage?.meteoricIron ?? 0,
         runeSteel: this.save.wagonStorage?.runeSteel ?? 0,
         dragonBone: this.save.wagonStorage?.dragonBone ?? 0,
+        weapons: (this.save.wagonStorage?.weapons ?? []).map((w) => ({ ...w })),
+        standardWeapons: [...(this.save.wagonStorage?.standardWeapons ?? [])],
+        cookedFoods: { ...(this.save.wagonStorage?.cookedFoods ?? {}) },
+        bakeryItems: { ...(this.save.wagonStorage?.bakeryItems ?? {}) },
+        arrows: this.save.wagonStorage?.arrows ?? 0,
+        fireArrows: this.save.wagonStorage?.fireArrows ?? 0,
+        unlitTorches: this.save.wagonStorage?.unlitTorches ?? 0,
+        oilCount: this.save.wagonStorage?.oilCount ?? 0,
+        clothCount: this.save.wagonStorage?.clothCount ?? 0,
+        runicKeys: this.save.wagonStorage?.runicKeys ?? 0,
       },
       wagonStorageUsed: getCargoUsed(this.save.wagonStorage ?? { crops: 0, meat: 0, hides: 0, eggs: 0, feed: 0, fish: 0, ore: 0, wood: 0, plunder: 0 }),
       wagonStorageMax: getWagonStorageMax(this.save),
@@ -18374,6 +18678,7 @@ export class FjordfallEngine {
     const isl = this.islands.find((i) => i.def.id === this.caveIslandId);
     const layers = getCaveLayersForIsland(this.caveIslandId, isl?.def.tier ?? 1);
     const cfg = layers[this.caveLayerIndex];
+    const totalWaves = cfg?.waves?.length ?? 1;
     const alive = this.caveBeasts.filter((b) => !b.dead);
     const boss = alive.find((b) => b.isBoss) ?? null;
     return {
@@ -18382,8 +18687,13 @@ export class FjordfallEngine {
       layer: this.caveLayerIndex + 1,
       totalLayers: layers.length,
       layerTitle: cfg?.title ?? 'Deep Cave',
+      wave: Math.min(totalWaves, this.caveWaveIndex + 1),
+      totalWaves,
+      waveCleared: alive.length === 0 && !this.caveLayerCleared && this.caveWaveTransitionTimer > 0,
+      waveCountdown: Math.max(0, Number(this.caveWaveTransitionTimer.toFixed(1))),
+      gateOpen: this.caveLayerCleared,
       beastsRemaining: alive.length,
-      totalBeastsInLayer: this.caveTotalBeastsInLayer,
+      totalBeastsInLayer: this.caveTotalBeastsInWave || this.caveTotalBeastsInLayer,
       layerCleared: this.caveLayerCleared,
       caveCleared: this.caveLayerCleared && this.caveLayerIndex >= layers.length - 1,
       chestLooted: this.caveChestLooted,
@@ -18415,6 +18725,8 @@ export class FjordfallEngine {
     this.caveReturnYaw = this.playerYaw;
     this.caveIslandId = islandId;
     this.caveLayerIndex = 0;
+    this.caveWaveIndex = 0;
+    this.caveWaveTransitionTimer = 0;
     this.caveChestLooted = false;
     this.caveRunDefeatedKinds.clear();
     this.caveEnteredSolo = this.units.filter((u) => u.faction === 'player' && !u.dead).length === 0;
@@ -18428,44 +18740,45 @@ export class FjordfallEngine {
     this.loadCaveLayer(0);
     const smithRank = this.save.smithRank ?? getSmithRankFromXp(this.save.smithXp ?? 0);
     const hintText = smithRank >= SMITH_RUNE_HINT_RANK ? ` · Rune Sense: ${this.getCaveRuneHint(islandId)}` : '';
-    this.showBanner(`Entered ${isl.def.name} Forest Cave — Layer 1${hintText}`, 'gold', smithRank >= SMITH_RUNE_HINT_RANK ? 4.8 : 3.0);
+    this.showBanner(`Entered ${isl.def.name} Forest Cave — Layer 1 · Wave 1/3${hintText}`, 'gold', smithRank >= SMITH_RUNE_HINT_RANK ? 4.8 : 3.0);
     this.emitHud();
   }
 
-  private loadCaveLayer(layerIdx: number): void {
-    this.disposeCaveChamber();
+  private spawnCaveWave(waveIdx: number): void {
     if (!this.caveIslandId) return;
+    // Clean up dead meshes from prior wave
+    for (const b of this.caveBeasts) {
+      this.scene.remove(b.rig.group);
+      this.disposeObject3D(b.rig.group);
+    }
+    this.caveBeasts = [];
     const isl = this.islands.find((i) => i.def.id === this.caveIslandId);
     const tier = isl?.def.tier ?? 1;
     const layers = getCaveLayersForIsland(this.caveIslandId, tier);
-    const cfg = layers[layerIdx];
+    const cfg = layers[this.caveLayerIndex];
     if (!cfg) return;
-    this.caveLayerIndex = layerIdx;
-    this.caveLayerCleared = false;
-    const hasNext = layerIdx < layers.length - 1;
-    this.caveChamber = buildCaveChamber(this.textures, cfg.layer, Boolean(cfg.isDragonLair), hasNext, this.caveOriginZ);
-    this.scene.add(this.caveChamber.group);
+    const waveGroups = cfg.waves?.[waveIdx] ?? cfg.beasts;
+    this.caveWaveIndex = waveIdx;
 
-    // Position player near south exit arch facing north toward beasts
-    this.playerPos.set(0, 0, this.caveChamber.exitPortalPos.z - 2.2);
-    this.playerYaw = Math.PI;
-    this.playerVel.set(0, 0, 0);
-
-    // Spawn beasts for this layer
     const pLv = this.getPlayerBattleLevel();
     const scaleMult = this.caveIslandId === 'skagen' ? 1.0 : 1.0 + (tier - 1) * 0.28;
     let total = 0;
-    for (const grp of cfg.beasts) {
+    let spawnedIdx = 0;
+    const totalExpected = waveGroups.reduce((s, g) => s + g.count, 0);
+    for (const grp of waveGroups) {
       const def = CAVE_BEAST_DEFS[grp.kind];
       for (let i = 0; i < grp.count; i++) {
         total++;
         const level = Math.max(1, Math.round(def.baseLevel * (this.caveIslandId === 'skagen' ? 1 : 1 + (tier - 1) * 0.22)));
         const tc = getThreatColorInfo(pLv, level);
         const rig = buildCaveBeast(this.textures, grp.kind, level, tc.hex, def.name);
-        const angle = (i / Math.max(1, grp.count)) * Math.PI * 0.9 - Math.PI * 0.45;
-        const dist = grp.count === 1 ? 8 : 10 + (i % 2) * 3;
+        // Fan out cleanly across northern half so swarms never stack inside each other
+        const t = totalExpected > 1 ? spawnedIdx / (totalExpected - 1) : 0.5;
+        const angle = (t - 0.5) * Math.PI * 1.15;
+        const dist = totalExpected === 1 ? 9 : 11 + (spawnedIdx % 3) * 2.6;
         const bx = Math.sin(angle) * dist;
-        const bz = this.caveOriginZ - dist * 0.55;
+        const bz = this.caveOriginZ - Math.abs(Math.cos(angle)) * dist * 0.72 - 2.0;
+        spawnedIdx++;
         rig.group.position.set(bx, 0, bz);
         this.scene.add(rig.group);
         const maxHp = Math.round(def.baseHp * scaleMult);
@@ -18481,10 +18794,10 @@ export class FjordfallEngine {
           hp: maxHp,
           maxHp,
           damage: Math.round(def.baseDamage * scaleMult),
-          speed: def.speed,
+          speed: def.speed * (grp.kind === 'troll' ? 0.92 + Math.random() * 0.22 : 1),
           attackRange: def.attackRange,
           attackCooldown: def.attackCooldown,
-          attackTimer: 1.0 + Math.random() * 0.8,
+          attackTimer: 0.7 + Math.random() * 0.9,
           hitFlash: 0,
           dead: false,
           ranged: Boolean(def.ranged),
@@ -18492,22 +18805,51 @@ export class FjordfallEngine {
           burnTimer: 0,
           burnTickTimer: 0,
           phase: Math.random() * Math.PI * 2,
+          throwAnim: 0,
+          strafeSign: spawnedIdx % 2 === 0 ? 1 : -1,
         });
       }
     }
+    this.caveTotalBeastsInWave = total;
     this.caveTotalBeastsInLayer = total;
+  }
+
+  private loadCaveLayer(layerIdx: number): void {
+    this.disposeCaveChamber();
+    if (!this.caveIslandId) return;
+    const isl = this.islands.find((i) => i.def.id === this.caveIslandId);
+    const tier = isl?.def.tier ?? 1;
+    const layers = getCaveLayersForIsland(this.caveIslandId, tier);
+    const cfg = layers[layerIdx];
+    if (!cfg) return;
+    this.caveLayerIndex = layerIdx;
+    this.caveWaveIndex = 0;
+    this.caveWaveTransitionTimer = 0;
+    this.caveLayerCleared = false;
+    const hasNext = layerIdx < layers.length - 1;
+    this.caveChamber = buildCaveChamber(this.textures, cfg.layer, Boolean(cfg.isDragonLair), hasNext, this.caveOriginZ);
+    this.scene.add(this.caveChamber.group);
+
+    // Position player near south exit arch facing north toward beasts
+    this.playerPos.set(0, 0, this.caveChamber.exitPortalPos.z - 2.2);
+    this.playerYaw = Math.PI;
+    this.playerVel.set(0, 0, 0);
+
+    // Spawn Wave 1 of this layer
+    this.spawnCaveWave(0);
   }
 
   public advanceCaveLayer(): void {
     if (!this.inCave) return;
     if (!this.caveLayerCleared) {
-      this.showBanner('Defeat all beasts on this layer first!', 'danger', 2.2);
+      this.showBanner('Clear ALL waves on this layer to unseal the gate!', 'danger', 2.4);
       return;
     }
     if (!this.hasNextCaveLayer()) return;
     this.loadCaveLayer(this.caveLayerIndex + 1);
     const cfg = this.getCurrentCaveLayerConfig();
-    this.showBanner(`Layer ${this.caveLayerIndex + 1}: ${cfg?.title ?? 'Deep Cave'}`, 'gold', 3.0);
+    const totalW = cfg?.waves?.length ?? 1;
+    this.showBanner(`Layer ${this.caveLayerIndex + 1}: ${cfg?.title ?? 'Deep Cave'} · Wave 1/${totalW}`, 'gold', 3.0);
     this.emitHud();
   }
 
@@ -18515,7 +18857,7 @@ export class FjordfallEngine {
     if (!this.inCave) return;
     const fullyCleared = this.caveLayerCleared && !this.hasNextCaveLayer();
     if (!fullyCleared) {
-      this.showBanner('Left cave early — all beasts have respawned on their layers!', 'neutral', 3.2);
+      this.showBanner('Left cave early — all layers & waves have reset!', 'neutral', 3.2);
     } else if (this.caveIslandId) {
       if (!this.save.clearedCaveIslands) this.save.clearedCaveIslands = [];
       if (!this.save.clearedCaveIslands.includes(this.caveIslandId)) {
@@ -18526,6 +18868,8 @@ export class FjordfallEngine {
     this.inCave = false;
     this.caveIslandId = null;
     this.caveLayerIndex = 0;
+    this.caveWaveIndex = 0;
+    this.caveWaveTransitionTimer = 0;
     this.caveLayerCleared = false;
     if (this.caveSavedFog) this.scene.fog = this.caveSavedFog;
     if (this.activeIslandId === 'skagen') this.skagenTownGroup.visible = true;
@@ -18583,23 +18927,41 @@ export class FjordfallEngine {
       }
       const remaining = this.caveBeasts.filter((b) => !b.dead).length;
       if (remaining === 0) {
-        this.caveLayerCleared = true;
-        if (this.hasNextCaveLayer()) {
-          this.showBanner(`Layer ${this.caveLayerIndex + 1} cleared!${keyNotice} Descend north to the next layer.`, 'gold', 3.6);
+        const cfg = this.getCurrentCaveLayerConfig();
+        const totalWaves = cfg?.waves?.length ?? 1;
+        if (this.caveWaveIndex + 1 < totalWaves) {
+          this.caveWaveTransitionTimer = 1.65;
+          this.showBanner(
+            `Wave ${this.caveWaveIndex + 1}/${totalWaves} cleared!${keyNotice} Wave ${this.caveWaveIndex + 2} incoming...`,
+            'gold',
+            2.4,
+          );
         } else {
-          if (this.caveEnteredSolo) {
-            this.save.soloCaveClears = (this.save.soloCaveClears ?? 0) + 1;
+          this.caveLayerCleared = true;
+          // Unseal the iron/rune gate on the north descent arch!
+          if (this.caveChamber) {
+            this.caveChamber.nextGateMesh.visible = false;
+            const gMat = this.caveChamber.nextPortalGlow.material as THREE.MeshBasicMaterial;
+            gMat.color.setHex(0x38bdf8);
+            gMat.opacity = 0.65;
           }
-          const isValgard = this.caveIslandId === 'valgard';
-          const smithRank = this.save.smithRank ?? getSmithRankFromXp(this.save.smithXp ?? 0);
-          const extra = isValgard && (this.save.runicKeys ?? 0) <= 0
-            ? (smithRank >= SMITH_RUNE_HINT_RANK ? ' (Underworld Seal: requires Runic Key from Hydra/Dragon!)' : ' (Locked Underworld Chest — needs a Runic Key)')
-            : '';
-          this.showBanner(`Guardian defeated!${keyNotice} Open the Relic Chest at the north wall!${extra}`, 'gold', 4.4);
-          if (this.caveChamber) this.caveChamber.chestMesh.visible = true;
+          if (this.hasNextCaveLayer()) {
+            this.showBanner(`Layer ${this.caveLayerIndex + 1} cleared!${keyNotice} Gate unsealed — descend north!`, 'gold', 3.8);
+          } else {
+            if (this.caveEnteredSolo) {
+              this.save.soloCaveClears = (this.save.soloCaveClears ?? 0) + 1;
+            }
+            const isValgard = this.caveIslandId === 'valgard';
+            const smithRank = this.save.smithRank ?? getSmithRankFromXp(this.save.smithXp ?? 0);
+            const extra = isValgard && (this.save.runicKeys ?? 0) <= 0
+              ? (smithRank >= SMITH_RUNE_HINT_RANK ? ' (Underworld Seal: requires Runic Key from Hydra/Dragon!)' : ' (Locked Underworld Chest — needs a Runic Key)')
+              : '';
+            this.showBanner(`Guardian defeated!${keyNotice} Open the Relic Chest at the north wall!${extra}`, 'gold', 4.4);
+            if (this.caveChamber) this.caveChamber.chestMesh.visible = true;
+          }
         }
       } else {
-        this.showBanner(`Slayed ${cb.name}! Dropped rare forging materials.${keyNotice}`, 'gold', 2.6);
+        this.showBanner(`Slayed ${cb.name}! Dropped forging materials.${keyNotice}`, 'gold', 2.4);
       }
       this.persistSave();
       this.emitHud();
@@ -18751,13 +19113,35 @@ export class FjordfallEngine {
   }
 
   private updateCave(dt: number): void {
+    // Handle wave transition countdown
+    if (this.caveWaveTransitionTimer > 0) {
+      this.caveWaveTransitionTimer = Math.max(0, this.caveWaveTransitionTimer - dt);
+      if (this.caveWaveTransitionTimer <= 0) {
+        const cfg = this.getCurrentCaveLayerConfig();
+        const totalWaves = cfg?.waves?.length ?? 1;
+        if (this.caveWaveIndex + 1 < totalWaves) {
+          this.spawnCaveWave(this.caveWaveIndex + 1);
+          this.audio.playWarHorn();
+          this.showBanner(`Layer ${this.caveLayerIndex + 1} · Wave ${this.caveWaveIndex + 1}/${totalWaves}!`, 'danger', 2.4);
+          this.emitHud();
+        }
+      }
+      return;
+    }
+
     const pLv = this.getPlayerBattleLevel();
     for (const cb of this.caveBeasts) {
       if (cb.dead) continue;
-      cb.phase += dt * 3.0;
+      const moveSpeedNow = Math.hypot(cb.vel.x, cb.vel.z);
+      const strideRate = cb.kind === 'troll' ? 4.8 : cb.kind === 'iron_wolf' ? 5.6 : cb.kind === 'golem' || cb.kind === 'moonlight_golem' ? 2.4 : 3.4;
+      cb.phase += dt * (moveSpeedNow > 0.35 ? strideRate : 2.1);
+
       if (cb.hitFlash > 0) {
         cb.hitFlash -= dt;
         if (cb.hitFlash <= 0) cb.rig.setHitFlash(false);
+      }
+      if (cb.throwAnim > 0) {
+        cb.throwAnim = Math.max(0, cb.throwAnim - dt * 2.6);
       }
       if (cb.burnTimer > 0) {
         cb.burnTimer -= dt;
@@ -18773,43 +19157,63 @@ export class FjordfallEngine {
       const tc = getThreatColorInfo(pLv, cb.level);
       updateLevelLabelSprite(cb.rig.levelSprite, cb.level, tc.hex, cb.name);
 
-      // Idle/animate limbs, wings, hydra heads
+      // Animate wings, hydra necks, tail sway & jaw snap
       if (cb.rig.wings) {
         for (let i = 0; i < cb.rig.wings.length; i++) {
-          cb.rig.wings[i].rotation.z = (i === 0 ? -1 : 1) * Math.sin(cb.phase * 1.4) * 0.35;
+          cb.rig.wings[i].rotation.z = (i === 0 ? -1 : 1) * (0.14 + Math.sin(cb.phase * 1.1) * 0.34);
         }
       }
       if (cb.rig.heads) {
         for (let i = 0; i < cb.rig.heads.length; i++) {
-          cb.rig.heads[i].rotation.y = Math.sin(cb.phase * 0.9 + i * 1.4) * 0.25;
+          cb.rig.heads[i].rotation.y = Math.sin(cb.phase * 0.8 + i * 1.4) * 0.28;
+          cb.rig.heads[i].rotation.x = Math.cos(cb.phase * 0.65 + i * 1.1) * 0.14;
         }
+      }
+      if (cb.rig.tail) {
+        cb.rig.tail.rotation.y = Math.sin(cb.phase * 1.2) * (cb.kind === 'iron_wolf' ? 0.36 : 0.2);
+      }
+      if (cb.rig.jaw) {
+        cb.rig.jaw.rotation.x = cb.throwAnim > 0.1 ? 0.38 : 0.06 + Math.max(0, Math.sin(cb.phase * 0.8)) * 0.12;
       }
 
       const dx = this.playerPos.x - cb.pos.x;
       const dz = this.playerPos.z - cb.pos.z;
       const dist = Math.hypot(dx, dz);
+      const nx = dx / Math.max(0.1, dist);
+      const nz = dz / Math.max(0.1, dist);
       cb.yaw = Math.atan2(dx, dz);
       cb.rig.group.rotation.y = cb.yaw;
 
       if (cb.attackTimer > 0) cb.attackTimer -= dt;
-      if (dist > (cb.ranged ? Math.max(8, cb.attackRange * 0.6) : cb.attackRange * 0.85)) {
-        const s = cb.speed;
-        cb.vel.x = THREE.MathUtils.damp(cb.vel.x, (dx / Math.max(0.1, dist)) * s, 5, dt);
-        cb.vel.z = THREE.MathUtils.damp(cb.vel.z, (dz / Math.max(0.1, dist)) * s, 5, dt);
-        for (let i = 0; i < cb.rig.limbs.length; i++) {
-          cb.rig.limbs[i].rotation.x = Math.sin(cb.phase * 2 + i * Math.PI) * 0.38;
+      // Small Swarm Trolls rush energetically in flanking packs between stone throws
+      const desiredRange = cb.kind === 'troll' ? 6.5 : cb.ranged ? Math.max(8, cb.attackRange * 0.6) : cb.attackRange * 0.85;
+      if (dist > desiredRange) {
+        let tx = nx;
+        let tz = nz;
+        if (cb.kind === 'troll' || cb.kind === 'iron_wolf') {
+          // Slight pack flanking strafe
+          const strafeWeight = cb.kind === 'troll' ? 0.42 : 0.28;
+          tx += -nz * strafeWeight * cb.strafeSign * Math.sin(cb.phase * 0.45);
+          tz += nx * strafeWeight * cb.strafeSign * Math.sin(cb.phase * 0.45);
+          const tLen = Math.hypot(tx, tz) || 1;
+          tx /= tLen;
+          tz /= tLen;
         }
+        const s = cb.speed;
+        cb.vel.x = THREE.MathUtils.damp(cb.vel.x, tx * s, 6, dt);
+        cb.vel.z = THREE.MathUtils.damp(cb.vel.z, tz * s, 6, dt);
       } else {
         cb.vel.x = THREE.MathUtils.damp(cb.vel.x, 0, 8, dt);
         cb.vel.z = THREE.MathUtils.damp(cb.vel.z, 0, 8, dt);
         if (cb.attackTimer <= 0 && dist <= cb.attackRange) {
-          cb.attackTimer = cb.attackCooldown;
+          cb.attackTimer = cb.attackCooldown * (0.88 + Math.random() * 0.24);
+          cb.throwAnim = 1.0;
           if (cb.ranged) {
-            const origin = cb.pos.clone().add(new THREE.Vector3(0, cb.isBoss ? 3.2 : 2.3, 0));
+            const origin = cb.pos.clone().add(new THREE.Vector3(0, cb.isBoss ? 3.2 : cb.kind === 'troll' ? 1.55 : 2.3, 0));
             const target = this.playerPos.clone().add(new THREE.Vector3(0, 1.3, 0));
             const dir = target.sub(origin).normalize();
-            this.spawnArrow(origin, dir.multiplyScalar(cb.kind === 'dragon' ? 24 : 18), 'raider', cb.damage, {
-              gravity: cb.kind === 'troll' ? 9.5 : 3.5,
+            this.spawnArrow(origin, dir.multiplyScalar(cb.kind === 'dragon' ? 24 : cb.kind === 'troll' ? 17 : 18), 'raider', cb.damage, {
+              gravity: cb.kind === 'troll' ? 8.2 : 3.5,
               life: 2.8,
               isCaveHazard: true,
               isFireArrow: cb.kind === 'dragon' || cb.kind === 'hydra',
@@ -18817,6 +19221,51 @@ export class FjordfallEngine {
           } else {
             this.damagePlayer(cb.damage, cb.name);
           }
+        }
+      }
+
+      // Grounded articulated stride animation: body bob + lunge lean + alternating upper/lower legs & arms
+      const speedRatio = Math.min(1, moveSpeedNow / Math.max(1, cb.speed));
+      const bobAmp = cb.kind === 'troll' ? 0.11 : cb.kind === 'iron_wolf' ? 0.08 : cb.kind === 'golem' || cb.kind === 'moonlight_golem' ? 0.07 : 0.06;
+      cb.rig.body.position.y = Math.abs(Math.sin(cb.phase)) * bobAmp * (0.35 + speedRatio * 0.65);
+      const lungePitch = Math.sin(cb.throwAnim * Math.PI) * (cb.kind === 'troll' ? 0.34 : 0.22);
+      cb.rig.body.rotation.x = lungePitch + speedRatio * (cb.kind === 'troll' ? 0.12 : 0.06);
+
+      if (cb.rig.upperLegs && cb.rig.upperLegs.length > 0) {
+        for (let i = 0; i < cb.rig.upperLegs.length; i++) {
+          const isQuad = cb.rig.upperLegs.length === 4;
+          const phaseOffset = isQuad ? (i === 0 || i === 3 ? 0 : Math.PI) : i * Math.PI;
+          const swing = Math.sin(cb.phase + phaseOffset) * (cb.kind === 'iron_wolf' ? 0.62 : 0.48) * speedRatio;
+          cb.rig.upperLegs[i].rotation.x = swing;
+          if (cb.rig.lowerLegs?.[i]) {
+            const bend = Math.max(0, -Math.cos(cb.phase + phaseOffset)) * (cb.kind === 'troll' ? 0.58 : 0.46) * speedRatio;
+            cb.rig.lowerLegs[i].rotation.x = bend;
+          }
+        }
+      } else {
+        for (let i = 0; i < cb.rig.limbs.length; i++) {
+          cb.rig.limbs[i].rotation.x = Math.sin(cb.phase + i * Math.PI) * 0.38 * speedRatio;
+        }
+      }
+      if (cb.rig.arms) {
+        for (let i = 0; i < cb.rig.arms.length; i++) {
+          const armSwing = Math.sin(cb.phase + (i + 1) * Math.PI) * 0.46 * speedRatio;
+          const throwBoost = i === 1 && cb.throwAnim > 0 ? -Math.sin(cb.throwAnim * Math.PI) * 1.45 : 0;
+          cb.rig.arms[i].rotation.x = armSwing + throwBoost;
+        }
+      }
+
+      // Soft separation between swarm beasts so packs spread naturally
+      for (const other of this.caveBeasts) {
+        if (other === cb || other.dead) continue;
+        const ox = cb.pos.x - other.pos.x;
+        const oz = cb.pos.z - other.pos.z;
+        const od = Math.hypot(ox, oz);
+        const minSep = cb.kind === 'troll' ? 1.7 : 2.6;
+        if (od > 0.01 && od < minSep) {
+          const push = (minSep - od) * 3.8 * dt;
+          cb.pos.x += (ox / od) * push;
+          cb.pos.z += (oz / od) * push;
         }
       }
 
