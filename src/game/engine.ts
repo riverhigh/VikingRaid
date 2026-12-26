@@ -94,16 +94,21 @@ import {
   buildCaveBeast,
   buildCaveChamber,
   buildCaveEntrance,
+  buildEaglePostMesh,
   buildFireTorchMesh,
+  buildGoldenEagleRig,
   buildGungnirMesh,
   buildHoverBladeMesh,
+  buildIslandShrineMesh,
   buildLightningBoltMesh,
   buildMjolnirMesh,
   buildOmenRavensGroup,
   buildOmenSunbeamMesh,
+  buildWholeBoarMesh,
   BuiltCaveChamber,
   CaveBeastRig,
   createLevelLabelSprite,
+  GoldenEagleRig,
   updateLevelLabelSprite,
   WatchtowerBuildResult,
 } from './models';
@@ -283,6 +288,10 @@ import {
   computePlayerBattleLevel,
   createMjolnirItem,
   createMythicRelicItem,
+  EAGLE_EVENT_REP_REQ,
+  EAGLE_HUNT_DAYS,
+  EAGLE_POST_COST,
+  EagleHudState,
   getCaveLayersForIsland,
   getThreatColorInfo,
   isMythicRelicItem,
@@ -773,7 +782,28 @@ export class FjordfallEngine {
     wanderAngle: number;
     wanderTimer: number;
   }[] = [];
-  private streamedShrine: { group: THREE.Group; pos: THREE.Vector3; looted: boolean; proxy: THREE.Mesh } | null = null;
+  private streamedShrine: { group: THREE.Group; pos: THREE.Vector3; looted: boolean; proxy: THREE.Mesh; shard?: THREE.Mesh } | null = null;
+  private skagenShrinePos = new THREE.Vector3(58, 0, -138);
+  private skagenShrineShard: THREE.Mesh | null = null;
+  private eagleClearingPos = new THREE.Vector3(34, 0, -108);
+  private eaglePostPos = new THREE.Vector3(-78, 0, 24);
+  private eaglePostMesh: THREE.Group | null = null;
+  private injuredEagleRig: GoldenEagleRig | null = null;
+  private companionEagleRig: GoldenEagleRig | null = null;
+  private eagleBoarMesh: THREE.Group | null = null;
+  private eagleDepartingTimer = 0;
+  private eagleDepartingStart = new THREE.Vector3();
+  private eagleMenuOpen = false;
+  private eagleInFlight = false;
+  private eagleFlyPos = new THREE.Vector3(-78, 12, 24);
+  private eagleFlyYaw = 0;
+  private eagleFlyPitch = 0;
+  private eagleBank = 0;
+  private eagleClimbHeld = false;
+  private eagleDiveHeld = false;
+  private eagleCarryingPrey: string | null = null;
+  private eagleWingPhase = 0;
+  private eagleReturnToastShown = false;
   private islandPeaceful = new Map<string, boolean>();
   private arrivalChoiceIslandId: string | null = null;
   private earlChallengeActive = false;
@@ -1416,6 +1446,12 @@ export class FjordfallEngine {
       if (typeof parsed.runeSteel !== 'number') parsed.runeSteel = 0;
       if (typeof parsed.dragonBone !== 'number') parsed.dragonBone = 0;
       if (!Array.isArray(parsed.lootedShrineIslandIds)) parsed.lootedShrineIslandIds = [];
+      if (!parsed.blessedShrineDays || typeof parsed.blessedShrineDays !== 'object') parsed.blessedShrineDays = {};
+      if (!parsed.eagleEventState) parsed.eagleEventState = 'locked';
+      if (!parsed.eagleStatus || parsed.eagleStatus === 'flying') parsed.eagleStatus = 'perched';
+      if (typeof parsed.eaglePostBuilt !== 'boolean') parsed.eaglePostBuilt = false;
+      if (typeof parsed.eagleGiftPending !== 'boolean') parsed.eagleGiftPending = false;
+      if (typeof parsed.eagleBond !== 'number') parsed.eagleBond = 0;
       if (typeof parsed.pondFeed !== 'number') parsed.pondFeed = 50;
       if (!Array.isArray(parsed.pondFish)) parsed.pondFish = [];
       else parsed.pondFish = parsed.pondFish.map((pf) => ({ ...pf, species: pf.species ?? 'trout' }));
@@ -3990,6 +4026,49 @@ export class FjordfallEngine {
     const skagenCaveMesh = buildCaveEntrance(this.textures, false);
     skagenCaveMesh.position.set(this.skagenCaveEntrancePos.x, caveY - 0.15, this.skagenCaveEntrancePos.z);
     this.skagenTownGroup.add(skagenCaveMesh);
+
+    // Skagen Permanent Island Shrine (so ALL islands have shrines!)
+    const shrineY = islandHeightAt(skagen, this.skagenShrinePos.x, this.skagenShrinePos.z);
+    this.skagenShrinePos.y = shrineY;
+    const skShrine = buildIslandShrineMesh(
+      (this.save.lootedShrineIslandIds ?? []).includes('skagen') ? 0x38bdf8 : 0xd500f9,
+    );
+    skShrine.group.position.set(this.skagenShrinePos.x, shrineY - 0.12, this.skagenShrinePos.z);
+    this.skagenTownGroup.add(skShrine.group);
+    this.skagenShrineShard = skShrine.shard;
+
+    // Giant Golden Eagle World Event: injured clearing spawn, farm Eagle Post, companion eagle, & gift boar
+    const eClearY = islandHeightAt(skagen, this.eagleClearingPos.x, this.eagleClearingPos.z);
+    this.eagleClearingPos.y = eClearY;
+    const injRig = buildGoldenEagleRig();
+    injRig.group.position.set(this.eagleClearingPos.x, eClearY + 0.05, this.eagleClearingPos.z);
+    injRig.group.scale.setScalar(1.18);
+    injRig.wingL.rotation.z = 0.65;
+    injRig.wingR.rotation.z = -0.65;
+    injRig.group.visible = false;
+    this.skagenTownGroup.add(injRig.group);
+    this.injuredEagleRig = injRig;
+
+    const postY = islandHeightAt(skagen, this.eaglePostPos.x, this.eaglePostPos.z);
+    this.eaglePostPos.y = postY;
+    const postMesh = buildEaglePostMesh();
+    postMesh.position.set(this.eaglePostPos.x, postY - 0.05, this.eaglePostPos.z);
+    postMesh.visible = Boolean(this.save.eaglePostBuilt);
+    this.skagenTownGroup.add(postMesh);
+    this.eaglePostMesh = postMesh;
+
+    const compRig = buildGoldenEagleRig();
+    compRig.group.scale.setScalar(1.12);
+    compRig.group.visible = false;
+    this.scene.add(compRig.group);
+    this.companionEagleRig = compRig;
+
+    const boarMesh = buildWholeBoarMesh();
+    boarMesh.visible = false;
+    this.skagenTownGroup.add(boarMesh);
+    this.eagleBoarMesh = boarMesh;
+
+    this.syncEagleVisuals();
   }
 
   private buildSeaRocks(): void {
@@ -4921,6 +5000,16 @@ export class FjordfallEngine {
       this.launchRaidOnCurrentIsland();
     } else if (prompt.action === 'loot_shrine' && prompt.targetId) {
       this.lootHiddenShrine(prompt.targetId);
+    } else if (prompt.action === 'pray_shrine' && prompt.targetId) {
+      this.prayAtShrine(prompt.targetId);
+    } else if (prompt.action === 'tend_eagle') {
+      this.tendInjuredEagle();
+    } else if (prompt.action === 'harvest_eagle_boar') {
+      this.harvestEagleBoar();
+    } else if (prompt.action === 'build_eagle_post') {
+      this.buildEaglePost();
+    } else if (prompt.action === 'eagle_perch_menu') {
+      this.openEagleMenu();
     } else if (prompt.action === 'enter_cave') {
       this.enterCave(prompt.targetId ?? this.activeIslandId ?? 'skagen');
     } else if (prompt.action === 'exit_cave') {
@@ -11008,13 +11097,29 @@ export class FjordfallEngine {
   }
 
   private lootHiddenShrine(islandId: string): void {
-    if (!this.streamedShrine || this.streamedShrine.looted) return;
-    this.streamedShrine.looted = true;
-    this.streamedShrine.group.visible = false;
-    this.streamedShrine.proxy.visible = false;
+    const alreadyLooted = (this.save.lootedShrineIslandIds ?? []).includes(islandId);
+    if (alreadyLooted) {
+      this.prayAtShrine(islandId);
+      return;
+    }
     if (!this.save.lootedShrineIslandIds) this.save.lootedShrineIslandIds = [];
-    if (!this.save.lootedShrineIslandIds.includes(islandId)) {
-      this.save.lootedShrineIslandIds.push(islandId);
+    this.save.lootedShrineIslandIds.push(islandId);
+    if (islandId === 'skagen' && this.skagenShrineShard) {
+      const mat = this.skagenShrineShard.material as THREE.MeshStandardMaterial;
+      mat.color.setHex(0x38bdf8);
+      mat.emissive.setHex(0x38bdf8);
+    } else if (this.streamedShrine) {
+      this.streamedShrine.looted = true;
+      if (this.streamedShrine.shard) {
+        const mat = this.streamedShrine.shard.material as THREE.MeshStandardMaterial;
+        mat.color.setHex(0x38bdf8);
+        mat.emissive.setHex(0x38bdf8);
+      }
+      if (this.streamedShrine.proxy?.userData?.interact) {
+        this.streamedShrine.proxy.userData.interact.label = 'Island Shrine (Pray for Blessing)';
+        this.streamedShrine.proxy.userData.interact.shortLabel = 'Pray';
+        this.streamedShrine.proxy.userData.interact.action = 'pray_shrine';
+      }
     }
     const isl = this.islands.find((i) => i.def.id === islandId);
     const tier = isl?.def.tier ?? 1;
@@ -11023,11 +11128,30 @@ export class FjordfallEngine {
     if (tier >= 3) this.save.dragonBone = (this.save.dragonBone ?? 0) + 1;
     const bonusGold = 180 + tier * 140;
     this.save.gold += bonusGold;
-    this.audio.playVictoryFanfare();
+    this.audio.playShrineChime();
     if (tier >= 4 || Math.random() < 0.14) {
       this.tryGrantMythicalWorldRelic('???');
     } else {
-      this.showBanner(`Discovered hidden relic shrine! +${bonusGold}g & ancient forging materials`, 'gold', 4.2);
+      this.showBanner(`Claimed ${isl?.def.name ?? 'Island'} Shrine! +${bonusGold}g & ancient materials`, 'gold', 4.2);
+    }
+    this.persistSave();
+    this.emitHud();
+  }
+
+  public prayAtShrine(islandId: string): void {
+    const today = this.save.totalDaysPassed ?? 1;
+    if (!this.save.blessedShrineDays) this.save.blessedShrineDays = {};
+    this.audio.playShrineChime();
+    this.playerHp = this.playerMaxHp;
+    this.playerStamina = this.playerMaxStamina;
+    const pos = islandId === 'skagen' ? this.skagenShrinePos : (this.streamedShrine?.pos ?? this.playerPos);
+    this.spawnParticles(pos.clone().add(new THREE.Vector3(0, 1.8, 0)), 0x7dd3fc, 16, 6.0, 0.9);
+    if ((this.save.blessedShrineDays[islandId] ?? 0) < today) {
+      this.save.blessedShrineDays[islandId] = today;
+      this.save.reputation = (this.save.reputation ?? 0) + 10;
+      this.showBanner('Shrine Blessing! HP & Stamina restored · +10 Reputation', 'gold', 3.4);
+    } else {
+      this.showBanner('Shrine Blessing! HP & Stamina restored', 'neutral', 2.4);
     }
     this.persistSave();
     this.emitHud();
@@ -11039,6 +11163,7 @@ export class FjordfallEngine {
     this.mode = 'land';
     this.walkingOnShip = false;
     this.activeIslandId = islandId;
+    this.syncEagleVisuals();
     this.islandPeaceful.set(islandId, peaceful || this.save.islands[islandId].owner === 'player');
     this.arrivalChoiceIslandId = null;
     this.fishingState = 'idle';
@@ -12461,6 +12586,7 @@ export class FjordfallEngine {
       this.updateMjolnirAndFx(dt);
       this.updateRelicSystems(dt);
       this.updateTorchAndBurning(dt);
+      this.updateEagleSystem(dt);
     }
 
     this.updateParticles(dt);
@@ -14400,6 +14526,7 @@ export class FjordfallEngine {
   }
 
   private updateLandPlayer(dt: number): void {
+    if (this.eagleInFlight) return;
     const isl = this.islands.find((i) => i.def.id === this.activeIslandId);
     if (!isl) return;
     if (isl.def.isHome && !this.skagenTownGroup.visible) {
@@ -15739,6 +15866,27 @@ export class FjordfallEngine {
     const targetTilt = this.dodgeTimer > 0 ? this.dodgeTiltSign * 0.085 : 0;
     this.fpvTilt = THREE.MathUtils.damp(this.fpvTilt, targetTilt, 12, dt);
 
+    if (this.eagleInFlight && this.companionEagleRig) {
+      this.fpvHands.group.visible = false;
+      const backX = Math.sin(this.eagleFlyYaw) * 11.5;
+      const backZ = Math.cos(this.eagleFlyYaw) * 11.5;
+      const camTarget = _vecA.set(
+        this.eagleFlyPos.x - backX,
+        this.eagleFlyPos.y + 5.2,
+        this.eagleFlyPos.z - backZ,
+      );
+      this.camera.position.lerp(camTarget, Math.min(1, dt * 8));
+      this.camera.lookAt(
+        this.eagleFlyPos.x + Math.sin(this.eagleFlyYaw) * 8,
+        this.eagleFlyPos.y - 1.4,
+        this.eagleFlyPos.z + Math.cos(this.eagleFlyYaw) * 8,
+      );
+      this.camera.rotation.z += this.eagleBank * 0.25;
+      this.keyLight.position.set(this.eagleFlyPos.x + 48, 86, this.eagleFlyPos.z + 40);
+      this.keyLight.target.position.copy(this.eagleFlyPos);
+      return;
+    }
+
     if (this.mode === 'sail') {
       this.fpvHands.group.visible = false;
       const shipScale = this.playerShip.group.scale.y || 1;
@@ -16816,6 +16964,63 @@ export class FjordfallEngine {
       }
     }
 
+    // Shrines, Giant Golden Eagle Event, Eagle Post & Whole Boar Gift outdoors
+    if (!primary && this.mode === 'land' && !this.inCave && !this.eagleInFlight) {
+      if (this.activeIslandId === 'skagen') {
+        if (this.playerPos.distanceTo(this.skagenShrinePos) < 5.6) {
+          const looted = (this.save.lootedShrineIslandIds ?? []).includes('skagen');
+          primary = {
+            key: 'E',
+            label: looted ? 'Skagen Shrine (Pray for Blessing)' : 'Skagen Ancient Shrine (Claim)',
+            shortLabel: looted ? 'Pray' : 'Claim',
+            action: looted ? 'pray_shrine' : 'loot_shrine',
+            targetId: 'skagen',
+          };
+        } else if (
+          this.save.eagleEventState === 'spawned' &&
+          this.playerPos.distanceTo(this.eagleClearingPos) < 6.0
+        ) {
+          primary = {
+            key: 'E',
+            label: 'Tend to Injured Golden Eagle',
+            shortLabel: 'Tend Eagle',
+            action: 'tend_eagle',
+          };
+        } else if (this.save.eagleGiftPending && this.eagleBoarMesh?.visible) {
+          const boarPos = this.eagleBoarMesh.position;
+          if (this.playerPos.distanceTo(boarPos) < 4.8) {
+            primary = {
+              key: 'E',
+              label: 'Harvest Whole Wild Boar (Eagle Gift)',
+              shortLabel: 'Harvest Boar',
+              action: 'harvest_eagle_boar',
+            };
+          }
+        }
+        if (!primary && !this.save.eaglePostBuilt && this.playerPos.distanceTo(this.eaglePostPos) < 4.6) {
+          primary = {
+            key: 'E',
+            label: `Build Eagle Post (${EAGLE_POST_COST.gold}g, ${EAGLE_POST_COST.wood} Wood, ${EAGLE_POST_COST.cloth} Cloth, ${EAGLE_POST_COST.ore} Ore)`,
+            shortLabel: 'Build Perch',
+            action: 'build_eagle_post',
+          };
+        } else if (
+          !primary &&
+          (this.save.eagleEventState === 'returned' || this.save.eaglePostBuilt) &&
+          this.playerPos.distanceTo(this.getEaglePerchGroundAnchor()) < 5.6
+        ) {
+          const hunting = this.save.eagleStatus === 'hunting';
+          const daysLeft = Math.max(0, (this.save.eagleReturnDay ?? 0) - (this.save.totalDaysPassed ?? 1));
+          primary = {
+            key: 'E',
+            label: hunting ? `Eagle Post (Returns in ${daysLeft}d)` : 'Giant Golden Eagle (Open Perch Menu)',
+            shortLabel: hunting ? `Away (${daysLeft}d)` : 'Eagle Menu',
+            action: 'eagle_perch_menu',
+          };
+        }
+      }
+    }
+
     // Cave entrance & Fire Torch lighting checks outdoors
     if (!primary && this.mode === 'land' && !this.inCave) {
       const activeCavePos =
@@ -17290,6 +17495,7 @@ export class FjordfallEngine {
       awakenedRelicIds: [...(this.save.awakenedRelicIds ?? [])],
       activeOmen: this.activeOmen ? { ...this.activeOmen } : null,
       activeRelicState: this.buildActiveRelicHudState(),
+      eagleState: this.buildEagleHudState(),
       inventorySlotsUsed: getInventorySlotsUsed(this.save),
       inventorySlotsMax: getInventorySlotsMax(this.save),
       overEncumbered: getCargoUsed(this.save.inventory) > this.getEffectiveMaxCargo(),
@@ -17422,12 +17628,13 @@ export class FjordfallEngine {
       }
     }
 
-    if (this.streamedShrine && !this.streamedShrine.looted) {
-      const shard = this.streamedShrine.group.children[3];
-      if (shard) {
-        shard.position.y = 1.25 + Math.sin(this.elapsed * 2.2) * 0.14;
-        shard.rotation.y = this.elapsed * 1.15;
-      }
+    if (this.streamedShrine?.shard) {
+      this.streamedShrine.shard.position.y = 1.75 + Math.sin(this.elapsed * 2.2) * 0.14;
+      this.streamedShrine.shard.rotation.y = this.elapsed * 1.15;
+    }
+    if (this.skagenShrineShard) {
+      this.skagenShrineShard.position.y = 1.75 + Math.sin(this.elapsed * 2.2) * 0.14;
+      this.skagenShrineShard.rotation.y = this.elapsed * 1.15;
     }
   }
 
@@ -17677,40 +17884,28 @@ export class FjordfallEngine {
       });
     }
 
-    // 12. Unmarked Hidden Relic Shrine tucked at the far edge behind the settlement (no map marker!)
+    // 12. Permanent Island Shrine on EVERY outer island (cyan blessing shrine after relic loot!)
     const alreadyLooted = (this.save.lootedShrineIslandIds ?? []).includes(def.id);
-    if (!alreadyLooted) {
-      const shrineGroup = new THREE.Group();
-      const [sx, sy, sz] = placeOnIsland(def.radius * 0.72, (def.tier % 2 === 0 ? 1 : -1) * 26);
-      const archMat = new THREE.MeshStandardMaterial({ color: 0x3b424c, roughness: 0.9, metalness: 0.08 });
-      const runeMat = new THREE.MeshStandardMaterial({
-        color: 0xd500f9,
-        emissive: 0x7b1fa2,
-        emissiveIntensity: 0.7,
-        roughness: 0.35,
-      });
-      const pillarL = new THREE.Mesh(new THREE.BoxGeometry(0.65, 3.2, 0.65), archMat);
-      pillarL.position.set(-1.1, 1.6, 0);
-      const pillarR = pillarL.clone();
-      pillarR.position.x = 1.1;
-      const lintel = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.6, 0.8), archMat);
-      lintel.position.set(0, 3.3, 0);
-      const shard = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), runeMat);
-      shard.position.set(0, 1.25, 0);
-      shrineGroup.add(pillarL, pillarR, lintel, shard);
-      shrineGroup.position.set(sx, sy - 0.12, sz);
-      shrineGroup.rotation.y = Math.atan2(-forwardX, -forwardZ);
-      group.add(shrineGroup);
-      const shrineProxy = addInteractProxy(sx, sy, sz, 2.2, 3.4, {
-        key: 'Tap',
-        label: 'Ancient Stone Shrine (???)',
-        shortLabel: 'Inspect',
-        action: 'loot_shrine',
-        targetId: def.id,
-        maxDist: 5.5,
-      });
-      this.streamedShrine = { group: shrineGroup, pos: new THREE.Vector3(sx, sy, sz), looted: false, proxy: shrineProxy };
-    }
+    const [sx, sy, sz] = placeOnIsland(def.radius * 0.72, (def.tier % 2 === 0 ? 1 : -1) * 26);
+    const builtShrine = buildIslandShrineMesh(alreadyLooted ? 0x38bdf8 : 0xd500f9);
+    builtShrine.group.position.set(sx, sy - 0.12, sz);
+    builtShrine.group.rotation.y = Math.atan2(-forwardX, -forwardZ);
+    group.add(builtShrine.group);
+    const shrineProxy = addInteractProxy(sx, sy, sz, 2.3, 3.6, {
+      key: 'Tap',
+      label: alreadyLooted ? `${def.name} Shrine (Pray for Blessing)` : 'Ancient Stone Shrine (Claim)',
+      shortLabel: alreadyLooted ? 'Pray' : 'Claim',
+      action: alreadyLooted ? 'pray_shrine' : 'loot_shrine',
+      targetId: def.id,
+      maxDist: 5.8,
+    });
+    this.streamedShrine = {
+      group: builtShrine.group,
+      pos: new THREE.Vector3(sx, sy, sz),
+      looted: alreadyLooted,
+      proxy: shrineProxy,
+      shard: builtShrine.shard,
+    };
 
     // 13. Deep Forest Cave Entrance on EVERY outer island (Valgard = Dragon's Cave!)
     const [cx, cy, cz] = placeOnIsland(def.radius * 0.62, (def.tier % 2 === 0 ? -1 : 1) * 28);
@@ -18879,6 +19074,419 @@ export class FjordfallEngine {
     this.renderer.dispose();
     if (this.renderer.domElement.parentNode === this.container) {
       this.container.removeChild(this.renderer.domElement);
+    }
+  }
+
+  // ---- GIANT GOLDEN EAGLE EVENT, EAGLE POST & BIRD'S-EYE FLIGHT SIMULATOR ----
+  private getEaglePerchGroundAnchor(): THREE.Vector3 {
+    if (this.save.eaglePostBuilt) return this.eaglePostPos;
+    return this.safeHousePos;
+  }
+
+  private getEaglePerchTopPos(): THREE.Vector3 {
+    if (this.save.eaglePostBuilt) {
+      return new THREE.Vector3(this.eaglePostPos.x, this.eaglePostPos.y + 4.42, this.eaglePostPos.z);
+    }
+    const skagen = this.islands.find((i) => i.def.id === 'skagen')?.def;
+    const roofBase = skagen ? islandHeightAt(skagen, -95, 18) : 2.0;
+    return new THREE.Vector3(-95, roofBase + 6.3, 18);
+  }
+
+  private getEagleBoarDropPos(): THREE.Vector3 {
+    const skagen = this.islands.find((i) => i.def.id === 'skagen')?.def;
+    if (this.save.eaglePostBuilt) {
+      const bx = this.eaglePostPos.x + 1.8;
+      const bz = this.eaglePostPos.z - 1.4;
+      return new THREE.Vector3(bx, skagen ? islandHeightAt(skagen, bx, bz) : this.eaglePostPos.y, bz);
+    }
+    const bx = -86.5;
+    const bz = 18;
+    return new THREE.Vector3(bx, skagen ? islandHeightAt(skagen, bx, bz) : this.safeHousePos.y, bz);
+  }
+
+  private syncEagleVisuals(): void {
+    const ev = this.save.eagleEventState ?? 'locked';
+    const status = this.save.eagleStatus ?? 'perched';
+    if (this.eaglePostMesh) this.eaglePostMesh.visible = Boolean(this.save.eaglePostBuilt);
+    if (this.injuredEagleRig) {
+      this.injuredEagleRig.group.visible = ev === 'spawned' && this.activeIslandId === 'skagen';
+    }
+    if (this.companionEagleRig) {
+      if (this.eagleInFlight) {
+        this.companionEagleRig.group.visible = true;
+      } else if (this.eagleDepartingTimer > 0) {
+        this.companionEagleRig.group.visible = true;
+      } else if (ev === 'returned' && status === 'perched' && this.activeIslandId === 'skagen') {
+        this.companionEagleRig.group.visible = true;
+        this.companionEagleRig.group.position.copy(this.getEaglePerchTopPos());
+        this.companionEagleRig.group.rotation.set(0, Math.PI * 0.4, 0);
+        this.companionEagleRig.wingL.rotation.z = 0.85;
+        this.companionEagleRig.wingR.rotation.z = -0.85;
+        this.companionEagleRig.carriedPrey.visible = false;
+      } else {
+        this.companionEagleRig.group.visible = false;
+      }
+    }
+    if (this.eagleBoarMesh) {
+      this.eagleBoarMesh.visible = Boolean(this.save.eagleGiftPending && this.activeIslandId === 'skagen');
+      if (this.eagleBoarMesh.visible) {
+        this.eagleBoarMesh.position.copy(this.getEagleBoarDropPos());
+      }
+    }
+  }
+
+  public tendInjuredEagle(): void {
+    if (this.save.eagleEventState !== 'spawned') return;
+    let healNote = 'with clean water & gentle care';
+    if ((this.save.inventory.meat ?? 0) > 0) {
+      this.save.inventory.meat = Math.max(0, (this.save.inventory.meat ?? 0) - 1);
+      this.save.eagleBond = (this.save.eagleBond ?? 0) + 15;
+      healNote = 'with raw meat & gentle care (+15 Bond)';
+    } else {
+      this.save.eagleBond = (this.save.eagleBond ?? 0) + 8;
+    }
+    this.save.eagleEventState = 'saved';
+    this.save.eagleSavedDay = this.save.totalDaysPassed ?? 1;
+    this.save.eagleStatus = 'hunting';
+    this.save.eagleReturnDay = (this.save.totalDaysPassed ?? 1) + EAGLE_HUNT_DAYS;
+    this.save.reputation = (this.save.reputation ?? 0) + 50;
+    this.eagleDepartingTimer = 4.2;
+    this.eagleDepartingStart.copy(this.eagleClearingPos).add(new THREE.Vector3(0, 0.5, 0));
+    this.audio.playEagleCry();
+    this.audio.playWingbeat();
+    this.spawnParticles(this.eagleClearingPos.clone().add(new THREE.Vector3(0, 1.1, 0)), 0xfbbf24, 18, 6.5, 0.9);
+    this.showBanner(`Saved the Giant Golden Eagle ${healNote}! It remembers your kindness and flies into the wild (+50 Rep).`, 'gold', 5.2);
+    this.syncEagleVisuals();
+    this.persistSave();
+    this.emitHud();
+  }
+
+  public harvestEagleBoar(): void {
+    if (!this.save.eagleGiftPending) return;
+    this.save.eagleGiftPending = false;
+    this.save.inventory.meat = (this.save.inventory.meat ?? 0) + 5;
+    this.save.inventory.hides = (this.save.inventory.hides ?? 0) + 3;
+    this.save.oilCount = (this.save.oilCount ?? 0) + 2;
+    this.save.gold += 45;
+    this.audio.playCoin();
+    this.spawnParticles(this.getEagleBoarDropPos().add(new THREE.Vector3(0, 0.6, 0)), 0xfbbf24, 14, 5.5, 0.75);
+    this.showBanner('Harvested Whole Wild Boar gift! +5 Meat, +3 Hide, +2 Oil, +45g (Tusks)', 'gold', 4.0);
+    this.syncEagleVisuals();
+    this.persistSave();
+    this.emitHud();
+  }
+
+  public buildEaglePost(): boolean {
+    if (this.save.eaglePostBuilt) return false;
+    const inv = this.save.inventory;
+    if (
+      this.save.gold < EAGLE_POST_COST.gold ||
+      (inv.wood ?? 0) < EAGLE_POST_COST.wood ||
+      (this.save.clothCount ?? 0) < EAGLE_POST_COST.cloth ||
+      (inv.ore ?? 0) < EAGLE_POST_COST.ore
+    ) {
+      this.showBanner(
+        `Need ${EAGLE_POST_COST.gold}g, ${EAGLE_POST_COST.wood} Timber, ${EAGLE_POST_COST.cloth} Cloth & ${EAGLE_POST_COST.ore} Ore to build Eagle Post.`,
+        'danger',
+        3.4,
+      );
+      return false;
+    }
+    this.save.gold -= EAGLE_POST_COST.gold;
+    inv.wood = Math.max(0, (inv.wood ?? 0) - EAGLE_POST_COST.wood);
+    this.save.clothCount = Math.max(0, (this.save.clothCount ?? 0) - EAGLE_POST_COST.cloth);
+    inv.ore = Math.max(0, (inv.ore ?? 0) - EAGLE_POST_COST.ore);
+    this.save.eaglePostBuilt = true;
+    this.audio.playAnvilHit(true);
+    this.spawnParticles(this.eaglePostPos.clone().add(new THREE.Vector3(0, 2.2, 0)), 0xfbbf24, 18, 6.5, 0.9);
+    this.showBanner('Built the Viking Eagle Post! Your Giant Golden Eagle will perch here.', 'gold', 3.8);
+    this.syncEagleVisuals();
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public openEagleMenu(): void {
+    if (this.save.eagleEventState !== 'returned' && !this.save.eaglePostBuilt) return;
+    this.eagleMenuOpen = true;
+    this.emitHud();
+  }
+
+  public closeEagleMenu(): void {
+    this.eagleMenuOpen = false;
+    this.emitHud();
+  }
+
+  public feedAndTendEagle(): void {
+    if ((this.save.inventory.meat ?? 0) > 0) {
+      this.save.inventory.meat = Math.max(0, (this.save.inventory.meat ?? 0) - 1);
+      this.save.eagleBond = (this.save.eagleBond ?? 0) + 10;
+      this.showBanner(`Fed your Giant Golden Eagle! Bond +10 (${this.save.eagleBond})`, 'gold', 2.6);
+    } else {
+      this.save.eagleBond = (this.save.eagleBond ?? 0) + 5;
+      this.showBanner(`Gently tended the Golden Eagle! Bond +5 (${this.save.eagleBond})`, 'gold', 2.6);
+    }
+    this.audio.playEagleCry();
+    this.spawnParticles(this.getEaglePerchTopPos(), 0xfbbf24, 12, 5.0, 0.7);
+    this.persistSave();
+    this.emitHud();
+  }
+
+  public sendEagleOnHunt(): void {
+    if (this.save.eagleStatus === 'hunting' || this.save.eagleEventState !== 'returned') return;
+    this.eagleMenuOpen = false;
+    this.save.eagleStatus = 'hunting';
+    this.save.eagleReturnDay = (this.save.totalDaysPassed ?? 1) + EAGLE_HUNT_DAYS;
+    this.eagleReturnToastShown = false;
+    this.eagleDepartingTimer = 4.0;
+    this.eagleDepartingStart.copy(this.getEaglePerchTopPos());
+    this.audio.playEagleCry();
+    this.audio.playWingbeat();
+    this.showBanner(`Giant Golden Eagle takes wing — returns in ${EAGLE_HUNT_DAYS} days (1 month)!`, 'gold', 4.0);
+    this.syncEagleVisuals();
+    this.persistSave();
+    this.emitHud();
+  }
+
+  public enterEagleView(): void {
+    if (this.save.eagleEventState !== 'returned' || this.save.eagleStatus === 'hunting' || this.inCave) return;
+    this.eagleMenuOpen = false;
+    this.eagleInFlight = true;
+    this.save.eagleStatus = 'flying';
+    const start = this.getEaglePerchTopPos();
+    this.eagleFlyPos.set(start.x, start.y + 8, start.z);
+    this.eagleFlyYaw = 0;
+    this.eagleFlyPitch = 0;
+    this.eagleBank = 0;
+    this.eagleClimbHeld = false;
+    this.eagleDiveHeld = false;
+    this.eagleCarryingPrey = null;
+    this.audio.playEagleCry();
+    this.audio.playWingbeat();
+    this.syncEagleVisuals();
+    this.showBanner('Eagle View active — steer with joystick/WASD, Climb/Dive to scout & hunt!', 'gold', 3.4);
+    this.emitHud();
+  }
+
+  public exitEagleView(): void {
+    if (!this.eagleInFlight) return;
+    this.eagleInFlight = false;
+    this.eagleClimbHeld = false;
+    this.eagleDiveHeld = false;
+    this.save.eagleStatus = 'perched';
+    if (this.eagleCarryingPrey) {
+      this.save.eagleGiftPending = true;
+      this.showBanner(`Returned to body — Golden Eagle dropped a hunted ${this.eagleCarryingPrey} below the perch!`, 'gold', 4.0);
+      this.eagleCarryingPrey = null;
+    } else {
+      this.showBanner('Returned to your body at the farm.', 'neutral', 1.8);
+    }
+    this.syncEagleVisuals();
+    this.emitHud();
+  }
+
+  public setEagleClimbHeld(held: boolean): void {
+    this.eagleClimbHeld = held;
+    if (held && this.eagleInFlight) this.audio.playWingbeat();
+  }
+
+  public setEagleDiveHeld(held: boolean): void {
+    this.eagleDiveHeld = held;
+  }
+
+  private getEagleScoutHint(): string | null {
+    if (!this.eagleInFlight) return null;
+    let bestText: string | null = null;
+    let bestDist = 260;
+    // Check cave entrance
+    const skagenCaveD = Math.hypot(this.eagleFlyPos.x - this.skagenCaveEntrancePos.x, this.eagleFlyPos.z - this.skagenCaveEntrancePos.z);
+    if (skagenCaveD < 120 && skagenCaveD < bestDist) {
+      bestDist = skagenCaveD;
+      bestText = `Forest Cave · ${Math.round(skagenCaveD)}m`;
+    }
+    // Check wild prey
+    for (const a of this.animals) {
+      if (a.dead) continue;
+      const d = Math.hypot(this.eagleFlyPos.x - a.pos.x, this.eagleFlyPos.z - a.pos.z);
+      if (d < bestDist && d < 95) {
+        bestDist = d;
+        bestText = `Prey (${a.kind.toUpperCase()}) · ${Math.round(d)}m`;
+      }
+    }
+    // Check hostile enemies / camps
+    for (const u of this.units) {
+      if (u.dead || u.faction === 'player') continue;
+      const d = Math.hypot(this.eagleFlyPos.x - u.pos.x, this.eagleFlyPos.z - u.pos.z);
+      if (d < bestDist && d < 130) {
+        bestDist = d;
+        bestText = `Hostile Camp · ${Math.round(d)}m`;
+      }
+    }
+    // Check distant island silhouettes
+    if (!bestText) {
+      let nearestIsl: { name: string; d: number } | null = null;
+      for (const isl of this.islands) {
+        const d = Math.hypot(this.eagleFlyPos.x - isl.def.x, this.eagleFlyPos.z - isl.def.z);
+        if (!nearestIsl || d < nearestIsl.d) nearestIsl = { name: isl.def.name, d };
+      }
+      if (nearestIsl) bestText = `${nearestIsl.name} · ${Math.round(nearestIsl.d)}m`;
+    }
+    return bestText;
+  }
+
+  private buildEagleHudState(): EagleHudState {
+    const today = this.save.totalDaysPassed ?? 1;
+    const daysLeft = this.save.eagleStatus === 'hunting'
+      ? Math.max(0, (this.save.eagleReturnDay ?? today) - today)
+      : 0;
+    return {
+      eventState: this.save.eagleEventState ?? 'locked',
+      status: this.save.eagleStatus ?? 'perched',
+      postBuilt: Boolean(this.save.eaglePostBuilt),
+      giftPending: Boolean(this.save.eagleGiftPending),
+      bond: this.save.eagleBond ?? 0,
+      daysUntilReturn: daysLeft,
+      inFlight: this.eagleInFlight,
+      altitude: Math.max(0, Math.round(this.eagleFlyPos.y)),
+      windKnots: Math.max(4, Math.round(11 + Math.cos(this.windAngle - this.eagleFlyYaw) * 6)),
+      carryingPrey: this.eagleCarryingPrey,
+      scoutHint: this.getEagleScoutHint(),
+      menuOpen: this.eagleMenuOpen,
+    };
+  }
+
+  private updateEagleSystem(dt: number): void {
+    const ev = this.save.eagleEventState ?? 'locked';
+
+    // 1. Unlock forest encounter once player reaches 1,000+ Reputation
+    if (ev === 'locked' && (this.save.reputation ?? 0) >= EAGLE_EVENT_REP_REQ && this.activeIslandId === 'skagen' && !this.inCave) {
+      this.save.eagleEventState = 'spawned';
+      this.syncEagleVisuals();
+      this.audio.playEagleCry();
+      this.showBanner('A piercing cry echoes from the northern forest clearing...', 'gold', 4.5);
+      this.persistSave();
+      this.emitHud();
+    }
+
+    // 2. Injured eagle breathing/distress idle animation
+    if (this.injuredEagleRig?.group.visible) {
+      const breath = Math.sin(this.elapsed * 2.6) * 0.04;
+      this.injuredEagleRig.group.scale.set(1.18 + breath * 0.5, 1.18 - breath, 1.18);
+      this.injuredEagleRig.head.rotation.z = Math.sin(this.elapsed * 1.4) * 0.14;
+    }
+
+    // 3. Departure circling animation after rescue or Send on Hunt
+    if (this.eagleDepartingTimer > 0 && this.companionEagleRig) {
+      this.eagleDepartingTimer -= dt;
+      const t = 4.2 - Math.max(0, this.eagleDepartingTimer);
+      this.eagleWingPhase += dt * 11;
+      const angle = t * 1.6;
+      const r = 4 + t * 12;
+      this.companionEagleRig.group.visible = true;
+      this.companionEagleRig.group.position.set(
+        this.eagleDepartingStart.x + Math.cos(angle) * r,
+        this.eagleDepartingStart.y + t * 9.5,
+        this.eagleDepartingStart.z + Math.sin(angle) * r,
+      );
+      this.companionEagleRig.group.rotation.set(-0.2, -angle, 0.28);
+      const flap = Math.sin(this.eagleWingPhase) * 0.58;
+      this.companionEagleRig.wingL.rotation.z = flap;
+      this.companionEagleRig.wingR.rotation.z = -flap;
+      if (this.eagleDepartingTimer <= 0) {
+        this.syncEagleVisuals();
+      }
+    }
+
+    // 4. Exactly 28-day (1-month) return check
+    const today = this.save.totalDaysPassed ?? 1;
+    if (
+      (this.save.eagleEventState === 'saved' || this.save.eagleStatus === 'hunting') &&
+      today >= (this.save.eagleReturnDay ?? 999999)
+    ) {
+      this.save.eagleEventState = 'returned';
+      this.save.eagleStatus = 'perched';
+      this.save.eagleGiftPending = true;
+      this.syncEagleVisuals();
+      if (!this.eagleReturnToastShown && this.activeIslandId === 'skagen') {
+        this.eagleReturnToastShown = true;
+        this.audio.playEagleCry();
+        this.showBanner('A familiar shadow crosses your farm—the Golden Eagle has returned with a gift!', 'gold', 5.4);
+      }
+      this.persistSave();
+      this.emitHud();
+    }
+
+    // 5. Bird's-Eye Eagle Simulator direct flight control
+    if (this.eagleInFlight && this.companionEagleRig) {
+      let turn = 0;
+      let throttle = 0;
+      if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) turn += 1;
+      if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) turn -= 1;
+      if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) throttle += 1;
+      if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) throttle -= 1;
+      if (Math.abs(this.joyX) > 0.08) turn -= this.joyX;
+      if (Math.abs(this.joyY) > 0.08) throttle -= this.joyY;
+
+      const climb = this.eagleClimbHeld || this.keys.has('Space');
+      const dive = this.eagleDiveHeld || this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+
+      this.eagleFlyYaw += turn * dt * 2.1;
+      this.eagleBank = THREE.MathUtils.damp(this.eagleBank, THREE.MathUtils.clamp(-turn * 0.55, -0.55, 0.55), 6, dt);
+      const speed = dive ? 42 : 24 + Math.max(0, throttle) * 14 - Math.max(0, -throttle) * 10;
+      this.eagleFlyPos.x += Math.sin(this.eagleFlyYaw) * speed * dt;
+      this.eagleFlyPos.z += Math.cos(this.eagleFlyYaw) * speed * dt;
+      const vSpeed = climb ? 18 : dive ? -22 : 0;
+      this.eagleFlyPos.y = THREE.MathUtils.clamp(this.eagleFlyPos.y + vSpeed * dt, 2.2, 130);
+
+      // Keep over ocean/islands world radius safely
+      const distHome = Math.hypot(this.eagleFlyPos.x, this.eagleFlyPos.z);
+      if (distHome > 1050) {
+        const s = 1050 / distHome;
+        this.eagleFlyPos.x *= s;
+        this.eagleFlyPos.z *= s;
+      }
+
+      this.eagleWingPhase += dt * (climb ? 13 : dive ? 2.5 : 5.5);
+      const flap = dive ? -0.35 : Math.sin(this.eagleWingPhase) * (climb ? 0.65 : 0.25);
+      this.companionEagleRig.group.position.copy(this.eagleFlyPos);
+      this.companionEagleRig.group.rotation.order = 'YXZ';
+      this.companionEagleRig.group.rotation.set(dive ? 0.42 : climb ? -0.22 : 0.02, this.eagleFlyYaw, this.eagleBank);
+      this.companionEagleRig.wingL.rotation.z = flap;
+      this.companionEagleRig.wingR.rotation.z = -flap;
+      this.companionEagleRig.carriedPrey.visible = Boolean(this.eagleCarryingPrey);
+
+      // Manual aerial hunting: swoop near wild animals to snatch them!
+      if (dive && !this.eagleCarryingPrey) {
+        for (const a of this.animals) {
+          if (a.dead) continue;
+          const d = Math.hypot(this.eagleFlyPos.x - a.pos.x, this.eagleFlyPos.z - a.pos.z);
+          if (d < 5.5 && this.eagleFlyPos.y < a.pos.y + 9.0) {
+            a.dead = true;
+            a.respawnTimer = 28;
+            a.rig.group.visible = false;
+            this.eagleCarryingPrey = a.kind === 'boar' ? 'Wild Boar' : a.kind === 'deer' ? 'Stag' : 'Wolf';
+            this.audio.playEagleCry();
+            this.spawnParticles(a.pos.clone().add(new THREE.Vector3(0, 1.0, 0)), 0xfbbf24, 12, 6.0, 0.7);
+            this.showBanner(`Snatched ${this.eagleCarryingPrey}! Fly near your Eagle Post to drop it.`, 'gold', 3.4);
+            this.emitHud();
+            break;
+          }
+        }
+      }
+
+      // Drop carried prey automatically when swooping low near Eagle Post
+      if (this.eagleCarryingPrey) {
+        const anchor = this.getEaglePerchGroundAnchor();
+        const dPost = Math.hypot(this.eagleFlyPos.x - anchor.x, this.eagleFlyPos.z - anchor.z);
+        if (dPost < 9.5 && this.eagleFlyPos.y < anchor.y + 15) {
+          this.save.eagleGiftPending = true;
+          this.showBanner(`Delivered ${this.eagleCarryingPrey} below the Eagle Post!`, 'gold', 3.2);
+          this.eagleCarryingPrey = null;
+          this.syncEagleVisuals();
+          this.persistSave();
+          this.emitHud();
+        }
+      }
     }
   }
 }

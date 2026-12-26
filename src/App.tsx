@@ -958,7 +958,7 @@ export default function App() {
           {/* BOTTOM-RIGHT: Context-Sensitive Tap Action Buttons (zero clipping!) */}
           <div className="absolute bottom-[max(0.875rem,calc(env(safe-area-inset-bottom)+0.5rem))] right-[max(0.625rem,calc(env(safe-area-inset-right)+0.25rem))] sm:bottom-5 sm:right-5 z-20 flex flex-col items-end gap-1.5 max-w-[56vw] sm:max-w-none">
             {/* Compact Circle/Radial Weapon Dial (Replaces Flat Bar) */}
-            {hud.mode === 'land' && canSwitchWeapons && !hud.drivingWagon && (
+            {hud.mode === 'land' && canSwitchWeapons && !hud.drivingWagon && !hud.eagleState?.inFlight && (
               <div className="mb-1 mr-0.5">
                 <RadialWeaponDial
                   weapon={hud.weapon}
@@ -978,7 +978,47 @@ export default function App() {
               </div>
             )}
 
-            {hud.mode === 'sail' ? (
+            {hud.eagleState?.inFlight ? (
+              <div className="flex flex-col items-end gap-2">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      engineRef.current?.setEagleClimbHeld(true);
+                    }}
+                    onPointerUp={() => engineRef.current?.setEagleClimbHeld(false)}
+                    onPointerLeave={() => engineRef.current?.setEagleClimbHeld(false)}
+                    onPointerCancel={() => engineRef.current?.setEagleClimbHeld(false)}
+                    className="px-3.5 py-2.5 rounded-full border border-amber-300/65 text-amber-100 font-bold text-xs shadow-lg active:scale-95 cursor-pointer whitespace-nowrap"
+                    style={{ backgroundColor: 'rgba(22, 18, 10, 0.92)' }}
+                  >
+                    Climb / Flap
+                  </button>
+                  <button
+                    type="button"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      engineRef.current?.setEagleDiveHeld(true);
+                    }}
+                    onPointerUp={() => engineRef.current?.setEagleDiveHeld(false)}
+                    onPointerLeave={() => engineRef.current?.setEagleDiveHeld(false)}
+                    onPointerCancel={() => engineRef.current?.setEagleDiveHeld(false)}
+                    className="px-3.5 py-2.5 rounded-full border border-orange-400/70 text-orange-100 font-bold text-xs shadow-lg active:scale-95 cursor-pointer whitespace-nowrap"
+                    style={{ backgroundColor: 'rgba(30, 14, 10, 0.92)' }}
+                  >
+                    Dive / Swoop
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.exitEagleView()}
+                  className="px-4 py-2 rounded-full bg-amber-400 hover:bg-amber-300 text-stone-950 font-extrabold text-xs shadow-lg active:scale-95 cursor-pointer whitespace-nowrap"
+                >
+                  Return to Body
+                </button>
+              </div>
+            ) : hud.mode === 'sail' ? (
               /* Compact non-overlapping Voyage Speed + Walk Deck pills + 2x2 sailing control grid */
               <div className="flex flex-col items-end gap-1.5 w-[196px] sm:w-[236px]">
                 <div className="flex items-center justify-end gap-1.5 w-full">
@@ -1903,6 +1943,90 @@ export default function App() {
             >
               Exit Cave
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* BIRD'S-EYE EAGLE FLIGHT HUD */}
+      {hud?.eagleState?.inFlight && (
+        <div
+          className="fixed top-14 left-1/2 -translate-x-1/2 z-30 pointer-events-none flex flex-wrap items-center justify-center gap-x-3 gap-y-1 px-4 py-1.5 rounded-xl border border-amber-400/60 shadow-xl text-xs font-semibold text-amber-100"
+          style={{ backgroundColor: 'rgba(14, 16, 22, 0.9)' }}
+        >
+          <span className="font-extrabold text-amber-300">EAGLE VIEW</span>
+          <span className="tabular-nums">Alt {hud.eagleState.altitude}m</span>
+          <span className="tabular-nums text-sky-300">Wind {hud.eagleState.windKnots}kt</span>
+          {hud.eagleState.scoutHint && (
+            <span className="text-emerald-300">{hud.eagleState.scoutHint}</span>
+          )}
+          {hud.eagleState.carryingPrey && (
+            <span className="px-2 py-0.5 rounded bg-amber-500/25 border border-amber-400/60 text-amber-200 font-bold">
+              Carrying: {hud.eagleState.carryingPrey}
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* EAGLE PERCH / COMPANION ACTION MENU */}
+      {hud?.eagleState?.menuOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60">
+          <div
+            className="w-full max-w-xs rounded-2xl border border-amber-400/50 p-4 shadow-2xl space-y-3"
+            style={{ backgroundColor: 'rgba(16, 18, 24, 0.96)' }}
+          >
+            <div className="text-center">
+              <div className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-amber-400">
+                {hud.eagleState.postBuilt ? 'Viking Eagle Post' : 'Farmhouse Roof Perch'}
+              </div>
+              <div className="text-lg font-bold text-stone-100">Giant Golden Eagle</div>
+              <div className="text-xs text-stone-300 mt-0.5 tabular-nums">
+                Bond: <b className="text-amber-300">{hud.eagleState.bond}</b> ·{' '}
+                {hud.eagleState.status === 'hunting'
+                  ? `Hunting (Returns in ${hud.eagleState.daysUntilReturn}d)`
+                  : 'Perched & Ready'}
+              </div>
+            </div>
+            <div className="flex flex-col gap-2">
+              {hud.eagleState.status !== 'hunting' && hud.eagleState.eventState === 'returned' && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.enterEagleView()}
+                    className="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-extrabold text-sm cursor-pointer"
+                  >
+                    Take Control (Eagle View)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.sendEagleOnHunt()}
+                    className="w-full py-2 rounded-xl border border-sky-400/50 bg-sky-500/15 hover:bg-sky-500/25 text-sky-100 font-bold text-xs cursor-pointer"
+                  >
+                    Send on Hunt (Returns in 28 Days)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.feedAndTendEagle()}
+                    className="w-full py-2 rounded-xl border border-emerald-400/50 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-100 font-bold text-xs cursor-pointer"
+                  >
+                    Feed / Tend (+Bond)
+                  </button>
+                </>
+              )}
+              {hud.eagleState.eventState !== 'returned' && (
+                <div className="text-center text-xs text-stone-300 py-2">
+                  {hud.eagleState.eventState === 'saved'
+                    ? `Your Golden Eagle is roaming the wild (${hud.eagleState.daysUntilReturn}d until return).`
+                    : 'Build your Eagle Post and earn 1,000 Reputation to discover the Golden Eagle in the northern forest.'}
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={() => engineRef.current?.closeEagleMenu()}
+                className="w-full py-2 rounded-xl bg-white/10 hover:bg-white/20 text-stone-200 font-semibold text-xs cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
           </div>
         </div>
       )}

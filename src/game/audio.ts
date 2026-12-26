@@ -580,4 +580,63 @@ export class SoundEngine {
       src.stop(now + 1.9);
     }
   }
+
+  public playEagleCry(): void {
+    const ctx = this.ready();
+    if (!ctx || !this.out) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(1650, now);
+    osc.frequency.exponentialRampToValueAtTime(2480, now + 0.16);
+    osc.frequency.exponentialRampToValueAtTime(1180, now + 0.85);
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(1950, now);
+    filter.Q.value = 4.2;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.18, now + 0.06);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.92);
+    osc.connect(filter).connect(gain).connect(this.out);
+    osc.start(now);
+    osc.stop(now + 0.96);
+  }
+
+  public playWingbeat(): void {
+    const ctx = this.ready();
+    if (!ctx || !this.out || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(340, now);
+    filter.frequency.exponentialRampToValueAtTime(110, now + 0.28);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.22, now + 0.08);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+    src.connect(filter).connect(gain).connect(this.out);
+    src.start(now);
+    src.stop(now + 0.38);
+  }
+
+  public playShrineChime(): void {
+    const ctx = this.ready();
+    if (!ctx || !this.out) return;
+    const now = ctx.currentTime;
+    for (const [freq, delay] of [[392, 0], [587.33, 0.14], [783.99, 0.28]] as [number, number][]) {
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + delay);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.001, now + delay);
+      gain.gain.linearRampToValueAtTime(0.14, now + delay + 0.08);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + delay + 1.5);
+      osc.connect(gain).connect(this.out);
+      osc.start(now + delay);
+      osc.stop(now + delay + 1.6);
+    }
+  }
 }

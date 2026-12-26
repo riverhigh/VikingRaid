@@ -8893,5 +8893,186 @@ export function buildOmenSunbeamMesh(colorHex: number): THREE.Mesh {
   return new THREE.Mesh(new THREE.CylinderGeometry(2.2, 6.5, 28, 14, 1, true), mat);
 }
 
+export function buildIslandShrineMesh(shardColorHex = 0xd500f9): { group: THREE.Group; shard: THREE.Mesh } {
+  const group = new THREE.Group();
+  const stoneMat = new THREE.MeshStandardMaterial({ color: 0x3b424c, roughness: 0.9, metalness: 0.08 });
+  const baseMat = new THREE.MeshStandardMaterial({ color: 0x4f565f, roughness: 0.92, flatShading: true });
+  const runeMat = new THREE.MeshStandardMaterial({
+    color: shardColorHex,
+    emissive: shardColorHex,
+    emissiveIntensity: 0.75,
+    roughness: 0.3,
+  });
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.45, 0.42, 8), baseMat);
+  base.position.y = 0.21;
+  base.receiveShadow = true;
+  const pillarL = new THREE.Mesh(new THREE.BoxGeometry(0.68, 3.3, 0.68), stoneMat);
+  pillarL.position.set(-1.15, 1.85, 0);
+  pillarL.castShadow = true;
+  const pillarR = pillarL.clone();
+  pillarR.position.x = 1.15;
+  const lintel = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.62, 0.88), stoneMat);
+  lintel.position.set(0, 3.55, 0);
+  lintel.castShadow = true;
+  const altar = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.82, 0.75), baseMat);
+  altar.position.set(0, 0.75, 0);
+  altar.castShadow = true;
+  const shard = new THREE.Mesh(new THREE.OctahedronGeometry(0.36, 0), runeMat);
+  shard.position.set(0, 1.75, 0);
+  group.add(base, pillarL, pillarR, lintel, altar, shard);
+  return { group, shard };
+}
+
+export interface GoldenEagleRig {
+  group: THREE.Group;
+  wingL: THREE.Group;
+  wingR: THREE.Group;
+  tail: THREE.Mesh;
+  head: THREE.Group;
+  carriedPrey: THREE.Group;
+}
+
+export function buildGoldenEagleRig(): GoldenEagleRig {
+  const group = new THREE.Group();
+  const bodyMat = new THREE.MeshStandardMaterial({ color: 0x5c3a1e, roughness: 0.8, flatShading: true });
+  const goldMantleMat = new THREE.MeshStandardMaterial({ color: 0xd99b26, roughness: 0.62, metalness: 0.14, flatShading: true });
+  const tipMat = new THREE.MeshStandardMaterial({ color: 0x2a1b10, roughness: 0.85, flatShading: true });
+  const beakMat = new THREE.MeshStandardMaterial({ color: 0xf4c542, roughness: 0.4, metalness: 0.2 });
+
+  // Torso (scaled noticeably larger than a wild boar)
+  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.78, 1.65), bodyMat);
+  torso.position.set(0, 0.72, 0);
+  torso.castShadow = true;
+  const chest = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.56, 0.72), goldMantleMat);
+  chest.position.set(0, 0.82, 0.55);
+  group.add(torso, chest);
+
+  // Head + golden nape + hooked beak
+  const head = new THREE.Group();
+  head.position.set(0, 1.15, 0.82);
+  const skull = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.48, 0.62), goldMantleMat);
+  const beak = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.42, 5), beakMat);
+  beak.rotation.x = Math.PI * 0.56;
+  beak.position.set(0, -0.02, 0.46);
+  const eyeMat = new THREE.MeshBasicMaterial({ color: 0x111111 });
+  const eyeL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.08), eyeMat);
+  eyeL.position.set(-0.27, 0.08, 0.18);
+  const eyeR = eyeL.clone();
+  eyeR.position.x = 0.27;
+  head.add(skull, beak, eyeL, eyeR);
+  group.add(head);
+
+  // Wide hinged wings (wingspan ~3.8m)
+  const wingL = new THREE.Group();
+  wingL.position.set(-0.46, 0.88, 0.05);
+  const wLInner = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.14, 0.92), bodyMat);
+  wLInner.position.set(-0.68, 0, -0.05);
+  wLInner.castShadow = true;
+  const wLGold = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.16, 0.45), goldMantleMat);
+  wLGold.position.set(-0.55, 0.02, 0.22);
+  const wLTip = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.09, 0.62), tipMat);
+  wLTip.position.set(-1.62, -0.02, -0.15);
+  wingL.add(wLInner, wLGold, wLTip);
+
+  const wingR = new THREE.Group();
+  wingR.position.set(0.46, 0.88, 0.05);
+  const wRInner = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.14, 0.92), bodyMat);
+  wRInner.position.set(0.68, 0, -0.05);
+  wRInner.castShadow = true;
+  const wRGold = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.16, 0.45), goldMantleMat);
+  wRGold.position.set(0.55, 0.02, 0.22);
+  const wRTip = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.09, 0.62), tipMat);
+  wRTip.position.set(1.62, -0.02, -0.15);
+  wingR.add(wRInner, wRGold, wRTip);
+
+  // Fan tail
+  const tail = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.09, 0.88), tipMat);
+  tail.position.set(0, 0.66, -1.12);
+  tail.rotation.x = -0.18;
+
+  // Talons
+  const legL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.46, 0.14), beakMat);
+  legL.position.set(-0.26, 0.22, 0.02);
+  const legR = legL.clone();
+  legR.position.x = 0.26;
+  group.add(wingL, wingR, tail, legL, legR);
+
+  // Carried prey silhouette underneath talons
+  const carriedPrey = new THREE.Group();
+  carriedPrey.position.set(0, -0.35, 0.05);
+  carriedPrey.visible = false;
+  const pBody = new THREE.Mesh(
+    new THREE.BoxGeometry(0.52, 0.44, 0.86),
+    new THREE.MeshStandardMaterial({ color: 0x3b2c23, roughness: 0.9, flatShading: true }),
+  );
+  const pTusk = new THREE.Mesh(
+    new THREE.ConeGeometry(0.05, 0.22, 4),
+    new THREE.MeshStandardMaterial({ color: 0xf4eee0, roughness: 0.4 }),
+  );
+  pTusk.position.set(0.16, -0.06, 0.46);
+  pTusk.rotation.x = Math.PI * 0.4;
+  carriedPrey.add(pBody, pTusk);
+  group.add(carriedPrey);
+
+  return { group, wingL, wingR, tail, head, carriedPrey };
+}
+
+export function buildWholeBoarMesh(): THREE.Group {
+  const g = new THREE.Group();
+  const furMat = new THREE.MeshStandardMaterial({ color: 0x3b2b20, roughness: 0.92, flatShading: true });
+  const snoutMat = new THREE.MeshStandardMaterial({ color: 0x6b4d3e, roughness: 0.85, flatShading: true });
+  const tuskMat = new THREE.MeshStandardMaterial({ color: 0xf5f0e1, roughness: 0.35 });
+  const ringMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.48, side: THREE.DoubleSide });
+
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.52, 1.24), furMat);
+  body.position.set(0, 0.26, 0);
+  body.rotation.z = Math.PI * 0.38;
+  body.castShadow = true;
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.4, 0.5), furMat);
+  head.position.set(0.12, 0.24, 0.72);
+  const snout = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.22, 0.22), snoutMat);
+  snout.position.set(0.14, 0.19, 1.0);
+  const tuskL = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.26, 5), tuskMat);
+  tuskL.position.set(-0.02, 0.22, 0.98);
+  tuskL.rotation.x = Math.PI * 0.32;
+  const tuskR = tuskL.clone();
+  tuskR.position.x = 0.28;
+  const aura = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.08, 20), ringMat);
+  aura.rotation.x = -Math.PI * 0.5;
+  aura.position.y = 0.05;
+  g.add(body, head, snout, tuskL, tuskR, aura);
+  return g;
+}
+
+export function buildEaglePostMesh(): THREE.Group {
+  const g = new THREE.Group();
+  const woodMat = new THREE.MeshStandardMaterial({ color: 0x5c3d22, roughness: 0.88, flatShading: true });
+  const ropeMat = new THREE.MeshStandardMaterial({ color: 0xc2a36b, roughness: 0.9 });
+  const stoneMat = new THREE.MeshStandardMaterial({ color: 0x5b6166, roughness: 0.92, flatShading: true });
+  const bannerMat = new THREE.MeshStandardMaterial({ color: 0xd99b26, roughness: 0.65, side: THREE.DoubleSide });
+
+  const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 1.1, 0.55, 7), stoneMat);
+  plinth.position.y = 0.27;
+  plinth.castShadow = true;
+  plinth.receiveShadow = true;
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.26, 4.4, 7), woodMat);
+  pole.position.y = 2.4;
+  pole.castShadow = true;
+  const rope1 = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.05, 6, 10), ropeMat);
+  rope1.rotation.x = Math.PI * 0.5;
+  rope1.position.y = 4.18;
+  const rope2 = rope1.clone();
+  rope2.position.y = 4.04;
+  const cross = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.24, 0.42), woodMat);
+  cross.position.y = 4.35;
+  cross.castShadow = true;
+  const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.62, 0.16, 8), ropeMat);
+  pad.position.y = 4.48;
+  const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.65, 0.95), bannerMat);
+  flag.position.set(0.35, 3.35, 0.2);
+  g.add(plinth, pole, rope1, rope2, cross, pad, flag);
+  return g;
+}
+
 
 

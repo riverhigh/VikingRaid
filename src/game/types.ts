@@ -5142,6 +5142,14 @@ export interface SaveState {
   runeSteel?: number;
   dragonBone?: number;
   lootedShrineIslandIds?: string[];
+  blessedShrineDays?: Record<string, number>;
+  eagleEventState?: EagleEventState;
+  eagleSavedDay?: number;
+  eagleStatus?: EagleCompanionStatus;
+  eagleReturnDay?: number;
+  eaglePostBuilt?: boolean;
+  eagleGiftPending?: boolean;
+  eagleBond?: number;
   crewForgedCount: number; // forged weapons given to crew for bonus ATK
   taxMonth: number;
   taxOwed: number;
@@ -5922,6 +5930,11 @@ export interface ContextPrompt {
     | 'exit_tavern'
     | 'trigger_raid'
     | 'loot_shrine'
+    | 'pray_shrine'
+    | 'tend_eagle'
+    | 'harvest_eagle_boar'
+    | 'build_eagle_post'
+    | 'eagle_perch_menu'
     | 'enter_cave'
     | 'exit_cave'
     | 'next_cave_layer'
@@ -6240,4 +6253,33 @@ export interface HudSnapshot {
     actionLabel: string | null;
     secondaryLabel: string | null;
   };
+  eagleState: EagleHudState;
 }
+
+export type EagleEventState = 'locked' | 'spawned' | 'saved' | 'returned';
+export type EagleCompanionStatus = 'perched' | 'flying' | 'hunting';
+
+export const EAGLE_EVENT_REP_REQ = 1000;
+export const EAGLE_HUNT_DAYS = 28;
+export const EAGLE_POST_COST = {
+  gold: 35,
+  wood: 6,
+  cloth: 3,
+  ore: 2,
+};
+
+export interface EagleHudState {
+  eventState: EagleEventState;
+  status: EagleCompanionStatus;
+  postBuilt: boolean;
+  giftPending: boolean;
+  bond: number;
+  daysUntilReturn: number;
+  inFlight: boolean;
+  altitude: number;
+  windKnots: number;
+  carryingPrey: string | null;
+  scoutHint: string | null;
+  menuOpen: boolean;
+}
+
