@@ -1431,7 +1431,7 @@ export default function App() {
           onRentRoom={(days) => engineRef.current?.rentTavernRoom(days)}
           onOpenLedger={() => {
             engineRef.current?.closeTavernDine();
-            engineRef.current?.openVillage('skagen', 'tavern');
+            engineRef.current?.openVillage(undefined, 'tavern');
           }}
           onExitTavern={() => engineRef.current?.exitTavern()}
           onClose={() => engineRef.current?.closeTavernDine()}

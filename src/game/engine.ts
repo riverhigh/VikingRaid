@@ -954,6 +954,7 @@ export class FjordfallEngine {
   private combatHitsTaken = 0;
   private combatDodges = 0;
   private activeIslandId: string | null = 'skagen';
+  private villageReturnIslandId: string | null = 'skagen';
   private initialTab: HudSnapshot['initialTab'] = 'market';
   private save: SaveState;
   private droppedMeshes = new Map<string, THREE.Group>();
@@ -4395,15 +4396,15 @@ export class FjordfallEngine {
     } else if (prompt.action === 'pickup_arrow' && prompt.targetId) {
       this.pickupStuckArrow(prompt.targetId);
     } else if (prompt.action === 'market') {
-      this.openVillage('skagen', 'market');
+      this.openVillage(this.activeIslandId ?? 'skagen', 'market');
     } else if (prompt.action === 'livestock') {
       this.openVillage('skagen', 'livestock');
     } else if (prompt.action === 'butcher') {
-      this.openVillage('skagen', 'butcher');
+      this.openVillage(this.activeIslandId ?? 'skagen', 'butcher');
     } else if (prompt.action === 'stable') {
       this.openVillage('skagen', 'stable');
     } else if (prompt.action === 'tavern') {
-      this.openVillage('skagen', 'tavern');
+      this.openVillage(this.activeIslandId ?? 'skagen', 'tavern');
     } else if (prompt.action === 'open_tavern_dine') {
       this.openTavernDine();
     } else if (prompt.action === 'build_coop') {
@@ -4427,7 +4428,7 @@ export class FjordfallEngine {
     } else if (prompt.action === 'buy_egg_basket') {
       this.buyEggBasket();
     } else if (prompt.action === 'smith') {
-      this.openVillage('skagen', 'smith');
+      this.openVillage(this.activeIslandId ?? 'skagen', 'smith');
     } else if (prompt.action === 'mine_ore' && prompt.targetId) {
       this.mineOreNode(prompt.targetId);
     } else if (prompt.action === 'chop_wood' && prompt.targetId) {
@@ -4948,6 +4949,9 @@ export class FjordfallEngine {
     if (!isOwned && !isPeaceful) {
       this.showBanner('Town is hostile! End the raid or dock peacefully to trade.', 'danger', 2.4);
       return;
+    }
+    if (this.phase !== 'village') {
+      this.villageReturnIslandId = this.activeIslandId;
     }
     this.activeIslandId = targetId;
     this.initialTab = tab;
@@ -7694,52 +7698,66 @@ export class FjordfallEngine {
   }
 
   private resolveSolidCollision(pos: THREE.Vector3, radius: number): void {
-    for (const r of this.solidRects) {
-      const cx = THREE.MathUtils.clamp(pos.x, r.minX, r.maxX);
-      const cz = THREE.MathUtils.clamp(pos.z, r.minZ, r.maxZ);
-      const dx = pos.x - cx;
-      const dz = pos.z - cz;
-      const distSq = dx * dx + dz * dz;
-      if (distSq < radius * radius) {
-        if (distSq > 0.000001) {
-          const dist = Math.sqrt(distSq);
-          pos.x = cx + (dx / dist) * radius;
-          pos.z = cz + (dz / dist) * radius;
-        } else {
-          // Inside rect: push out along nearest edge
-          const penL = pos.x - r.minX;
-          const penR = r.maxX - pos.x;
-          const penT = pos.z - r.minZ;
-          const penB = r.maxZ - pos.z;
-          const minP = Math.min(penL, penR, penT, penB);
-          if (minP === penL) pos.x = r.minX - radius;
-          else if (minP === penR) pos.x = r.maxX + radius;
-          else if (minP === penT) pos.z = r.minZ - radius;
-          else pos.z = r.maxZ + radius;
+    const onSkagen = !this.activeIslandId || this.activeIslandId === 'skagen';
+    if (onSkagen) {
+      for (const r of this.solidRects) {
+        const cx = THREE.MathUtils.clamp(pos.x, r.minX, r.maxX);
+        const cz = THREE.MathUtils.clamp(pos.z, r.minZ, r.maxZ);
+        const dx = pos.x - cx;
+        const dz = pos.z - cz;
+        const distSq = dx * dx + dz * dz;
+        if (distSq < radius * radius) {
+          if (distSq > 0.000001) {
+            const dist = Math.sqrt(distSq);
+            pos.x = cx + (dx / dist) * radius;
+            pos.z = cz + (dz / dist) * radius;
+          } else {
+            // Inside rect: push out along nearest edge
+            const penL = pos.x - r.minX;
+            const penR = r.maxX - pos.x;
+            const penT = pos.z - r.minZ;
+            const penB = r.maxZ - pos.z;
+            const minP = Math.min(penL, penR, penT, penB);
+            if (minP === penL) pos.x = r.minX - radius;
+            else if (minP === penR) pos.x = r.maxX + radius;
+            else if (minP === penT) pos.z = r.minZ - radius;
+            else pos.z = r.maxZ + radius;
+          }
         }
       }
-    }
-    for (const obs of this.homesteadObstacles) {
-      const ox = pos.x - obs.x;
-      const oz = pos.z - obs.z;
-      const od = Math.hypot(ox, oz);
-      const minD = obs.r + radius;
-      if (od < minD && od > 0.0001) {
-        pos.x = obs.x + (ox / od) * minD;
-        pos.z = obs.z + (oz / od) * minD;
+      for (const obs of this.homesteadObstacles) {
+        const ox = pos.x - obs.x;
+        const oz = pos.z - obs.z;
+        const od = Math.hypot(ox, oz);
+        const minD = obs.r + radius;
+        if (od < minD && od > 0.0001) {
+          pos.x = obs.x + (ox / od) * minD;
+          pos.z = obs.z + (oz / od) * minD;
+        }
       }
-    }
-    if (this.streamedColliders.length > 0 && this.activeIslandId && this.activeIslandId !== 'skagen') {
+    } else if (this.streamedColliders.length > 0) {
       for (const r of this.streamedColliders) {
         const cx = THREE.MathUtils.clamp(pos.x, r.minX, r.maxX);
         const cz = THREE.MathUtils.clamp(pos.z, r.minZ, r.maxZ);
         const dx = pos.x - cx;
         const dz = pos.z - cz;
         const distSq = dx * dx + dz * dz;
-        if (distSq < radius * radius && distSq > 0.000001) {
-          const dist = Math.sqrt(distSq);
-          pos.x = cx + (dx / dist) * radius;
-          pos.z = cz + (dz / dist) * radius;
+        if (distSq < radius * radius) {
+          if (distSq > 0.000001) {
+            const dist = Math.sqrt(distSq);
+            pos.x = cx + (dx / dist) * radius;
+            pos.z = cz + (dz / dist) * radius;
+          } else {
+            const penL = pos.x - r.minX;
+            const penR = r.maxX - pos.x;
+            const penT = pos.z - r.minZ;
+            const penB = r.maxZ - pos.z;
+            const minP = Math.min(penL, penR, penT, penB);
+            if (minP === penL) pos.x = r.minX - radius;
+            else if (minP === penR) pos.x = r.maxX + radius;
+            else if (minP === penT) pos.z = r.minZ - radius;
+            else pos.z = r.maxZ + radius;
+          }
         }
       }
     }
@@ -7887,6 +7905,10 @@ export class FjordfallEngine {
 
   public closeVillage(): void {
     this.phase = 'playing';
+    this.activeIslandId = this.mode === 'sail' ? null : (this.villageReturnIslandId ?? this.activeIslandId);
+    if (this.mode === 'land' && this.activeIslandId) {
+      this.streamIslandTown(this.activeIslandId);
+    }
     this.emitHud();
   }
 
@@ -13523,6 +13545,10 @@ export class FjordfallEngine {
   private updateLandPlayer(dt: number): void {
     const isl = this.islands.find((i) => i.def.id === this.activeIslandId);
     if (!isl) return;
+    if (isl.def.isHome && !this.skagenTownGroup.visible) {
+      this.streamIslandTown('skagen');
+      this.skagenTownGroup.visible = true;
+    }
 
     if (this.playerAttackTimer > 0) this.playerAttackTimer -= dt;
     if (this.playerSwingAnim > 0) {
@@ -16338,7 +16364,10 @@ export class FjordfallEngine {
   }
 
   private streamIslandTown(islandId: string): void {
-    if (this.streamedIslandId === islandId) return;
+    if (this.streamedIslandId === islandId) {
+      if (islandId === 'skagen') this.skagenTownGroup.visible = true;
+      return;
+    }
     // Unload any previously streamed outer island town to free memory immediately
     if (this.streamedTownGroup) {
       this.scene.remove(this.streamedTownGroup);
