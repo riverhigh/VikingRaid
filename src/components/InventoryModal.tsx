@@ -210,6 +210,7 @@ export function InventoryModal({
         def: hud.stats.def + hud.statBonuses.def,
         spd: hud.stats.spd + hud.statBonuses.spd,
         dex: hud.stats.dex + hud.statBonuses.dex,
+        int: (hud.stats.int ?? 10) + (hud.statBonuses.int ?? 0),
         battleLevel: hud.playerLevel,
         reputation: hud.reputation,
         smithRank: hud.smithRank,

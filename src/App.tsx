@@ -19,6 +19,7 @@ import {
   RotateCw,
   Settings,
   Shield,
+  Sparkles,
   Sprout,
   Sun,
   Sunrise,
@@ -61,6 +62,7 @@ import {
   ISLAND_DEFS,
   migrateWeaponRarity,
   SAVE_STORAGE_KEY,
+  SHRINE_BLESSING_DEFS,
   WEAPON_RARITY_DEFS,
   WeaponId,
   WEAPONS,
@@ -598,6 +600,38 @@ export default function App() {
                               </div>
                             </div>
                           </div>
+                          <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+                            <div>
+                              <div className="flex justify-between text-[9px] text-indigo-200/90 tabular-nums mb-0.5">
+                                <span>Focus</span>
+                                <span>{Math.round(hud.focus ?? 0)}/{Math.round(hud.maxFocus ?? 100)}</span>
+                              </div>
+                              <div className="h-1 rounded-sm bg-black/50 overflow-hidden">
+                                <div
+                                  className="h-full bg-indigo-400 transition-all duration-200"
+                                  style={{ width: `${Math.max(0, Math.min(100, ((hud.focus ?? 0) / Math.max(1, hud.maxFocus ?? 100)) * 100))}%` }}
+                                />
+                              </div>
+                            </div>
+                            <div>
+                              <div className="flex justify-between text-[9px] text-sky-200/90 tabular-nums mb-0.5">
+                                <span>Lv.{hud.playerLevel} XP</span>
+                                <span>{Math.round(((hud.playerXp ?? 0) / Math.max(1, hud.playerXpNext ?? 100)) * 100)}%</span>
+                              </div>
+                              <div className="h-1 rounded-sm bg-black/50 overflow-hidden">
+                                <div
+                                  className="h-full bg-sky-400 transition-all duration-200"
+                                  style={{ width: `${Math.max(0, Math.min(100, ((hud.playerXp ?? 0) / Math.max(1, hud.playerXpNext ?? 100)) * 100))}%` }}
+                                />
+                              </div>
+                            </div>
+                          </div>
+                          {hud.shrineBlessing && SHRINE_BLESSING_DEFS[hud.shrineBlessing] && (
+                            <div className="mt-1 flex items-center gap-1 text-[9.5px] font-semibold text-amber-200 tabular-nums">
+                              <Sparkles className="w-2.5 h-2.5 text-amber-300 shrink-0" />
+                              <span className="truncate">{SHRINE_BLESSING_DEFS[hud.shrineBlessing].name} ({hud.shrineBlessingDaysLeft}d)</span>
+                            </div>
+                          )}
                           {hud.vigorTimer > 0 && (
                             <div className="mt-1 flex items-center gap-1 text-[9.5px] font-semibold text-emerald-300 tabular-nums">
                               <Flame className="w-2.5 h-2.5" /> Vigor {hud.vigorTimer}s
@@ -730,12 +764,21 @@ export default function App() {
                   </button>
                   <button
                     onClick={() => setCharacterOpen(true)}
-                    className="p-1.5 rounded border border-amber-400/35 text-amber-200 hover:bg-amber-500/20 transition-colors cursor-pointer"
-                    style={{ backgroundColor: 'rgba(12, 16, 22, 0.9)' }}
+                    className={`relative p-1.5 rounded border transition-colors cursor-pointer ${
+                      (hud.statPoints ?? 0) > 0
+                        ? 'border-amber-300 text-amber-200 bg-amber-500/15 hover:bg-amber-500/25'
+                        : 'border-amber-400/35 text-amber-200 hover:bg-amber-500/20'
+                    }`}
+                    style={{ backgroundColor: (hud.statPoints ?? 0) > 0 ? 'rgba(62, 42, 12, 0.92)' : 'rgba(12, 16, 22, 0.9)' }}
                     aria-label="Character stats and gear"
-                    title="Stats & Gear"
+                    title={(hud.statPoints ?? 0) > 0 ? `Stats & Gear (${hud.statPoints} unspent points)` : 'Stats & Gear'}
                   >
                     <Shield className="w-4 h-4" />
+                    {(hud.statPoints ?? 0) > 0 && (
+                      <span className="absolute -top-1 -right-1 min-w-[14px] h-[14px] px-0.5 rounded-full bg-amber-400 text-stone-950 text-[8.5px] font-bold flex items-center justify-center tabular-nums">
+                        {hud.statPoints > 99 ? '99' : hud.statPoints}
+                      </span>
+                    )}
                   </button>
                   <button
                     onClick={handleOpenSettings}
@@ -1688,6 +1731,8 @@ export default function App() {
         <CharacterModal
           hud={hud}
           onBuyOrEquipGear={(slot, id) => engineRef.current?.buyOrEquipGear(slot, id)}
+          onAllocateStat={(stat, amount) => engineRef.current?.allocateStatPoint(stat, amount)}
+          onCastRitual={(ritualId) => engineRef.current?.castNorseRitual(ritualId)}
           onClose={() => setCharacterOpen(false)}
         />
       )}
@@ -1787,7 +1832,7 @@ export default function App() {
               </div>
             </div>
             <div className="p-3 rounded border border-emerald-400/35 bg-emerald-500/10 text-center text-xs tabular-nums text-emerald-200 font-semibold">
-              +{hud.lastEarlRaidReport.statXp.str} STR XP · +{hud.lastEarlRaidReport.statXp.def} DEF XP · +{hud.lastEarlRaidReport.statXp.spd} SPD XP · +{hud.lastEarlRaidReport.statXp.dex} DEX XP
+              +{hud.lastEarlRaidReport.statXp.str.toLocaleString()} Level XP earned · Spend Stat Points in Character Sheet
             </div>
             <button
               type="button"

@@ -1,13 +1,16 @@
-import { Check, Coins, Crown, Shield, Swords, X } from 'lucide-react';
+import { Check, Coins, Crown, Shield, Sparkles, Swords, X } from 'lucide-react';
 import { CoinDisplay } from './CoinDisplay';
 import {
   ARMOR_DEFS,
   ARMOR_STAT_BONUSES,
   BOOTS_DEFS,
   BootsId,
+  CombatStatKey,
+  computeRitualBackfireChance,
   EARL_RAID_MIN_AGE,
   EARL_RAID_REQ_STATS,
   formatStatBonusSummary,
+  formationXpForNext,
   GAUNTLETS_DEFS,
   GauntletsId,
   HELMET_DEFS,
@@ -17,10 +20,13 @@ import {
   MASTERY_META,
   masteryXpForNext,
   MAX_DAILY_TRAINING_TOTAL,
+  MAX_STAT_LEVEL,
   migrateWeaponRarity,
+  NORSE_RITUAL_DEFS,
+  NorseRitualId,
+  SHRINE_BLESSING_DEFS,
   STAT_KEYS,
   STAT_META,
-  statXpForNext,
   WEAPON_RARITY_DEFS,
   WEAPON_STAT_BONUSES,
   WEAPONS,
@@ -29,16 +35,37 @@ import {
 interface CharacterModalProps {
   hud: HudSnapshot;
   onBuyOrEquipGear: (slot: 'helmet' | 'boots' | 'gauntlets', id: string) => void;
+  onAllocateStat: (stat: CombatStatKey, amount?: number) => void;
+  onCastRitual: (ritualId: NorseRitualId) => void;
   onClose: () => void;
 }
 
-export function CharacterModal({ hud, onBuyOrEquipGear, onClose }: CharacterModalProps) {
+export function CharacterModal({
+  hud,
+  onBuyOrEquipGear,
+  onAllocateStat,
+  onCastRitual,
+  onClose,
+}: CharacterModalProps) {
   const totalStats = {
     str: hud.stats.str + hud.statBonuses.str,
     def: hud.stats.def + hud.statBonuses.def,
     spd: hud.stats.spd + hud.statBonuses.spd,
     dex: hud.stats.dex + hud.statBonuses.dex,
+    int: (hud.stats.int ?? 10) + (hud.statBonuses.int ?? 0),
   };
+
+  const levelXpNeed = Math.max(1, hud.playerXpNext ?? 100);
+  const levelXpPct = Math.max(0, Math.min(100, ((hud.playerXp ?? 0) / levelXpNeed) * 100));
+  const focusCur = Math.round(hud.focus ?? 0);
+  const focusMax = Math.max(1, Math.round(hud.maxFocus ?? 100));
+  const focusPct = Math.max(0, Math.min(100, (focusCur / focusMax) * 100));
+  const formLv = hud.formationLevel ?? 1;
+  const formXp = hud.formationXp ?? 0;
+  const formNeed = formationXpForNext(formLv);
+  const formPct = Math.max(0, Math.min(100, (formXp / Math.max(1, formNeed)) * 100));
+  const activeBlessing = hud.shrineBlessing ? SHRINE_BLESSING_DEFS[hud.shrineBlessing] : null;
+  const unspentPoints = hud.statPoints ?? 0;
 
   const equippedCrafted = hud.equippedCraftedId
     ? hud.craftedWeapons.find((c) => c.id === hud.equippedCraftedId && c.weaponType === hud.weapon) ?? null
@@ -52,6 +79,7 @@ export function CharacterModal({ hud, onBuyOrEquipGear, onClose }: CharacterModa
     { label: 'DEF', ok: totalStats.def >= EARL_RAID_REQ_STATS.def, text: `${totalStats.def}/${EARL_RAID_REQ_STATS.def}` },
     { label: 'SPD', ok: totalStats.spd >= EARL_RAID_REQ_STATS.spd, text: `${totalStats.spd}/${EARL_RAID_REQ_STATS.spd}` },
     { label: 'DEX', ok: totalStats.dex >= EARL_RAID_REQ_STATS.dex, text: `${totalStats.dex}/${EARL_RAID_REQ_STATS.dex}` },
+    { label: 'INT', ok: totalStats.int >= (EARL_RAID_REQ_STATS.int ?? 10), text: `${totalStats.int}/${EARL_RAID_REQ_STATS.int ?? 10}` },
   ];
   const allMet = requirements.every((r) => r.ok);
 
@@ -196,24 +224,84 @@ export function CharacterModal({ hud, onBuyOrEquipGear, onClose }: CharacterModa
             )}
           </div>
 
-          {/* 4 Core Combat Stats */}
+          {/* Level & XP Progression + Focus Pool */}
+          <div className="p-3.5 rounded-md border border-sky-400/30 bg-sky-500/[0.06] space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="font-display text-base font-bold text-white tabular-nums">
+                    Level {hud.playerLevel}
+                  </span>
+                  {unspentPoints > 0 && (
+                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-400 text-stone-950 tabular-nums">
+                      {unspentPoints} Stat Points
+                    </span>
+                  )}
+                </div>
+                <p className="text-[10.5px] text-stone-300 mt-0.5">
+                  Earn XP from hunting, caves, bandits, raids &amp; contracts to gain 10–30 Stat Points per level.
+                </p>
+              </div>
+              <span className="text-[10.5px] text-sky-200 font-semibold tabular-nums whitespace-nowrap">
+                {hud.playerXp ?? 0}/{levelXpNeed} XP
+              </span>
+            </div>
+            <div className="h-1.5 rounded-sm bg-black/60 overflow-hidden">
+              <div
+                className="h-full bg-sky-400 transition-all duration-200"
+                style={{ width: `${levelXpPct}%` }}
+              />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-0.5">
+              <div className="p-2 rounded border border-indigo-400/25 bg-black/25 space-y-1">
+                <div className="flex items-center justify-between text-[10.5px] tabular-nums">
+                  <span className="text-indigo-200 font-semibold">Focus / Mana</span>
+                  <span className="text-stone-200">{focusCur}/{focusMax}</span>
+                </div>
+                <div className="h-1 rounded-sm bg-black/60 overflow-hidden">
+                  <div className="h-full bg-indigo-400 transition-all duration-200" style={{ width: `${focusPct}%` }} />
+                </div>
+              </div>
+              <div className="p-2 rounded border border-emerald-400/25 bg-black/25 space-y-1">
+                <div className="flex items-center justify-between text-[10.5px] tabular-nums">
+                  <span className="text-emerald-200 font-semibold">Formation Lv. {formLv}</span>
+                  <span className="text-stone-300">{formXp}/{formNeed} XP</span>
+                </div>
+                <div className="h-1 rounded-sm bg-black/60 overflow-hidden">
+                  <div className="h-full bg-emerald-400 transition-all duration-200" style={{ width: `${formPct}%` }} />
+                </div>
+              </div>
+            </div>
+            {activeBlessing && (
+              <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded border border-amber-300/35 bg-amber-500/10 text-[10.5px]">
+                <span className="flex items-center gap-1.5 text-amber-200 font-semibold">
+                  <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                  <span>{activeBlessing.name}</span>
+                </span>
+                <span className="text-stone-200 tabular-nums whitespace-nowrap">
+                  {hud.shrineBlessingDaysLeft}d left
+                </span>
+              </div>
+            )}
+          </div>
+
+          {/* 5 Core Combat Stats (Manual Point Allocation) */}
           <div className="space-y-2.5">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-semibold text-stone-200 uppercase tracking-wide">Core Combat Stats</span>
+              <span className="font-semibold text-stone-200 uppercase tracking-wide">Core Attributes</span>
               <span className="text-stone-400 tabular-nums">
-                Training today: <strong className="text-amber-300">{hud.trainingSessionsToday}/{MAX_DAILY_TRAINING_TOTAL}</strong>
+                Army drills today: <strong className="text-amber-300">{hud.trainingSessionsToday}/{MAX_DAILY_TRAINING_TOTAL}</strong>
               </span>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {STAT_KEYS.map((key) => {
                 const meta = STAT_META[key];
-                const base = hud.stats[key];
-                const bonus = hud.statBonuses[key];
-                const xp = hud.statXp[key];
-                const need = statXpForNext(base);
-                const pct = Math.max(0, Math.min(100, (xp / Math.max(1, need)) * 100));
-                const trainedToday = hud.trainedStatsToday.includes(key);
+                const base = hud.stats[key] ?? 10;
+                const bonus = hud.statBonuses[key] ?? 0;
+                const canAdd1 = unspentPoints >= 1 && base < MAX_STAT_LEVEL;
+                const canAdd5 = unspentPoints >= 5 && base < MAX_STAT_LEVEL;
+                const fillPct = Math.max(0, Math.min(100, (base / MAX_STAT_LEVEL) * 100));
                 return (
                   <div
                     key={key}
@@ -221,10 +309,7 @@ export function CharacterModal({ hud, onBuyOrEquipGear, onClose }: CharacterModa
                   >
                     <div className="flex items-baseline justify-between gap-2">
                       <span className="text-xs font-bold tracking-wide text-stone-100">
-                        {meta.label}{' '}
-                        {trainedToday && (
-                          <span className="ml-1 text-[9.5px] font-semibold text-emerald-300">· Drilled</span>
-                        )}
+                        {meta.label}
                       </span>
                       <span className="text-sm font-bold tabular-nums text-white">
                         {base}
@@ -236,23 +321,105 @@ export function CharacterModal({ hud, onBuyOrEquipGear, onClose }: CharacterModa
                     <div className="h-1.5 rounded-sm bg-black/60 overflow-hidden">
                       <div
                         className="h-full transition-all duration-200"
-                        style={{ width: `${pct}%`, backgroundColor: meta.barColor }}
+                        style={{ width: `${fillPct}%`, backgroundColor: meta.barColor }}
                       />
                     </div>
-                    <div className="flex items-center justify-between text-[10px] text-stone-400 tabular-nums">
-                      <span className="truncate pr-1">{meta.desc}</span>
-                      <span className="shrink-0">{xp}/{need} XP</span>
+                    <div className="flex items-center justify-between gap-2 text-[10px] text-stone-400">
+                      <span className="truncate">{meta.desc}</span>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          disabled={!canAdd1}
+                          onClick={() => onAllocateStat(key, 1)}
+                          className={`px-2 py-0.5 rounded font-bold text-[10px] tabular-nums transition-colors ${
+                            canAdd1
+                              ? 'bg-amber-400 hover:bg-amber-300 text-stone-950 cursor-pointer'
+                              : 'bg-white/5 text-stone-600 cursor-not-allowed'
+                          }`}
+                        >
+                          +1
+                        </button>
+                        {unspentPoints >= 5 && (
+                          <button
+                            type="button"
+                            disabled={!canAdd5}
+                            onClick={() => onAllocateStat(key, 5)}
+                            className={`px-1.5 py-0.5 rounded font-bold text-[10px] tabular-nums transition-colors ${
+                              canAdd5
+                                ? 'bg-amber-500/25 hover:bg-amber-500/40 text-amber-200 border border-amber-400/40 cursor-pointer'
+                                : 'bg-white/5 text-stone-600 cursor-not-allowed'
+                            }`}
+                          >
+                            +5
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
                 );
               })}
             </div>
+          </div>
 
-            {hud.lastTrainedStat && hud.consecutiveSameStatDays >= 2 && (
-              <p className="text-[11px] text-amber-200/85">
-                Fatigue notice: repeating {STAT_META[hud.lastTrainedStat].short} daily gives reduced XP — rotate stats or rest a full day to reset.
-              </p>
+          {/* Norse Magic & Rituals (Scaled by Intelligence) */}
+          <div className="space-y-2.5 pt-2 border-t border-white/10">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold text-stone-200 uppercase tracking-wide flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5 text-indigo-300" />
+                <span>Norse Magic &amp; Rituals</span>
+              </span>
+              <span className="text-indigo-200 tabular-nums text-[10.5px]">
+                INT {totalStats.int} · Focus {focusCur}/{focusMax}
+              </span>
+            </div>
+            {(hud.runicWardTimer ?? 0) > 0 && (
+              <div className="px-2.5 py-1.5 rounded border border-indigo-400/35 bg-indigo-500/15 text-[10.5px] text-indigo-100 tabular-nums">
+                Runic Ward active ({Math.ceil(hud.runicWardTimer ?? 0)}s left — 35% damage reduction)
+              </div>
             )}
+            <div className="grid grid-cols-1 gap-2">
+              {(Object.keys(NORSE_RITUAL_DEFS) as NorseRitualId[]).map((rid) => {
+                const def = NORSE_RITUAL_DEFS[rid];
+                const backfirePct = Math.round(
+                  computeRitualBackfireChance(totalStats.int, def.baseBackfirePct) * 100,
+                );
+                const canCast = focusCur >= def.focusCost;
+                return (
+                  <div
+                    key={rid}
+                    className="flex items-center justify-between gap-2.5 p-2.5 rounded border border-white/10 bg-white/[0.03]"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-xs font-bold text-stone-100">{def.name}</span>
+                        <span className="text-[9.5px] px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-200 border border-indigo-400/30">
+                          {def.school}
+                        </span>
+                      </div>
+                      <p className="text-[10px] text-stone-400 mt-0.5">{def.description}</p>
+                      <p className="text-[9.5px] text-stone-400 mt-0.5 tabular-nums">
+                        Cost: <strong className="text-indigo-200">{def.focusCost} Focus</strong> · Backfire:{' '}
+                        <strong className={backfirePct >= 25 ? 'text-rose-300' : backfirePct >= 12 ? 'text-amber-300' : 'text-emerald-300'}>
+                          {backfirePct}%
+                        </strong>
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={!canCast}
+                      onClick={() => onCastRitual(rid)}
+                      className={`px-3 py-1.5 rounded text-[11px] font-bold shrink-0 cursor-pointer ${
+                        canCast
+                          ? 'bg-indigo-400 hover:bg-indigo-300 text-stone-950'
+                          : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                      }`}
+                    >
+                      Cast
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
           </div>
 
           {/* Weapon Mastery Tracks (Lv. 1–100) */}

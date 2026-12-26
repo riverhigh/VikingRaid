@@ -4199,6 +4199,7 @@ export function buildWoodpile(textures: GameTextures): THREE.Group {
 export interface NpcRig {
   group: THREE.Group;
   questMarker: THREE.Group;
+  levelSprite?: THREE.Sprite;
   body: THREE.Group;
   legL: THREE.Group;
   legR: THREE.Group;
@@ -4209,7 +4210,7 @@ export interface NpcRig {
   setHasRequest(has: boolean): void;
 }
 
-export function buildNpcCharacter(def: Omit<NpcDef, 'id'> & { id: string }): NpcRig {
+export function buildNpcCharacter(def: Omit<NpcDef, 'id' | 'level'> & { id: string; level?: number }): NpcRig {
   const group = new THREE.Group();
   const body = new THREE.Group();
   group.add(body);
@@ -4477,9 +4478,18 @@ export function buildNpcCharacter(def: Omit<NpcDef, 'id'> & { id: string }): Npc
   questMarker.visible = false;
   group.add(questMarker);
 
+  let levelSprite: THREE.Sprite | undefined;
+  if (typeof def.level === 'number' && def.level > 0 && !isChild) {
+    levelSprite = createLevelLabelSprite(def.level, '#f8fafc', def.name);
+    levelSprite.position.set(0, def.id === 'captain_olaf' || def.id === 'earl_hakon' ? 2.75 : 2.52, 0);
+    levelSprite.scale.set(def.id === 'captain_olaf' || def.id === 'earl_hakon' ? 3.55 : 2.85, 0.72, 1);
+    group.add(levelSprite);
+  }
+
   return {
     group,
     questMarker,
+    levelSprite,
     body,
     legL,
     legR,
@@ -8281,7 +8291,7 @@ export function updateLevelLabelSprite(
   let canvas = sprite.userData.canvas as HTMLCanvasElement | undefined;
   if (!canvas) {
     canvas = document.createElement('canvas');
-    canvas.width = 256;
+    canvas.width = name ? 360 : 256;
     canvas.height = 64;
     sprite.userData.canvas = canvas;
   }
@@ -8290,10 +8300,10 @@ export function updateLevelLabelSprite(
   ctx.clearRect(0, 0, canvas.width, canvas.height);
 
   const label = name ? `Lv ${level} ${name}` : `Lv ${level}`;
-  ctx.font = 'bold 26px system-ui, -apple-system, sans-serif';
-  const tw = Math.min(240, ctx.measureText(label).width + 26);
+  ctx.font = 'bold 24px system-ui, -apple-system, sans-serif';
+  const tw = Math.min(canvas.width - 12, ctx.measureText(label).width + 26);
   const bx = (canvas.width - tw) / 2;
-  ctx.fillStyle = 'rgba(10, 12, 16, 0.78)';
+  ctx.fillStyle = 'rgba(10, 12, 16, 0.80)';
   ctx.strokeStyle = colorHex;
   ctx.lineWidth = 3;
   ctx.beginPath();
@@ -8304,7 +8314,7 @@ export function updateLevelLabelSprite(
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = colorHex;
-  ctx.fillText(label, canvas.width / 2, 32, tw - 12);
+  ctx.fillText(label, canvas.width / 2, 32, tw - 14);
 
   if (mat.map) {
     mat.map.needsUpdate = true;

@@ -26,6 +26,7 @@ import {
   FORGE_BLUEPRINTS,
   formatMoney,
   getBlueprintMerchantPrice,
+  getThreatColorInfo,
   HudSnapshot,
   MARKET_PRICES,
   MAX_DAILY_TRAINING_TOTAL,
@@ -142,6 +143,7 @@ export function NpcDialogModal({
     def: hud.stats.def + hud.statBonuses.def,
     spd: hud.stats.spd + hud.statBonuses.spd,
     dex: hud.stats.dex + hud.statBonuses.dex,
+    int: (hud.stats.int ?? 10) + (hud.statBonuses.int ?? 0),
   };
   const raidChecks = [
     { label: 'Enlisted', ok: hud.enlisted, text: hud.enlisted ? 'Yes' : 'No' },
@@ -150,7 +152,9 @@ export function NpcDialogModal({
     { label: 'DEF', ok: totalStats.def >= EARL_RAID_REQ_STATS.def, text: `${totalStats.def}/${EARL_RAID_REQ_STATS.def}` },
     { label: 'SPD', ok: totalStats.spd >= EARL_RAID_REQ_STATS.spd, text: `${totalStats.spd}/${EARL_RAID_REQ_STATS.spd}` },
     { label: 'DEX', ok: totalStats.dex >= EARL_RAID_REQ_STATS.dex, text: `${totalStats.dex}/${EARL_RAID_REQ_STATS.dex}` },
+    { label: 'INT', ok: totalStats.int >= (EARL_RAID_REQ_STATS.int ?? 10), text: `${totalStats.int}/${EARL_RAID_REQ_STATS.int ?? 10}` },
   ];
+  const threatInfo = getThreatColorInfo(hud.playerLevel, npc.level);
   const raidEligible = raidChecks.every((c) => c.ok);
   const canDepartRaid = raidEligible && hud.joinedEarlParty && hud.earlRaidCooldownDays <= 0;
   const req = hud.activeRequest?.npcId === npcId ? hud.activeRequest : null;
@@ -218,8 +222,18 @@ export function NpcDialogModal({
       >
         <div className="flex items-start justify-between px-5 py-4 border-b border-white/10">
           <div>
-            <h2 className="font-display text-xl text-[#f5efe4] tracking-wide flex items-center gap-2">
-              {npc.name}
+            <h2 className="font-display text-xl text-[#f5efe4] tracking-wide flex items-center gap-2 flex-wrap">
+              <span>{npc.name}</span>
+              <span
+                className="font-sans text-[11px] font-bold px-2 py-0.5 rounded border tabular-nums"
+                style={{
+                  color: threatInfo.hex,
+                  borderColor: `${threatInfo.hex}66`,
+                  backgroundColor: 'rgba(0, 0, 0, 0.35)',
+                }}
+              >
+                Lv. {npc.level}
+              </span>
               {npc.isTraveling && <Store className="w-4 h-4 text-teal-300" />}
               {isEarl && <Landmark className="w-4 h-4 text-amber-300" />}
             </h2>
@@ -387,7 +401,7 @@ export function NpcDialogModal({
                   </span>
                 </div>
                 <p className="text-[11px] text-stone-300 leading-relaxed">
-                  Daily limit: 1 drill per stat ({MAX_DAILY_TRAINING_TOTAL} total/day). Each drill takes 2.5h and drains stamina, hunger &amp; thirst — sleep in your bed to recover.
+                  Army drills build <strong className="text-sky-200">Weapon Mastery XP</strong>, <strong className="text-emerald-200">Formation XP</strong> (stamina recovery &amp; Shield Wall readiness), and Garrison Reputation ({MAX_DAILY_TRAINING_TOTAL} drills/day). Hunt, delve caves, and complete contracts to earn Level XP and 10–30 Stat Points.
                 </p>
                 <div className="flex items-center justify-between px-2.5 py-1.5 rounded bg-black/25 border border-white/10 text-[11px] tabular-nums">
                   <span className="text-stone-300">Monthly Salary ({hud.rankInfo.title})</span>

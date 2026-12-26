@@ -181,6 +181,7 @@ export interface NpcDef {
   id: NpcId;
   name: string;
   role: string;
+  level: number;
   x: number;
   z: number;
   homeX?: number;
@@ -204,6 +205,7 @@ export const VILLAGE_NPCS: NpcDef[] = [
     id: 'earl_hakon',
     name: 'Earl Hakon',
     role: 'Earl of Skagen',
+    level: 520,
     x: 0,
     z: -56,
     homeX: 0,
@@ -219,6 +221,7 @@ export const VILLAGE_NPCS: NpcDef[] = [
     id: 'halvor',
     name: 'Halvor',
     role: 'Village Elder & Labor Broker',
+    level: 28,
     x: 23,
     z: 142,
     homeX: 89,
@@ -232,6 +235,7 @@ export const VILLAGE_NPCS: NpcDef[] = [
     id: 'astrid',
     name: 'Astrid',
     role: 'Market Grocer',
+    level: 20,
     x: 31,
     z: 154,
     homeX: 105,
@@ -246,6 +250,7 @@ export const VILLAGE_NPCS: NpcDef[] = [
     id: 'torvald',
     name: 'Torvald',
     role: 'Master Blacksmith',
+    level: 95,
     x: 26,
     z: 79,
     homeX: 105,
@@ -259,6 +264,7 @@ export const VILLAGE_NPCS: NpcDef[] = [
     id: 'freya',
     name: 'Freya',
     role: 'Livestock Keeper',
+    level: 26,
     x: -35,
     z: 154,
     homeX: 89,
@@ -273,6 +279,7 @@ export const VILLAGE_NPCS: NpcDef[] = [
     id: 'bjorn',
     name: 'Bjorn',
     role: 'Master Butcher',
+    level: 38,
     x: 61,
     z: 154,
     homeX: 103,
@@ -286,6 +293,7 @@ export const VILLAGE_NPCS: NpcDef[] = [
     id: 'gunnar',
     name: 'Gunnar',
     role: 'Stablemaster',
+    level: 64,
     x: 37,
     z: 118,
     homeX: 43,
@@ -299,6 +307,7 @@ export const VILLAGE_NPCS: NpcDef[] = [
     id: 'maren',
     name: 'Maren',
     role: 'Tavern Keeper',
+    level: 30,
     x: -35,
     z: 98,
     homeX: -43,
@@ -313,6 +322,7 @@ export const VILLAGE_NPCS: NpcDef[] = [
     id: 'soren',
     name: 'Soren',
     role: 'Carpenter & Boatwright',
+    level: 32,
     x: -53,
     z: 136,
     homeX: -65,
@@ -326,6 +336,7 @@ export const VILLAGE_NPCS: NpcDef[] = [
     id: 'eira',
     name: 'Eira',
     role: 'Village Herbalist',
+    level: 24,
     x: 91,
     z: 76,
     homeX: 105,
@@ -340,6 +351,7 @@ export const VILLAGE_NPCS: NpcDef[] = [
     id: 'sigrid',
     name: 'Sigrid',
     role: 'Harbor Master',
+    level: 34,
     x: 19,
     z: 174,
     homeX: 55,
@@ -354,6 +366,7 @@ export const VILLAGE_NPCS: NpcDef[] = [
     id: 'orik',
     name: 'Orik',
     role: 'Town & Exotic Merchant',
+    level: 40,
     x: -23,
     z: 168,
     rotY: 1.25,
@@ -368,6 +381,7 @@ export const VILLAGE_NPCS: NpcDef[] = [
     id: 'captain_olaf',
     name: 'Captain Olaf',
     role: 'Barracks Commander',
+    level: 400,
     x: -45,
     z: -35.5,
     homeX: -45,
@@ -375,13 +389,14 @@ export const VILLAGE_NPCS: NpcDef[] = [
     rotY: 0.0,
     tunicColor: 0x235278,
     cloakColor: 0xd4a442,
-    greeting: 'Enlist in the Skagen Garrison and use the yard stations daily. Rest in your bed each night, and once you hit 18 with proven grit, Earl Hakon will march you north on a month-long raid.',
+    greeting: 'Enlist in the Skagen Garrison and drill at the yard stations daily to sharpen weapon mastery, Shield Wall formations, and soldier standing. True levels come from hunting, caves, and battle.',
   },
   // 5 additional town NPCs
   {
     id: 'tove',
     name: 'Tove',
     role: 'Town Watchman',
+    level: 78,
     x: -17,
     z: 18,
     homeX: -17,
@@ -395,6 +410,7 @@ export const VILLAGE_NPCS: NpcDef[] = [
     id: 'ingrid',
     name: 'Ingrid',
     role: 'Village Baker',
+    level: 8,
     x: 20,
     z: 96,
     homeX: 28,
@@ -409,6 +425,7 @@ export const VILLAGE_NPCS: NpcDef[] = [
     id: 'leif',
     name: 'Leif',
     role: 'Harbor Dockhand',
+    level: 14,
     x: -19,
     z: 132,
     homeX: -19,
@@ -422,6 +439,7 @@ export const VILLAGE_NPCS: NpcDef[] = [
     id: 'bram',
     name: 'Bram',
     role: 'Lantern-Maker',
+    level: 10,
     x: 55,
     z: 68,
     homeX: 55,
@@ -435,6 +453,7 @@ export const VILLAGE_NPCS: NpcDef[] = [
     id: 'ragnar',
     name: 'Ragnar',
     role: 'Town Crier',
+    level: 12,
     x: -19,
     z: 64,
     homeX: -19,
@@ -449,6 +468,7 @@ export const VILLAGE_NPCS: NpcDef[] = [
     id: 'yrsa',
     name: 'Yrsa',
     role: 'Cloth & Linen Trader',
+    level: 18,
     x: 42,
     z: 148,
     homeX: -78,
@@ -463,6 +483,7 @@ export const VILLAGE_NPCS: NpcDef[] = [
     id: 'keld',
     name: 'Keld',
     role: 'Salt & Spice Vendor',
+    level: 22,
     x: -28,
     z: 146,
     homeX: -28,
@@ -476,6 +497,7 @@ export const VILLAGE_NPCS: NpcDef[] = [
     id: 'nora',
     name: 'Nora',
     role: 'Apothecary Stallkeeper',
+    level: 16,
     x: 24,
     z: 162,
     homeX: -78,
@@ -491,6 +513,7 @@ export const VILLAGE_NPCS: NpcDef[] = [
     id: 'thormod',
     name: 'Thormod',
     role: 'Rich Estate Farmer',
+    level: 35,
     x: 22,
     z: 32,
     homeX: 22,
@@ -506,6 +529,7 @@ export const VILLAGE_NPCS: NpcDef[] = [
     id: 'sigrun',
     name: 'Sigrun',
     role: 'Wealthy Grain Baron',
+    level: 36,
     x: 24,
     z: 6,
     homeX: 28,
@@ -518,6 +542,33 @@ export const VILLAGE_NPCS: NpcDef[] = [
     wealthLabel: 'Rich Estate Farmer (#4)',
   },
 ];
+
+export function getNpcLevel(id: NpcId): number {
+  return VILLAGE_NPCS.find((n) => n.id === id)?.level ?? 15;
+}
+
+export function computeScaledNpcCombat(level: number, isBoss = false, isEarl = false): { maxHp: number; damage: number; defensePct: number } {
+  const lv = Math.max(1, Math.round(level));
+  if (isEarl || lv >= 500) {
+    return {
+      maxHp: Math.round(1400 + lv * 22),
+      damage: Math.round(45 + lv * 0.42),
+      defensePct: Math.min(0.62, 0.25 + lv * 0.0007),
+    };
+  }
+  if (isBoss) {
+    return {
+      maxHp: Math.round(160 + lv * 12),
+      damage: Math.round(18 + lv * 0.34),
+      defensePct: Math.min(0.48, 0.1 + lv * 0.0012),
+    };
+  }
+  return {
+    maxHp: Math.round(65 + lv * 7.5),
+    damage: Math.round(8 + lv * 0.24),
+    defensePct: Math.min(0.38, lv * 0.0015),
+  };
+}
 
 export interface CropDef {
   type: CropType;
@@ -1566,16 +1617,17 @@ export const ARMOR_DEFS: Record<ArmorId, ArmorDef> = {
   },
 };
 
-// ---- 4-STAT RPG COMBAT PROGRESSION & TRAINING ----
-export type CombatStatKey = 'str' | 'def' | 'spd' | 'dex';
+// ---- 5-STAT RPG COMBAT PROGRESSION (+ INTELLIGENCE) & LEVELING ----
+export type CombatStatKey = 'str' | 'def' | 'spd' | 'dex' | 'int';
 export interface CombatStats {
   str: number;
   def: number;
   spd: number;
   dex: number;
+  int: number;
 }
 
-export const STAT_KEYS: CombatStatKey[] = ['str', 'def', 'spd', 'dex'];
+export const STAT_KEYS: CombatStatKey[] = ['str', 'def', 'spd', 'dex', 'int'];
 
 export const STAT_META: Record<CombatStatKey, { label: string; short: string; desc: string; barColor: string }> = {
   str: {
@@ -1602,14 +1654,118 @@ export const STAT_META: Record<CombatStatKey, { label: string; short: string; de
     desc: 'Critical hits, evasion, dodge cost & bow precision',
     barColor: '#fbbf24',
   },
+  int: {
+    label: 'Intelligence',
+    short: 'INT',
+    desc: 'Norse Magic potency, lower backfire risk, smith precision & max Focus',
+    barColor: '#a78bfa',
+  },
 };
 
-export const INITIAL_COMBAT_STATS: CombatStats = { str: 10, def: 10, spd: 10, dex: 10 };
-export const MAX_STAT_LEVEL = 99;
+export const INITIAL_COMBAT_STATS: CombatStats = { str: 10, def: 10, spd: 10, dex: 10, int: 10 };
+export const MAX_STAT_LEVEL = 250;
 
 export function statXpForNext(level: number): number {
   return Math.round(55 + level * 4.5 + Math.pow(Math.max(0, level - 8), 1.35) * 2.2);
 }
+
+export function playerLevelXpForNext(level: number): number {
+  const lv = Math.max(1, Math.round(level));
+  return Math.round(80 + lv * 42 + Math.pow(lv - 1, 1.48) * 14);
+}
+
+/**
+ * Awards 10 to 30 allocatable stat points per level up (scales with tier & milestones).
+ */
+export function statPointsForLevel(newLevel: number): number {
+  const lv = Math.max(1, Math.round(newLevel));
+  if (lv % 10 === 0) return Math.min(30, 22 + Math.floor(lv / 20) * 2);
+  if (lv % 5 === 0) return Math.min(28, 16 + Math.floor(lv / 15) * 2);
+  return Math.min(24, 10 + Math.floor((lv - 1) / 8) * 2);
+}
+
+export function computeMaxFocus(totalInt: number): number {
+  return Math.round(50 + Math.max(0, totalInt) * 5);
+}
+
+export function formationXpForNext(level: number): number {
+  return Math.round(45 + level * 14 + Math.pow(Math.max(0, level - 1), 1.25) * 4);
+}
+
+export type NorseRitualId = 'seidr' | 'galdr' | 'rune_ward';
+export interface NorseRitualDef {
+  id: NorseRitualId;
+  name: string;
+  school: 'Seiðr' | 'Galdr' | 'Rune Magic';
+  focusCost: number;
+  baseBackfirePct: number;
+  minIntRecommended: number;
+  description: string;
+}
+
+export const NORSE_RITUAL_DEFS: Record<NorseRitualId, NorseRitualDef> = {
+  seidr: {
+    id: 'seidr',
+    name: 'Seiðr Mending Chant',
+    school: 'Seiðr',
+    focusCost: 24,
+    baseBackfirePct: 36,
+    minIntRecommended: 20,
+    description: 'Restores HP & Stamina scaled by Intelligence.',
+  },
+  galdr: {
+    id: 'galdr',
+    name: 'Galdr War-Verse',
+    school: 'Galdr',
+    focusCost: 30,
+    baseBackfirePct: 42,
+    minIntRecommended: 28,
+    description: 'Bolsters combat vigor, focus regen & warband morale.',
+  },
+  rune_ward: {
+    id: 'rune_ward',
+    name: 'Carve Protection Rune',
+    school: 'Rune Magic',
+    focusCost: 36,
+    baseBackfirePct: 48,
+    minIntRecommended: 35,
+    description: 'Grants a temporary runic barrier & restores Focus on success.',
+  },
+};
+
+export function computeRitualBackfireChance(totalInt: number, baseBackfirePct: number): number {
+  const reduction = Math.max(0, totalInt - 10) * 0.95;
+  return Math.max(0.03, Math.min(0.65, (baseBackfirePct - reduction) / 100));
+}
+
+export type ShrineBlessingKind = 'harvest' | 'calm_seas' | 'fortune';
+export interface ShrineBlessingDef {
+  id: ShrineBlessingKind;
+  name: string;
+  durationDays: number;
+  description: string;
+}
+
+export const SHRINE_BLESSING_DEFS: Record<ShrineBlessingKind, ShrineBlessingDef> = {
+  harvest: {
+    id: 'harvest',
+    name: 'Freyr’s Harvest Blessing',
+    durationDays: 3,
+    description: '+35% crop yield on harvests for 3 days.',
+  },
+  calm_seas: {
+    id: 'calm_seas',
+    name: 'Njörðr’s Calm Seas',
+    durationDays: 3,
+    description: '+20% sailing speed & steadier waters for 3 days.',
+  },
+  fortune: {
+    id: 'fortune',
+    name: 'Norns’ Fortune Blessing',
+    durationDays: 3,
+    description: 'Higher gold & material luck from chests & fishing for 3 days (never Mythical relics).',
+  },
+};
 
 // ---- WEAPON MASTERY PROGRESSION (Sword, Archery, Shield/Block: Lv. 1..100) ----
 export type WeaponMasteryKey = 'sword' | 'archery' | 'shield';
@@ -1663,7 +1819,7 @@ export const TRAINING_MIN_NEED_PCT = 30;
 
 // Earl's Raiding Party gate (Age 18 + Enlisted + Combat Stats)
 export const EARL_RAID_MIN_AGE = 18;
-export const EARL_RAID_REQ_STATS: CombatStats = { str: 20, def: 18, spd: 16, dex: 16 };
+export const EARL_RAID_REQ_STATS: CombatStats = { str: 20, def: 18, spd: 16, dex: 16, int: 10 };
 export const EARL_RAID_DURATION_MIN_DAYS = 26;
 export const EARL_RAID_DURATION_MAX_DAYS = 32; // ~1 month voyage
 export const EARL_RAID_COOLDOWN_DAYS = 14;
@@ -1798,13 +1954,14 @@ export function computeEquipmentStatBonuses(
   > & { enlistArmorBonus?: number },
   activeWeapon: WeaponId = 'unarmed',
 ): CombatStats {
-  const out: CombatStats = { str: 0, def: 0, spd: 0, dex: 0 };
+  const out: CombatStats = { str: 0, def: 0, spd: 0, dex: 0, int: 0 };
   const add = (b?: Partial<CombatStats>) => {
     if (!b) return;
     out.str += b.str ?? 0;
     out.def += b.def ?? 0;
     out.spd += b.spd ?? 0;
     out.dex += b.dex ?? 0;
+    out.int += b.int ?? 0;
   };
   add(ARMOR_STAT_BONUSES[save.armor ?? 'none']);
   add(HELMET_DEFS[save.helmet ?? 'none']?.bonuses);
@@ -3183,6 +3340,7 @@ export interface WieldCondition {
   minDef?: number;
   minSpd?: number;
   minDex?: number;
+  minInt?: number;
   minLevel?: number;
   minRep?: number;
   minSmithRank?: number;
@@ -3227,6 +3385,7 @@ export interface WieldCheckContext {
   def?: number;
   spd?: number;
   dex?: number;
+  int?: number;
   battleLevel: number;
   reputation: number;
   smithRank: number;
@@ -3244,8 +3403,8 @@ export function getDefaultWieldReq(item: CraftedWeaponItem): WieldCondition | un
   if (item.relicId) return MYTHIC_RELIC_DEFS[item.relicId].wieldReq;
   if (item.isMjolnir) return MYTHIC_RELIC_DEFS.mjolnir.wieldReq;
   const r = item.rarity ?? 'Common';
-  if (r === 'Mythical') return { minStr: 18, minLevel: 10, minRep: 1000 };
-  if (r === 'Legendary') return { minStr: 14, minLevel: 8, minRep: 600 };
+  if (r === 'Mythical') return { minStr: 45, minInt: 30, minLevel: 24, minRep: 15000 };
+  if (r === 'Legendary') return { minStr: 18, minLevel: 10, minRep: 900 };
   if (r === 'Unique') return { minStr: 12, minLevel: 6 };
   if (r === 'Rare') return { minStr: 10, minLevel: 4 };
   return undefined;
@@ -3269,6 +3428,9 @@ export function checkWieldCondition(
   }
   if (req.minDex !== undefined && (ctx.dex ?? 0) < req.minDex) {
     missing.push(`DEX ${ctx.dex ?? 0}/${req.minDex}`);
+  }
+  if (req.minInt !== undefined && (ctx.int ?? 0) < req.minInt) {
+    missing.push(`INT ${ctx.int ?? 0}/${req.minInt}`);
   }
   if (req.minLevel !== undefined && ctx.battleLevel < req.minLevel) {
     missing.push(`Lv ${ctx.battleLevel}/${req.minLevel}`);
@@ -3367,7 +3529,7 @@ export const MYTHIC_RELIC_DEFS: Record<MythicRelicId, MythicRelicDef> = {
     passiveSummary: 'Lightning strike on hit/L · Homing throw never misses & auto-returns (T)',
     omenTitle: 'The sky fractures with thunder!',
     omenColor: '#38bdf8',
-    wieldReq: { minStr: 16, minDef: 14, minLevel: 10, minRep: 600 },
+    wieldReq: { minStr: 65, minDef: 55, minInt: 25, minLevel: 25, minRep: 15000, minRaidsWon: 3 },
   },
   gungnir: {
     id: 'gungnir',
@@ -3382,7 +3544,7 @@ export const MYTHIC_RELIC_DEFS: Record<MythicRelicId, MythicRelicDef> = {
     passiveSummary: 'Unstoppable thrust ignores shields · Homing spear throw never misses (T)',
     omenTitle: 'A deep war-horn echoes as ravens darken the sky!',
     omenColor: '#94a3b8',
-    wieldReq: { minSpd: 14, minDex: 14, minSword: 8, requiresSoloCaveClear: true },
+    wieldReq: { minSpd: 55, minDex: 55, minInt: 45, minLevel: 30, minSword: 20, minRep: 20000, requiresSoloCaveClear: true },
   },
   sumarbrander: {
     id: 'sumarbrander',
@@ -3397,7 +3559,7 @@ export const MYTHIC_RELIC_DEFS: Record<MythicRelicId, MythicRelicDef> = {
     passiveSummary: 'Autonomous blade hovers & slashes nearby foes on its own (T)',
     omenTitle: 'A golden sunburst sweeps across the fjord!',
     omenColor: '#fbbf24',
-    wieldReq: { minRep: 1200, minLevel: 8, requiresFarmBuilt: true },
+    wieldReq: { minStr: 45, minInt: 40, minRep: 25000, minLevel: 22, requiresFarmBuilt: true },
   },
   hofund: {
     id: 'hofund',
@@ -3412,7 +3574,7 @@ export const MYTHIC_RELIC_DEFS: Record<MythicRelicId, MythicRelicDef> = {
     passiveSummary: 'Watchful Sight reveals hidden foes · +80% counter-parry damage',
     omenTitle: 'A shimmering gold-rainbow flare lights the horizon!',
     omenColor: '#f59e0b',
-    wieldReq: { minDef: 16, minShield: 8, minRaidsWon: 2 },
+    wieldReq: { minDef: 60, minInt: 35, minLevel: 26, minShield: 20, minRaidsWon: 5, minRep: 18000 },
   },
   laevateinn: {
     id: 'laevateinn',
@@ -3427,7 +3589,7 @@ export const MYTHIC_RELIC_DEFS: Record<MythicRelicId, MythicRelicDef> = {
     passiveSummary: 'Fires scorching ember darts (T) & ignites enemies and wood',
     omenTitle: 'Crimson sparks erupt as the earth rumbles below!',
     omenColor: '#ef4444',
-    wieldReq: { minSmithRank: 15, minLevel: 10 },
+    wieldReq: { minStr: 50, minInt: 60, minSmithRank: 65, minLevel: 32, minRep: 22000, requiresSoloCaveClear: true },
   },
   bow_of_ullr: {
     id: 'bow_of_ullr',
@@ -3442,7 +3604,7 @@ export const MYTHIC_RELIC_DEFS: Record<MythicRelicId, MythicRelicDef> = {
     passiveSummary: 'Zero-gravity flat trajectory · Fast draw · +45% dmg vs beasts',
     omenTitle: 'An icy northern wind sweeps across the ridges!',
     omenColor: '#7dd3fc',
-    wieldReq: { minArchery: 8, minHuntsWon: 12 },
+    wieldReq: { minDex: 65, minSpd: 50, minInt: 30, minLevel: 28, minArchery: 22, minHuntsWon: 35 },
   },
 };
 
@@ -5232,6 +5394,13 @@ export interface SaveState {
   enlistArmorBonus?: number;
   stats: CombatStats;
   statXp: CombatStats;
+  playerLevel?: number;
+  playerXp?: number;
+  statPoints?: number;
+  formationLevel?: number;
+  formationXp?: number;
+  shrineBlessing?: ShrineBlessingKind | null;
+  shrineBlessingUntilDay?: number;
   trainingSessionsToday: number;
   trainedStatsToday: CombatStatKey[];
   lastTrainedStat: CombatStatKey | null;
@@ -5465,7 +5634,14 @@ export function createInitialSave(): SaveState {
     enlistKit: null,
     enlistArmorBonus: 0,
     stats: { ...INITIAL_COMBAT_STATS },
-    statXp: { str: 0, def: 0, spd: 0, dex: 0 },
+    statXp: { str: 0, def: 0, spd: 0, dex: 0, int: 0 },
+    playerLevel: 1,
+    playerXp: 0,
+    statPoints: 0,
+    formationLevel: 1,
+    formationXp: 0,
+    shrineBlessing: null,
+    shrineBlessingUntilDay: 0,
     trainingSessionsToday: 0,
     trainedStatsToday: [],
     lastTrainedStat: null,
@@ -5608,7 +5784,7 @@ export function getMaxCrew(save: SaveState): number {
 
 export const HERSIR_REP_REQ = 150_000;
 export const HERSIR_RAIDS_REQ = 2;
-export const HERSIR_REQ_STATS: CombatStats = { str: 28, def: 24, spd: 22, dex: 22 };
+export const HERSIR_REQ_STATS: CombatStats = { str: 28, def: 24, spd: 22, dex: 22, int: 14 };
 export const KONUNGR_TOWNS_REQ = 3;
 
 export function computeTier(save: SaveState): RankTier {
@@ -6235,6 +6411,16 @@ export interface HudSnapshot {
   merchantStock: MerchantStockState | null;
   earlVoyage: EarlVoyageState | null;
   playerLevel: number;
+  playerXp: number;
+  playerXpNext: number;
+  statPoints: number;
+  focus: number;
+  maxFocus: number;
+  formationLevel: number;
+  formationXp: number;
+  shrineBlessing: ShrineBlessingKind | null;
+  shrineBlessingDaysLeft: number;
+  runicWardTimer: number;
   inCave: boolean;
   caveState: CaveHudState | null;
   torchState: {
