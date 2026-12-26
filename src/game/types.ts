@@ -3552,6 +3552,24 @@ export const CARGO_WEIGHTS = {
   plunder: 1,
 };
 
+export const MISC_STASH_WEIGHTS = {
+  exoticIngots: 2,
+  exoticSpices: 1,
+  meteoricIron: 3,
+  runeSteel: 3,
+  dragonBone: 2,
+} as const;
+
+export type MiscStashKey = keyof typeof MISC_STASH_WEIGHTS;
+
+export const MISC_STASH_ITEMS: { key: MiscStashKey; label: string; weight: number }[] = [
+  { key: 'exoticIngots', label: 'Sky-Iron Ingot', weight: MISC_STASH_WEIGHTS.exoticIngots },
+  { key: 'exoticSpices', label: 'Saffron & Silk Dyes', weight: MISC_STASH_WEIGHTS.exoticSpices },
+  { key: 'meteoricIron', label: 'Meteoric Iron', weight: MISC_STASH_WEIGHTS.meteoricIron },
+  { key: 'runeSteel', label: 'Rune-Steel', weight: MISC_STASH_WEIGHTS.runeSteel },
+  { key: 'dragonBone', label: 'Dragon-Bone', weight: MISC_STASH_WEIGHTS.dragonBone },
+];
+
 export const SAFE_HOUSE_MAX_CARGO = 200;
 
 export const BASE_INVENTORY_SLOTS = 24;
@@ -4017,9 +4035,18 @@ export interface StashState {
   wood: number;
   plunder: number;
   seedsByCrop?: Partial<Record<CropType, number>>;
+  fingerlingsBySpecies?: Partial<Record<FishSpecies, number>>;
+  exoticIngots?: number;
+  exoticSpices?: number;
+  meteoricIron?: number;
+  runeSteel?: number;
+  dragonBone?: number;
 }
 
-export type StashItemKey = Exclude<keyof StashState, 'seedsByCrop'>;
+export type StashItemKey = Exclude<
+  keyof StashState,
+  'seedsByCrop' | 'fingerlingsBySpecies' | 'exoticIngots' | 'exoticSpices' | 'meteoricIron' | 'runeSteel' | 'dragonBone'
+>;
 
 export interface InventoryState {
   seeds: number;
@@ -4647,6 +4674,12 @@ export function createInitialSave(): SaveState {
 
 export function getCargoUsed(inv: StashState): number {
   const seedQty = Object.values(inv.seedsByCrop ?? {}).reduce((a, b) => a + (b || 0), 0);
+  const miscWeight =
+    (inv.exoticIngots ?? 0) * MISC_STASH_WEIGHTS.exoticIngots +
+    (inv.exoticSpices ?? 0) * MISC_STASH_WEIGHTS.exoticSpices +
+    (inv.meteoricIron ?? 0) * MISC_STASH_WEIGHTS.meteoricIron +
+    (inv.runeSteel ?? 0) * MISC_STASH_WEIGHTS.runeSteel +
+    (inv.dragonBone ?? 0) * MISC_STASH_WEIGHTS.dragonBone;
   const total =
     inv.crops * CARGO_WEIGHTS.crops +
     inv.meat * CARGO_WEIGHTS.meat +
@@ -4657,7 +4690,8 @@ export function getCargoUsed(inv: StashState): number {
     (inv.ore ?? 0) * CARGO_WEIGHTS.ore +
     (inv.wood ?? 0) * CARGO_WEIGHTS.wood +
     inv.plunder * CARGO_WEIGHTS.plunder +
-    seedQty * SEED_WEIGHT;
+    seedQty * SEED_WEIGHT +
+    miscWeight;
   return Math.round(total * 10) / 10;
 }
 

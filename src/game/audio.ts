@@ -131,20 +131,53 @@ export class SoundEngine {
     this.playHit(true);
   }
 
-  public playBowShot(): void {
+  public playBowShot(power = 0.7): void {
     const ctx = this.ready();
     if (!ctx) return;
     const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(420, now);
-    osc.frequency.exponentialRampToValueAtTime(140, now + 0.1);
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.14, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
-    osc.connect(gain).connect(this.out);
-    osc.start(now);
-    osc.stop(now + 0.13);
+    const p = Math.max(0.25, Math.min(1, power));
+    // String twang fundamental + bright harmonic rebound
+    const twang = ctx.createOscillator();
+    twang.type = 'triangle';
+    twang.frequency.setValueAtTime(165 + p * 85, now);
+    twang.frequency.exponentialRampToValueAtTime(78 + p * 22, now + 0.16);
+    const twangGain = ctx.createGain();
+    twangGain.gain.setValueAtTime(0.001, now);
+    twangGain.gain.linearRampToValueAtTime(0.14 + p * 0.1, now + 0.006);
+    twangGain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    twang.connect(twangGain).connect(this.out);
+    twang.start(now);
+    twang.stop(now + 0.24);
+
+    // Subtle secondary string zing
+    const overtone = ctx.createOscillator();
+    overtone.type = 'sine';
+    overtone.frequency.setValueAtTime(520 + p * 260, now);
+    overtone.frequency.exponentialRampToValueAtTime(220, now + 0.09);
+    const overGain = ctx.createGain();
+    overGain.gain.setValueAtTime(0.05 + p * 0.04, now);
+    overGain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+    overtone.connect(overGain).connect(this.out);
+    overtone.start(now);
+    overtone.stop(now + 0.12);
+
+    // Crisp arrow fletching whoosh past the ear
+    if (this.noiseBuffer) {
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(1600 + p * 900, now);
+      filter.frequency.exponentialRampToValueAtTime(520, now + 0.14);
+      filter.Q.value = 1.8;
+      const nGain = ctx.createGain();
+      nGain.gain.setValueAtTime(0.001, now);
+      nGain.gain.linearRampToValueAtTime(0.09 + p * 0.08, now + 0.018);
+      nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+      src.connect(filter).connect(nGain).connect(this.out);
+      src.start(now);
+      src.stop(now + 0.18);
+    }
   }
 
   public playCoin(): void {
@@ -360,17 +393,58 @@ export class SoundEngine {
     const ctx = this.ready();
     if (!ctx) return;
     const now = ctx.currentTime;
+    // Wooden stave creak
     const osc = ctx.createOscillator();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(110, now);
-    osc.frequency.linearRampToValueAtTime(175, now + 0.22);
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(76, now);
+    osc.frequency.linearRampToValueAtTime(128, now + 0.34);
+    const lpf = ctx.createBiquadFilter();
+    lpf.type = 'bandpass';
+    lpf.frequency.setValueAtTime(420, now);
+    lpf.frequency.linearRampToValueAtTime(760, now + 0.32);
+    lpf.Q.value = 3.2;
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.06, now + 0.06);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+    gain.gain.linearRampToValueAtTime(0.048, now + 0.09);
+    gain.gain.linearRampToValueAtTime(0.036, now + 0.28);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+    osc.connect(lpf).connect(gain).connect(this.out);
+    osc.start(now);
+    osc.stop(now + 0.4);
+
+    // Subtle sinew string tension scrape
+    if (this.noiseBuffer) {
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(900, now);
+      bp.frequency.linearRampToValueAtTime(1550, now + 0.3);
+      bp.Q.value = 2.6;
+      const nGain = ctx.createGain();
+      nGain.gain.setValueAtTime(0.001, now);
+      nGain.gain.linearRampToValueAtTime(0.025, now + 0.12);
+      nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+      src.connect(bp).connect(nGain).connect(this.out);
+      src.start(now);
+      src.stop(now + 0.36);
+    }
+  }
+
+  public playBowNock(): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(640, now);
+    osc.frequency.exponentialRampToValueAtTime(980, now + 0.045);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.045, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
     osc.connect(gain).connect(this.out);
     osc.start(now);
-    osc.stop(now + 0.26);
+    osc.stop(now + 0.06);
   }
 
   public playArrowStick(): void {

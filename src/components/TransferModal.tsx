@@ -1,10 +1,15 @@
-import { ArrowLeft, ArrowRight, Box, Sprout, Truck, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Box, Fish, Gem, Sprout, Truck, X } from 'lucide-react';
 import {
   CARGO_WEIGHTS,
   CROP_DEFS,
   CROP_TYPES_LIST,
   CropType,
+  FISH_DEFS,
+  FISH_SPECIES_LIST,
+  FishSpecies,
   HudSnapshot,
+  MISC_STASH_ITEMS,
+  MiscStashKey,
   SEED_WEIGHT,
   StashItemKey,
 } from '../game/types';
@@ -23,6 +28,14 @@ interface TransferModalProps {
   onWithdrawSeedChest?: (crop: CropType, qty: number) => void;
   onDepositSeedWagon?: (crop: CropType, qty: number) => void;
   onWithdrawSeedWagon?: (crop: CropType, qty: number) => void;
+  onDepositFryChest?: (species: FishSpecies, qty: number) => void;
+  onWithdrawFryChest?: (species: FishSpecies, qty: number) => void;
+  onDepositFryWagon?: (species: FishSpecies, qty: number) => void;
+  onWithdrawFryWagon?: (species: FishSpecies, qty: number) => void;
+  onDepositMiscChest?: (key: MiscStashKey, qty: number) => void;
+  onWithdrawMiscChest?: (key: MiscStashKey, qty: number) => void;
+  onDepositMiscWagon?: (key: MiscStashKey, qty: number) => void;
+  onWithdrawMiscWagon?: (key: MiscStashKey, qty: number) => void;
   onClose: () => void;
 }
 
@@ -52,6 +65,14 @@ export function TransferModal({
   onWithdrawSeedChest,
   onDepositSeedWagon,
   onWithdrawSeedWagon,
+  onDepositFryChest,
+  onWithdrawFryChest,
+  onDepositFryWagon,
+  onWithdrawFryWagon,
+  onDepositMiscChest,
+  onWithdrawMiscChest,
+  onDepositMiscWagon,
+  onWithdrawMiscWagon,
   onClose,
 }: TransferModalProps) {
   const isWagon = target === 'wagon';
@@ -331,6 +352,175 @@ export function TransferModal({
                       onClick={() => moveSeedToBag?.(ct, inTgt)}
                       className={`px-2 py-1 rounded text-[10.5px] font-bold cursor-pointer ${
                         canTake && moveSeedToBag ? 'bg-amber-400 hover:bg-amber-300 text-stone-950' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                      }`}
+                    >
+                      All
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+
+          {/* Misc & Exotics Transfer Section */}
+          <div className="pt-3 pb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-amber-300">
+            <Gem className="w-3.5 h-3.5" />
+            <span>Misc &amp; Exotics</span>
+          </div>
+          {MISC_STASH_ITEMS.map(({ key, label, weight }) => {
+            const inBag = hud[key] ?? 0;
+            const inTgt = targetStore[key] ?? 0;
+            const canStore = inBag > 0 && targetUsed + weight <= targetMax + 0.001;
+            const canTake = inTgt > 0 && hud.cargoUsed + weight <= hud.cargoMax + 0.001;
+            const moveMiscToTarget = isWagon ? onDepositMiscWagon : onDepositMiscChest;
+            const moveMiscToBag = isWagon ? onWithdrawMiscWagon : onWithdrawMiscChest;
+            return (
+              <div key={`misc_${key}`} className="py-2.5 grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] items-center gap-2">
+                <div className="flex items-center justify-between gap-2 bg-amber-500/[0.04] px-2.5 py-2 rounded-lg border border-amber-400/15">
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-stone-100 truncate">{label}</div>
+                    <div className="text-[10px] text-stone-400 tabular-nums">
+                      Bag: <strong className="text-amber-200">{inBag}</strong> · {weight} kg ea
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      disabled={!canStore || !moveMiscToTarget}
+                      onClick={() => moveMiscToTarget?.(key, 1)}
+                      className={`px-2 py-1 rounded text-[10.5px] font-semibold cursor-pointer ${
+                        canStore && moveMiscToTarget ? 'bg-emerald-500/85 hover:bg-emerald-400 text-stone-950' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                      }`}
+                    >
+                      +1
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!canStore || !moveMiscToTarget}
+                      onClick={() => moveMiscToTarget?.(key, inBag)}
+                      className={`px-2 py-1 rounded text-[10.5px] font-bold cursor-pointer ${
+                        canStore && moveMiscToTarget ? 'bg-emerald-400 hover:bg-emerald-300 text-stone-950' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                      }`}
+                    >
+                      All
+                    </button>
+                  </div>
+                </div>
+                <div className="hidden sm:flex items-center gap-0.5 text-stone-500">
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </div>
+                <div className="flex items-center justify-between gap-2 bg-amber-500/[0.04] px-2.5 py-2 rounded-lg border border-amber-400/15">
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-stone-100 truncate">
+                      {isWagon ? 'Wagon' : 'Chest'} · {label}
+                    </div>
+                    <div className="text-[10px] text-stone-400 tabular-nums">
+                      Stored: <strong className={isWagon ? 'text-amber-300' : 'text-emerald-300'}>{inTgt}</strong>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      disabled={!canTake || !moveMiscToBag}
+                      onClick={() => moveMiscToBag?.(key, 1)}
+                      className={`px-2 py-1 rounded text-[10.5px] font-semibold cursor-pointer ${
+                        canTake && moveMiscToBag ? 'bg-amber-500/85 hover:bg-amber-400 text-stone-950' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                      }`}
+                    >
+                      +1
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!canTake || !moveMiscToBag}
+                      onClick={() => moveMiscToBag?.(key, inTgt)}
+                      className={`px-2 py-1 rounded text-[10.5px] font-bold cursor-pointer ${
+                        canTake && moveMiscToBag ? 'bg-amber-400 hover:bg-amber-300 text-stone-950' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                      }`}
+                    >
+                      All
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+
+          {/* Pond Fry (Fingerlings) Transfer Section */}
+          <div className="pt-3 pb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-sky-300">
+            <Fish className="w-3.5 h-3.5" />
+            <span>Pond Fry / Fingerlings (0 kg · frees bag slots)</span>
+          </div>
+          {FISH_SPECIES_LIST.map((sp) => {
+            const label = FISH_DEFS[sp].fingerlingName;
+            const inBag = hud.inventory.fingerlingsBySpecies?.[sp] ?? 0;
+            const inTgt = targetStore.fingerlingsBySpecies?.[sp] ?? 0;
+            const canStore = inBag > 0;
+            const canTake = inTgt > 0 && hud.inventorySlotsUsed < hud.inventorySlotsMax;
+            const moveFryToTarget = isWagon ? onDepositFryWagon : onDepositFryChest;
+            const moveFryToBag = isWagon ? onWithdrawFryWagon : onWithdrawFryChest;
+            return (
+              <div key={`fry_${sp}`} className="py-2.5 grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] items-center gap-2">
+                <div className="flex items-center justify-between gap-2 bg-sky-500/[0.04] px-2.5 py-2 rounded-lg border border-sky-400/15">
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-stone-100 truncate">{label}</div>
+                    <div className="text-[10px] text-stone-400 tabular-nums">
+                      Bag: <strong className="text-amber-200">{inBag}</strong> · 0 kg ea
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      disabled={!canStore || !moveFryToTarget}
+                      onClick={() => moveFryToTarget?.(sp, 1)}
+                      className={`px-2 py-1 rounded text-[10.5px] font-semibold cursor-pointer ${
+                        canStore && moveFryToTarget ? 'bg-emerald-500/85 hover:bg-emerald-400 text-stone-950' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                      }`}
+                    >
+                      +1
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!canStore || !moveFryToTarget}
+                      onClick={() => moveFryToTarget?.(sp, inBag)}
+                      className={`px-2 py-1 rounded text-[10.5px] font-bold cursor-pointer ${
+                        canStore && moveFryToTarget ? 'bg-emerald-400 hover:bg-emerald-300 text-stone-950' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                      }`}
+                    >
+                      All
+                    </button>
+                  </div>
+                </div>
+                <div className="hidden sm:flex items-center gap-0.5 text-stone-500">
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </div>
+                <div className="flex items-center justify-between gap-2 bg-sky-500/[0.04] px-2.5 py-2 rounded-lg border border-sky-400/15">
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-stone-100 truncate">
+                      {isWagon ? 'Wagon' : 'Chest'} · {label}
+                    </div>
+                    <div className="text-[10px] text-stone-400 tabular-nums">
+                      Stored: <strong className={isWagon ? 'text-amber-300' : 'text-emerald-300'}>{inTgt}</strong>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      disabled={!canTake || !moveFryToBag}
+                      onClick={() => moveFryToBag?.(sp, 1)}
+                      className={`px-2 py-1 rounded text-[10.5px] font-semibold cursor-pointer ${
+                        canTake && moveFryToBag ? 'bg-amber-500/85 hover:bg-amber-400 text-stone-950' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                      }`}
+                    >
+                      +1
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!canTake || !moveFryToBag}
+                      onClick={() => moveFryToBag?.(sp, inTgt)}
+                      className={`px-2 py-1 rounded text-[10.5px] font-bold cursor-pointer ${
+                        canTake && moveFryToBag ? 'bg-amber-400 hover:bg-amber-300 text-stone-950' : 'bg-white/5 text-stone-500 cursor-not-allowed'
                       }`}
                     >
                       All

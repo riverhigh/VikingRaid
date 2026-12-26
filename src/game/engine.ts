@@ -204,6 +204,8 @@ import {
   getWagonStorageMax,
   getWeaponRepairCost,
   isRarityRepairable,
+  MISC_STASH_WEIGHTS,
+  MiscStashKey,
   MYSTICAL_SHOP_WEAPONS,
   MYTHICAL_RELIC_CATALOG,
   TAVERN_LODGING_OPTIONS,
@@ -494,12 +496,14 @@ interface ArcheryTargetCollider {
 }
 
 interface Projectile {
-  mesh: THREE.Mesh;
+  mesh: THREE.Object3D;
+  trailMesh?: THREE.Mesh;
   pos: THREE.Vector3;
   vel: THREE.Vector3;
   faction: Faction;
   damage: number;
   life: number;
+  maxLife?: number;
   gravity?: number;
   isPlayerShot?: boolean;
   drawPower?: number;
@@ -861,6 +865,12 @@ export class FjordfallEngine {
   private attackHoldTime = 0;
   private bowDrawPct = 0;
   private bowDrawSfxPlayed = false;
+  private bowTwangTimer = 0;
+  private bowLastShotPower = 0.6;
+  private bowLastShotDraw = 0;
+  private bowReloadTimer = 1;
+  private bowReloadActive = false;
+  private bowNockSfxPlayed = true;
   private swordChargePct = 0;
   private swordComboStep = 0;
   private swordComboResetTimer = 0;
@@ -960,8 +970,21 @@ export class FjordfallEngine {
 
   // Shared particle/projectile geometries & cached combat FX materials (mobile GC safe)
   private particleGeo = new THREE.BoxGeometry(0.24, 0.24, 0.24);
-  private arrowGeo = new THREE.CylinderGeometry(0.03, 0.03, 1.35, 5);
-  private arrowMat = new THREE.MeshStandardMaterial({ color: 0x3b2a1a, roughness: 0.7 });
+  private arrowGeo = new THREE.CylinderGeometry(0.022, 0.026, 1.28, 6);
+  private arrowMat = new THREE.MeshStandardMaterial({ color: 0xb88b58, roughness: 0.72 });
+  private arrowTipGeo = new THREE.ConeGeometry(0.05, 0.2, 4);
+  private arrowTipMat = new THREE.MeshStandardMaterial({ color: 0xc2ccd6, roughness: 0.28, metalness: 0.85 });
+  private arrowFletchGeo = new THREE.BoxGeometry(0.095, 0.024, 0.24);
+  private arrowFletchMat = new THREE.MeshStandardMaterial({ color: 0xf2ece0, roughness: 0.86 });
+  private arrowTrailGeo = new THREE.ConeGeometry(0.042, 1.65, 6, 1, true);
+  private arrowTrailMat = new THREE.MeshBasicMaterial({
+    color: 0xfff0cc,
+    transparent: true,
+    opacity: 0.48,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
   private bloodDecalGeo = (() => {
     const g = new THREE.CircleGeometry(0.95, 10);
     g.rotateX(-Math.PI / 2);
@@ -1010,6 +1033,8 @@ export class FjordfallEngine {
     }
 
     this.arrowGeo.rotateX(Math.PI / 2);
+    this.arrowTipGeo.rotateX(Math.PI / 2);
+    this.arrowTrailGeo.rotateX(-Math.PI / 2);
 
     this.onKeyDownBound = (e) => this.handleKeyDown(e);
     this.onKeyUpBound = (e) => this.handleKeyUp(e);
@@ -1193,6 +1218,14 @@ export class FjordfallEngine {
       if (!parsed.safeHouse.seedsByCrop || typeof parsed.safeHouse.seedsByCrop !== 'object') {
         parsed.safeHouse.seedsByCrop = { wheat: 0, carrot: 0, barley: 0, tomato: 0, pumpkin: 0 };
       }
+      if (!parsed.safeHouse.fingerlingsBySpecies || typeof parsed.safeHouse.fingerlingsBySpecies !== 'object') {
+        parsed.safeHouse.fingerlingsBySpecies = { perch: 0, trout: 0, salmon: 0, char: 0, pike: 0, sturgeon: 0, moonfin: 0 };
+      }
+      if (typeof parsed.safeHouse.exoticIngots !== 'number') parsed.safeHouse.exoticIngots = 0;
+      if (typeof parsed.safeHouse.exoticSpices !== 'number') parsed.safeHouse.exoticSpices = 0;
+      if (typeof parsed.safeHouse.meteoricIron !== 'number') parsed.safeHouse.meteoricIron = 0;
+      if (typeof parsed.safeHouse.runeSteel !== 'number') parsed.safeHouse.runeSteel = 0;
+      if (typeof parsed.safeHouse.dragonBone !== 'number') parsed.safeHouse.dragonBone = 0;
       if (!parsed.wagonStorage) {
         parsed.wagonStorage = {
           crops: 0,
@@ -1205,9 +1238,25 @@ export class FjordfallEngine {
           wood: 0,
           plunder: 0,
           seedsByCrop: { wheat: 0, carrot: 0, barley: 0, tomato: 0, pumpkin: 0 },
+          fingerlingsBySpecies: { perch: 0, trout: 0, salmon: 0, char: 0, pike: 0, sturgeon: 0, moonfin: 0 },
+          exoticIngots: 0,
+          exoticSpices: 0,
+          meteoricIron: 0,
+          runeSteel: 0,
+          dragonBone: 0,
         };
-      } else if (!parsed.wagonStorage.seedsByCrop || typeof parsed.wagonStorage.seedsByCrop !== 'object') {
-        parsed.wagonStorage.seedsByCrop = { wheat: 0, carrot: 0, barley: 0, tomato: 0, pumpkin: 0 };
+      } else {
+        if (!parsed.wagonStorage.seedsByCrop || typeof parsed.wagonStorage.seedsByCrop !== 'object') {
+          parsed.wagonStorage.seedsByCrop = { wheat: 0, carrot: 0, barley: 0, tomato: 0, pumpkin: 0 };
+        }
+        if (!parsed.wagonStorage.fingerlingsBySpecies || typeof parsed.wagonStorage.fingerlingsBySpecies !== 'object') {
+          parsed.wagonStorage.fingerlingsBySpecies = { perch: 0, trout: 0, salmon: 0, char: 0, pike: 0, sturgeon: 0, moonfin: 0 };
+        }
+        if (typeof parsed.wagonStorage.exoticIngots !== 'number') parsed.wagonStorage.exoticIngots = 0;
+        if (typeof parsed.wagonStorage.exoticSpices !== 'number') parsed.wagonStorage.exoticSpices = 0;
+        if (typeof parsed.wagonStorage.meteoricIron !== 'number') parsed.wagonStorage.meteoricIron = 0;
+        if (typeof parsed.wagonStorage.runeSteel !== 'number') parsed.wagonStorage.runeSteel = 0;
+        if (typeof parsed.wagonStorage.dragonBone !== 'number') parsed.wagonStorage.dragonBone = 0;
       }
       if (typeof parsed.penWater !== 'number') parsed.penWater = 55;
       if (typeof parsed.penFeed !== 'number') parsed.penFeed = 45;
@@ -5123,6 +5172,175 @@ export class FjordfallEngine {
     return true;
   }
 
+  private syncFingerlingTotals(): void {
+    const fbs = this.save.inventory.fingerlingsBySpecies;
+    this.save.inventory.fingerlings = FISH_SPECIES_LIST.reduce((sum, sp) => sum + (fbs[sp] ?? 0), 0);
+  }
+
+  public depositFryToSafeHouse(species: FishSpecies, qty = 1): boolean {
+    const have = this.save.inventory.fingerlingsBySpecies?.[species] ?? 0;
+    if (have <= 0 || qty <= 0) return false;
+    if (!this.save.safeHouse.fingerlingsBySpecies) this.save.safeHouse.fingerlingsBySpecies = {};
+    const moved = Math.min(have, qty);
+    this.save.inventory.fingerlingsBySpecies[species] = have - moved;
+    this.save.safeHouse.fingerlingsBySpecies[species] = (this.save.safeHouse.fingerlingsBySpecies[species] ?? 0) + moved;
+    this.syncFingerlingTotals();
+    this.audio.playCoin();
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public withdrawFryFromSafeHouse(species: FishSpecies, qty = 1): boolean {
+    const have = this.save.safeHouse.fingerlingsBySpecies?.[species] ?? 0;
+    if (have <= 0 || qty <= 0) return false;
+    const freeSlots = Math.max(0, getInventorySlotsMax(this.save) - getInventorySlotsUsed(this.save));
+    if (freeSlots <= 0) {
+      this.showBanner('Your bag has no free item slots!', 'danger', 2.4);
+      return false;
+    }
+    const moved = Math.min(have, qty, freeSlots);
+    this.save.safeHouse.fingerlingsBySpecies![species] = have - moved;
+    this.save.inventory.fingerlingsBySpecies[species] = (this.save.inventory.fingerlingsBySpecies[species] ?? 0) + moved;
+    this.syncFingerlingTotals();
+    this.audio.playCoin();
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public depositFryToWagon(species: FishSpecies, qty = 1): boolean {
+    if ((this.save.wagonTier ?? 0) <= 0) {
+      this.showBanner("Buy a wagon at Gunnar's Stable first", 'danger', 2.4);
+      return false;
+    }
+    const have = this.save.inventory.fingerlingsBySpecies?.[species] ?? 0;
+    if (have <= 0 || qty <= 0) return false;
+    if (!this.save.wagonStorage.fingerlingsBySpecies) this.save.wagonStorage.fingerlingsBySpecies = {};
+    const moved = Math.min(have, qty);
+    this.save.inventory.fingerlingsBySpecies[species] = have - moved;
+    this.save.wagonStorage.fingerlingsBySpecies[species] = (this.save.wagonStorage.fingerlingsBySpecies[species] ?? 0) + moved;
+    this.syncFingerlingTotals();
+    this.audio.playCoin();
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public withdrawFryFromWagon(species: FishSpecies, qty = 1): boolean {
+    const have = this.save.wagonStorage.fingerlingsBySpecies?.[species] ?? 0;
+    if (have <= 0 || qty <= 0) return false;
+    const freeSlots = Math.max(0, getInventorySlotsMax(this.save) - getInventorySlotsUsed(this.save));
+    if (freeSlots <= 0) {
+      this.showBanner('Your bag has no free item slots!', 'danger', 2.4);
+      return false;
+    }
+    const moved = Math.min(have, qty, freeSlots);
+    this.save.wagonStorage.fingerlingsBySpecies![species] = have - moved;
+    this.save.inventory.fingerlingsBySpecies[species] = (this.save.inventory.fingerlingsBySpecies[species] ?? 0) + moved;
+    this.syncFingerlingTotals();
+    this.audio.playCoin();
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public depositMiscToSafeHouse(key: MiscStashKey, qty = 1): boolean {
+    const have = this.save[key] ?? 0;
+    if (have <= 0 || qty <= 0) return false;
+    const weight = MISC_STASH_WEIGHTS[key];
+    const maxStore = getHouseMaxStorage(this.save);
+    let moved = 0;
+    const target = Math.min(have, qty);
+    for (let i = 0; i < target; i++) {
+      if (getCargoUsed(this.save.safeHouse) + weight > maxStore + 0.001) break;
+      this.save[key] = (this.save[key] ?? 0) - 1;
+      this.save.safeHouse[key] = (this.save.safeHouse[key] ?? 0) + 1;
+      moved++;
+    }
+    if (moved <= 0) {
+      this.showBanner(`House storage is full (${maxStore} kg)!`, 'danger', 2.4);
+      return false;
+    }
+    this.audio.playCoin();
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public withdrawMiscFromSafeHouse(key: MiscStashKey, qty = 1): boolean {
+    const have = this.save.safeHouse[key] ?? 0;
+    if (have <= 0 || qty <= 0) return false;
+    const weight = MISC_STASH_WEIGHTS[key];
+    const maxBag = this.getEffectiveMaxCargo();
+    let moved = 0;
+    const target = Math.min(have, qty);
+    for (let i = 0; i < target; i++) {
+      if (getCargoUsed(this.save.inventory) + weight > maxBag + 0.001) break;
+      this.save.safeHouse[key] = (this.save.safeHouse[key] ?? 0) - 1;
+      this.save[key] = (this.save[key] ?? 0) + 1;
+      moved++;
+    }
+    if (moved <= 0) {
+      this.showBanner('Your bag is full! Free weight first', 'danger', 2.4);
+      return false;
+    }
+    this.audio.playCoin();
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public depositMiscToWagon(key: MiscStashKey, qty = 1): boolean {
+    if ((this.save.wagonTier ?? 0) <= 0) {
+      this.showBanner("Buy a wagon at Gunnar's Stable first", 'danger', 2.4);
+      return false;
+    }
+    const have = this.save[key] ?? 0;
+    if (have <= 0 || qty <= 0) return false;
+    const weight = MISC_STASH_WEIGHTS[key];
+    const maxWagon = getWagonStorageMax(this.save);
+    let moved = 0;
+    const target = Math.min(have, qty);
+    for (let i = 0; i < target; i++) {
+      if (getCargoUsed(this.save.wagonStorage) + weight > maxWagon + 0.001) break;
+      this.save[key] = (this.save[key] ?? 0) - 1;
+      this.save.wagonStorage[key] = (this.save.wagonStorage[key] ?? 0) + 1;
+      moved++;
+    }
+    if (moved <= 0) {
+      this.showBanner(`Wagon cargo is full (${maxWagon} kg)!`, 'danger', 2.4);
+      return false;
+    }
+    this.audio.playCoin();
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public withdrawMiscFromWagon(key: MiscStashKey, qty = 1): boolean {
+    const have = this.save.wagonStorage[key] ?? 0;
+    if (have <= 0 || qty <= 0) return false;
+    const weight = MISC_STASH_WEIGHTS[key];
+    const maxBag = this.getEffectiveMaxCargo();
+    let moved = 0;
+    const target = Math.min(have, qty);
+    for (let i = 0; i < target; i++) {
+      if (getCargoUsed(this.save.inventory) + weight > maxBag + 0.001) break;
+      this.save.wagonStorage[key] = (this.save.wagonStorage[key] ?? 0) - 1;
+      this.save[key] = (this.save[key] ?? 0) + 1;
+      moved++;
+    }
+    if (moved <= 0) {
+      this.showBanner('Your bag is full! Free weight first', 'danger', 2.4);
+      return false;
+    }
+    this.audio.playCoin();
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
   public buyLeatherBag(): boolean {
     const owned = Math.min(MAX_EXTRA_LEATHER_BAGS, this.save.extraLeatherBags ?? 0);
     if (owned >= MAX_EXTRA_LEATHER_BAGS) {
@@ -7666,7 +7884,8 @@ export class FjordfallEngine {
 
     if (this.phase !== 'playing' || this.mode !== 'land') return;
     if (this.weapon === 'bow') {
-      const power = THREE.MathUtils.clamp(0.32 + drawPct * 0.68, 0.32, 1.0);
+      const power = THREE.MathUtils.clamp(0.26 + drawPct * 0.74, 0.26, 1.0);
+      this.bowLastShotDraw = Math.max(0.18, drawPct);
       this.playerAttack({ drawPower: power });
     } else if (this.weapon === 'sword' || this.weapon === 'axe' || this.weapon === 'spear') {
       const isHeavy = heldSec >= 0.34 || chargePct >= 0.55;
@@ -10608,35 +10827,49 @@ export class FjordfallEngine {
       const spdRecovery = Math.max(0.55, (1 - Math.max(0, total.spd - 10) * 0.008 - (masteryArchery - 1) * 0.0022) / rDef.attackSpeedMult);
       this.playerAttackTimer = def.cooldown * spdRecovery * quickMult;
       this.playerSwingAnim = 1.0;
-      this.audio.playBowShot();
+      this.bowLastShotPower = drawPower;
+      this.bowTwangTimer = 1.0;
+      this.bowReloadTimer = 0;
+      this.bowReloadActive = this.save.inventory.arrows > 0;
+      this.bowNockSfxPlayed = false;
+      this.audio.playBowShot(drawPower);
+      this.fpvPunchZ += -0.02 - drawPower * 0.03;
+      this.fpvPunchPitch += 0.012 + drawPower * 0.02;
 
       const baseDmg = equippedCrafted ? equippedCrafted.damage : def.damage;
       const dexDmgMult = 1 + Math.max(0, total.dex - 10) * 0.015;
       const archMult = 1 + (masteryArchery - 1) * 0.014;
-      const powerMult = 0.48 + drawPower * 0.92;
+      const powerMult = 0.42 + drawPower * 1.08;
       const critChance = Math.min(0.55, 0.06 + rDef.critBonus + Math.max(0, total.dex - 10) * 0.008 + (masteryArchery - 1) * 0.003);
       const isCrit = Math.random() < critChance;
       const critMult = isCrit ? 1.45 + (masteryArchery - 1) * 0.008 : 1.0;
 
-      // True FPV camera aim direction with tiny sway reduced by Archery Mastery
+      // True FPV camera aim direction converging cleanly from bow rest onto center crosshair
       this.camera.getWorldDirection(_vecA);
-      const swayAmt = Math.max(0.0015, (0.018 - masteryArchery * 0.00016) * (1 - drawPower * 0.45));
+      const swayAmt = Math.max(0.0012, (0.016 - masteryArchery * 0.00015) * (1 - drawPower * 0.55));
       _vecA.x += (Math.random() - 0.5) * swayAmt;
-      _vecA.y += (Math.random() - 0.5) * swayAmt + 0.032 * rDef.bowGravityMult;
+      _vecA.y += (Math.random() - 0.5) * swayAmt + 0.028 * (1 - drawPower * 0.35) * rDef.bowGravityMult;
       _vecA.z += (Math.random() - 0.5) * swayAmt;
       _vecA.normalize();
 
-      const arrowSpeed = (20 + drawPower * 30) * rDef.bowSpeedMult;
-      const arrowGravity = Math.max(2.6, (15.5 - (masteryArchery - 1) * 0.045) * rDef.bowGravityMult);
-      const origin = this.camera.position.clone().addScaledVector(_vecA, 0.85);
+      const arrowSpeed = (16 + drawPower * 42) * rDef.bowSpeedMult;
+      const arrowGravity = Math.max(2.4, (19.5 - drawPower * 7.5 - (masteryArchery - 1) * 0.045) * rDef.bowGravityMult);
+      // Spawn cleanly from the FPV bow rest so the arrow leaps visibly out toward the crosshair target
+      const targetPt = this.camera.position.clone().addScaledVector(_vecA, 28);
+      const origin = this.camera.position.clone().addScaledVector(_vecA, 0.92);
+      if (this.fpvHands.bowGroup.visible) {
+        this.fpvHands.bowArrow.getWorldPosition(_vecB);
+        origin.lerp(_vecB, 0.48);
+      }
+      const shotDir = targetPt.sub(origin).normalize();
       const finalDmg = Math.round(
         baseDmg * (1 + (this.save.weaponLevel - 1) * 0.22 + this.save.damageBonus) * dexDmgMult * archMult * powerMult * critMult,
       );
-      this.spawnArrow(origin, _vecA.clone().multiplyScalar(arrowSpeed), 'player', finalDmg, {
+      this.spawnArrow(origin, shotDir.multiplyScalar(arrowSpeed), 'player', finalDmg, {
         gravity: arrowGravity,
         isPlayerShot: true,
         drawPower,
-        life: 3.2 * rDef.bowRangeMult,
+        life: (2.8 + drawPower * 1.1) * rDef.bowRangeMult,
         bleed: perk === 'bleed',
       });
       this.applyEquippedWeaponWear(1);
@@ -10829,17 +11062,41 @@ export class FjordfallEngine {
       const oldest = this.projectiles.shift();
       if (oldest) this.scene.remove(oldest.mesh);
     }
-    const mesh = new THREE.Mesh(this.arrowGeo, this.arrowMat);
-    mesh.position.copy(origin);
-    mesh.lookAt(_vecA.copy(origin).add(vel));
-    this.scene.add(mesh);
+    const arrowGroup = new THREE.Group();
+    const shaft = new THREE.Mesh(this.arrowGeo, this.arrowMat);
+    const tip = new THREE.Mesh(this.arrowTipGeo, this.arrowTipMat);
+    tip.position.set(0, 0, 0.68);
+    const fletchA = new THREE.Mesh(this.arrowFletchGeo, this.arrowFletchMat);
+    fletchA.position.set(0, 0, -0.52);
+    const fletchB = new THREE.Mesh(this.arrowFletchGeo, this.arrowFletchMat);
+    fletchB.position.set(0, 0, -0.52);
+    fletchB.rotation.z = Math.PI / 2;
+    arrowGroup.add(shaft, tip, fletchA, fletchB);
+
+    let trailMesh: THREE.Mesh | undefined;
+    if (opts?.isPlayerShot) {
+      const pwr = opts.drawPower ?? 0.6;
+      const trailMat = this.arrowTrailMat.clone();
+      trailMat.opacity = 0.25 + pwr * 0.42;
+      trailMesh = new THREE.Mesh(this.arrowTrailGeo, trailMat);
+      trailMesh.scale.set(0.8 + pwr * 0.45, 0.8 + pwr * 0.45, 0.65 + pwr * 1.15);
+      trailMesh.position.set(0, 0, -1.15 - pwr * 0.35);
+      arrowGroup.add(trailMesh);
+    }
+
+    arrowGroup.position.copy(origin);
+    arrowGroup.lookAt(_vecA.copy(origin).add(vel));
+    this.scene.add(arrowGroup);
+    const life = opts?.life ?? 3.4;
     this.projectiles.push({
-      mesh,
+      mesh: arrowGroup,
+      trailMesh,
       pos: origin,
       vel,
       faction,
       damage,
-      life: opts?.life ?? 3.4,
+      life,
+      maxLife: life,
       gravity: opts?.gravity ?? 14,
       isPlayerShot: opts?.isPlayerShot,
       drawPower: opts?.drawPower,
@@ -13199,6 +13456,19 @@ export class FjordfallEngine {
       this.shieldDurability = Math.min(100, this.shieldDurability + dt * 3.5);
     }
     // Hold-to-draw bow / charge heavy sword strike
+    if (this.bowTwangTimer > 0) {
+      this.bowTwangTimer = Math.max(0, this.bowTwangTimer - dt * 2.4);
+    }
+    if (this.bowReloadActive) {
+      this.bowReloadTimer = Math.min(1, this.bowReloadTimer + dt * 2.65);
+      if (!this.bowNockSfxPlayed && this.bowReloadTimer >= 0.72) {
+        this.bowNockSfxPlayed = true;
+        this.audio.playBowNock();
+      }
+      if (this.bowReloadTimer >= 1) {
+        this.bowReloadActive = false;
+      }
+    }
     if (this.attackHoldActive) {
       this.attackHoldTime += dt;
       if (this.weapon === 'bow') {
@@ -13207,17 +13477,19 @@ export class FjordfallEngine {
           ? this.save.craftedWeapons.find((c) => c.id === this.save.equippedCraftedId && c.weaponType === 'bow')
           : undefined;
         const qdMult = eqBow?.uniquePerk === 'quick_draw' ? 0.72 : 1.0;
-        const drawDur = Math.max(0.32, (0.92 - (archLv - 1) * 0.0046) * qdMult);
-        this.bowDrawPct = Math.min(1, this.attackHoldTime / drawDur);
-        if (!this.bowDrawSfxPlayed && this.attackHoldTime > 0.06) {
-          this.bowDrawSfxPlayed = true;
-          this.audio.playBowDraw();
+        const drawDur = Math.max(0.32, (0.86 - (archLv - 1) * 0.0046) * qdMult);
+        if (!this.bowReloadActive || this.bowReloadTimer > 0.55) {
+          this.bowDrawPct = Math.min(1, this.attackHoldTime / drawDur);
+          if (!this.bowDrawSfxPlayed && this.attackHoldTime > 0.05) {
+            this.bowDrawSfxPlayed = true;
+            this.audio.playBowDraw();
+          }
         }
       } else if (this.weapon === 'sword' || this.weapon === 'axe' || this.weapon === 'spear') {
         this.swordChargePct = Math.min(1, Math.max(0, (this.attackHoldTime - 0.14) / 0.42));
       }
     } else {
-      this.bowDrawPct = Math.max(0, this.bowDrawPct - dt * 6);
+      this.bowDrawPct = Math.max(0, this.bowDrawPct - dt * 7);
       this.swordChargePct = Math.max(0, this.swordChargePct - dt * 6);
     }
     if (this.playerHitFlash > 0) {
@@ -14234,6 +14506,12 @@ export class FjordfallEngine {
       p.pos.addScaledVector(p.vel, dt);
       p.mesh.position.copy(p.pos);
       p.mesh.lookAt(_vecA.copy(p.pos).add(p.vel));
+      if (p.trailMesh) {
+        const tMat = p.trailMesh.material as THREE.MeshBasicMaterial;
+        const speedRatio = Math.min(1, p.vel.length() / 52);
+        const ageRatio = p.maxLife ? Math.max(0, p.life / p.maxLife) : 1;
+        tMat.opacity = Math.max(0, (0.22 + (p.drawPower ?? 0.5) * 0.44) * speedRatio * Math.min(1, ageRatio * 1.4));
+      }
 
       let remove = p.life <= 0 || p.pos.y < -0.5;
       if (!remove) {
@@ -14382,6 +14660,9 @@ export class FjordfallEngine {
       }
 
       if (remove) {
+        if (p.trailMesh) {
+          (p.trailMesh.material as THREE.Material).dispose();
+        }
         this.scene.remove(p.mesh);
         this.projectiles.splice(i, 1);
       }
@@ -14514,9 +14795,10 @@ export class FjordfallEngine {
       this.horseRollLean = THREE.MathUtils.damp(this.horseRollLean, targetHorseRoll, 7, dt);
       this.horsePitchBob = THREE.MathUtils.damp(this.horsePitchBob, targetHorsePitch, 9, dt);
 
-      const targetFov = galloping ? 72.5 : 68;
+      const bowZoom = this.weapon === 'bow' && !this.drivingWagon ? this.bowDrawPct * 11 : 0;
+      const targetFov = (galloping ? 72.5 : 68) - bowZoom;
       if (Math.abs(this.camera.fov - targetFov) > 0.05) {
-        this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, 5, dt);
+        this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, bowZoom > 0 ? 7.5 : 5.5, dt);
         this.camera.updateProjectionMatrix();
       }
 
@@ -14586,14 +14868,106 @@ export class FjordfallEngine {
         if (this.weapon === 'bow') {
           const draw = this.bowDrawPct;
           const archLv = this.save.mastery?.archery ?? 1;
-          const breathe = (0.012 - Math.min(0.009, archLv * 0.0001)) * (0.4 + draw * 0.6);
-          rx = 0.36 + swayX + Math.sin(this.elapsed * 2.4) * breathe;
-          ry = -0.3 + swayY + idleBreath + draw * 0.05 + Math.cos(this.elapsed * 1.9) * breathe;
-          rz = -0.58 + draw * 0.19;
-          this.fpvHands.bowString.position.z = -0.14 + draw * 0.14;
-          this.fpvHands.bowArrow.visible = (this.save.inventory.arrows ?? 0) > 0;
-          this.fpvHands.bowArrow.position.z = -0.05 + draw * 0.18;
-          this.fpvHands.leftHand.position.z = THREE.MathUtils.lerp(-0.58, -0.52, draw);
+          const isPortrait = this.camera.aspect < 1.0;
+
+          // Subtle breathing sway + slight tension tremor when held at full draw
+          const fatigue = draw > 0.9 && this.attackHoldTime > 1.1 ? Math.min(1, (this.attackHoldTime - 1.1) * 0.9) : 0;
+          const swayScale = Math.max(0.28, 1 - Math.min(0.62, archLv * 0.008));
+          const drawSwayX =
+            (Math.sin(this.elapsed * 2.1) * (0.003 + draw * 0.004) +
+              Math.sin(this.elapsed * 14.5) * fatigue * 0.0045) *
+            swayScale;
+          const drawSwayY =
+            (Math.cos(this.elapsed * 1.7) * (0.003 + draw * 0.004) +
+              Math.cos(this.elapsed * 11.8) * fatigue * 0.0045) *
+            swayScale;
+
+          // Responsive FPV framing: keeps full wooden stave, horn tips, V-string, and arrow clearly visible
+          // on narrow portrait mobile screens AND wide desktop monitors while keeping crosshair completely clear.
+          const restX = isPortrait ? 0.125 : 0.27;
+          const restY = isPortrait ? -0.028 : -0.105;
+          const restZ = isPortrait ? -0.88 : -0.78;
+          const bowScale = isPortrait ? 0.86 : 1.02;
+
+          // Recoil kick on release + damped harmonic string twang oscillation
+          const twangPhase = 1 - this.bowTwangTimer;
+          const twangActive = this.bowTwangTimer > 0.005;
+          const twangZ = twangActive
+            ? -Math.sin(twangPhase * 42) * Math.exp(-twangPhase * 7.2) * (0.045 + this.bowLastShotPower * 0.05)
+            : 0;
+          const reboundFlex = twangActive
+            ? Math.exp(-twangPhase * 8.5) * Math.cos(twangPhase * 28) * this.bowLastShotDraw * 0.55
+            : draw;
+          const recoilKick = twangActive ? Math.sin(Math.min(1, twangPhase * 5.2) * Math.PI) * (0.026 + this.bowLastShotPower * 0.024) : 0;
+
+          this.fpvHands.bowGroup.scale.setScalar(bowScale);
+          this.fpvHands.bowGroup.position.set(
+            THREE.MathUtils.lerp(restX, isPortrait ? 0.095 : 0.20, draw) + swayX * 0.35 + drawSwayX,
+            THREE.MathUtils.lerp(restY, isPortrait ? -0.015 : -0.06, draw) + swayY * 0.35 + idleBreath * 0.6 + drawSwayY,
+            THREE.MathUtils.lerp(restZ, restZ + 0.045, draw) + recoilKick,
+          );
+          // Natural Viking cant/tilt framing the lower-right side while leaving center crosshair unobstructed
+          this.fpvHands.bowGroup.rotation.set(
+            THREE.MathUtils.lerp(0.06, 0.02, draw) + recoilKick * 1.4,
+            THREE.MathUtils.lerp(isPortrait ? 0.14 : 0.26, isPortrait ? 0.08 : 0.16, draw),
+            THREE.MathUtils.lerp(0.24, 0.36, draw),
+          );
+
+          // Update flexing upper/lower limbs, dynamic V-string cylinders, nock bead & arrow position
+          this.fpvHands.updateBowRig(draw, twangZ, reboundFlex);
+
+          // Arrow visibility & crisp quiver reload / re-nock animation
+          const hasArrows = (this.save.inventory.arrows ?? 0) > 0;
+          if (!hasArrows) {
+            this.fpvHands.bowArrow.visible = false;
+            this.fpvHands.bowDrawHand.position.set(0.09, -0.18, 0.20);
+            this.fpvHands.bowDrawHand.rotation.set(0.2, 0.1, -0.2);
+          } else if (this.bowReloadActive) {
+            const rp = this.bowReloadTimer;
+            const easeOut = 1 - Math.pow(1 - rp, 3);
+            if (rp < 0.24) {
+              // Brief pause right after firing before fresh arrow emerges from quiver
+              this.fpvHands.bowArrow.visible = false;
+              const dip = rp / 0.24;
+              this.fpvHands.bowDrawHand.position.set(0.05 + dip * 0.12, -0.04 - dip * 0.22, 0.18 + dip * 0.14);
+              this.fpvHands.bowDrawHand.rotation.set(0.25 * dip, 0.12, -0.32 * dip);
+            } else {
+              // Pull fresh arrow up from lower-right quiver & smoothly nock it onto the string
+              const np = (rp - 0.24) / 0.76;
+              const nockEase = 1 - Math.pow(1 - np, 2.5);
+              this.fpvHands.bowArrow.visible = true;
+              const curZ = this.fpvHands.bowNockBead.position.z;
+              this.fpvHands.bowArrow.position.set(
+                THREE.MathUtils.lerp(0.18, -0.008, nockEase),
+                THREE.MathUtils.lerp(-0.22, 0.014, nockEase),
+                THREE.MathUtils.lerp(curZ + 0.18, curZ, nockEase),
+              );
+              this.fpvHands.bowArrow.rotation.set(
+                THREE.MathUtils.lerp(-0.55, 0, nockEase),
+                THREE.MathUtils.lerp(0.32, -0.022, nockEase),
+                THREE.MathUtils.lerp(-0.35, 0, nockEase),
+              );
+              this.fpvHands.bowDrawHand.position.set(
+                THREE.MathUtils.lerp(0.17, 0.015, nockEase),
+                THREE.MathUtils.lerp(-0.26, -0.015, nockEase),
+                THREE.MathUtils.lerp(0.32, curZ + 0.02, nockEase),
+              );
+              this.fpvHands.bowDrawHand.rotation.set(
+                THREE.MathUtils.lerp(0.25, 0, easeOut),
+                0,
+                THREE.MathUtils.lerp(-0.32, 0, easeOut),
+              );
+            }
+          } else {
+            this.fpvHands.bowArrow.visible = true;
+            const nockPos = this.fpvHands.bowNockBead.position;
+            this.fpvHands.bowDrawHand.position.set(
+              THREE.MathUtils.lerp(0.022, 0.008, draw),
+              THREE.MathUtils.lerp(-0.016, 0.002, draw),
+              nockPos.z + 0.018,
+            );
+            this.fpvHands.bowDrawHand.rotation.set(0, 0, draw * 0.08);
+          }
         }
 
         if (this.swordChargePct > 0.02 && this.weapon !== 'bow') {
@@ -14674,9 +15048,7 @@ export class FjordfallEngine {
               rotZ = THREE.MathUtils.lerp(0.65, 0, t);
             }
           } else if (this.weapon === 'bow') {
-            const release = Math.sin(p * Math.PI);
-            rz += release * 0.08;
-            this.fpvHands.bowString.position.z = -0.14;
+            // Bow release/twang/reload are driven directly in the bow block above
           } else if (this.swordComboStep === 1) {
             // Sword Combo 2: snappy horizontal/upward reverse backhand slash across screen
             if (p < 0.2) {
@@ -15509,6 +15881,12 @@ export class FjordfallEngine {
       safeHouse: {
         ...this.save.safeHouse,
         seedsByCrop: { ...(this.save.safeHouse.seedsByCrop ?? {}) },
+        fingerlingsBySpecies: { ...(this.save.safeHouse.fingerlingsBySpecies ?? {}) },
+        exoticIngots: this.save.safeHouse.exoticIngots ?? 0,
+        exoticSpices: this.save.safeHouse.exoticSpices ?? 0,
+        meteoricIron: this.save.safeHouse.meteoricIron ?? 0,
+        runeSteel: this.save.safeHouse.runeSteel ?? 0,
+        dragonBone: this.save.safeHouse.dragonBone ?? 0,
       },
       penBuilt: this.save.penBuilt,
       penTier: getPenTier(this.save),
@@ -15712,6 +16090,12 @@ export class FjordfallEngine {
       wagonStorage: {
         ...(this.save.wagonStorage ?? { crops: 0, meat: 0, hides: 0, eggs: 0, feed: 0, fish: 0, ore: 0, wood: 0, plunder: 0 }),
         seedsByCrop: { ...(this.save.wagonStorage?.seedsByCrop ?? {}) },
+        fingerlingsBySpecies: { ...(this.save.wagonStorage?.fingerlingsBySpecies ?? {}) },
+        exoticIngots: this.save.wagonStorage?.exoticIngots ?? 0,
+        exoticSpices: this.save.wagonStorage?.exoticSpices ?? 0,
+        meteoricIron: this.save.wagonStorage?.meteoricIron ?? 0,
+        runeSteel: this.save.wagonStorage?.runeSteel ?? 0,
+        dragonBone: this.save.wagonStorage?.dragonBone ?? 0,
       },
       wagonStorageUsed: getCargoUsed(this.save.wagonStorage ?? { crops: 0, meat: 0, hides: 0, eggs: 0, feed: 0, fish: 0, ore: 0, wood: 0, plunder: 0 }),
       wagonStorageMax: getWagonStorageMax(this.save),
@@ -16136,6 +16520,12 @@ export class FjordfallEngine {
     this.particleGeo.dispose();
     this.arrowGeo.dispose();
     this.arrowMat.dispose();
+    this.arrowTipGeo.dispose();
+    this.arrowTipMat.dispose();
+    this.arrowFletchGeo.dispose();
+    this.arrowFletchMat.dispose();
+    this.arrowTrailGeo.dispose();
+    this.arrowTrailMat.dispose();
     this.bloodDecalGeo.dispose();
     this.bloodDecalMat.dispose();
     this.bloodBrightMat.dispose();

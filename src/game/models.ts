@@ -2768,8 +2768,14 @@ export interface FpvHandsRig {
   leftHand: THREE.Group;
   shield: THREE.Mesh;
   bowGroup: THREE.Group;
-  bowString: THREE.Mesh;
+  bowUpperLimb: THREE.Group;
+  bowLowerLimb: THREE.Group;
+  bowStringTop: THREE.Mesh;
+  bowStringBot: THREE.Mesh;
+  bowNockBead: THREE.Mesh;
   bowArrow: THREE.Group;
+  bowGripHand: THREE.Group;
+  bowDrawHand: THREE.Group;
   slashTrail: THREE.Mesh;
   slashTrailMat: THREE.MeshBasicMaterial;
   thrustTrail: THREE.Mesh;
@@ -2779,6 +2785,7 @@ export interface FpvHandsRig {
   reinR: THREE.Mesh;
   setWeapon: (w: WeaponId) => void;
   setDrivingReins: (driving: boolean) => void;
+  updateBowRig: (drawPct: number, twangZ: number, limbFlexOverride?: number) => void;
 }
 
 export function buildFpvHands(textures: GameTextures): FpvHandsRig {
@@ -2789,6 +2796,10 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
   const iron = makeMat(0xbcc6cf, 0.25, 0.9);
   const darkSteel = makeMat(0x5f6a72, 0.34, 0.82);
   const wood = makeMat(0x7c4f2b, 0.82, 0.04);
+  const bowWood = makeMat(0x8e592d, 0.74, 0.05);
+  const riserWood = makeMat(0x593418, 0.8, 0.04);
+  const leatherMat = makeMat(0x3a2414, 0.86, 0.03);
+  const hornMat = makeMat(0xe6dcc5, 0.56, 0.08);
   const gold = makeMat(0xe2b144, 0.24, 0.9);
 
   const makeArm = (side: 1 | -1) => {
@@ -2875,40 +2886,210 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
   axe.position.set(0.02, 0.05, -0.06);
   fpvWeapons.axe = axe;
 
-  // Bow
+  // Standalone sculpted Viking Recurve Bow Rig (framed cleanly in FPV on portrait & landscape)
   const bow = new THREE.Group();
-  const bCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0, -0.52, -0.12),
-    new THREE.Vector3(0, -0.24, 0.09),
-    new THREE.Vector3(0, 0, 0.14),
-    new THREE.Vector3(0, 0.24, 0.09),
-    new THREE.Vector3(0, 0.52, -0.12),
+
+  // Riser / Grip (slightly ahead of the resting bowstring at z = -0.055 for authentic brace height)
+  const riserCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, -0.095, -0.044),
+    new THREE.Vector3(0, -0.035, -0.058),
+    new THREE.Vector3(0, 0.035, -0.058),
+    new THREE.Vector3(0, 0.095, -0.044),
   ]);
-  const bLimb = new THREE.Mesh(new THREE.TubeGeometry(bCurve, 12, 0.028, 6, false), wood);
-  const bStr = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 1.04, 4), makeMat(0xebe2ce, 0.9, 0));
-  bStr.position.set(0, 0, -0.12);
-  // Nocked arrow that draws back smoothly with the bowstring
+  const riser = new THREE.Mesh(new THREE.TubeGeometry(riserCurve, 10, 0.024, 8, false), riserWood);
+  // Wrapped leather grip + twin brass ferrules
+  const gripWrap = new THREE.Mesh(new THREE.CylinderGeometry(0.0265, 0.0265, 0.115, 8), leatherMat);
+  gripWrap.position.set(0, -0.018, -0.058);
+  const topRing = new THREE.Mesh(new THREE.CylinderGeometry(0.0275, 0.0275, 0.014, 8), gold);
+  topRing.position.set(0, 0.048, -0.054);
+  const botRing = new THREE.Mesh(new THREE.CylinderGeometry(0.0275, 0.0275, 0.014, 8), gold);
+  botRing.position.set(0, -0.076, -0.050);
+  // Arrow rest shelf on left side of riser
+  const arrowShelf = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.01, 0.04), hornMat);
+  arrowShelf.position.set(-0.022, 0.014, -0.055);
+  bow.add(riser, gripWrap, topRing, botRing, arrowShelf);
+
+  // Articulated Upper Recurve Limb
+  const upperPivot = new THREE.Vector3(0, 0.088, -0.044);
+  const bowUpperLimb = new THREE.Group();
+  bowUpperLimb.position.copy(upperPivot);
+  const uCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 0, 0),
+    new THREE.Vector3(0, 0.09, 0.024),
+    new THREE.Vector3(0, 0.185, 0.072),
+    new THREE.Vector3(0, 0.238, 0.098),
+    new THREE.Vector3(0, 0.270, 0.084),
+  ]);
+  const uLimbMesh = new THREE.Mesh(new THREE.TubeGeometry(uCurve, 14, 0.0185, 7, false), bowWood);
+  const uWrap = new THREE.Mesh(new THREE.CylinderGeometry(0.0215, 0.0215, 0.028, 7), leatherMat);
+  uWrap.position.set(0, 0.028, 0.006);
+  uWrap.rotation.x = 0.22;
+  const uTipLocal = new THREE.Vector3(0, 0.262, 0.092);
+  const uTipCap = new THREE.Mesh(new THREE.ConeGeometry(0.017, 0.052, 6), hornMat);
+  uTipCap.position.set(0, 0.274, 0.084);
+  uTipCap.rotation.x = -0.35;
+  bowUpperLimb.add(uLimbMesh, uWrap, uTipCap);
+  bow.add(bowUpperLimb);
+
+  // Articulated Lower Recurve Limb
+  const lowerPivot = new THREE.Vector3(0, -0.088, -0.044);
+  const bowLowerLimb = new THREE.Group();
+  bowLowerLimb.position.copy(lowerPivot);
+  const lCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 0, 0),
+    new THREE.Vector3(0, -0.09, 0.024),
+    new THREE.Vector3(0, -0.185, 0.072),
+    new THREE.Vector3(0, -0.238, 0.098),
+    new THREE.Vector3(0, -0.270, 0.084),
+  ]);
+  const lLimbMesh = new THREE.Mesh(new THREE.TubeGeometry(lCurve, 14, 0.0185, 7, false), bowWood);
+  const lWrap = new THREE.Mesh(new THREE.CylinderGeometry(0.0215, 0.0215, 0.028, 7), leatherMat);
+  lWrap.position.set(0, -0.028, 0.006);
+  lWrap.rotation.x = -0.22;
+  const lTipLocal = new THREE.Vector3(0, -0.262, 0.092);
+  const lTipCap = new THREE.Mesh(new THREE.ConeGeometry(0.017, 0.052, 6), hornMat);
+  lTipCap.position.set(0, -0.274, 0.084);
+  lTipCap.rotation.x = Math.PI + 0.35;
+  bowLowerLimb.add(lLimbMesh, lWrap, lTipCap);
+  bow.add(bowLowerLimb);
+
+  // Dynamic two-segment V-bowstring (thick crisp cylinders stay glued to flexing horn tips)
+  const stringMat = makeMat(0xf4ecda, 0.65, 0.04, { emissive: 0x3b3426, emissiveIntensity: 0.2 });
+  const strSegGeo = new THREE.CylinderGeometry(0.0046, 0.0046, 1, 6);
+  const bowStringTop = new THREE.Mesh(strSegGeo, stringMat);
+  const bowStringBot = new THREE.Mesh(strSegGeo, stringMat);
+  const bowNockBead = new THREE.Mesh(
+    new THREE.SphereGeometry(0.0095, 6, 5),
+    makeMat(0xb63f2c, 0.72, 0.05),
+  );
+  bow.add(bowStringTop, bowStringBot, bowNockBead);
+
+  // Detailed Nocked Arrow (shaft + binding + 3 feathered vanes + iron broadhead)
   const bowArrow = new THREE.Group();
-  const aShaftBow = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.88, 5), wood);
+  const arrowShaftMat = makeMat(0xc89a64, 0.76, 0.03);
+  const aShaftBow = new THREE.Mesh(new THREE.CylinderGeometry(0.0072, 0.0078, 0.56, 6), arrowShaftMat);
   aShaftBow.rotation.x = Math.PI / 2;
-  aShaftBow.position.set(0, 0, -0.12);
-  const aTipBow = new THREE.Mesh(new THREE.ConeGeometry(0.028, 0.09, 4), iron);
+  aShaftBow.position.set(0, 0, -0.28);
+  const aNock = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.006, 0.022, 5), hornMat);
+  aNock.rotation.x = Math.PI / 2;
+  aNock.position.set(0, 0, 0.002);
+  // Broadhead collar & gleaming diamond iron arrowhead
+  const aCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.0085, 0.03, 6), darkSteel);
+  aCollar.rotation.x = Math.PI / 2;
+  aCollar.position.set(0, 0, -0.545);
+  const aTipBow = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.088, 4), iron);
   aTipBow.rotation.x = -Math.PI / 2;
-  aTipBow.position.set(0, 0, -0.58);
-  const aFletchBow = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.018, 0.14), makeMat(0xe7dfd0, 0.85, 0));
-  aFletchBow.position.set(0, 0, 0.28);
-  bowArrow.add(aShaftBow, aTipBow, aFletchBow);
-  bowArrow.position.set(0, 0.02, 0.34);
-  bow.add(bLimb, bStr, bowArrow);
-  bow.rotation.set(0.1, 0, 0.08);
-  bow.position.set(0.04, 0.14, -0.08);
-  fpvWeapons.bow = bow;
+  aTipBow.rotation.z = Math.PI * 0.25;
+  aTipBow.scale.set(1, 1, 0.36);
+  aTipBow.position.set(0, 0, -0.595);
+  // 3-vane feathered fletching near nock
+  const fletchCream = makeMat(0xf4efe4, 0.85, 0);
+  const fletchRed = makeMat(0xc53c2c, 0.82, 0);
+  for (let i = 0; i < 3; i++) {
+    const vane = new THREE.Mesh(
+      new THREE.BoxGeometry(0.0032, 0.026, 0.095),
+      i === 0 ? fletchRed : fletchCream,
+    );
+    const ang = (i * Math.PI * 2) / 3;
+    vane.position.set(Math.sin(ang) * 0.014, Math.cos(ang) * 0.014, -0.068);
+    vane.rotation.z = -ang;
+    bowArrow.add(vane);
+  }
+  const fWrap = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.016, 6), leatherMat);
+  fWrap.rotation.x = Math.PI / 2;
+  fWrap.position.set(0, 0, -0.118);
+  bowArrow.add(aShaftBow, aNock, aCollar, aTipBow, fWrap);
+  bow.add(bowArrow);
+
+  // Subtle grip hand wrapped cleanly around the leather bow riser
+  const bowGripHand = new THREE.Group();
+  const bgFist = new THREE.Mesh(new THREE.SphereGeometry(0.044, 8, 7), skinMat);
+  bgFist.scale.set(0.95, 1.05, 1.15);
+  const bgBracer = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.046, 0.16, 7), bracerMat);
+  bgBracer.rotation.set(Math.PI * 0.32, -0.22, -0.45);
+  bgBracer.position.set(-0.04, -0.07, 0.07);
+  const bgSleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.056, 0.22, 7), sleeveMat);
+  bgSleeve.rotation.set(Math.PI * 0.34, -0.24, -0.45);
+  bgSleeve.position.set(-0.09, -0.16, 0.17);
+  bowGripHand.add(bgFist, bgBracer, bgSleeve);
+  bowGripHand.position.set(0.012, -0.022, -0.052);
+  bow.add(bowGripHand);
+
+  // Subtle draw hand gripping the string nock & pulling back toward the camera
+  const bowDrawHand = new THREE.Group();
+  const bdFist = new THREE.Mesh(new THREE.SphereGeometry(0.036, 8, 7), skinMat);
+  bdFist.scale.set(0.88, 0.96, 1.18);
+  const bdBracer = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.044, 0.16, 7), bracerMat);
+  bdBracer.rotation.set(Math.PI * 0.45, 0.18, 0.28);
+  bdBracer.position.set(0.055, -0.035, 0.095);
+  const bdSleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.054, 0.24, 7), sleeveMat);
+  bdSleeve.rotation.set(Math.PI * 0.45, 0.18, 0.28);
+  bdSleeve.position.set(0.11, -0.075, 0.22);
+  bowDrawHand.add(bdFist, bdBracer, bdSleeve);
+  bow.add(bowDrawHand);
+
+  // Reusable scratch vectors for zero-allocation dynamic string updates
+  const _upY = new THREE.Vector3(0, 1, 0);
+  const _tipTop = new THREE.Vector3();
+  const _tipBot = new THREE.Vector3();
+  const _nock = new THREE.Vector3();
+  const _segDir = new THREE.Vector3();
+  const _quat = new THREE.Quaternion();
+
+  const positionStringSeg = (mesh: THREE.Mesh, a: THREE.Vector3, b: THREE.Vector3) => {
+    _segDir.subVectors(b, a);
+    const len = Math.max(0.001, _segDir.length());
+    mesh.position.addVectors(a, b).multiplyScalar(0.5);
+    mesh.scale.set(1, len, 1);
+    _segDir.divideScalar(len);
+    _quat.setFromUnitVectors(_upY, _segDir);
+    mesh.quaternion.copy(_quat);
+  };
+
+  const updateBowRig = (drawPct: number, twangZ: number, limbFlexOverride?: number) => {
+    const draw = Math.max(0, Math.min(1, drawPct));
+    const flexAmt = limbFlexOverride !== undefined ? limbFlexOverride : draw;
+    const flexRad = flexAmt * 0.255;
+
+    bowUpperLimb.rotation.x = flexRad;
+    bowLowerLimb.rotation.x = -flexRad;
+
+    // Exact horn tip world positions inside bowGroup local space
+    const c = Math.cos(flexRad);
+    const s = Math.sin(flexRad);
+    _tipTop.set(
+      upperPivot.x,
+      upperPivot.y + uTipLocal.y * c - uTipLocal.z * s,
+      upperPivot.z + uTipLocal.y * s + uTipLocal.z * c,
+    );
+    _tipBot.set(
+      lowerPivot.x,
+      lowerPivot.y + lTipLocal.y * c + lTipLocal.z * s,
+      lowerPivot.z - lTipLocal.y * s + lTipLocal.z * c,
+    );
+
+    // Midpoint nock vertex pulled back cleanly into a taut V-shape (plus release rebound twang)
+    const restZ = (_tipTop.z + _tipBot.z) * 0.5;
+    const nockY = 0.014;
+    const nockZ = restZ + draw * 0.265 + twangZ;
+    _nock.set(0, nockY, nockZ);
+
+    positionStringSeg(bowStringTop, _tipTop, _nock);
+    positionStringSeg(bowStringBot, _tipBot, _nock);
+    bowNockBead.position.copy(_nock);
+
+    // Lock arrow nock directly to string midpoint vertex (resting against inward arrow shelf)
+    bowArrow.position.set(-0.008 * (1 - draw * 0.4), nockY, nockZ);
+    bowArrow.rotation.set(0, -0.022, 0);
+  };
+
+  updateBowRig(0, 0, 0);
+  bow.visible = false;
 
   (Object.keys(fpvWeapons) as WeaponId[]).forEach((k) => {
     const m = fpvWeapons[k];
     if (!m) return;
-    if (k === 'bow') leftHand.add(m);
-    else rightHand.add(m);
+    rightHand.add(m);
     m.visible = false;
   });
 
@@ -2962,7 +3143,7 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
   reinsGroup.add(reinL, reinR, brassCross);
   reinsGroup.visible = false;
 
-  group.add(leftHand, rightHand, slashTrail, thrustTrail, reinsGroup);
+  group.add(leftHand, rightHand, bow, slashTrail, thrustTrail, reinsGroup);
   group.visible = false;
 
   return {
@@ -2971,8 +3152,14 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
     leftHand,
     shield,
     bowGroup: bow,
-    bowString: bStr,
+    bowUpperLimb,
+    bowLowerLimb,
+    bowStringTop,
+    bowStringBot,
+    bowNockBead,
     bowArrow,
+    bowGripHand,
+    bowDrawHand,
     slashTrail,
     slashTrailMat,
     thrustTrail,
@@ -2980,11 +3167,16 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
     reinsGroup,
     reinL,
     reinR,
+    updateBowRig,
     setWeapon(w: WeaponId) {
+      const isBow = w === 'bow';
       (Object.keys(fpvWeapons) as WeaponId[]).forEach((k) => {
         const m = fpvWeapons[k];
         if (m) m.visible = k === w;
       });
+      bow.visible = isBow;
+      leftHand.visible = !isBow;
+      rightHand.visible = !isBow;
       shield.visible = w === 'sword';
     },
     setDrivingReins(driving: boolean) {
@@ -2994,6 +3186,9 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
           const m = fpvWeapons[k];
           if (m) m.visible = false;
         });
+        bow.visible = false;
+        leftHand.visible = true;
+        rightHand.visible = true;
         shield.visible = false;
         slashTrail.visible = false;
         thrustTrail.visible = false;

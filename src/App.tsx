@@ -342,15 +342,32 @@ export default function App() {
             <div className="pointer-events-none fixed inset-0 z-10 flex flex-col items-center justify-center">
               <div className="relative flex items-center justify-center">
                 {hud.weapon === 'bow' && (
-                  <div
-                    className="absolute rounded-full border transition-all duration-75"
-                    style={{
-                      width: `${Math.round(44 - hud.bowDrawPct * 26)}px`,
-                      height: `${Math.round(44 - hud.bowDrawPct * 26)}px`,
-                      borderColor: hud.bowDrawPct > 0.85 ? 'rgba(251, 191, 36, 0.95)' : 'rgba(255, 255, 255, 0.55)',
-                      borderWidth: hud.bowDrawPct > 0.85 ? '2px' : '1px',
-                    }}
-                  />
+                  <>
+                    <div
+                      className="absolute rounded-full border transition-all duration-75"
+                      style={{
+                        width: `${Math.round(50 - hud.bowDrawPct * 35)}px`,
+                        height: `${Math.round(50 - hud.bowDrawPct * 35)}px`,
+                        borderColor:
+                          hud.bowDrawPct > 0.85
+                            ? 'rgba(251, 191, 36, 0.98)'
+                            : hud.bowDrawPct > 0.1
+                              ? 'rgba(254, 243, 199, 0.82)'
+                              : 'rgba(255, 255, 255, 0.58)',
+                        borderWidth: hud.bowDrawPct > 0.85 ? '2px' : '1.5px',
+                        boxShadow: hud.bowDrawPct > 0.85 ? '0 0 10px rgba(251, 191, 36, 0.55)' : 'none',
+                      }}
+                    />
+                    {hud.bowDrawPct > 0.25 && (
+                      <div
+                        className="absolute rounded-full border border-amber-200/40"
+                        style={{
+                          width: `${Math.round(28 - hud.bowDrawPct * 17)}px`,
+                          height: `${Math.round(28 - hud.bowDrawPct * 17)}px`,
+                        }}
+                      />
+                    )}
+                  </>
                 )}
                 {hud.headshotFlash > 0.05 && (
                   <div
@@ -1313,6 +1330,10 @@ export default function App() {
           onDeposit={(item, qty) => engineRef.current?.depositToSafeHouse(item, qty ?? 1)}
           onWithdraw={(item, qty) => engineRef.current?.withdrawFromSafeHouse(item, qty ?? 1)}
           onDepositAll={() => engineRef.current?.depositAllToSafeHouse()}
+          onDepositFry={(sp, qty) => engineRef.current?.depositFryToSafeHouse(sp, qty ?? 1)}
+          onWithdrawFry={(sp, qty) => engineRef.current?.withdrawFryFromSafeHouse(sp, qty ?? 1)}
+          onDepositMisc={(k, qty) => engineRef.current?.depositMiscToSafeHouse(k, qty ?? 1)}
+          onWithdrawMisc={(k, qty) => engineRef.current?.withdrawMiscFromSafeHouse(k, qty ?? 1)}
           onBuyLeatherBag={() => engineRef.current?.buyLeatherBag()}
           onBuyHorseSaddlebag={() => engineRef.current?.buyHorseSaddlebag()}
           onBuildPen={() => engineRef.current?.buildAnimalPen()}
@@ -1659,6 +1680,14 @@ export default function App() {
           onWithdrawSeedChest={(crop, qty) => engineRef.current?.withdrawSeedFromSafeHouse(crop, qty)}
           onDepositSeedWagon={(crop, qty) => engineRef.current?.depositSeedToWagon(crop, qty)}
           onWithdrawSeedWagon={(crop, qty) => engineRef.current?.withdrawSeedFromWagon(crop, qty)}
+          onDepositFryChest={(sp, qty) => engineRef.current?.depositFryToSafeHouse(sp, qty)}
+          onWithdrawFryChest={(sp, qty) => engineRef.current?.withdrawFryFromSafeHouse(sp, qty)}
+          onDepositFryWagon={(sp, qty) => engineRef.current?.depositFryToWagon(sp, qty)}
+          onWithdrawFryWagon={(sp, qty) => engineRef.current?.withdrawFryFromWagon(sp, qty)}
+          onDepositMiscChest={(k, qty) => engineRef.current?.depositMiscToSafeHouse(k, qty)}
+          onWithdrawMiscChest={(k, qty) => engineRef.current?.withdrawMiscFromSafeHouse(k, qty)}
+          onDepositMiscWagon={(k, qty) => engineRef.current?.depositMiscToWagon(k, qty)}
+          onWithdrawMiscWagon={(k, qty) => engineRef.current?.withdrawMiscFromWagon(k, qty)}
           onClose={() => setTransferTarget(null)}
         />
       )}

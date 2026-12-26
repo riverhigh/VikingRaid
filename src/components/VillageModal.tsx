@@ -71,6 +71,8 @@ import {
   MAX_STABLE_HORSES,
   MERC_DEFS,
   MercType,
+  MISC_STASH_ITEMS,
+  MiscStashKey,
   PEN_BUILD_COST,
   PEN_UPGRADES,
   POND_BUILD_COST,
@@ -121,6 +123,10 @@ interface VillageModalProps {
   onDeposit: (item: StashItemKey, qty?: number) => void;
   onWithdraw: (item: StashItemKey, qty?: number) => void;
   onDepositAll: () => void;
+  onDepositFry?: (species: FishSpecies, qty?: number) => void;
+  onWithdrawFry?: (species: FishSpecies, qty?: number) => void;
+  onDepositMisc?: (key: MiscStashKey, qty?: number) => void;
+  onWithdrawMisc?: (key: MiscStashKey, qty?: number) => void;
   onBuyLeatherBag: () => void;
   onBuyHorseSaddlebag: () => void;
   onBuildPen: () => void;
@@ -2161,6 +2167,126 @@ export function VillageModal(props: VillageModalProps) {
                         </button>
                         <button
                           onClick={() => props.onWithdraw(id, inStash)}
+                          disabled={!canTake}
+                          className={`px-2 py-1.5 rounded text-[11px] font-bold cursor-pointer ${
+                            canTake ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                          }`}
+                        >
+                          All
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="pt-2 text-xs font-semibold text-amber-300">Misc &amp; Exotics</div>
+              <div className="divide-y divide-white/8 border-t border-b border-white/10">
+                {MISC_STASH_ITEMS.map(({ key, label, weight }) => {
+                  const inBag = hud[key] ?? 0;
+                  const inStash = hud.safeHouse[key] ?? 0;
+                  const canStore = inBag > 0 && hud.safeHouseUsed + weight <= hud.safeHouseMax + 0.001 && Boolean(props.onDepositMisc);
+                  const canTake = inStash > 0 && hud.cargoUsed + weight <= hud.cargoMax + 0.001 && Boolean(props.onWithdrawMisc);
+                  return (
+                    <div key={`hmisc_${key}`} className="flex items-center justify-between py-2 gap-3">
+                      <div className="min-w-0 text-sm">
+                        <span className="font-medium">{label}</span>
+                        <span className="text-xs text-stone-400 ml-2 tabular-nums">
+                          Bag {inBag} · Chest {inStash} · {weight} wt
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-end gap-1 shrink-0">
+                        <button
+                          onClick={() => props.onDepositMisc?.(key, 1)}
+                          disabled={!canStore}
+                          className={`flex items-center gap-0.5 px-2 py-1.5 rounded text-[11px] font-semibold cursor-pointer ${
+                            canStore ? 'bg-emerald-500/85 text-stone-950 hover:bg-emerald-400' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                          }`}
+                        >
+                          <ArrowDownToLine className="w-3 h-3" />
+                          <span>1</span>
+                        </button>
+                        <button
+                          onClick={() => props.onDepositMisc?.(key, inBag)}
+                          disabled={!canStore}
+                          className={`px-2 py-1.5 rounded text-[11px] font-bold cursor-pointer ${
+                            canStore ? 'bg-emerald-400 text-stone-950 hover:bg-emerald-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                          }`}
+                        >
+                          All
+                        </button>
+                        <button
+                          onClick={() => props.onWithdrawMisc?.(key, 1)}
+                          disabled={!canTake}
+                          className={`flex items-center gap-0.5 px-2 py-1.5 rounded text-[11px] font-semibold cursor-pointer ${
+                            canTake ? 'bg-amber-500/85 text-stone-950 hover:bg-amber-400' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                          }`}
+                        >
+                          <ArrowUpFromLine className="w-3 h-3" />
+                          <span>1</span>
+                        </button>
+                        <button
+                          onClick={() => props.onWithdrawMisc?.(key, inStash)}
+                          disabled={!canTake}
+                          className={`px-2 py-1.5 rounded text-[11px] font-bold cursor-pointer ${
+                            canTake ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                          }`}
+                        >
+                          All
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="pt-2 text-xs font-semibold text-sky-300">Pond Fry / Fingerlings (0 wt · frees bag slots)</div>
+              <div className="divide-y divide-white/8 border-t border-b border-white/10">
+                {FISH_SPECIES_LIST.map((sp) => {
+                  const inBag = hud.inventory.fingerlingsBySpecies?.[sp] ?? 0;
+                  const inStash = hud.safeHouse.fingerlingsBySpecies?.[sp] ?? 0;
+                  const canStore = inBag > 0 && Boolean(props.onDepositFry);
+                  const canTake = inStash > 0 && hud.inventorySlotsUsed < hud.inventorySlotsMax && Boolean(props.onWithdrawFry);
+                  return (
+                    <div key={`hfry_${sp}`} className="flex items-center justify-between py-2 gap-3">
+                      <div className="min-w-0 text-sm">
+                        <span className="font-medium">{FISH_DEFS[sp].fingerlingName}</span>
+                        <span className="text-xs text-stone-400 ml-2 tabular-nums">
+                          Bag {inBag} · Chest {inStash} · 0 wt
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-end gap-1 shrink-0">
+                        <button
+                          onClick={() => props.onDepositFry?.(sp, 1)}
+                          disabled={!canStore}
+                          className={`flex items-center gap-0.5 px-2 py-1.5 rounded text-[11px] font-semibold cursor-pointer ${
+                            canStore ? 'bg-emerald-500/85 text-stone-950 hover:bg-emerald-400' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                          }`}
+                        >
+                          <ArrowDownToLine className="w-3 h-3" />
+                          <span>1</span>
+                        </button>
+                        <button
+                          onClick={() => props.onDepositFry?.(sp, inBag)}
+                          disabled={!canStore}
+                          className={`px-2 py-1.5 rounded text-[11px] font-bold cursor-pointer ${
+                            canStore ? 'bg-emerald-400 text-stone-950 hover:bg-emerald-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                          }`}
+                        >
+                          All
+                        </button>
+                        <button
+                          onClick={() => props.onWithdrawFry?.(sp, 1)}
+                          disabled={!canTake}
+                          className={`flex items-center gap-0.5 px-2 py-1.5 rounded text-[11px] font-semibold cursor-pointer ${
+                            canTake ? 'bg-amber-500/85 text-stone-950 hover:bg-amber-400' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                          }`}
+                        >
+                          <ArrowUpFromLine className="w-3 h-3" />
+                          <span>1</span>
+                        </button>
+                        <button
+                          onClick={() => props.onWithdrawFry?.(sp, inStash)}
                           disabled={!canTake}
                           className={`px-2 py-1.5 rounded text-[11px] font-bold cursor-pointer ${
                             canTake ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
