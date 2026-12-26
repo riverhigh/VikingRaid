@@ -906,6 +906,7 @@ export class FjordfallEngine {
   private hitchedHorseYaw = 0;
   private leadRopeMesh!: THREE.Mesh;
   private leadRopeGeo!: THREE.BufferGeometry;
+  private activeLedHorseEnt: { id: string; rig: HorseRig; pos: THREE.Vector3; yaw: number; walkPhase: number } | null = null;
   private wagonReinMeshes: THREE.Mesh[] = [];
   private ridingReinMeshes: THREE.Mesh[] = [];
   private caravanRopeMeshes: THREE.Mesh[] = [];
@@ -15172,6 +15173,7 @@ export class FjordfallEngine {
 
     this.updateParticles(dt);
     this.updateCamera(dt);
+    this.updateHorseRopes();
 
     if (this.bloodFlash > 0) {
       this.bloodFlash = Math.max(0, this.bloodFlash - dt * 2.2);
@@ -15814,7 +15816,7 @@ export class FjordfallEngine {
     const playerSpeed = Math.hypot(this.playerVel.x, this.playerVel.z);
 
     const HITCH_DIST = 4.05;
-    let activeLedHorseEnt: { pos: THREE.Vector3; yaw: number } | null = null;
+    let activeLedHorseEnt: { id: string; rig: HorseRig; pos: THREE.Vector3; yaw: number; walkPhase: number } | null = null;
 
     for (let i = 0; i < this.horseEntities.length; i++) {
       const ent = this.horseEntities[i];
@@ -15843,34 +15845,32 @@ export class FjordfallEngine {
       const isHitched = hitchIdx >= 0 && tier > 0 && isHome;
 
       if (isLed && isHitched && activeIsl && hitchIdx === 0) {
-        // Leading the hitched horse on foot: walk parallel beside horse's shoulder/head, moving ONLY forward (zero sideways crabbing!)
-        const fwdX = Math.sin(this.playerYaw);
-        const fwdZ = Math.cos(this.playerYaw);
-        const screenRightX = -Math.cos(this.playerYaw);
-        const screenRightZ = Math.sin(this.playerYaw);
-        const isPortraitView = this.camera.aspect < 1.0;
-        const sideOff = isPortraitView ? 1.24 : 1.38;
-        const fwdOff = -0.45;
-        const tx = this.playerPos.x + fwdX * fwdOff + screenRightX * sideOff;
-        const tz = this.playerPos.z + fwdZ * fwdOff + screenRightZ * sideOff;
-        const dx = tx - ent.pos.x;
-        const dz = tz - ent.pos.z;
-        const dist = Math.hypot(dx, dz);
+        // Leading the hitched horse on foot: walk parallel beside horse's shoulder/head, moving ONLY forward along travel direction
+        const isMovingNow = playerSpeed > 0.35;
         let movedDist = 0;
-        if (playerSpeed >= 0.25 || dist > 1.85) {
-          const moveYaw = dist > 0.75 ? Math.atan2(dx, dz) : this.playerYaw;
-          ent.yaw += angleDiff(ent.yaw, moveYaw) * Math.min(1, dt * 5.2);
-          const align = Math.max(0.15, Math.cos(angleDiff(ent.yaw, moveYaw)));
-          const maxStep = Math.min(dist, Math.max(3.8, playerSpeed * 1.18) * dt);
-          const step = maxStep * align;
+        if (isMovingNow) {
+          const travelYaw = Math.atan2(this.playerVel.x, this.playerVel.z);
+          const fwdX = Math.sin(travelYaw);
+          const fwdZ = Math.cos(travelYaw);
+          const sideRightX = -Math.cos(travelYaw);
+          const sideRightZ = Math.sin(travelYaw);
+          const tx = this.playerPos.x - fwdX * 0.35 + sideRightX * 1.42;
+          const tz = this.playerPos.z - fwdZ * 0.35 + sideRightZ * 1.42;
+          const dx = tx - ent.pos.x;
+          const dz = tz - ent.pos.z;
+          const dist = Math.hypot(dx, dz);
+          const desiredYaw = dist > 1.2 ? Math.atan2(dx, dz) : travelYaw;
+          ent.yaw += angleDiff(ent.yaw, desiredYaw) * Math.min(1, dt * 4.2);
+          const align = Math.max(0.15, Math.cos(angleDiff(ent.yaw, desiredYaw)));
+          const step = Math.min(dist, Math.max(2.8, playerSpeed * 1.06) * dt) * align;
           ent.pos.x += Math.sin(ent.yaw) * step;
           ent.pos.z += Math.cos(ent.yaw) * step;
           if (isHome) this.resolveSolidCollision(ent.pos, 0.95);
           movedDist = step;
-          isMoving = step > 0.008 || playerSpeed > 0.25;
-          animSpeed = 6.2 + Math.min(5.8, playerSpeed * 0.68);
+          isMoving = step > 0.008;
+          animSpeed = 6.0 + Math.min(5.2, playerSpeed * 0.65);
         } else {
-          // Standing still: hold calm stance beside player without running sideways when camera turns
+          // Player stopped: horse stands calmly in place (turning your camera NEVER makes it run sideways!)
           isMoving = false;
           animSpeed = 0;
         }
@@ -15930,43 +15930,52 @@ export class FjordfallEngine {
         ent.walkPhase = this.playerWalkPhase;
         animSpeed = 0;
       } else if (isLed && activeIsl) {
-        // Real-world leading posture: horse walks head-first parallel RIGHT beside your shoulder/hand (zero sideways crabbing!)
-        const isPortraitView = this.camera.aspect < 1.0;
-        const fwdX = Math.sin(this.playerYaw);
-        const fwdZ = Math.cos(this.playerYaw);
-        // camera.rotation.y = playerYaw + PI => screen-right (+X) is (-cos(yaw), 0, sin(yaw))
-        const screenRightX = -Math.cos(this.playerYaw);
-        const screenRightZ = Math.sin(this.playerYaw);
-        // Horse bridle is +1.15m forward of ent.pos, so fwdOff = -0.45 puts the horse's head right beside your hand/shoulder!
-        const sideOff = isPortraitView ? 1.18 : 1.32;
-        const fwdOff = -0.45;
-        const tx = this.playerPos.x + fwdX * fwdOff + screenRightX * sideOff;
-        const tz = this.playerPos.z + fwdZ * fwdOff + screenRightZ * sideOff;
-        const dx = tx - ent.pos.x;
-        const dz = tz - ent.pos.z;
-        const dist = Math.hypot(dx, dz);
-        if (playerSpeed >= 0.25 || dist > 1.85) {
-          const moveYaw = dist > 0.75 ? Math.atan2(dx, dz) : this.playerYaw;
-          ent.yaw += angleDiff(ent.yaw, moveYaw) * Math.min(1, dt * 5.2);
-          // Move strictly along the horse's OWN forward nose vector so it NEVER runs sideways in front of you!
-          const align = Math.max(0.15, Math.cos(angleDiff(ent.yaw, moveYaw)));
-          const maxStep = Math.min(dist, Math.max(3.8, playerSpeed * 1.18) * dt);
-          const step = maxStep * align;
-          ent.pos.x += Math.sin(ent.yaw) * step;
-          ent.pos.z += Math.cos(ent.yaw) * step;
-          if (isHome) this.resolveSolidCollision(ent.pos, 0.92);
-          // Prevent horse shoulder from clipping into player body
-          const px = ent.pos.x - this.playerPos.x;
-          const pz = ent.pos.z - this.playerPos.z;
-          const pDist = Math.hypot(px, pz);
-          if (pDist < 1.05 && pDist > 0.001) {
-            ent.pos.x = this.playerPos.x + (px / pDist) * 1.05;
-            ent.pos.z = this.playerPos.z + (pz / pDist) * 1.05;
+        // Real-life leading: horse walks parallel beside your right shoulder along YOUR ACTUAL TRAVEL direction.
+        // Turning your camera to look at the horse keeps it standing calmly in place (NEVER sprints sideways!).
+        const isMovingNow = playerSpeed > 0.35;
+        const rawDx = this.playerPos.x - ent.pos.x;
+        const rawDz = this.playerPos.z - ent.pos.z;
+        const ropeStretch = Math.hypot(rawDx, rawDz);
+        if (isMovingNow || ropeStretch > 2.55) {
+          const travelYaw = isMovingNow
+            ? Math.atan2(this.playerVel.x, this.playerVel.z)
+            : Math.atan2(rawDx, rawDz);
+          const fwdX = Math.sin(travelYaw);
+          const fwdZ = Math.cos(travelYaw);
+          const sideRightX = -Math.cos(travelYaw);
+          const sideRightZ = Math.sin(travelYaw);
+          // Horse head sits ~1.1m forward of ent.pos, so -0.35 keeps horse's neck/head right beside your right hand!
+          const tx = this.playerPos.x - fwdX * 0.35 + sideRightX * 1.38;
+          const tz = this.playerPos.z - fwdZ * 0.35 + sideRightZ * 1.38;
+          const dx = tx - ent.pos.x;
+          const dz = tz - ent.pos.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist > 0.22) {
+            const desiredYaw = dist > 1.25 ? Math.atan2(dx, dz) : travelYaw;
+            ent.yaw += angleDiff(ent.yaw, desiredYaw) * Math.min(1, dt * 4.2);
+            // Move strictly forward along horse's own nose vector so hooves always step forward!
+            const align = Math.max(0.15, Math.cos(angleDiff(ent.yaw, desiredYaw)));
+            const speedCap = isMovingNow ? Math.max(2.8, playerSpeed * 1.06) : 3.2;
+            const step = Math.min(dist, speedCap * dt) * align;
+            ent.pos.x += Math.sin(ent.yaw) * step;
+            ent.pos.z += Math.cos(ent.yaw) * step;
+            if (isHome) this.resolveSolidCollision(ent.pos, 0.92);
+            // Keep shoulder gently clear of player body
+            const px = ent.pos.x - this.playerPos.x;
+            const pz = ent.pos.z - this.playerPos.z;
+            const pDist = Math.hypot(px, pz);
+            if (pDist < 1.12 && pDist > 0.001) {
+              ent.pos.x = this.playerPos.x + (px / pDist) * 1.12;
+              ent.pos.z = this.playerPos.z + (pz / pDist) * 1.12;
+            }
+            isMoving = step > 0.008;
+            animSpeed = 6.0 + Math.min(5.2, (isMovingNow ? playerSpeed : 2.6) * 0.65);
+          } else {
+            isMoving = false;
+            animSpeed = 0;
           }
-          isMoving = step > 0.008 || playerSpeed > 0.25;
-          animSpeed = 6.2 + Math.min(5.8, playerSpeed * 0.68);
         } else {
-          // Standing still: hold calm stance beside player without running sideways when player rotates camera
+          // Player is standing still: horse stands calmly so you can look straight at it without it running sideways!
           isMoving = false;
           animSpeed = 0;
         }
@@ -16035,6 +16044,20 @@ export class FjordfallEngine {
       animateHorseGait(ent.rig, ent.walkPhase, horseMode, this.elapsed, saveH.homeSlot * 1.7);
     }
 
+    this.activeLedHorseEnt = activeLedHorseEnt;
+    // Chained livestock caravan & ropes are updated directly in updateLivestock() so they stay synced with wagon/pen/dealer state
+  }
+
+  /**
+   * Called strictly AFTER updateCamera(dt) so camera, FPV hands, and every horse's
+   * animated 3D head/bit rings share the EXACT same final transform for the current frame.
+   */
+  private updateHorseRopes(): void {
+    const tier = this.save.wagonTier ?? 0;
+    const isHome = this.activeIslandId === 'skagen';
+    const wagonSpeed = this.drivingWagon ? Math.hypot(this.playerVel.x, this.playerVel.z) : 0;
+    const playerSpeed = Math.hypot(this.playerVel.x, this.playerVel.z);
+
     // Dynamic world-space leather control ropes & harness traces attached directly to EVERY hitched horse's bridle & collar!
     if (this.wagonReinMeshes.length > 0) {
       const hitchedIds = this.getHitchedHorseIds();
@@ -16065,15 +16088,18 @@ export class FjordfallEngine {
         for (let i = 0; i < Math.min(MAX_HITCHED_HORSES, hitchedIds.length); i++) {
           const ent = this.horseEntities.find((e) => e.id === hitchedIds[i]);
           if (!ent) continue;
+          ent.rig.group.updateMatrixWorld(true);
+          const headObj = ent.rig.head;
           const hfx = Math.sin(ent.yaw);
           const hfz = Math.cos(ent.yaw);
           const hrx = Math.cos(ent.yaw);
           const hrz = -Math.sin(ent.yaw);
-          const headBob = Math.sin(ent.walkPhase) * (wagonSpeed > 0.35 ? 0.05 : 0.01);
-          // Control ropes attach RIGHT TO the horse's bridle/head rings (both left & right sides!)
-          const bridleL = new THREE.Vector3(ent.pos.x + hfx * 1.15 - hrx * 0.22, ent.pos.y + 1.72 + headBob, ent.pos.z + hfz * 1.15 - hrz * 0.22);
-          const bridleR = new THREE.Vector3(ent.pos.x + hfx * 1.15 + hrx * 0.22, ent.pos.y + 1.72 + headBob, ent.pos.z + hfz * 1.15 + hrz * 0.22);
-          // Harness traces attach from yoke bar to the horse's shoulders/collar
+          const bridleL = headObj
+            ? headObj.localToWorld(new THREE.Vector3(0.17, -0.05, 0.48))
+            : new THREE.Vector3(ent.pos.x + hfx * 1.15 - hrx * 0.22, ent.pos.y + 1.72, ent.pos.z + hfz * 1.15 - hrz * 0.22);
+          const bridleR = headObj
+            ? headObj.localToWorld(new THREE.Vector3(-0.17, -0.05, 0.48))
+            : new THREE.Vector3(ent.pos.x + hfx * 1.15 + hrx * 0.22, ent.pos.y + 1.72, ent.pos.z + hfz * 1.15 + hrz * 0.22);
           const collarL = new THREE.Vector3(ent.pos.x + hfx * 0.38 - hrx * 0.34, ent.pos.y + 1.24, ent.pos.z + hfz * 0.38 - hrz * 0.34);
           const collarR = new THREE.Vector3(ent.pos.x + hfx * 0.38 + hrx * 0.34, ent.pos.y + 1.24, ent.pos.z + hfz * 0.38 + hrz * 0.34);
           const handL = startHandBase.clone().addScaledVector(new THREE.Vector3(wrx, 0, wrz), -0.26);
@@ -16090,7 +16116,8 @@ export class FjordfallEngine {
       }
     }
 
-    // Dynamic thin curved braided lead rope connecting player's right hand directly to horse's bridle ring!
+    // Dynamic curved braided lead rope connecting player's right hand grip directly to led horse's actual halter chin ring!
+    const activeLedHorseEnt = this.activeLedHorseEnt;
     if (this.leadRopeMesh && this.leadRopeGeo) {
       const showRope =
         Boolean(activeLedHorseEnt) &&
@@ -16101,34 +16128,41 @@ export class FjordfallEngine {
         !this.insideEarlHall &&
         !this.insideTavern;
       if (showRope && activeLedHorseEnt) {
-        // Anchor lead rope directly at the visible FPV right hand (world space) for a crisp real-life halter grip!
+        this.camera.updateMatrixWorld(true);
         if (this.fpvHands?.group?.visible && this.fpvHands.rightHand.visible) {
           this.fpvHands.group.updateMatrixWorld(true);
-          this.fpvHands.rightHand.getWorldPosition(this._ropeStart);
+          this._ropeStart.set(0, 0.012, -0.02);
+          this.fpvHands.rightHand.localToWorld(this._ropeStart);
         } else {
           const screenRightX = -Math.cos(this.playerYaw);
           const screenRightZ = Math.sin(this.playerYaw);
           const fwdX = Math.sin(this.playerYaw);
           const fwdZ = Math.cos(this.playerYaw);
           this._ropeStart.set(
-            this.playerPos.x + fwdX * 0.56 + screenRightX * 0.32,
-            this.playerPos.y + 1.62 + Math.sin(this.fpvPitch) * 0.18,
-            this.playerPos.z + fwdZ * 0.56 + screenRightZ * 0.32,
+            this.playerPos.x + fwdX * 0.52 + screenRightX * 0.28,
+            this.playerPos.y + 1.62 + Math.sin(this.fpvPitch) * 0.16,
+            this.playerPos.z + fwdZ * 0.52 + screenRightZ * 0.28,
           );
         }
-        // Anchor right at the led horse's chin/halter ring
-        this._ropeEnd.set(
-          activeLedHorseEnt.pos.x + Math.sin(activeLedHorseEnt.yaw) * 1.15,
-          activeLedHorseEnt.pos.y + 1.48,
-          activeLedHorseEnt.pos.z + Math.cos(activeLedHorseEnt.yaw) * 1.15,
-        );
+        activeLedHorseEnt.rig.group.updateMatrixWorld(true);
+        if (activeLedHorseEnt.rig.head) {
+          this._ropeEnd.set(0, -0.15, 0.42);
+          activeLedHorseEnt.rig.head.localToWorld(this._ropeEnd);
+        } else {
+          this._ropeEnd.set(
+            activeLedHorseEnt.pos.x + Math.sin(activeLedHorseEnt.yaw) * 1.15,
+            activeLedHorseEnt.pos.y + 1.48,
+            activeLedHorseEnt.pos.z + Math.cos(activeLedHorseEnt.yaw) * 1.15,
+          );
+        }
+
         const posAttr = this.leadRopeGeo.getAttribute('position') as THREE.BufferAttribute;
         const ropeSegs = 10;
         const ropeRadSegs = 5;
-        const radius = 0.015;
+        const radius = 0.019;
         this._ropeDir.subVectors(this._ropeEnd, this._ropeStart);
         const ropeDist = Math.max(0.2, this._ropeDir.length());
-        const sag = Math.min(0.18, Math.max(0.04, 0.26 - ropeDist * 0.05));
+        const sag = Math.min(0.22, Math.max(0.05, 0.24 - ropeDist * 0.04));
         this._ropeDir.normalize();
         this._ropeSide.crossVectors(this._ropeDir, this._ropeUp);
         if (this._ropeSide.lengthSq() < 0.0001) this._ropeSide.set(1, 0, 0);
@@ -16161,51 +16195,69 @@ export class FjordfallEngine {
       }
     }
 
-    // Dynamic world-space leather riding reins connecting rider's hands straight down to ridden horse's bridle bit rings!
+    // Dynamic world-space leather riding reins connecting rider's hands (or saddle pommel when wielding weapons)
+    // straight to the ridden horse's exact animated 3D brass bit rings!
     if (this.ridingReinMeshes.length === 2) {
       const riddenEnt =
         this.mounted && this.save.activeHorseId
           ? this.horseEntities.find((e) => e.id === this.save.activeHorseId)
           : undefined;
+      const riddenRig = riddenEnt?.rig ?? (this.mounted && this.playerHorseRig.group.visible ? this.playerHorseRig : undefined);
       const showRidingReins =
-        Boolean(riddenEnt) &&
+        Boolean(riddenRig) &&
+        this.mounted &&
         this.mode === 'land' &&
         !this.drivingWagon &&
         !this.insideHouse &&
         !this.insideEarlHall &&
-        !this.insideTavern &&
-        this.weapon === 'unarmed';
-      if (showRidingReins && riddenEnt) {
-        const hfx = Math.sin(riddenEnt.yaw);
-        const hfz = Math.cos(riddenEnt.yaw);
-        const hScreenRightX = -Math.cos(riddenEnt.yaw);
-        const hScreenRightZ = Math.sin(riddenEnt.yaw);
-        const headBob = Math.sin(this.playerWalkPhase) * (playerSpeed > 0.5 ? 0.045 : 0.01);
-        const bitL = new THREE.Vector3(
-          riddenEnt.pos.x + hfx * 1.14 - hScreenRightX * 0.20,
-          riddenEnt.pos.y + 1.66 + headBob,
-          riddenEnt.pos.z + hfz * 1.14 - hScreenRightZ * 0.20,
-        );
-        const bitR = new THREE.Vector3(
-          riddenEnt.pos.x + hfx * 1.14 + hScreenRightX * 0.20,
-          riddenEnt.pos.y + 1.66 + headBob,
-          riddenEnt.pos.z + hfz * 1.14 + hScreenRightZ * 0.20,
-        );
-        const handL = new THREE.Vector3();
-        const handR = new THREE.Vector3();
-        this.fpvHands.group.updateMatrixWorld(true);
-        this.fpvHands.leftHand.getWorldPosition(handL);
-        this.fpvHands.rightHand.getWorldPosition(handR);
-        const reinSag = playerSpeed > 2.0 ? 0.14 : 0.22;
-        this.updateDynamicRopeMesh(this.ridingReinMeshes[0], handL, bitL, reinSag, 0.018);
-        this.updateDynamicRopeMesh(this.ridingReinMeshes[1], handR, bitR, reinSag, 0.018);
+        !this.insideTavern;
+      if (showRidingReins && riddenRig) {
+        this.camera.updateMatrixWorld(true);
+        riddenRig.group.updateMatrixWorld(true);
+        // Horse local +X = rider's left, local -X = rider's right (facing along +Z)
+        const rHead = riddenRig.head;
+        const rfx = Math.sin(this.playerYaw);
+        const rfz = Math.cos(this.playerYaw);
+        const rRightX = -Math.cos(this.playerYaw);
+        const rRightZ = Math.sin(this.playerYaw);
+        const bitL = rHead
+          ? rHead.localToWorld(new THREE.Vector3(0.17, -0.05, 0.48))
+          : new THREE.Vector3(this.playerPos.x + rfx * 1.14 - rRightX * 0.20, this.playerPos.y + 1.66, this.playerPos.z + rfz * 1.14 - rRightZ * 0.20);
+        const bitR = rHead
+          ? rHead.localToWorld(new THREE.Vector3(-0.17, -0.05, 0.48))
+          : new THREE.Vector3(this.playerPos.x + rfx * 1.14 + rRightX * 0.20, this.playerPos.y + 1.66, this.playerPos.z + rfz * 1.14 + rRightZ * 0.20);
+        let handL: THREE.Vector3;
+        let handR: THREE.Vector3;
+        if (this.weapon === 'unarmed' && this.fpvHands?.group?.visible) {
+          this.fpvHands.group.updateMatrixWorld(true);
+          handL = this.fpvHands.leftHand.localToWorld(new THREE.Vector3(0, 0.012, -0.02));
+          handR = this.fpvHands.rightHand.localToWorld(new THREE.Vector3(0, 0.012, -0.02));
+        } else {
+          // While holding a weapon on horseback, drape reins cleanly from saddle pommel / rider's waist to bit rings
+          const hfx = Math.sin(this.playerYaw);
+          const hfz = Math.cos(this.playerYaw);
+          const rightX = -Math.cos(this.playerYaw);
+          const rightZ = Math.sin(this.playerYaw);
+          const saddleY = this.playerPos.y + 1.88;
+          handL = new THREE.Vector3(
+            this.playerPos.x + hfx * 0.42 - rightX * 0.14,
+            saddleY,
+            this.playerPos.z + hfz * 0.42 - rightZ * 0.14,
+          );
+          handR = new THREE.Vector3(
+            this.playerPos.x + hfx * 0.42 + rightX * 0.14,
+            saddleY,
+            this.playerPos.z + hfz * 0.42 + rightZ * 0.14,
+          );
+        }
+        const reinSag = playerSpeed > 2.0 ? 0.11 : 0.18;
+        this.updateDynamicRopeMesh(this.ridingReinMeshes[0], handL, bitL, reinSag, 0.022);
+        this.updateDynamicRopeMesh(this.ridingReinMeshes[1], handR, bitR, reinSag, 0.022);
       } else {
         this.ridingReinMeshes[0].visible = false;
         this.ridingReinMeshes[1].visible = false;
       }
     }
-
-    // Chained livestock caravan & ropes are updated directly in updateLivestock() so they stay synced with wagon/pen/dealer state
   }
 
   private updateVisitorBoatAndTavern(dt: number): void {
@@ -19274,8 +19326,9 @@ export class FjordfallEngine {
         this.fpvHands.setDrivingReins(false);
         // Animate First-Person Weapon & Shield Hands
         this.fpvBlockLerp = THREE.MathUtils.damp(this.fpvBlockLerp, blocking ? 1 : 0, 14, dt);
-        const swayX = Math.cos(this.playerWalkPhase) * bobAmp * 0.45;
-        const swayY = Math.sin(this.playerWalkPhase * 2) * bobAmp * 0.55;
+        const fpvSwayScale = this.mounted ? 0.28 : 1.0;
+        const swayX = Math.cos(this.playerWalkPhase) * bobAmp * 0.45 * fpvSwayScale;
+        const swayY = Math.sin(this.playerWalkPhase * 2) * bobAmp * 0.55 * fpvSwayScale;
         const idleBreath = Math.sin(this.elapsed * 2.1) * 0.008;
 
         // Responsive FPV framing: wide natural spacing between shield & sword, sword raised higher so hilt/wrist/forearm show clearly!
@@ -19742,20 +19795,20 @@ export class FjordfallEngine {
           }
         }
         if (this.mounted && this.weapon === 'unarmed') {
-          // Riding horseback: BOTH hands calmly grip the leather horse reins (NO running arm swing!)
+          // Riding horseback: BOTH hands calmly hold the leather riding reins right above the horse's neck/withers (NO running arm swing!)
           const gallopBoost = this.horseGait === 'gallop' && moveSpeed > 2.2 ? 1 : 0;
-          const rideBob = Math.sin(this.playerWalkPhase * 2) * Math.min(1, moveSpeed / 6) * (0.018 + gallopBoost * 0.012);
+          const rideBob = Math.sin(this.playerWalkPhase * 2) * Math.min(1, moveSpeed / 6) * (0.012 + gallopBoost * 0.010);
           const steerLean = this.horseRollLean * 2.2;
           const pullL = Math.max(0, -steerLean) * 0.055;
           const pullR = Math.max(0, steerLean) * 0.055;
-          const rHandX = isPortraitView ? 0.115 : 0.185;
-          const rHandY = (isPortraitView ? -0.255 : -0.265) + rideBob;
-          const rHandZ = isPortraitView ? -0.56 : -0.52;
+          const rHandX = isPortraitView ? 0.12 : 0.18;
+          const rHandY = (isPortraitView ? -0.23 : -0.24) + rideBob;
+          const rHandZ = isPortraitView ? -0.56 : -0.50;
           this.fpvHands.setHandCurl(0.96, 0.96);
-          this.fpvHands.leftHand.position.set(-rHandX + steerLean * 0.04, rHandY, rHandZ + pullL);
-          this.fpvHands.leftHand.rotation.set(-0.22 + pullL * 0.9, -0.22 + steerLean * 0.25, 0.36);
-          this.fpvHands.rightHand.position.set(rHandX + steerLean * 0.04, rHandY, rHandZ + pullR);
-          this.fpvHands.rightHand.rotation.set(-0.22 + pullR * 0.9, 0.22 + steerLean * 0.25, -0.36);
+          this.fpvHands.leftHand.position.set(-rHandX + steerLean * 0.035, rHandY, rHandZ + pullL);
+          this.fpvHands.leftHand.rotation.set(-0.26 + pullL * 0.85, -0.22 + steerLean * 0.22, 0.34);
+          this.fpvHands.rightHand.position.set(rHandX + steerLean * 0.035, rHandY, rHandZ + pullR);
+          this.fpvHands.rightHand.rotation.set(-0.26 + pullR * 0.85, 0.22 + steerLean * 0.22, -0.34);
           this.fpvHands.slashTrail.visible = false;
           this.fpvHands.thrustTrail.visible = false;
         } else if (this.weapon === 'unarmed') {
