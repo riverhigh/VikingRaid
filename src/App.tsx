@@ -36,6 +36,7 @@ import {
 import { CharacterModal } from './components/CharacterModal';
 import { CoinDisplay } from './components/CoinDisplay';
 import { CookingModal } from './components/CookingModal';
+import { CraftMergeModal } from './components/CraftMergeModal';
 import { DeathModal } from './components/DeathModal';
 import { InventoryModal } from './components/InventoryModal';
 import { Minimap } from './components/Minimap';
@@ -84,7 +85,7 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [characterOpen, setCharacterOpen] = useState(false);
   const [inventoryOpen, setInventoryOpen] = useState(false);
-  const [inventoryInitialTab, setInventoryInitialTab] = useState<'gear' | 'merge'>('gear');
+  const [craftOpen, setCraftOpen] = useState(false);
   const [transferTarget, setTransferTarget] = useState<'chest' | 'wagon' | null>(null);
   const [taskBoardOpen, setTaskBoardOpen] = useState(false);
   const [hunterStorageOpen, setHunterStorageOpen] = useState(false);
@@ -777,7 +778,6 @@ export default function App() {
                   </button>
                   <button
                     onClick={() => {
-                      setInventoryInitialTab('gear');
                       setInventoryOpen(true);
                     }}
                     className="p-1.5 rounded border border-emerald-400/35 text-emerald-200 hover:bg-emerald-500/20 transition-colors cursor-pointer"
@@ -1032,10 +1032,7 @@ export default function App() {
                   focus={hud.focus}
                   maxFocus={hud.maxFocus}
                   onCastSpell={(id) => engineRef.current?.castNorseRitual(id)}
-                  onOpenCraft={() => {
-                    setInventoryInitialTab('merge');
-                    setInventoryOpen(true);
-                  }}
+                  onOpenCraft={() => setCraftOpen(true)}
                   torchState={hud.torchState}
                   onToggleTorch={() => engineRef.current?.toggleHoldTorch()}
                 />
@@ -1227,10 +1224,7 @@ export default function App() {
                     focus={hud.focus}
                     maxFocus={hud.maxFocus}
                     onCastSpell={(id) => engineRef.current?.castNorseRitual(id)}
-                    onOpenCraft={() => {
-                      setInventoryInitialTab('merge');
-                      setInventoryOpen(true);
-                    }}
+                    onOpenCraft={() => setCraftOpen(true)}
                     torchState={hud.torchState}
                     onToggleTorch={() => engineRef.current?.toggleHoldTorch()}
                   />
@@ -1947,11 +1941,9 @@ export default function App() {
         />
       )}
 
-      {/* CATEGORIZED INVENTORY & PAPER-DOLL MODAL */}
+      {/* ROW × COLUMN BACKPACK & EQUIPMENT MODAL (No categories, no Merge) */}
       {hud && inventoryOpen && (
         <InventoryModal
-          key={inventoryInitialTab}
-          initialCategory={inventoryInitialTab}
           hud={hud}
           onClose={() => setInventoryOpen(false)}
           onSelectWeapon={(w) => engineRef.current?.selectWeapon(w)}
@@ -1969,9 +1961,18 @@ export default function App() {
             setInventoryOpen(false);
             setTransferTarget(t);
           }}
-          onMergeItem={(rid) => engineRef.current?.mergeItem(rid)}
           onToggleHoldTorch={() => engineRef.current?.toggleHoldTorch()}
           onUnsealRelic={(id) => engineRef.current?.unsealRelic(id)}
+        />
+      )}
+
+      {/* STANDALONE CRAFT & MERGE MODAL (Opened solely from Weapon Wheel) */}
+      {hud && craftOpen && (
+        <CraftMergeModal
+          hud={hud}
+          onMergeItem={(rid) => engineRef.current?.mergeItem(rid)}
+          onToggleHoldTorch={() => engineRef.current?.toggleHoldTorch()}
+          onClose={() => setCraftOpen(false)}
         />
       )}
 

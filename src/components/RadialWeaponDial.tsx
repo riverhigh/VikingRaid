@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Axe, Flame, Hammer, Hand, Sparkles, Swords } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Axe, Flame, Hammer, Hand, Sparkles, Swords, X } from 'lucide-react';
 import { NORSE_RITUAL_DEFS, NorseRitualId, WeaponId, WEAPONS } from '../game/types';
 
 export interface RadialWeaponDialProps {
@@ -26,6 +26,11 @@ const SPELL_ORDER: { id: NorseRitualId; label: string }[] = [
 
 const WEAPON_ORDER: WeaponId[] = ['sword', 'spear', 'bow', 'axe', 'unarmed'];
 
+type WheelEntry =
+  | { kind: 'weapon'; id: WeaponId; label: string; sub?: string }
+  | { kind: 'torch'; id: 'torch'; label: string; sub: string; isLit: boolean; isHolding: boolean; hasAny: boolean }
+  | { kind: 'craft'; id: 'craft'; label: string; sub: string };
+
 function WeaponGlyph({ id, className }: { id: WeaponId; className?: string }) {
   if (id === 'sword') return <Swords className={className} />;
   if (id === 'axe') return <Axe className={className} />;
@@ -48,7 +53,6 @@ function WeaponGlyph({ id, className }: { id: WeaponId; className?: string }) {
       </svg>
     );
   }
-  // bow
   return (
     <svg
       viewBox="0 0 24 24"
@@ -68,20 +72,6 @@ function WeaponGlyph({ id, className }: { id: WeaponId; className?: string }) {
   );
 }
 
-function getArcOffset(index: number, total: number, radius: number): { x: number; y: number } {
-  if (total <= 1) return { x: 0, y: -radius };
-  // Fan cleanly through upper-left quadrant so nothing clips off the bottom-right viewport edge.
-  const startDeg = 92;
-  const endDeg = total === 2 ? 150 : total === 3 ? 174 : total === 4 ? 184 : 192;
-  const t = index / (total - 1);
-  const deg = startDeg + (endDeg - startDeg) * t;
-  const rad = (deg * Math.PI) / 180;
-  return {
-    x: Math.round(Math.cos(rad) * radius),
-    y: Math.round(-Math.sin(rad) * radius),
-  };
-}
-
 export function RadialWeaponDial({
   weapon,
   unlockedWeapons,
@@ -98,127 +88,75 @@ export function RadialWeaponDial({
   disabled = false,
 }: RadialWeaponDialProps) {
   const [open, setOpen] = useState(false);
-  const [hovered, setHovered] = useState<WeaponId | null>(null);
+  const [hoveredLabel, setHoveredLabel] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const triggerRef = useRef<HTMLButtonElement | null>(null);
-  const pressStartRef = useRef<{ x: number; y: number; time: number; wasOpen: boolean } | null>(null);
-  const didDragRef = useRef(false);
 
-  const items = WEAPON_ORDER.filter((w) => {
-    if (w === 'unarmed') return true;
-    return unlockedWeapons.includes(w) || Boolean(extraWeaponTypes?.includes(w));
-  });
-
-  const radius = items.length >= 5 ? 88 : items.length === 4 ? 82 : 74;
-
-  const findClosestOption = useCallback(
-    (clientX: number, clientY: number): WeaponId | null => {
-      const btn = triggerRef.current;
-      if (!btn) return null;
-      const rect = btn.getBoundingClientRect();
-      const cx = rect.left + rect.width / 2;
-      const cy = rect.top + rect.height / 2;
-      const dx = clientX - cx;
-      const dy = clientY - cy;
-      if (Math.hypot(dx, dy) < 28) return null;
-
-      let best: WeaponId | null = null;
-      let bestDist = Infinity;
-      items.forEach((id, idx) => {
-        const off = getArcOffset(idx, items.length, radius);
-        const d = Math.hypot(dx - off.x, dy - off.y);
-        if (d < bestDist && d < 56) {
-          bestDist = d;
-          best = id;
-        }
-      });
-      return best;
-    },
-    [items, radius],
+  const items = useMemo(
+    () =>
+      WEAPON_ORDER.filter((w) => {
+        if (w === 'unarmed') return true;
+        return unlockedWeapons.includes(w) || Boolean(extraWeaponTypes?.includes(w));
+      }),
+    [unlockedWeapons, extraWeaponTypes],
   );
 
-  // Close when clicking outside in tap-open mode
+  // Build one unified symmetrical ring of wheel entries (weapons + Torch + Craft)
+  const wheelEntries = useMemo<WheelEntry[]>(() => {
+    const entries: WheelEntry[] = items.map((wId) => ({
+      kind: 'weapon',
+      id: wId,
+      label: wId === 'unarmed' ? 'Hand' : WEAPONS[wId].shortName,
+    }));
+
+    if (onToggleTorch) {
+      const totalTorches = (torchState?.lit ?? 0) + (torchState?.unlit ?? 0);
+      const isLit = torchState?.holding === 'lit';
+      const isHolding = Boolean(torchState && torchState.holding !== 'none');
+      entries.push({
+        kind: 'torch',
+        id: 'torch',
+        label: isLit ? 'Lit' : isHolding ? 'Stow' : 'Torch',
+        sub: isLit ? `${torchState?.litTimer ?? 0}s` : totalTorches > 0 ? `×${totalTorches}` : '0',
+        isLit,
+        isHolding,
+        hasAny: totalTorches > 0 || isHolding,
+      });
+    }
+
+    if (onOpenCraft) {
+      entries.push({
+        kind: 'craft',
+        id: 'craft',
+        label: 'Craft',
+        sub: 'Merge',
+      });
+    }
+
+    return entries;
+  }, [items, onToggleTorch, onOpenCraft, torchState]);
+
   useEffect(() => {
     if (!open) return;
-    const onOutside = (e: PointerEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
         setOpen(false);
-        setHovered(null);
+        setHoveredLabel(null);
       }
     };
-    window.addEventListener('pointerdown', onOutside);
-    return () => window.removeEventListener('pointerdown', onOutside);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
   }, [open]);
 
-  const handleTriggerPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
-    if (disabled) return;
-    e.stopPropagation();
-    e.currentTarget.setPointerCapture(e.pointerId);
-    didDragRef.current = false;
-    pressStartRef.current = {
-      x: e.clientX,
-      y: e.clientY,
-      time: performance.now(),
-      wasOpen: open,
-    };
-    if (!open) {
-      setOpen(true);
-    }
+  const close = () => {
+    setOpen(false);
+    setHoveredLabel(null);
   };
 
-  const handleTriggerPointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
-    const start = pressStartRef.current;
-    if (!start || disabled) return;
-    if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 14) {
-      didDragRef.current = true;
-    }
-    if (didDragRef.current) {
-      setHovered(findClosestOption(e.clientX, e.clientY));
-    }
-  };
-
-  const handleTriggerPointerUp = (e: React.PointerEvent<HTMLButtonElement>) => {
-    const start = pressStartRef.current;
-    pressStartRef.current = null;
-    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    }
-    if (!start || disabled) return;
-    e.stopPropagation();
-
-    const elapsed = performance.now() - start.time;
-    if (didDragRef.current) {
-      const target = findClosestOption(e.clientX, e.clientY);
-      if (target) {
-        onSelect(target);
-      }
-      setOpen(false);
-      setHovered(null);
-      return;
-    }
-
-    // Pure tap: if it was already open, close it; if it was closed, keep it open for tap selection.
-    if (start.wasOpen) {
-      setOpen(false);
-      setHovered(null);
-    } else if (elapsed > 380) {
-      // Long press without moving much closes cleanly
-      setOpen(false);
-      setHovered(null);
-    }
-  };
-
-  const handleTriggerPointerCancel = () => {
-    pressStartRef.current = null;
-    didDragRef.current = false;
-    setHovered(null);
-  };
-
-  const activeLabel = hovered
-    ? WEAPONS[hovered].shortName
-    : open
-      ? WEAPONS[weapon].shortName
-      : null;
+  // Symmetrical circular radius: wide enough so even 7 buttons never touch on narrow phones
+  const total = wheelEntries.length;
+  const ringRadius = total >= 7 ? 104 : total >= 5 ? 96 : 86;
+  const wheelSize = ringRadius * 2 + 86; // outer disc cleanly frames all circular buttons
+  const centerLabel = hoveredLabel ?? (weapon === 'unarmed' ? 'Hand' : WEAPONS[weapon].shortName);
 
   return (
     <div ref={containerRef} className="relative flex items-center justify-center select-none touch-none">
@@ -231,184 +169,237 @@ export function RadialWeaponDial({
         </div>
       )}
 
-      {/* Radial backdrop arc & options */}
+      {/* Centered, symmetrical 360° Radial Weapon Wheel overlay */}
       {open && (
-        <>
+        <div
+          className="fixed inset-0 z-50 flex flex-col items-center justify-center p-4"
+          style={{ backgroundColor: 'rgba(6, 10, 16, 0.54)' }}
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            if (e.target === e.currentTarget) close();
+          }}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (e.target === e.currentTarget) close();
+          }}
+        >
           <div
-            className="pointer-events-none absolute rounded-full border border-amber-300/20"
-            style={{
-              width: `${radius * 2}px`,
-              height: `${radius * 2}px`,
-              backgroundColor: 'rgba(10, 14, 20, 0.28)',
-              clipPath: 'polygon(0% 0%, 60% 0%, 60% 60%, 0% 60%)',
-            }}
-          />
-
-          {activeLabel && (
+            className="relative flex items-center justify-center"
+            style={{ width: `${wheelSize}px`, height: `${wheelSize}px` }}
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            {/* Outer radial wheel frame */}
             <div
-              className="pointer-events-none absolute -top-11 right-1 px-2 py-0.5 rounded border border-amber-400/40 text-[10px] font-bold text-amber-200 whitespace-nowrap shadow-lg"
-              style={{ backgroundColor: 'rgba(12, 16, 22, 0.94)' }}
-            >
-              {activeLabel}
-            </div>
-          )}
+              className="pointer-events-none absolute inset-0 rounded-full border border-amber-300/35 shadow-2xl"
+              style={{
+                background:
+                  'radial-gradient(circle, rgba(20, 26, 36, 0.35) 0%, rgba(12, 16, 24, 0.86) 52%, rgba(8, 12, 18, 0.94) 100%)',
+              }}
+            />
 
-          {(onToggleTorch || onOpenCraft) && (
+            {/* Inner decorative concentric ring */}
             <div
-              className="absolute z-30 flex items-center gap-1.5"
-              style={{ transform: 'translate(-118px, -48px)' }}
-              onPointerDown={(e) => e.stopPropagation()}
+              className="pointer-events-none absolute rounded-full border border-white/15"
+              style={{
+                width: `${ringRadius * 2}px`,
+                height: `${ringRadius * 2}px`,
+              }}
+            />
+
+            {/* Subtle radial spoke lines dividing each slot symmetrically */}
+            {wheelEntries.map((entry, idx) => {
+              const spokeAngle = -90 + ((idx + 0.5) / total) * 360;
+              return (
+                <div
+                  key={`spoke-${entry.id}`}
+                  className="pointer-events-none absolute left-1/2 top-1/2 origin-left h-px bg-white/10"
+                  style={{
+                    width: `${wheelSize / 2 - 4}px`,
+                    transform: `rotate(${spokeAngle}deg)`,
+                  }}
+                />
+              );
+            })}
+
+            {/* Center hub: active selection label + tap to close */}
+            <button
+              type="button"
+              onClick={close}
+              aria-label="Close weapon wheel"
+              className="relative z-20 flex flex-col items-center justify-center w-[76px] h-[76px] rounded-full border border-amber-400/50 text-amber-200 hover:border-amber-200 shadow-xl transition-transform active:scale-95 cursor-pointer"
+              style={{ backgroundColor: 'rgba(12, 16, 22, 0.96)' }}
             >
-              {onToggleTorch && (() => {
-                const totalTorches = (torchState?.lit ?? 0) + (torchState?.unlit ?? 0);
-                const isLit = torchState?.holding === 'lit';
-                const isHolding = torchState && torchState.holding !== 'none';
-                const label = isLit
-                  ? `${torchState?.litTimer ?? 0}s`
-                  : totalTorches > 0
-                    ? `×${totalTorches}`
-                    : 'None';
+              <span className="text-[11px] font-bold leading-tight text-center px-1 truncate max-w-[66px]">
+                {centerLabel}
+              </span>
+              <span className="flex items-center gap-0.5 text-[8.5px] text-stone-400 mt-1">
+                <X className="w-2.5 h-2.5" />
+                Close
+              </span>
+            </button>
+
+            {/* Evenly distributed 360° wheel buttons */}
+            {wheelEntries.map((entry, idx) => {
+              const angleDeg = -90 + (idx / total) * 360;
+              const rad = (angleDeg * Math.PI) / 180;
+              const x = Math.round(Math.cos(rad) * ringRadius);
+              const y = Math.round(Math.sin(rad) * ringRadius);
+
+              if (entry.kind === 'weapon') {
+                const isEquipped = weapon === entry.id;
                 return (
                   <button
+                    key={entry.id}
                     type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onToggleTorch();
-                      setOpen(false);
-                      setHovered(null);
+                    onPointerEnter={() => setHoveredLabel(entry.label)}
+                    onPointerLeave={() => setHoveredLabel(null)}
+                    onClick={() => {
+                      onSelect(entry.id);
+                      close();
                     }}
-                    title="Toggle Fire Torch"
-                    className={`flex flex-col items-center justify-center w-[46px] h-[46px] rounded-full border shadow-xl transition-transform active:scale-95 cursor-pointer ${
-                      isLit
-                        ? 'bg-orange-500 text-stone-950 border-amber-200 shadow-orange-500/40'
-                        : isHolding
-                          ? 'bg-amber-600/80 text-stone-100 border-amber-300'
-                          : 'text-orange-200 border-orange-400/50 hover:border-orange-300'
+                    aria-label={`Equip ${entry.label}`}
+                    title={entry.label}
+                    className={`absolute z-20 flex flex-col items-center justify-center w-[56px] h-[56px] rounded-full border-2 shadow-xl transition-transform duration-150 active:scale-95 cursor-pointer ${
+                      isEquipped
+                        ? 'bg-amber-400 text-stone-950 border-amber-100 scale-105'
+                        : 'text-stone-100 border-white/25 hover:border-amber-300 hover:text-amber-200 hover:scale-105'
                     }`}
-                    style={isLit || isHolding ? undefined : { backgroundColor: 'rgba(18, 12, 10, 0.94)' }}
+                    style={{
+                      transform: `translate(${x}px, ${y}px)`,
+                      backgroundColor: isEquipped ? undefined : 'rgba(14, 19, 28, 0.96)',
+                    }}
                   >
-                    <Flame className={`w-4 h-4 shrink-0 ${isLit ? 'text-stone-950 animate-pulse' : 'text-orange-400'}`} />
-                    <span className="text-[7.5px] font-bold leading-none mt-0.5 tabular-nums">{label}</span>
+                    <WeaponGlyph id={entry.id} className="w-5 h-5 shrink-0" />
+                    <span className="text-[9px] font-bold leading-none mt-1 tracking-tight">
+                      {entry.label}
+                    </span>
                   </button>
                 );
-              })()}
-              {onOpenCraft && (
+              }
+
+              if (entry.kind === 'torch') {
+                return (
+                  <button
+                    key="torch"
+                    type="button"
+                    onPointerEnter={() => setHoveredLabel(entry.isLit ? 'Lit Torch' : entry.isHolding ? 'Stow Torch' : 'Fire Torch')}
+                    onPointerLeave={() => setHoveredLabel(null)}
+                    onClick={() => {
+                      onToggleTorch?.();
+                      close();
+                    }}
+                    aria-label="Toggle Fire Torch"
+                    title="Toggle Fire Torch"
+                    className={`absolute z-20 flex flex-col items-center justify-center w-[56px] h-[56px] rounded-full border-2 shadow-xl transition-transform duration-150 active:scale-95 cursor-pointer ${
+                      entry.isLit
+                        ? 'bg-orange-500 text-stone-950 border-amber-100 scale-105'
+                        : entry.isHolding
+                          ? 'bg-amber-600 text-stone-100 border-amber-200'
+                          : entry.hasAny
+                            ? 'text-orange-200 border-orange-400/65 hover:border-orange-300 hover:scale-105'
+                            : 'text-stone-300 border-white/20 hover:border-orange-400/50'
+                    }`}
+                    style={{
+                      transform: `translate(${x}px, ${y}px)`,
+                      backgroundColor: entry.isLit || entry.isHolding ? undefined : 'rgba(22, 14, 10, 0.96)',
+                    }}
+                  >
+                    <Flame className={`w-4 h-4 shrink-0 ${entry.isLit ? 'text-stone-950' : 'text-orange-400'}`} />
+                    <span className="text-[8.5px] font-bold leading-none mt-0.5">{entry.label}</span>
+                    <span className="text-[7.5px] leading-none opacity-80 tabular-nums mt-0.5">{entry.sub}</span>
+                  </button>
+                );
+              }
+
+              // Craft / Merge entry
+              return (
                 <button
+                  key="craft"
                   type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onOpenCraft();
-                    setOpen(false);
-                    setHovered(null);
+                  onPointerEnter={() => setHoveredLabel('Craft / Merge')}
+                  onPointerLeave={() => setHoveredLabel(null)}
+                  onClick={() => {
+                    onOpenCraft?.();
+                    close();
                   }}
+                  aria-label="Open Craft / Merge"
                   title="Open Craft / Merge"
-                  className="flex flex-col items-center justify-center w-[46px] h-[46px] rounded-full border border-amber-400/55 text-amber-200 hover:border-amber-200 shadow-xl transition-transform active:scale-95 cursor-pointer"
-                  style={{ backgroundColor: 'rgba(18, 16, 12, 0.94)' }}
+                  className="absolute z-20 flex flex-col items-center justify-center w-[56px] h-[56px] rounded-full border-2 border-amber-400/60 text-amber-200 hover:border-amber-200 hover:scale-105 shadow-xl transition-transform duration-150 active:scale-95 cursor-pointer"
+                  style={{
+                    transform: `translate(${x}px, ${y}px)`,
+                    backgroundColor: 'rgba(20, 18, 12, 0.96)',
+                  }}
                 >
                   <Hammer className="w-4 h-4 shrink-0 text-amber-300" />
-                  <span className="text-[7.5px] font-bold leading-none mt-0.5">Craft</span>
+                  <span className="text-[8.5px] font-bold leading-none mt-0.5">{entry.label}</span>
+                  <span className="text-[7.5px] leading-none text-amber-300/75 mt-0.5">{entry.sub}</span>
                 </button>
-              )}
-            </div>
-          )}
+              );
+            })}
+          </div>
 
-          {items.map((wId, idx) => {
-            const off = getArcOffset(idx, items.length, radius);
-            const isEquipped = weapon === wId;
-            const isHighlighted = hovered === wId;
-            const label = wId === 'unarmed' ? 'Hand' : WEAPONS[wId].shortName;
-            return (
-              <button
-                key={wId}
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onSelect(wId);
-                  setOpen(false);
-                  setHovered(null);
-                }}
-                aria-label={`Equip ${label}`}
-                title={label}
-                className={`absolute flex flex-col items-center justify-center w-[46px] h-[46px] rounded-full border shadow-xl transition-transform duration-150 cursor-pointer ${
-                  isHighlighted
-                    ? 'bg-amber-300 text-stone-950 border-white scale-115 z-30'
-                    : isEquipped
-                      ? 'bg-amber-400 text-stone-950 border-amber-200 scale-105 z-20'
-                      : 'text-stone-100 border-white/25 hover:border-amber-300/70 hover:text-amber-200 z-20'
-                }`}
-                style={{
-                  transform: `translate(${off.x}px, ${off.y}px)`,
-                  backgroundColor: isHighlighted || isEquipped ? undefined : 'rgba(12, 16, 22, 0.94)',
-                }}
-              >
-                <WeaponGlyph id={wId} className="w-4 h-4 shrink-0" />
-                <span className="text-[8px] font-bold leading-none mt-0.5 tracking-tight">
-                  {label}
-                </span>
-              </button>
-            );
-          })}
+          {/* Norse Ritual Spells cleanly docked below the wheel (zero overlap) */}
           {magicUnlocked && onCastSpell && (
             <div
-              className="absolute flex items-center gap-1.5 z-30"
-              style={{
-                transform: 'translate(-128px, -112px)',
-              }}
+              className="mt-4 flex flex-col items-center gap-1.5"
               onPointerDown={(e) => e.stopPropagation()}
             >
-              {SPELL_ORDER.map((sp) => {
-                const def = NORSE_RITUAL_DEFS[sp.id];
-                const canCast = focus >= def.focusCost;
-                return (
-                  <button
-                    key={sp.id}
-                    type="button"
-                    disabled={!canCast}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onCastSpell(sp.id);
-                      setOpen(false);
-                      setHovered(null);
-                    }}
-                    title={`${def.name} (${def.focusCost} Mana)`}
-                    className={`flex flex-col items-center justify-center w-[42px] h-[42px] rounded-full border shadow-xl cursor-pointer transition-transform active:scale-95 ${
-                      canCast
-                        ? 'text-indigo-100 border-indigo-400/70 hover:bg-indigo-500/40'
-                        : 'text-stone-500 border-white/10 cursor-not-allowed opacity-70'
-                    }`}
-                    style={{ backgroundColor: 'rgba(18, 16, 36, 0.94)' }}
-                  >
-                    <Sparkles className="w-3.5 h-3.5 text-indigo-300 shrink-0" />
-                    <span className="text-[7.5px] font-bold leading-none mt-0.5">{sp.label}</span>
-                    <span className="text-[6.5px] leading-none text-indigo-300/90 tabular-nums">{def.focusCost}m</span>
-                  </button>
-                );
-              })}
+              <div
+                className="text-[10px] font-semibold text-indigo-200 tabular-nums px-2.5 py-0.5 rounded-full border border-indigo-400/35"
+                style={{ backgroundColor: 'rgba(12, 14, 28, 0.92)' }}
+              >
+                Mana {Math.round(focus)}/{Math.round(maxFocus)}
+              </div>
+              <div className="flex items-center gap-2">
+                {SPELL_ORDER.map((sp) => {
+                  const def = NORSE_RITUAL_DEFS[sp.id];
+                  const canCast = focus >= def.focusCost;
+                  return (
+                    <button
+                      key={sp.id}
+                      type="button"
+                      disabled={!canCast}
+                      onClick={() => {
+                        onCastSpell(sp.id);
+                        close();
+                      }}
+                      title={`${def.name} (${def.focusCost} Mana)`}
+                      className={`flex flex-col items-center justify-center w-[54px] h-[54px] rounded-full border shadow-xl cursor-pointer transition-transform active:scale-95 ${
+                        canCast
+                          ? 'text-indigo-100 border-indigo-400/70 hover:bg-indigo-500/35'
+                          : 'text-stone-500 border-white/10 cursor-not-allowed opacity-70'
+                      }`}
+                      style={{ backgroundColor: 'rgba(18, 16, 36, 0.94)' }}
+                    >
+                      <Sparkles className="w-4 h-4 text-indigo-300 shrink-0" />
+                      <span className="text-[8.5px] font-bold leading-none mt-0.5">{sp.label}</span>
+                      <span className="text-[7px] leading-none text-indigo-300/90 tabular-nums mt-0.5">
+                        {def.focusCost}m
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           )}
-          {magicUnlocked && onCastSpell && (
-            <div
-              className="pointer-events-none absolute text-[9px] font-semibold text-indigo-200 tabular-nums px-1.5 py-0.5 rounded border border-indigo-400/35 whitespace-nowrap"
-              style={{ transform: 'translate(-128px, -142px)', backgroundColor: 'rgba(12, 14, 28, 0.92)' }}
-            >
-              Mana {Math.round(focus)}/{Math.round(maxFocus)}
-            </div>
-          )}
-        </>
+        </div>
       )}
 
       {/* Single compact circular trigger button */}
       <button
-        ref={triggerRef}
         type="button"
         disabled={disabled}
-        onPointerDown={handleTriggerPointerDown}
-        onPointerMove={handleTriggerPointerMove}
-        onPointerUp={handleTriggerPointerUp}
-        onPointerCancel={handleTriggerPointerCancel}
+        onPointerDown={(e) => {
+          e.stopPropagation();
+        }}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (disabled) return;
+          setOpen((v) => !v);
+        }}
         aria-expanded={open}
-        aria-label={`Weapon dial (${WEAPONS[weapon].shortName})`}
-        title={`Tap or hold to swap weapon (${WEAPONS[weapon].shortName})`}
+        aria-label={`Weapon wheel (${WEAPONS[weapon].shortName})`}
+        title={`Open weapon wheel (${WEAPONS[weapon].shortName})`}
         className={`relative z-20 flex items-center justify-center w-[54px] h-[54px] rounded-full border-2 shadow-xl transition-transform active:scale-95 cursor-pointer ${
           open
             ? 'bg-amber-400 text-stone-950 border-amber-200 scale-105'

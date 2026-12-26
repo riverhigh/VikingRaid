@@ -14,6 +14,7 @@ import {
   Gem,
   Hand,
   Hammer,
+  Lock,
   Package,
   Shield,
   Sparkles,
@@ -54,11 +55,11 @@ import {
   InventoryCategory,
   isMythicRelicItem,
   isRarityRepairable,
+  LEATHER_BAG_BONUS_SLOTS,
+  MAX_EXTRA_LEATHER_BAGS,
   checkWieldCondition,
   MEAT_DEFS,
   MEAT_SPECIES_LIST,
-  MERGE_RECIPES,
-  MergeRecipeId,
   MYTHIC_RELIC_DEFS,
   migrateWeaponRarity,
   OffHandItemId,
@@ -89,10 +90,8 @@ interface InventoryModalProps {
   onDropItem: (itemKey: DroppableItemKey, qty: number) => void;
   onSetHotbarSlot: (index: number, slot: HotbarSlotConfig) => void;
   onOpenTransfer?: (target: 'chest' | 'wagon') => void;
-  onMergeItem?: (recipeId: MergeRecipeId) => void;
   onToggleHoldTorch?: () => void;
   onUnsealRelic?: (id: string) => void;
-  initialCategory?: Exclude<InventoryCategory, 'all'>;
 }
 
 interface UnifiedBagItem {
@@ -128,17 +127,8 @@ interface UnifiedBagItem {
   onUnseal?: () => void;
 }
 
-const CATEGORY_TABS: { id: Exclude<InventoryCategory, 'all'>; label: string }[] = [
-  { id: 'gear', label: 'Gear' },
-  { id: 'food', label: 'Food & Water' },
-  { id: 'seeds', label: 'Seeds & Crops' },
-  { id: 'materials', label: 'Materials' },
-  { id: 'merge', label: 'Merge' },
-  { id: 'misc', label: 'Misc & Fry' },
-];
-
-function renderItemIcon(icon: UnifiedBagItem['icon']) {
-  const cls = 'w-4 h-4 shrink-0';
+function renderItemIcon(icon: UnifiedBagItem['icon'], size: 'sm' | 'lg' = 'sm') {
+  const cls = size === 'lg' ? 'w-6 h-6 shrink-0' : 'w-4 h-4 shrink-0';
   switch (icon) {
     case 'sword': return <Swords className={`${cls} text-amber-300`} />;
     case 'axe': return <Axe className={`${cls} text-orange-300`} />;
@@ -175,12 +165,9 @@ export function InventoryModal({
   onDropItem,
   onSetHotbarSlot,
   onOpenTransfer,
-  onMergeItem,
   onToggleHoldTorch,
   onUnsealRelic,
-  initialCategory,
 }: InventoryModalProps) {
-  const [category, setCategory] = useState<Exclude<InventoryCategory, 'all'>>(initialCategory ?? 'gear');
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [mobileView, setMobileView] = useState<'bag' | 'equip'>('bag');
 
@@ -747,12 +734,15 @@ export function InventoryModal({
     }
 
     return list;
-  }, [hud, onBuyOrEquipArmor, onBuyOrEquipGear, onDrinkWaterskin, onEatBakery, onEatCooked, onEquipCrafted, onEquipOffHand, onSelectWeapon, onUnequip, onUnsealRelic]);
+  }, [hud, onBuyOrEquipArmor, onBuyOrEquipGear, onDrinkWaterskin, onEatBakery, onEatCooked, onEquipCrafted, onEquipOffHand, onSelectWeapon, onToggleHoldTorch, onUnequip, onUnsealRelic]);
 
-  const filtered = items.filter((i) => i.category === category);
   const selected = items.find((i) => i.key === selectedKey) ?? null;
 
   const slotPct = Math.min(100, (hud.inventorySlotsUsed / Math.max(1, hud.inventorySlotsMax)) * 100);
+  const totalBagSlots = Math.max(items.length, hud.inventorySlotsMax);
+  const emptySlotCount = Math.max(0, totalBagSlots - items.length);
+  const canUpgradeBag = hud.extraLeatherBags < MAX_EXTRA_LEATHER_BAGS;
+  const lockedSlotCount = canUpgradeBag ? 5 : 0;
 
   const equippedCrafted = hud.equippedCraftedId
     ? hud.craftedWeapons.find((c) => c.id === hud.equippedCraftedId) ?? null
@@ -938,49 +928,22 @@ export function InventoryModal({
           </div>
         </div>
 
-        {/* Slot Meter (Pure Slot Stacking) */}
-        <div className="px-4 py-2.5 border-b border-white/10 space-y-2 shrink-0 bg-black/20">
-          <div>
-            <div className="flex justify-between text-[11px] mb-1 tabular-nums">
-              <span className="text-stone-300 font-semibold">Bag Slots</span>
-              <span className={hud.inventorySlotsUsed >= hud.inventorySlotsMax ? 'text-red-300 font-bold' : 'text-stone-100'}>
-                {hud.inventorySlotsUsed} / {hud.inventorySlotsMax} slots · Identical items stack into 1 slot
-              </span>
-            </div>
-            <div className="h-1.5 rounded bg-black/60 overflow-hidden">
-              <div
-                className="h-full transition-all duration-150"
-                style={{
-                  width: `${slotPct}%`,
-                  backgroundColor: hud.inventorySlotsUsed >= hud.inventorySlotsMax ? '#ef4444' : slotPct > 80 ? '#f59e0b' : '#38bdf8',
-                }}
-              />
-            </div>
+        {/* Slot Meter (Pure Row × Column Slot Stacking) */}
+        <div className="px-4 py-2 border-b border-white/10 shrink-0 bg-black/20">
+          <div className="flex justify-between text-[11px] mb-1 tabular-nums">
+            <span className="text-stone-300 font-semibold">Backpack Slots</span>
+            <span className={hud.inventorySlotsUsed >= hud.inventorySlotsMax ? 'text-red-300 font-bold' : 'text-stone-100'}>
+              {hud.inventorySlotsUsed} / {hud.inventorySlotsMax} slots · Identical items stack in 1 slot
+            </span>
           </div>
-          {/* Live Slot Breakdown by Category */}
-          <div className="flex flex-wrap items-center gap-1.5 text-[10px] tabular-nums">
-            <span className="text-stone-400 font-semibold mr-0.5">Slots used:</span>
-            {CATEGORY_TABS.map((t) => {
-              const catSlots = items.filter((i) => i.category === t.id && (i.slotsEach ?? 1) > 0).length;
-              if (catSlots <= 0) return null;
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => {
-                    setCategory(t.id);
-                    setMobileView('bag');
-                  }}
-                  className={`px-2 py-0.5 rounded border cursor-pointer transition-colors ${
-                    category === t.id
-                      ? 'bg-amber-400/20 border-amber-400/50 text-amber-200 font-semibold'
-                      : 'bg-white/[0.04] border-white/10 text-stone-300 hover:bg-white/10'
-                  }`}
-                >
-                  {t.label}: {catSlots}
-                </button>
-              );
-            })}
+          <div className="h-1.5 rounded bg-black/60 overflow-hidden">
+            <div
+              className="h-full transition-all duration-150"
+              style={{
+                width: `${slotPct}%`,
+                backgroundColor: hud.inventorySlotsUsed >= hud.inventorySlotsMax ? '#ef4444' : slotPct > 80 ? '#f59e0b' : '#38bdf8',
+              }}
+            />
           </div>
         </div>
 
@@ -993,7 +956,7 @@ export function InventoryModal({
               mobileView === 'bag' ? 'bg-amber-400 text-stone-950' : 'bg-white/5 text-stone-300'
             }`}
           >
-            Bag ({filtered.length})
+            Backpack ({items.length}/{hud.inventorySlotsMax})
           </button>
           <button
             type="button"
@@ -1002,12 +965,12 @@ export function InventoryModal({
               mobileView === 'equip' ? 'bg-amber-400 text-stone-950' : 'bg-white/5 text-stone-300'
             }`}
           >
-            Equipment &amp; Stats
+            Gear &amp; Stats
           </button>
         </div>
 
-        {/* Body: Side-by-side on md+, toggled on mobile */}
-        <div className="flex-1 min-h-0 flex flex-col md:flex-row gap-3 p-4 overflow-hidden">
+        {/* Body: Side-by-side on md+ (Backpack grid left, Gear & Stats right — matches survival slot layout) */}
+        <div className="flex-1 min-h-0 flex flex-col md:flex-row-reverse gap-3 p-3.5 sm:p-4 overflow-hidden">
           {/* LEFT: Equipment Paper-Doll */}
           <div className={`${mobileView === 'equip' ? 'flex' : 'hidden'} md:flex flex-col gap-2.5 md:w-[270px] shrink-0 overflow-y-auto viking-scroll`}>
             <div className="text-[11px] font-semibold uppercase tracking-wide text-stone-400">
@@ -1064,193 +1027,86 @@ export function InventoryModal({
             </div>
           </div>
 
-          {/* RIGHT: Categorized Bag */}
+          {/* LEFT: Pure 5-Column Row × Column Backpack Slot Grid (NO categories, NO merge tab) */}
           <div className={`${mobileView === 'bag' ? 'flex' : 'hidden'} md:flex flex-col flex-1 min-w-0 min-h-0 gap-2.5`}>
-            {/* Category Filter Tabs (wrapped cleanly so Materials never clips on mobile) */}
-            <div className="flex flex-wrap gap-1.5 shrink-0">
-              {CATEGORY_TABS.map((t) => {
-                const catSlots = items.filter((i) => i.category === t.id && (i.slotsEach ?? 1) > 0).length;
-                return (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => setCategory(t.id)}
-                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors tabular-nums ${
-                      category === t.id
-                        ? 'bg-amber-400 text-stone-950'
-                        : 'bg-white/5 text-stone-300 hover:bg-white/10'
-                    }`}
-                  >
-                    {t.label}{catSlots > 0 ? ` (${catSlots})` : ''}
-                  </button>
-                );
-              })}
-            </div>
+            <div className="flex-1 min-h-0 overflow-y-auto viking-scroll pr-0.5 space-y-2">
+              <div className="grid grid-cols-5 gap-1.5 sm:gap-2">
+                {items.map((item) => {
+                  const rDef = WEAPON_RARITY_DEFS[item.rarity];
+                  const isSel = selectedKey === item.key;
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => setSelectedKey(isSel ? null : item.key)}
+                      title={`${item.name} (×${item.qty})`}
+                      className={`relative aspect-square p-1 rounded border transition-all cursor-pointer flex flex-col items-center justify-center ${
+                        isSel
+                          ? 'border-amber-300 ring-2 ring-amber-400/75 bg-amber-500/15'
+                          : `${rDef.borderClass} bg-[#1b222c] hover:bg-[#232c38]`
+                      }`}
+                    >
+                      <div className="flex items-center justify-center">
+                        {renderItemIcon(item.icon, 'lg')}
+                      </div>
+                      <span className="mt-0.5 text-[8.5px] sm:text-[9px] font-medium text-stone-300 leading-none truncate w-full text-center px-0.5">
+                        {item.name}
+                      </span>
+                      <span className="absolute bottom-0.5 right-1 text-[10px] sm:text-[11px] font-bold text-stone-100 tabular-nums leading-none drop-shadow">
+                        {item.qty}
+                      </span>
+                      {item.equipped && (
+                        <span className="absolute top-0.5 left-0.5 w-2 h-2 rounded-full bg-emerald-400 ring-1 ring-black/60" title="Equipped" />
+                      )}
+                      {item.sealed && !item.equipped && (
+                        <span className="absolute top-0.5 left-0.5 px-1 rounded text-[7px] font-bold bg-fuchsia-950/90 text-fuchsia-300 border border-fuchsia-500/50 leading-none">
+                          S
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
 
-            {/* Item Grid or Merge Tab */}
-            <div className="flex-1 min-h-0 overflow-y-auto viking-scroll pr-0.5">
-              {category === 'merge' ? (
-                <div className="space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg bg-amber-950/35 border border-amber-500/30">
-                    <div className="text-[11px] text-amber-100/90 space-y-0.5">
-                      <div className="font-bold flex items-center gap-1.5 text-amber-300">
-                        <Flame className="w-3.5 h-3.5" /> Survival & Tactical Merging
-                      </div>
-                      <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-stone-300 tabular-nums">
-                        <span>Timber: <b className="text-white">{hud.inventory.wood ?? 0}</b></span>
-                        <span>Oil: <b className="text-white">{hud.oilCount ?? 0}</b></span>
-                        <span>Cloth: <b className="text-white">{hud.clothCount ?? 0}</b></span>
-                        <span>Ore: <b className="text-sky-200">{hud.inventory.ore ?? 0}</b></span>
-                        <span>Mithril: <b className="text-teal-300">{hud.mithrilOre ?? 0}</b></span>
-                        <span>Adamant: <b className="text-violet-300">{hud.adamantiumOre ?? 0}</b></span>
-                        <span>Frost: <b className="text-cyan-300">{hud.frostCrystal ?? 0}</b></span>
-                        <span>Moon: <b className="text-fuchsia-300">{hud.moonOre ?? 0}</b></span>
-                        <span>Arrows: <b className="text-white">{hud.inventory.arrows ?? 0}</b></span>
-                        <span>Torches: <b className="text-amber-300">{hud.torchState.lit} lit / {hud.torchState.unlit} unlit</b></span>
-                      </div>
-                      <p className="text-[10px] text-amber-200/80 pt-0.5">
-                        Hold a lit Fire Torch (Weapon Wheel) to ignite bow arrows on the fly for 2× damage + burn. Smelt hybrid alloys here and temper weapons at the Blacksmith.
-                      </p>
-                    </div>
-                    {onToggleHoldTorch && (hud.torchState.unlit > 0 || hud.torchState.lit > 0 || hud.torchState.holding !== 'none') && (
-                      <button
-                        type="button"
-                        onClick={onToggleHoldTorch}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
-                          hud.torchState.holding === 'lit'
-                            ? 'bg-orange-500 text-stone-950 hover:bg-orange-400'
-                            : 'bg-amber-400 text-stone-950 hover:bg-amber-300'
-                        }`}
-                      >
-                        {hud.torchState.holding !== 'none' ? 'Stow Torch' : 'Hold Torch'}
-                      </button>
-                    )}
+                {/* Empty Unlocked Slots */}
+                {Array.from({ length: emptySlotCount }).map((_, idx) => (
+                  <div
+                    key={`empty_${idx}`}
+                    className="aspect-square rounded border border-white/10 bg-black/30"
+                    aria-hidden="true"
+                  />
+                ))}
+
+                {/* Optional Locked Preview Row when Leather Bag upgrade is available */}
+                {Array.from({ length: lockedSlotCount }).map((_, idx) => (
+                  <div
+                    key={`locked_${idx}`}
+                    className="aspect-square rounded border border-white/5 bg-black/45 flex items-center justify-center"
+                    title="Buy Leather Bag at Blacksmith to unlock more slots"
+                  >
+                    <Lock className="w-4 h-4 text-stone-600/80" />
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {MERGE_RECIPES.map((rec) => {
-                      const getHave = (k: (typeof rec.inputs)[number]['key']) => {
-                        if (k === 'wood') return hud.inventory.wood ?? 0;
-                        if (k === 'oil') return hud.oilCount ?? 0;
-                        if (k === 'cloth') return hud.clothCount ?? 0;
-                        if (k === 'meat') return hud.inventory.meat ?? 0;
-                        if (k === 'hides') return hud.inventory.hides ?? 0;
-                        if (k === 'ore') return hud.inventory.ore ?? 0;
-                        if (k === 'mithrilOre') return hud.mithrilOre ?? 0;
-                        if (k === 'adamantiumOre') return hud.adamantiumOre ?? 0;
-                        if (k === 'frostCrystal') return hud.frostCrystal ?? 0;
-                        if (k === 'moonOre') return hud.moonOre ?? 0;
-                        return hud.inventory.arrows ?? 0;
-                      };
-                      const canCraft = rec.inputs.every((inp) => getHave(inp.key) >= inp.qty);
-                      const catBadge =
-                        rec.category === 'alloy'
-                          ? { label: 'Alloy', cls: 'bg-teal-500/20 text-teal-200 border-teal-400/40' }
-                          : rec.category === 'arrows'
-                            ? { label: 'Arrows', cls: 'bg-sky-500/20 text-sky-200 border-sky-400/40' }
-                            : { label: 'Survival', cls: 'bg-amber-500/15 text-amber-200 border-amber-400/35' };
-                      return (
-                        <div key={rec.id} className="p-2.5 rounded-lg border border-white/15 bg-white/[0.04] flex flex-col justify-between gap-2">
-                          <div>
-                            <div className="text-xs font-bold text-amber-200 flex items-center justify-between gap-1 flex-wrap">
-                              <span className="flex items-center gap-1.5">
-                                <span>{rec.name}</span>
-                                <span className={`px-1 py-0.5 rounded border text-[9px] font-bold uppercase ${catBadge.cls}`}>
-                                  {catBadge.label}
-                                </span>
-                              </span>
-                              <span className="text-[10px] font-semibold text-emerald-300">→ +{rec.outputQty} {rec.outputLabel}</span>
-                            </div>
-                            <p className="text-[10.5px] text-stone-400 mt-0.5 leading-snug">{rec.description}</p>
-                            <div className="flex flex-wrap gap-1.5 mt-1.5">
-                              {rec.inputs.map((inp) => {
-                                const have = getHave(inp.key);
-                                const ok = have >= inp.qty;
-                                return (
-                                  <span
-                                    key={inp.key}
-                                    className={`px-1.5 py-0.5 rounded text-[10px] tabular-nums border ${
-                                      ok
-                                        ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200'
-                                        : 'border-red-500/40 bg-red-500/10 text-red-200'
-                                    }`}
-                                  >
-                                    {inp.label}: {have}/{inp.qty}
-                                  </span>
-                                );
-                              })}
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            disabled={!canCraft}
-                            onClick={() => onMergeItem?.(rec.id)}
-                            className={`w-full py-1.5 rounded-md text-xs font-bold cursor-pointer ${
-                              canCraft
-                                ? 'bg-amber-400 hover:bg-amber-300 text-stone-950'
-                                : 'bg-white/10 text-stone-500 cursor-not-allowed'
-                            }`}
-                          >
-                            Merge / Craft
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              ) : filtered.length === 0 ? (
-                <div className="py-10 text-center text-xs text-stone-500">
-                  {category === 'gear' &&
-                  (hud.weapon !== 'unarmed' ||
-                    hud.armor !== 'none' ||
-                    hud.helmet !== 'none' ||
-                    hud.boots !== 'none' ||
-                    hud.gauntlets !== 'none')
-                    ? 'All owned weapons and armor are equipped. Check Equipment & Stats to unequip.'
-                    : 'No items in this category yet.'}
-                </div>
-              ) : (
-                <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-2">
-                  {filtered.map((item) => {
-                    const rDef = WEAPON_RARITY_DEFS[item.rarity];
-                    const isSel = selectedKey === item.key;
-                    return (
-                      <button
-                        key={item.key}
-                        type="button"
-                        onClick={() => setSelectedKey(isSel ? null : item.key)}
-                        title={item.name}
-                        className={`relative aspect-square p-2 rounded-lg border transition-all cursor-pointer flex flex-col items-center justify-center text-center gap-1 ${rDef.borderClass} ${
-                          isSel ? 'ring-2 ring-amber-400/80 bg-white/[0.11]' : 'bg-white/[0.03] hover:bg-white/[0.07]'
-                        }`}
-                      >
-                        <div className="p-2 rounded-md bg-black/45 border border-white/10">
-                          {renderItemIcon(item.icon)}
-                        </div>
-                        <span className="text-[10.5px] font-semibold text-stone-100 leading-tight line-clamp-2 w-full">
-                          {item.name}
-                        </span>
-                        <span className="absolute top-1 right-1 px-1 py-0.2 rounded bg-black/75 border border-white/15 text-[9.5px] font-bold text-amber-200 tabular-nums leading-none">
-                          ×{item.qty}
-                        </span>
-                        {item.equipped && (
-                          <span className="absolute top-1 left-1 px-1 py-0.2 rounded text-[8px] font-bold bg-emerald-500/30 text-emerald-200 border border-emerald-400/40 leading-none">
-                            EQ
-                          </span>
-                        )}
-                        {item.sealed && !item.equipped && (
-                          <span className="absolute top-1 left-1 px-1 py-0.2 rounded text-[8px] font-bold bg-fuchsia-950/80 text-fuchsia-300 border border-fuchsia-500/50 leading-none">
-                            SEAL
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
+                ))}
+              </div>
+
+              {canUpgradeBag && (
+                <div className="px-3 py-2 rounded-lg border border-amber-400/25 bg-amber-500/[0.06] flex items-center justify-between gap-2 text-[11px] text-amber-100/90">
+                  <span>Need more room? Buy the Leather Bag at the Blacksmith.</span>
+                  <span className="font-bold text-amber-300 shrink-0 tabular-nums">+{LEATHER_BAG_BONUS_SLOTS} slots</span>
                 </div>
               )}
             </div>
 
-            {/* Selected Item Comparison Tooltip / Action Bar */}
-            {selected && (
+            {/* Bottom Action Bar (USE / EQUIP / DROP — always visible beneath the slot grid) */}
+            {!selected ? (
+              <div className="grid grid-cols-[1fr_auto] gap-2 shrink-0">
+                <div className="py-2.5 px-3 rounded-lg border border-white/10 bg-white/[0.03] text-center text-xs font-semibold text-stone-500">
+                  Tap a slot to inspect, use, or drop
+                </div>
+                <div className="p-2.5 rounded-lg border border-white/10 bg-white/[0.03] text-stone-600 flex items-center justify-center">
+                  <Trash2 className="w-4 h-4" />
+                </div>
+              </div>
+            ) : (
               <div className={`p-3 rounded-lg border shrink-0 space-y-2 ${WEAPON_RARITY_DEFS[selected.rarity].borderClass} bg-black/45`}>
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
