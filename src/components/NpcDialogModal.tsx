@@ -90,7 +90,7 @@ interface NpcDialogModalProps {
   onAcceptEarlTask?: (taskId: string) => void;
   onCompleteEarlTask?: () => void;
   onAbandonEarlTask?: () => void;
-  onBuyBakeryItem?: (itemId: BakeryItemId, eatNow?: boolean) => void;
+  onBuyBakeryItem?: (itemId: BakeryItemId, eatNow?: boolean) => boolean | void;
 }
 
 export function NpcDialogModal({
@@ -119,6 +119,7 @@ export function NpcDialogModal({
 }: NpcDialogModalProps) {
   const [selectedKit, setSelectedKit] = useState<EnlistKitId>('sword');
   const [bpFilter, setBpFilter] = useState<'All' | Exclude<WeaponRarity, 'Mythical'>>('All');
+  const [bakeryMsg, setBakeryMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const npc = VILLAGE_NPCS.find((n) => n.id === npcId);
   if (!npc) return null;
 
@@ -258,22 +259,40 @@ export function NpcDialogModal({
           {/* INGRID: East-Road Village Bakery (6 Freshly Baked Goods) */}
           {npcId === 'ingrid' && (() => {
             const totalPurseSilver = hud.gold * SILVER_PER_GOLD + hud.silver;
+            const slotsFull = hud.inventorySlotsUsed >= hud.inventorySlotsMax;
             return (
               <div className="space-y-3 pt-3 border-t border-white/10">
-                <div className="flex items-center justify-between text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                   <span className="font-display font-bold text-sm text-amber-200 flex items-center gap-1.5">
                     <Store className="w-4 h-4 text-amber-300" />
                     <span>East-Road Bakery</span>
                   </span>
-                  <CoinDisplay gold={hud.gold} silver={hud.silver} size="xs" />
+                  <div className="flex items-center gap-2">
+                    <span className={`text-[10.5px] font-semibold tabular-nums ${slotsFull ? 'text-rose-300' : 'text-stone-300'}`}>
+                      Bag {hud.inventorySlotsUsed}/{hud.inventorySlotsMax}
+                    </span>
+                    <CoinDisplay gold={hud.gold} silver={hud.silver} size="xs" />
+                  </div>
                 </div>
                 <p className="text-[11px] text-stone-300">
-                  Freshly baked goods pack right into your bag for the road or sea — or enjoy one warm right here. (Tavern ale &amp; meals are dine-in only.)
+                  Freshly baked goods pack right into your bag for the road or sea — or enjoy one warm right here. (Existing items stack even when slots are full.)
                 </p>
+                {bakeryMsg && (
+                  <div
+                    className={`px-2.5 py-1.5 rounded border text-[11px] font-semibold ${
+                      bakeryMsg.ok
+                        ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
+                        : 'border-rose-400/40 bg-rose-500/15 text-rose-200'
+                    }`}
+                  >
+                    {bakeryMsg.text}
+                  </div>
+                )}
                 <div className="divide-y divide-white/8 border-t border-b border-white/10">
                   {BAKERY_ITEMS.map((item) => {
-                    const canBuy = totalPurseSilver >= item.priceSilver;
+                    const canAfford = totalPurseSilver >= item.priceSilver;
                     const inBag = hud.bakeryItems?.[item.id] ?? 0;
+                    const canPack = canAfford && (inBag > 0 || !slotsFull);
                     return (
                       <div key={item.id} className="flex items-center justify-between gap-2.5 py-2.5">
                         <div className="min-w-0">
@@ -292,22 +311,44 @@ export function NpcDialogModal({
                         <div className="flex items-center gap-1.5 shrink-0">
                           <button
                             type="button"
-                            onClick={() => onBuyBakeryItem?.(item.id, false)}
-                            disabled={!canBuy}
+                            onClick={() => {
+                              if (!canAfford) {
+                                setBakeryMsg({ text: `Need ${formatMoney(item.priceSilver)} for ${item.name}.`, ok: false });
+                                return;
+                              }
+                              if (inBag === 0 && slotsFull) {
+                                setBakeryMsg({ text: `Bag full (${hud.inventorySlotsUsed}/${hud.inventorySlotsMax} slots) — eat or stow items first.`, ok: false });
+                                return;
+                              }
+                              const res = onBuyBakeryItem?.(item.id, false);
+                              if (res !== false) {
+                                setBakeryMsg({ text: `Added ${item.name} to your bag!`, ok: true });
+                              } else {
+                                setBakeryMsg({ text: `Could not add ${item.name} (check bag space or coins).`, ok: false });
+                              }
+                            }}
+                            disabled={!canPack}
                             className={`px-2.5 py-1.5 rounded text-[11px] font-semibold tabular-nums whitespace-nowrap cursor-pointer ${
-                              canBuy
+                              canPack
                                 ? 'bg-amber-400 text-stone-950 hover:bg-amber-300'
                                 : 'bg-white/5 text-stone-500 cursor-not-allowed'
                             }`}
                           >
-                            Bag · {formatMoney(item.priceSilver)}
+                            {!canPack && canAfford ? 'Bag Full' : `Bag · ${formatMoney(item.priceSilver)}`}
                           </button>
                           <button
                             type="button"
-                            onClick={() => onBuyBakeryItem?.(item.id, true)}
-                            disabled={!canBuy}
+                            onClick={() => {
+                              const res = onBuyBakeryItem?.(item.id, true);
+                              if (res !== false) {
+                                setBakeryMsg({ text: `Bought & ate ${item.name}!`, ok: true });
+                              } else {
+                                setBakeryMsg({ text: `Need ${formatMoney(item.priceSilver)} for ${item.name}.`, ok: false });
+                              }
+                            }}
+                            disabled={!canAfford}
                             className={`px-2 py-1.5 rounded text-[11px] font-semibold border whitespace-nowrap cursor-pointer ${
-                              canBuy
+                              canAfford
                                 ? 'border-amber-300/45 text-amber-200 hover:bg-amber-400/15'
                                 : 'border-white/10 text-stone-500 cursor-not-allowed'
                             }`}

@@ -3956,9 +3956,16 @@ export class FjordfallEngine {
     this.recomputePlayerStats();
     this.playerHp = this.playerMaxHp;
     this.playerShipHp = this.playerShipMaxHp;
-    this.weapon = this.save.unlockedWeapons.includes(this.weapon)
-      ? this.weapon
-      : this.save.unlockedWeapons[this.save.unlockedWeapons.length - 1] ?? 'unarmed';
+    const eqCrafted = this.save.equippedCraftedId
+      ? this.save.craftedWeapons.find((c) => c.id === this.save.equippedCraftedId)
+      : undefined;
+    if (eqCrafted) {
+      this.weapon = eqCrafted.weaponType;
+    } else {
+      this.weapon = this.save.unlockedWeapons.includes(this.weapon)
+        ? this.weapon
+        : this.save.unlockedWeapons[this.save.unlockedWeapons.length - 1] ?? 'unarmed';
+    }
     this.rebuildPlayerRig();
     this.placePlayerAtSkagenFarm();
     if (!continueSave) {
@@ -4078,8 +4085,15 @@ export class FjordfallEngine {
   }
 
   public selectWeapon(w: WeaponId, opts?: { keepCrafted?: boolean }): void {
-    if (!this.save.unlockedWeapons.includes(w)) return;
-    if (!opts?.keepCrafted) {
+    const allowedByCrafted = Boolean(opts?.keepCrafted && this.save.equippedCraftedId);
+    const matchingCrafted =
+      !opts?.keepCrafted && !this.save.unlockedWeapons.includes(w)
+        ? this.save.craftedWeapons.find((c) => c.weaponType === w && (c.durability ?? 1) > 0)
+        : undefined;
+    if (!this.save.unlockedWeapons.includes(w) && !allowedByCrafted && !matchingCrafted) return;
+    if (matchingCrafted) {
+      this.save.equippedCraftedId = matchingCrafted.id;
+    } else if (!opts?.keepCrafted) {
       this.save.equippedCraftedId = null;
     }
     this.weapon = w;
@@ -7097,14 +7111,15 @@ export class FjordfallEngine {
       return false;
     }
     if (!eatNow) {
+      if (!this.save.bakeryItems) this.save.bakeryItems = createEmptyBakeryItems();
+      const alreadyOwned = (this.save.bakeryItems[itemId] ?? 0) > 0;
       const slotsUsed = getInventorySlotsUsed(this.save);
       const slotsMax = getInventorySlotsMax(this.save);
-      if (slotsUsed >= slotsMax) {
+      if (!alreadyOwned && slotsUsed >= slotsMax) {
         this.showBanner(`Bag full (${slotsUsed}/${slotsMax} slots)! Eat or stow items first.`, 'danger', 2.6);
         return false;
       }
       this.spendSilver(item.priceSilver);
-      if (!this.save.bakeryItems) this.save.bakeryItems = createEmptyBakeryItems();
       this.save.bakeryItems[itemId] = (this.save.bakeryItems[itemId] ?? 0) + 1;
       this.audio.playCoin();
       this.showBanner(`Packed ${item.name} into your bag!`, 'gold', 2.4);
@@ -8628,11 +8643,6 @@ export class FjordfallEngine {
       origin: '???',
     };
     this.save.craftedWeapons.unshift(item);
-    if (!this.save.unlockedWeapons.includes(pick.weaponType)) {
-      this.save.unlockedWeapons.push(pick.weaponType);
-      if (!this.save.normalWeaponDurability) this.save.normalWeaponDurability = {};
-      this.save.normalWeaponDurability[pick.weaponType] = WEAPON_RARITY_DEFS.Common.durability;
-    }
     this.audio.playVictoryFanfare();
     this.showBanner(`MYTHICAL RELIC DISCOVERED (${sourceLabel}): ${item.name}!`, 'gold', 4.8);
     this.persistSave();
@@ -8720,10 +8730,17 @@ export class FjordfallEngine {
     this.save.unlockedWeapons = this.save.unlockedWeapons.filter((x) => x !== w);
     if (this.save.normalWeaponDurability) delete this.save.normalWeaponDurability[w];
     this.save.gold += def.sellValue;
-    if (this.weapon === w) {
+    const equippedCraftedMatches = this.save.equippedCraftedId
+      ? this.save.craftedWeapons.some((c) => c.id === this.save.equippedCraftedId && c.weaponType === w)
+      : false;
+    if (this.weapon === w && !equippedCraftedMatches) {
       this.save.equippedCraftedId = null;
-      this.selectWeapon('unarmed');
+      this.weapon = 'unarmed';
+      this.playerRig.setWeapon('unarmed');
+      this.playerRig.setShieldVisible(false);
+      this.fpvHands.setWeapon('unarmed');
       this.rebuildPlayerRig();
+      this.recomputePlayerStats();
     }
     this.audio.playCoin();
     this.showBanner(`Sold ${def.name} for +${def.sellValue}g`, 'gold', 2.2);
@@ -9055,11 +9072,6 @@ export class FjordfallEngine {
       uniqueFindId: def.id,
     };
     this.save.craftedWeapons.unshift(item);
-    if (!this.save.unlockedWeapons.includes(def.weaponType)) {
-      this.save.unlockedWeapons.push(def.weaponType);
-      if (!this.save.normalWeaponDurability) this.save.normalWeaponDurability = {};
-      this.save.normalWeaponDurability[def.weaponType] = WEAPON_RARITY_DEFS.Common.durability;
-    }
     const perkLabel = UNIQUE_PERK_DEFS[def.perk].name;
     this.audio.playVictoryFanfare();
     this.showBanner(
@@ -9087,11 +9099,6 @@ export class FjordfallEngine {
         2.8,
       );
       return false;
-    }
-    if (!this.save.unlockedWeapons.includes(item.weaponType)) {
-      this.save.unlockedWeapons.push(item.weaponType);
-      if (!this.save.normalWeaponDurability) this.save.normalWeaponDurability = {};
-      this.save.normalWeaponDurability[item.weaponType] = WEAPON_RARITY_DEFS.Common.durability;
     }
     this.save.equippedCraftedId = item.id;
     this.selectWeapon(item.weaponType, { keepCrafted: true });
@@ -9206,7 +9213,17 @@ export class FjordfallEngine {
     if (idx === -1) return false;
     const item = this.save.craftedWeapons[idx];
     this.save.craftedWeapons.splice(idx, 1);
-    if (this.save.equippedCraftedId === id) this.save.equippedCraftedId = null;
+    if (this.save.equippedCraftedId === id) {
+      this.save.equippedCraftedId = null;
+      if (!this.save.unlockedWeapons.includes(item.weaponType)) {
+        this.weapon = 'unarmed';
+        this.playerRig.setWeapon('unarmed');
+        this.playerRig.setShieldVisible(false);
+        this.fpvHands.setWeapon('unarmed');
+      }
+      this.rebuildPlayerRig();
+      this.recomputePlayerStats();
+    }
     this.save.gold += item.sellValue;
     this.audio.playCoin();
     this.showBanner(`Sold ${item.name} for +${item.sellValue}g`, 'gold', 2.4);
@@ -9640,11 +9657,13 @@ export class FjordfallEngine {
     this.playerHorseRig.group.visible = false;
     this.syncHorseMeshes();
     const activeId = this.save.activeHorseId ?? this.save.horses[0]?.id ?? null;
+    const canShipCarryHorse = this.save.hasShip && this.save.shipLevel >= 2;
+    let horseStayedHome = false;
     for (const h of this.horseEntities) {
       if (isl.def.isHome) {
         h.rig.group.visible = true;
         h.hitProxy.visible = true;
-      } else if (h.id === activeId) {
+      } else if (h.id === activeId && canShipCarryHorse) {
         const bx = isl.beachPos.x + 2.6;
         const bz = isl.beachPos.z;
         h.pos.set(bx, islandHeightAt(isl.def, bx, bz), bz);
@@ -9655,9 +9674,17 @@ export class FjordfallEngine {
         h.rig.group.visible = true;
         h.hitProxy.visible = true;
       } else {
+        if (h.id === activeId && !canShipCarryHorse) {
+          this.returnHorseHome(h.id);
+          horseStayedHome = true;
+        }
         h.rig.group.visible = false;
         h.hitProxy.visible = false;
       }
+    }
+    if (horseStayedHome) {
+      this.save.leadingHorseId = null;
+      if (this.leadRopeMesh) this.leadRopeMesh.visible = false;
     }
 
     this.spawnIslandGarrison(isl);
@@ -9685,12 +9712,13 @@ export class FjordfallEngine {
       );
     } else {
       if (owner === 'player') this.spawnPlayerCrewForRaid(isl);
+      const horseNote = horseStayedHome ? ' (Horse stayed home — Skiff too small)' : '';
       this.showBanner(
         owner === 'player'
-          ? `Arrived at ${isl.def.name}`
-          : `Docked peacefully at ${isl.def.name} — guards are neutral.`,
+          ? `Arrived at ${isl.def.name}${horseNote}`
+          : `Docked peacefully at ${isl.def.name} — guards are neutral.${horseNote}`,
         'neutral',
-        3.2,
+        3.4,
       );
     }
     this.emitHud();
@@ -9732,8 +9760,43 @@ export class FjordfallEngine {
     this.emitHud();
   }
 
+  private getNearestMountableHorse(maxDist = 5.2): { id: string; dist: number } | null {
+    if (this.mode !== 'land' || this.drivingWagon || !this.save.horses.length) return null;
+    let best: { id: string; dist: number } | null = null;
+    for (const ent of this.horseEntities) {
+      if (!ent.hitProxy.visible) continue;
+      if (ent.id === this.save.hitchedHorseId) continue;
+      const dist = Math.hypot(ent.pos.x - this.playerPos.x, ent.pos.z - this.playerPos.z);
+      if (dist <= maxDist && (!best || dist < best.dist)) {
+        best = { id: ent.id, dist };
+      }
+    }
+    return best;
+  }
+
+  private returnHorseHome(horseId: string): void {
+    const hs = this.save.horses.find((x) => x.id === horseId);
+    const ent = this.horseEntities.find((e) => e.id === horseId);
+    if (!hs || !ent) return;
+    const stallPos = this.getHorseStallPosition(hs.homeSlot);
+    ent.pos.copy(stallPos);
+    ent.yaw = 0;
+    ent.rig.group.position.copy(stallPos);
+    ent.rig.group.rotation.y = 0;
+    ent.hitProxy.position.set(stallPos.x, stallPos.y + 1.1, stallPos.z);
+    if (this.save.leadingHorseId === horseId) {
+      this.save.leadingHorseId = null;
+      if (this.leadRopeMesh) this.leadRopeMesh.visible = false;
+    }
+  }
+
   private boardShip(): void {
     if (!this.save.hasShip) return;
+    const onLowestShip = this.save.shipLevel <= 1;
+    const hadHorseWithPlayer = Boolean(
+      this.mounted || this.save.leadingHorseId || (this.activeIslandId && this.activeIslandId !== 'skagen' && this.save.horses.length > 0),
+    );
+    const returnedHorseId = this.save.leadingHorseId ?? this.save.activeHorseId ?? this.save.horses[0]?.id ?? null;
     this.mode = 'sail';
     this.walkingOnShip = false;
     this.activeIslandId = null;
@@ -9751,7 +9814,16 @@ export class FjordfallEngine {
       this.drivingWagon = false;
       this.fpvHands?.setDrivingReins(false);
     }
-    if (this.mounted) this.toggleMount();
+    this.mounted = false;
+    if (onLowestShip && hadHorseWithPlayer && returnedHorseId) {
+      this.returnHorseHome(returnedHorseId);
+      if (this.save.leadingHorseId) {
+        this.save.leadingHorseId = null;
+        if (this.leadRopeMesh) this.leadRopeMesh.visible = false;
+      }
+      this.showBanner('Your horse cannot fit on the Skiff and returned home to Skagen.', 'neutral', 3.4);
+      this.persistSave();
+    }
     this.fpvHands.group.visible = false;
     this.playerRig.group.visible = false;
     this.playerHorseRig.group.visible = false;
@@ -9774,17 +9846,27 @@ export class FjordfallEngine {
       this.toggleDriveWagon();
       return;
     }
+    const ent = this.horseEntities.find((e) => e.id === horseId);
+    if (!ent || !ent.hitProxy.visible) {
+      this.showBanner(`${h.name} is not nearby.`, 'neutral', 1.8);
+      return;
+    }
+    const dist = Math.hypot(ent.pos.x - this.playerPos.x, ent.pos.z - this.playerPos.z);
+    if (dist > 5.2) {
+      this.showBanner(`Walk closer to ${h.name} to mount.`, 'neutral', 1.8);
+      return;
+    }
     this.save.activeHorseId = horseId;
-    if (this.save.leadingHorseId === horseId) this.save.leadingHorseId = null;
+    if (this.save.leadingHorseId === horseId) {
+      this.save.leadingHorseId = null;
+      if (this.leadRopeMesh) this.leadRopeMesh.visible = false;
+    }
     this.drivingWagon = false;
     this.mounted = true;
     this.fpvHands?.setDrivingReins(false);
     this.fpvHands?.setWeapon(this.weapon);
-    const ent = this.horseEntities.find((e) => e.id === horseId);
-    if (ent) {
-      this.playerPos.copy(ent.pos);
-      this.playerYaw = ent.yaw;
-    }
+    this.playerPos.copy(ent.pos);
+    this.playerYaw = ent.yaw;
     this.fpvPitch = 0;
     this.fpvTilt = 0;
     this.showBanner(`Mounted ${h.name}`, 'neutral', 1.8);
@@ -9945,8 +10027,12 @@ export class FjordfallEngine {
       }
       this.showBanner('Dismounted horse', 'neutral', 1.5);
     } else {
-      const targetId = this.save.activeHorseId ?? this.save.horses[0].id;
-      this.mountHorse(targetId);
+      const nearest = this.getNearestMountableHorse(5.2);
+      if (!nearest) {
+        this.showBanner('Stand closer to your horse to mount.', 'neutral', 1.8);
+        return;
+      }
+      this.mountHorse(nearest.id);
       return;
     }
     this.emitHud();
@@ -14735,8 +14821,14 @@ export class FjordfallEngine {
     const { primary, secondary } = this.getContextPrompts();
     if (primary?.action === action) return primary;
     if (secondary?.action === action) return secondary;
-    if (action === 'mount' && this.save.hasHorse && this.mode === 'land') {
-      return { key: 'F', label: this.mounted ? 'Dismount' : 'Mount', shortLabel: this.mounted ? 'Off' : 'Mount', action: 'mount' };
+    if (action === 'mount' && this.mode === 'land') {
+      if (this.mounted) {
+        return { key: 'F', label: 'Dismount', shortLabel: 'Off', action: 'mount' };
+      }
+      const near = this.getNearestMountableHorse(5.2);
+      if (near) {
+        return { key: 'F', label: 'Mount', shortLabel: 'Mount', action: 'mount', targetId: near.id };
+      }
     }
     if (action === 'board' && this.mode === 'land' && this.save.hasShip) {
       return { key: 'E', label: 'Board Ship', shortLabel: 'Sail', action: 'board' };
@@ -14939,6 +15031,7 @@ export class FjordfallEngine {
       mounted: this.mounted,
       drivingWagon: this.drivingWagon,
       hasHorse: this.save.hasHorse || (this.save.horses ?? []).length > 0,
+      canMountHorse: this.mode === 'land' && !this.drivingWagon && (this.mounted || Boolean(this.getNearestMountableHorse(5.2))),
       horseStableBuilt: Boolean(this.save.horseStableBuilt),
       horses: (this.save.horses ?? []).map((h) => ({ ...h })),
       activeHorseId: this.save.activeHorseId ?? null,

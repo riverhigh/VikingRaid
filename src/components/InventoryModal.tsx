@@ -98,8 +98,7 @@ interface UnifiedBagItem {
   unequipSlot?: 'weapon' | 'armor' | 'helmet' | 'boots' | 'gauntlets' | 'offHand';
 }
 
-const CATEGORY_TABS: { id: InventoryCategory; label: string }[] = [
-  { id: 'all', label: 'All' },
+const CATEGORY_TABS: { id: Exclude<InventoryCategory, 'all'>; label: string }[] = [
   { id: 'gear', label: 'Weapons & Armor' },
   { id: 'food', label: 'Food & Water' },
   { id: 'seeds', label: 'Seeds & Crops' },
@@ -146,7 +145,7 @@ export function InventoryModal({
   onSetHotbarSlot,
   onOpenTransfer,
 }: InventoryModalProps) {
-  const [category, setCategory] = useState<InventoryCategory>('all');
+  const [category, setCategory] = useState<Exclude<InventoryCategory, 'all'>>('gear');
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [mobileView, setMobileView] = useState<'bag' | 'equip'>('bag');
 
@@ -480,7 +479,7 @@ export function InventoryModal({
     return list;
   }, [hud, onBuyOrEquipArmor, onBuyOrEquipGear, onDrinkWaterskin, onEatCooked, onEquipCrafted, onEquipOffHand, onSelectWeapon, onUnequip]);
 
-  const filtered = category === 'all' ? items : items.filter((i) => i.category === category);
+  const filtered = items.filter((i) => i.category === category);
   const selected = items.find((i) => i.key === selectedKey) ?? null;
 
   const weightPct = Math.min(100, (hud.cargoUsed / Math.max(1, hud.cargoMax)) * 100);

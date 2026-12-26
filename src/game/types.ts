@@ -5143,6 +5143,7 @@ export interface HudSnapshot {
   mounted: boolean;
   drivingWagon: boolean;
   hasHorse: boolean;
+  canMountHorse: boolean;
   horseStableBuilt: boolean;
   horses: HorseSave[];
   activeHorseId: string | null;

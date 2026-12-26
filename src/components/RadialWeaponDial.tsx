@@ -5,6 +5,7 @@ import { WeaponId, WEAPONS } from '../game/types';
 export interface RadialWeaponDialProps {
   weapon: WeaponId;
   unlockedWeapons: WeaponId[];
+  extraWeaponTypes?: WeaponId[];
   craftedBadge?: { label: string; damage: number; badgeClass: string } | null;
   onSelect: (w: WeaponId) => void;
   disabled?: boolean;
@@ -71,6 +72,7 @@ function getArcOffset(index: number, total: number, radius: number): { x: number
 export function RadialWeaponDial({
   weapon,
   unlockedWeapons,
+  extraWeaponTypes,
   craftedBadge,
   onSelect,
   disabled = false,
@@ -84,7 +86,7 @@ export function RadialWeaponDial({
 
   const items = WEAPON_ORDER.filter((w) => {
     if (w === 'unarmed') return true;
-    return unlockedWeapons.includes(w);
+    return unlockedWeapons.includes(w) || Boolean(extraWeaponTypes?.includes(w));
   });
 
   const radius = items.length >= 5 ? 88 : items.length === 4 ? 82 : 74;

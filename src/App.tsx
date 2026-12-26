@@ -139,7 +139,12 @@ export default function App() {
   const shipHpPct = hud ? Math.max(0, Math.min(100, (hud.shipHp / Math.max(1, hud.shipMaxHp)) * 100)) : 100;
   const crewTotal = hud ? hud.crew.shield + hud.crew.berserker + hud.crew.archer + hud.crew.horseman : 0;
 
-  const canSwitchWeapons = hud ? hud.unlockedWeapons.filter((w) => w !== 'unarmed').length > 0 : false;
+  const craftedWeaponTypes = hud
+    ? Array.from(new Set((hud.craftedWeapons ?? []).filter((c) => (c.durability ?? 1) > 0).map((c) => c.weaponType)))
+    : [];
+  const canSwitchWeapons = hud
+    ? hud.unlockedWeapons.filter((w) => w !== 'unarmed').length > 0 || craftedWeaponTypes.length > 0
+    : false;
   const equippedCrafted = hud?.equippedCraftedId
     ? hud.craftedWeapons.find((c) => c.id === hud.equippedCraftedId && c.weaponType === hud.weapon) ?? null
     : null;
@@ -940,6 +945,7 @@ export default function App() {
                 <RadialWeaponDial
                   weapon={hud.weapon}
                   unlockedWeapons={hud.unlockedWeapons}
+                  extraWeaponTypes={craftedWeaponTypes}
                   craftedBadge={
                     equippedCrafted && equippedRarityDef
                       ? {
@@ -1078,6 +1084,7 @@ export default function App() {
                   <RadialWeaponDial
                     weapon={hud.weapon}
                     unlockedWeapons={hud.unlockedWeapons}
+                    extraWeaponTypes={craftedWeaponTypes}
                     craftedBadge={
                       equippedCrafted && equippedRarityDef
                         ? {
@@ -1177,7 +1184,7 @@ export default function App() {
                     </button>
                   )}
 
-                  {hud.hasHorse && (
+                  {(hud.mounted || hud.canMountHorse) && (
                     <button
                       onClick={() => engineRef.current?.triggerContextAction('mount')}
                       className="px-3 py-2.5 rounded-full border border-white/25 text-stone-100 font-semibold text-xs cursor-pointer whitespace-nowrap"
@@ -1489,7 +1496,7 @@ export default function App() {
           onAcceptEarlTask={(taskId) => engineRef.current?.acceptEarlTask(taskId)}
           onCompleteEarlTask={() => engineRef.current?.completeEarlTask()}
           onAbandonEarlTask={() => engineRef.current?.abandonEarlTask()}
-          onBuyBakeryItem={(itemId, eatNow) => engineRef.current?.buyBakeryItem(itemId, eatNow)}
+          onBuyBakeryItem={(itemId, eatNow) => engineRef.current?.buyBakeryItem(itemId, eatNow) ?? false}
         />
       )}
 
