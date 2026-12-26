@@ -593,7 +593,7 @@ interface TowerStructure {
 
 interface StuckArrow {
   id: string;
-  mesh: THREE.Mesh;
+  mesh: THREE.Group;
   pos: THREE.Vector3;
   retrievable: boolean;
   age: number;
@@ -1274,6 +1274,7 @@ export class FjordfallEngine {
   private arrowTipMat = new THREE.MeshStandardMaterial({ color: 0xc2ccd6, roughness: 0.28, metalness: 0.85 });
   private arrowFletchGeo = new THREE.BoxGeometry(0.095, 0.024, 0.24);
   private arrowFletchMat = new THREE.MeshStandardMaterial({ color: 0xf2ece0, roughness: 0.86 });
+  private arrowFletchAccentMat = new THREE.MeshStandardMaterial({ color: 0xb63f2c, roughness: 0.85 });
   private arrowTrailGeo = new THREE.ConeGeometry(0.042, 1.65, 6, 1, true);
   private arrowTrailMat = new THREE.MeshBasicMaterial({
     color: 0xfff0cc,
@@ -8994,19 +8995,53 @@ export class FjordfallEngine {
     this.emitHud();
   }
 
-  private stickArrowAt(pos: THREE.Vector3, vel: THREE.Vector3, retrievable: boolean, isTarget: boolean): void {
+  private stickArrowAt(
+    pos: THREE.Vector3,
+    vel: THREE.Vector3,
+    retrievable: boolean,
+    isTarget: boolean,
+    opts?: { arrowType?: ArrowType; isFireArrow?: boolean },
+  ): void {
     if (this.stuckArrows.length >= 45) {
       const oldest = this.stuckArrows.shift();
       if (oldest) this.scene.remove(oldest.mesh);
     }
-    const mesh = new THREE.Mesh(this.arrowGeo, this.arrowMat);
-    mesh.position.copy(pos);
-    mesh.lookAt(_vecA.copy(pos).add(vel));
-    this.scene.add(mesh);
+    const arrowGroup = new THREE.Group();
+    const arrowType = opts?.arrowType ?? 'standard';
+    const shaft = new THREE.Mesh(this.arrowGeo, this.arrowMat);
+    const tipHex = opts?.isFireArrow ? 0xff6a00 : ARROW_TYPE_DEFS[arrowType].hex;
+    const tip = new THREE.Mesh(
+      this.arrowTipGeo,
+      opts?.isFireArrow || arrowType !== 'standard'
+        ? new THREE.MeshBasicMaterial({ color: tipHex })
+        : this.arrowTipMat,
+    );
+    tip.position.set(0, 0, 0.68);
+    // Feathered fletching tail (crossed cream vanes + subtle red index vane)
+    const fletchA = new THREE.Mesh(this.arrowFletchGeo, this.arrowFletchMat);
+    fletchA.position.set(0, 0, -0.52);
+    const fletchB = new THREE.Mesh(this.arrowFletchGeo, this.arrowFletchMat);
+    fletchB.position.set(0, 0, -0.52);
+    fletchB.rotation.z = Math.PI / 2;
+    const nockWrap = new THREE.Mesh(this.arrowFletchGeo, this.arrowFletchAccentMat);
+    nockWrap.scale.set(0.32, 1.35, 0.36);
+    nockWrap.position.set(0, 0, -0.62);
+    arrowGroup.add(shaft, tip, fletchA, fletchB, nockWrap);
+
+    arrowGroup.position.copy(pos);
+    const dir = vel.lengthSq() > 0.001 ? vel.clone().normalize() : new THREE.Vector3(0, -1, 0.25).normalize();
+    if (!isTarget) {
+      // Embed tip downward so the feathered tail rises cleanly above the ground
+      dir.y = Math.min(dir.y, -0.45);
+      dir.normalize();
+    }
+    arrowGroup.lookAt(_vecA.copy(pos).add(dir));
+    arrowGroup.translateZ(isTarget ? -0.22 : -0.34);
+    this.scene.add(arrowGroup);
     this.stuckArrows.push({
       id: `arrow_${this.nextStuckArrowId++}`,
-      mesh,
-      pos: pos.clone(),
+      mesh: arrowGroup,
+      pos: arrowGroup.position.clone(),
       retrievable,
       age: 0,
       isTarget,
@@ -18133,7 +18168,7 @@ export class FjordfallEngine {
                   this.grantMasteryXp('sword', 10);
                   this.showBanner(`Spear impaled ${isDummy ? 'Dummy' : 'Target'}! Retrieve it manually.`, 'gold', 2.0);
                 } else {
-                  this.stickArrowAt(_vecTmp, p.vel, true, true);
+                  this.stickArrowAt(_vecTmp, p.vel, true, true, { arrowType: p.arrowType, isFireArrow: p.isFireArrow });
                   if (p.isFireArrow) {
                     this.spawnBurningTargetFlame(_vecTmp.clone());
                   }
@@ -18193,7 +18228,7 @@ export class FjordfallEngine {
                   }
                   if (p.isPlayerShot) {
                     this.grantMasteryXp('archery', isHeadshot ? 12 : 5);
-                    if (u.dead) this.stickArrowAt(p.pos, p.vel, true, false);
+                    if (u.dead) this.stickArrowAt(p.pos, p.vel, true, false, { arrowType: p.arrowType, isFireArrow: p.isFireArrow });
                   }
                 }
                 remove = true;
@@ -18305,14 +18340,17 @@ export class FjordfallEngine {
               }
             }
           }
-          // Stick missed player arrows into ground so they can be retrieved
-          if (!remove && !p.isThrownSpear && p.isPlayerShot && skagen && this.mode === 'land') {
-            const gy = islandHeightAt(skagen, p.pos.x, p.pos.z);
-            if (p.pos.y <= gy + 0.08 && gy > 0.1) {
-              this.audio.playArrowStick();
-              p.pos.y = gy + 0.06;
-              this.stickArrowAt(p.pos, p.vel, true, false);
-              remove = true;
+          // Stick missed player arrows into ground so they can be retrieved (with full arrowhead & feathered tail)
+          if (!remove && !p.isThrownSpear && p.isPlayerShot && this.mode === 'land' && !this.inCave) {
+            const activeIslDef = this.islands.find((isl) => isl.def.id === this.activeIslandId)?.def ?? skagen;
+            if (activeIslDef) {
+              const gy = islandHeightAt(activeIslDef, p.pos.x, p.pos.z);
+              if (p.pos.y <= gy + 0.08 && gy > 0.1) {
+                this.audio.playArrowStick();
+                p.pos.y = gy + 0.06;
+                this.stickArrowAt(p.pos, p.vel, true, false, { arrowType: p.arrowType, isFireArrow: p.isFireArrow });
+                remove = true;
+              }
             }
           }
         } else {
@@ -19740,10 +19778,10 @@ export class FjordfallEngine {
       const arrowMeshes = this.stuckArrows.filter((sa) => sa.retrievable).map((sa) => sa.mesh);
       if (arrowMeshes.length > 0) {
         this.raycaster.setFromCamera(this.centerNdc, this.camera);
-        const ahits = this.raycaster.intersectObjects(arrowMeshes, false);
+        const ahits = this.raycaster.intersectObjects(arrowMeshes, true);
         for (const hit of ahits) {
           if (hit.distance > 4.6) continue;
-          const found = this.stuckArrows.find((sa) => sa.mesh === hit.object);
+          const found = this.stuckArrows.find((sa) => sa.mesh === hit.object || sa.mesh === hit.object.parent);
           if (found) {
             primary = {
               key: 'Tap',
@@ -22307,6 +22345,7 @@ export class FjordfallEngine {
     this.arrowTipMat.dispose();
     this.arrowFletchGeo.dispose();
     this.arrowFletchMat.dispose();
+    this.arrowFletchAccentMat.dispose();
     this.arrowTrailGeo.dispose();
     this.arrowTrailMat.dispose();
     this.bloodDecalGeo.dispose();
