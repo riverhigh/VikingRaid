@@ -1424,6 +1424,19 @@ export default function App() {
                       </div>
                     )
                   )}
+                  {hud.torchState.holding !== 'none' && !hud.torchState.planted && (
+                    <button
+                      type="button"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onPointerUp={(e) => e.stopPropagation()}
+                      onPointerCancel={(e) => e.stopPropagation()}
+                      onClick={() => engineRef.current?.togglePlantTorch()}
+                      className="flex items-center gap-1 px-3 py-3 rounded-full bg-amber-900/90 hover:bg-amber-800 border border-amber-400/65 text-amber-100 font-bold text-xs active:scale-95 shadow-lg cursor-pointer whitespace-nowrap"
+                    >
+                      <Flame className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                      <span>Plant Torch</span>
+                    </button>
+                  )}
                   {hud.weapon === 'bow' && (hud.arrows ?? 0) > 0 && (hud.arrowIgnited || hud.arrowIgniting || hud.torchState.holding === 'lit' || hud.nearFireSource) && (
                     hud.arrowIgnited ? (
                       <div

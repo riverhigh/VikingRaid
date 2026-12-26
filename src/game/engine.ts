@@ -977,6 +977,7 @@ export class FjordfallEngine {
   private torchPlanted = false;
   private plantedTorchPos = new THREE.Vector3();
   private plantedTorchYaw = 0;
+  private plantedTorchZone = 'skagen';
   private torchMeshRig: {
     group: THREE.Group;
     flame: THREE.Mesh;
@@ -5398,11 +5399,6 @@ export class FjordfallEngine {
     if (w !== 'bow') {
       this.arrowIgnitingTimer = 0;
       this.fpvHands.bowArrowFlame.setVisible(false);
-      if (this.torchPlanted && this.holdingTorch === 'lit') {
-        this.torchPlanted = false;
-      }
-    } else if (this.holdingTorch === 'lit' && !this.torchPlanted) {
-      this.plantTorchInGround();
     }
     this.emitHud();
   }
@@ -5711,6 +5707,8 @@ export class FjordfallEngine {
       this.lightTorchAtSource();
     } else if (prompt.action === 'ignite_arrow') {
       this.igniteEquippedArrow();
+    } else if (prompt.action === 'pickup_torch') {
+      this.togglePlantTorch();
     }
   }
 
@@ -19084,6 +19082,18 @@ export class FjordfallEngine {
           action: 'light_torch',
         };
       } else if (
+        this.torchPlanted &&
+        this.holdingTorch !== 'none' &&
+        this.getTorchZoneKey() === this.plantedTorchZone &&
+        this.playerPos.distanceTo(this.plantedTorchPos) < 4.5
+      ) {
+        secondary = secondary ?? {
+          key: 'E',
+          label: 'Pick Up Fire Torch',
+          shortLabel: 'Pick Up Torch',
+          action: 'pickup_torch',
+        };
+      } else if (
         this.weapon === 'bow' &&
         !this.arrowIgnited &&
         (this.holdingTorch === 'lit' || this.isNearFireSource()) &&
@@ -21308,6 +21318,34 @@ export class FjordfallEngine {
     return entity.burnFlame;
   }
 
+  private getTorchZoneKey(): string {
+    if (this.insideHouse) return 'house';
+    if (this.insideEarlHall) return 'earl_hall';
+    if (this.insideTavern) return 'tavern';
+    if (this.inCave) return `cave_${this.caveLayerIndex}`;
+    return this.activeIslandId ?? 'skagen';
+  }
+
+  public togglePlantTorch(): void {
+    if (this.holdingTorch === 'none') {
+      this.showBanner('Hold a Fire Torch first (from the Weapon Wheel).', 'neutral', 2.2);
+      return;
+    }
+    if (this.torchPlanted) {
+      this.torchPlanted = false;
+      this.audio.playArrowStick();
+      this.showBanner('Picked up your Fire Torch.', 'neutral', 1.8);
+      this.emitHud();
+      return;
+    }
+    if (this.mode !== 'land') {
+      this.showBanner('You can only plant a torch on land.', 'neutral', 2.0);
+      return;
+    }
+    this.plantTorchInGround(false);
+    this.emitHud();
+  }
+
   private plantTorchInGround(silent = false): void {
     if (!this.torchMeshRig) {
       this.torchMeshRig = buildFireTorchMesh();
@@ -21317,14 +21355,15 @@ export class FjordfallEngine {
     _vecA.y = 0;
     if (_vecA.lengthSq() < 0.0001) _vecA.set(0, 0, -1);
     _vecA.normalize();
-    // Side vector perpendicular to horizontal look direction (place slightly forward-left of player)
+    // Place slightly ahead and left of player so the flame is clearly visible on the floor
     const sideX = _vecA.z;
     const sideZ = -_vecA.x;
-    const px = this.playerPos.x + _vecA.x * 1.18 + sideX * 0.34;
-    const pz = this.playerPos.z + _vecA.z * 1.18 + sideZ * 0.34;
+    const px = this.playerPos.x + _vecA.x * 1.18 + sideX * 0.28;
+    const pz = this.playerPos.z + _vecA.z * 1.18 + sideZ * 0.28;
     const py = this.getTorchGroundY(px, pz);
     this.plantedTorchPos.set(px, py, pz);
     this.plantedTorchYaw = this.playerYaw;
+    this.plantedTorchZone = this.getTorchZoneKey();
     this.torchPlanted = true;
     this.torchMeshRig.group.visible = true;
     this.torchMeshRig.group.scale.setScalar(1.12);
@@ -21333,8 +21372,8 @@ export class FjordfallEngine {
     this.torchMeshRig.setLit(this.holdingTorch === 'lit');
     if (!silent) {
       this.audio.playArrowStick();
-      this.spawnParticles(new THREE.Vector3(px, py + 0.1, pz), 0x8a6d4b, 5, 2.2, 0.38);
-      this.showBanner('Fire Torch stuck in the ground! Dip arrow (Ignite / E) to light it.', 'gold', 2.8);
+      this.spawnParticles(new THREE.Vector3(px, py + 0.1, pz), 0x8a6d4b, 6, 2.4, 0.4);
+      this.showBanner('Torch stuck on the floor — it stays there until you pick it up!', 'gold', 2.8);
     }
   }
 
@@ -21359,7 +21398,7 @@ export class FjordfallEngine {
         this.save.litTorches = (this.save.litTorches ?? 0) + 1;
         this.save.torchLitTimer = 180;
         this.holdingTorch = 'lit';
-        this.showBanner('Torch lit! Walk anywhere to illuminate the dark.', 'gold', 2.4);
+        this.showBanner('Torch lit! Tap Plant Torch anytime to stick it in the floor.', 'gold', 2.6);
       } else {
         this.holdingTorch = 'unlit';
       }
@@ -21373,19 +21412,18 @@ export class FjordfallEngine {
     }
     this.torchMeshRig.group.visible = true;
     this.torchMeshRig.setLit(this.holdingTorch === 'lit');
-    if (this.weapon === 'bow' && this.holdingTorch === 'lit') {
-      this.plantTorchInGround(true);
-      if ((this.save.inventory.arrows ?? 0) > 0 && !this.arrowIgnited) {
-        this.igniteEquippedArrow();
-      } else {
-        this.showBanner('Fire Torch stuck in the ground beside your bow!', 'gold', 2.4);
-      }
-    }
     this.emitHud();
   }
 
   public isNearFireSource(): boolean {
-    if (this.torchPlanted && this.holdingTorch === 'lit' && this.playerPos.distanceTo(this.plantedTorchPos) < 4.8) return true;
+    if (
+      this.torchPlanted &&
+      this.holdingTorch === 'lit' &&
+      this.getTorchZoneKey() === this.plantedTorchZone &&
+      this.playerPos.distanceTo(this.plantedTorchPos) < 4.8
+    ) {
+      return true;
+    }
     if (this.insideHouse) return true;
     if (this.activeIslandId === 'skagen') {
       if (this.playerPos.distanceTo(this.homesteadCampfirePos) < 5.5) return true;
@@ -21420,12 +21458,7 @@ export class FjordfallEngine {
     this.torchMeshRig.group.visible = true;
     this.torchMeshRig.setLit(true);
     this.audio.playBellows();
-    if (this.weapon === 'bow') {
-      this.plantTorchInGround(true);
-      this.showBanner('Torch lit & planted! Tap Ignite (or E) to dip your arrow.', 'gold', 2.8);
-    } else {
-      this.showBanner('Fire Torch ignited! Equip bow to plant it & ignite arrows.', 'gold', 2.8);
-    }
+    this.showBanner('Fire Torch ignited! Tap Plant Torch anytime to stick it in the floor.', 'gold', 2.8);
     this.persistSave();
     this.emitHud();
   }
@@ -21440,9 +21473,6 @@ export class FjordfallEngine {
       return;
     }
     if (this.arrowIgnited || this.arrowIgnitingTimer > 0) return;
-    if (this.holdingTorch === 'lit' && !this.torchPlanted && this.weapon === 'bow') {
-      this.plantTorchInGround(true);
-    }
     this.arrowIgnitingTimer = this.arrowIgnitingDuration;
     this.audio.playBellows();
     this.showBanner('Dipping arrowhead into the flame...', 'gold', 1.4);
@@ -21477,12 +21507,10 @@ export class FjordfallEngine {
 
     if (this.holdingTorch !== 'none' && this.torchMeshRig) {
       if (this.torchPlanted) {
-        if (this.mode !== 'land' || this.playerPos.distanceTo(this.plantedTorchPos) > 5.8) {
-          this.torchPlanted = false;
-          this.showBanner('Picked up your Fire Torch.', 'neutral', 1.6);
-          this.emitHud();
-        } else {
-          this.torchMeshRig.group.visible = true;
+        // Stay anchored permanently where the player stuck it on the floor — never follow them!
+        const inSameZone = this.mode === 'land' && this.getTorchZoneKey() === this.plantedTorchZone;
+        this.torchMeshRig.group.visible = inSameZone;
+        if (inSameZone) {
           this.torchMeshRig.group.scale.setScalar(1.12);
           this.torchMeshRig.group.position.set(this.plantedTorchPos.x, this.plantedTorchPos.y - 0.06, this.plantedTorchPos.z);
           this.torchMeshRig.group.rotation.set(0.08, this.plantedTorchYaw, -0.07);
@@ -21494,6 +21522,7 @@ export class FjordfallEngine {
         const right = _vecB.set(1, 0, 0).applyQuaternion(this.camera.quaternion).normalize();
         const up = _vecC.set(0, 1, 0).applyQuaternion(this.camera.quaternion).normalize();
         const bob = Math.sin(this.elapsed * 3.1) * 0.008;
+        this.torchMeshRig.group.visible = true;
         this.torchMeshRig.group.scale.setScalar(isPortrait ? 0.36 : 0.42);
         this.torchMeshRig.group.position
           .copy(this.camera.position)
@@ -21506,10 +21535,15 @@ export class FjordfallEngine {
       }
 
       if (this.holdingTorch === 'lit') {
-        this.torchMeshRig.animate(this.elapsed, this.torchPlanted ? 1.12 : 0.95);
-        if (Math.random() < dt * (this.torchPlanted ? 11 : 6)) {
-          this.torchMeshRig.flameRig.group.getWorldPosition(_vecTmp);
-          this.spawnParticles(_vecTmp.clone(), 0xff8c1a, 1, this.torchPlanted ? 2.1 : 1.1, 0.38);
+        const torchVisibleNow = this.torchMeshRig.group.visible;
+        if (torchVisibleNow) {
+          this.torchMeshRig.animate(this.elapsed, this.torchPlanted ? 1.12 : 0.95);
+          if (Math.random() < dt * (this.torchPlanted ? 11 : 6)) {
+            this.torchMeshRig.flameRig.group.getWorldPosition(_vecTmp);
+            this.spawnParticles(_vecTmp.clone(), 0xff8c1a, 1, this.torchPlanted ? 2.1 : 1.1, 0.38);
+          }
+        } else {
+          this.torchMeshRig.light.intensity = 0;
         }
         this.save.torchLitTimer = Math.max(0, (this.save.torchLitTimer ?? 0) - dt);
         if (this.save.torchLitTimer <= 0) {

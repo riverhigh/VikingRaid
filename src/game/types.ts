@@ -6658,6 +6658,7 @@ export interface ContextPrompt {
     | 'next_cave_layer'
     | 'light_torch'
     | 'ignite_arrow'
+    | 'pickup_torch'
     | 'loot_cave_chest'
     | 'talk_employee';
   targetId?: string;
