@@ -296,6 +296,7 @@ import {
   STAT_KEYS,
   STAT_META,
   statXpForNext,
+  StashItemKey,
   StashState,
   computeInnRoomRate,
   createInitialInnRooms,
@@ -327,6 +328,8 @@ import {
   isEverydaySilverFish,
   migrateWeaponRarity,
   normalizeWallet,
+  PondFishSave,
+  SEED_WEIGHT,
   SILVER_PER_GOLD,
   UNIQUE_PERK_DEFS,
   UNIQUE_WORLD_FINDS,
@@ -338,6 +341,7 @@ import {
   WeaponMasteryKey,
   WeaponRarity,
   WEAPONS,
+  WORKER_BROKER_NPC_ID,
 } from './types';
 
 const _vecA = new THREE.Vector3();
@@ -660,6 +664,7 @@ export class FjordfallEngine {
   private islandById = new Map<string, IslandRuntime>();
   private npcProxyById = new Map<string, THREE.Object3D>();
   private lastPondSig = '';
+  private pondBreedTimer = 0;
   private lastPondBuilt: boolean | null = null;
   private lastCoopBuilt: boolean | null = null;
   private lastPenTier = 0;
@@ -1185,6 +1190,25 @@ export class FjordfallEngine {
       if (typeof parsed.safeHouse.wood !== 'number') parsed.safeHouse.wood = 0;
       if (typeof parsed.safeHouse.feed !== 'number') parsed.safeHouse.feed = 0;
       if (typeof parsed.safeHouse.fish !== 'number') parsed.safeHouse.fish = 0;
+      if (!parsed.safeHouse.seedsByCrop || typeof parsed.safeHouse.seedsByCrop !== 'object') {
+        parsed.safeHouse.seedsByCrop = { wheat: 0, carrot: 0, barley: 0, tomato: 0, pumpkin: 0 };
+      }
+      if (!parsed.wagonStorage) {
+        parsed.wagonStorage = {
+          crops: 0,
+          meat: 0,
+          hides: 0,
+          eggs: 0,
+          feed: 0,
+          fish: 0,
+          ore: 0,
+          wood: 0,
+          plunder: 0,
+          seedsByCrop: { wheat: 0, carrot: 0, barley: 0, tomato: 0, pumpkin: 0 },
+        };
+      } else if (!parsed.wagonStorage.seedsByCrop || typeof parsed.wagonStorage.seedsByCrop !== 'object') {
+        parsed.wagonStorage.seedsByCrop = { wheat: 0, carrot: 0, barley: 0, tomato: 0, pumpkin: 0 };
+      }
       if (typeof parsed.penWater !== 'number') parsed.penWater = 55;
       if (typeof parsed.penFeed !== 'number') parsed.penFeed = 45;
       if (typeof parsed.pondBuilt !== 'boolean') parsed.pondBuilt = false;
@@ -4343,6 +4367,8 @@ export class FjordfallEngine {
       this.mountHorse(prompt.targetId);
     } else if (prompt.action === 'lead_horse' && prompt.targetId) {
       this.toggleLeadHorse(prompt.targetId);
+    } else if (prompt.action === 'send_horse_home') {
+      this.sendHorseHome(prompt.targetId);
     } else if (prompt.action === 'hitch_horse') {
       this.hitchLeadingHorseToWagon();
     } else if (prompt.action === 'unhitch_horse') {
@@ -4856,7 +4882,7 @@ export class FjordfallEngine {
     this.emitHud();
   }
 
-  public depositToSafeHouse(item: keyof StashState, qty = 1): boolean {
+  public depositToSafeHouse(item: StashItemKey, qty = 1): boolean {
     const have = this.save.inventory[item] ?? 0;
     if (have <= 0 || qty <= 0) return false;
     const weight = CARGO_WEIGHTS[item];
@@ -4879,7 +4905,7 @@ export class FjordfallEngine {
     return true;
   }
 
-  public withdrawFromSafeHouse(item: keyof StashState, qty = 1): boolean {
+  public withdrawFromSafeHouse(item: StashItemKey, qty = 1): boolean {
     const have = this.save.safeHouse[item] ?? 0;
     if (have <= 0 || qty <= 0) return false;
     const weight = CARGO_WEIGHTS[item];
@@ -4905,7 +4931,7 @@ export class FjordfallEngine {
   public depositAllToSafeHouse(): number {
     let moved = 0;
     const maxStore = getHouseMaxStorage(this.save);
-    const keys: (keyof StashState)[] = ['crops', 'meat', 'hides', 'eggs', 'feed', 'fish', 'ore', 'wood', 'plunder'];
+    const keys: StashItemKey[] = ['crops', 'meat', 'hides', 'eggs', 'feed', 'fish', 'ore', 'wood', 'plunder'];
     for (const k of keys) {
       while (
         (this.save.inventory[k] ?? 0) > 0 &&
@@ -4925,7 +4951,7 @@ export class FjordfallEngine {
     return moved;
   }
 
-  public depositToWagon(item: keyof StashState, qty = 1): boolean {
+  public depositToWagon(item: StashItemKey, qty = 1): boolean {
     if ((this.save.wagonTier ?? 0) <= 0) {
       this.showBanner('Buy a wagon at Gunnar\'s Stable first', 'danger', 2.4);
       return false;
@@ -4952,7 +4978,7 @@ export class FjordfallEngine {
     return true;
   }
 
-  public withdrawFromWagon(item: keyof StashState, qty = 1): boolean {
+  public withdrawFromWagon(item: StashItemKey, qty = 1): boolean {
     const have = this.save.wagonStorage[item] ?? 0;
     if (have <= 0 || qty <= 0) return false;
     const weight = CARGO_WEIGHTS[item];
@@ -4979,7 +5005,7 @@ export class FjordfallEngine {
     if ((this.save.wagonTier ?? 0) <= 0) return 0;
     let moved = 0;
     const maxWagon = getWagonStorageMax(this.save);
-    const keys: (keyof StashState)[] = ['crops', 'meat', 'hides', 'eggs', 'feed', 'fish', 'ore', 'wood', 'plunder'];
+    const keys: StashItemKey[] = ['crops', 'meat', 'hides', 'eggs', 'feed', 'fish', 'ore', 'wood', 'plunder'];
     for (const k of keys) {
       while (
         (this.save.inventory[k] ?? 0) > 0 &&
@@ -4997,6 +5023,104 @@ export class FjordfallEngine {
       this.emitHud();
     }
     return moved;
+  }
+
+  public depositSeedToSafeHouse(crop: CropType, qty = 1): boolean {
+    const have = this.save.inventory.seedsByCrop?.[crop] ?? 0;
+    if (have <= 0 || qty <= 0) return false;
+    const maxStore = getHouseMaxStorage(this.save);
+    if (!this.save.safeHouse.seedsByCrop) this.save.safeHouse.seedsByCrop = {};
+    let moved = 0;
+    const target = Math.min(have, qty);
+    for (let i = 0; i < target; i++) {
+      if (getCargoUsed(this.save.safeHouse) + SEED_WEIGHT > maxStore + 0.001) break;
+      this.save.inventory.seedsByCrop[crop] = (this.save.inventory.seedsByCrop[crop] ?? 0) - 1;
+      this.save.safeHouse.seedsByCrop[crop] = (this.save.safeHouse.seedsByCrop[crop] ?? 0) + 1;
+      moved++;
+    }
+    if (moved <= 0) {
+      this.showBanner(`House storage is full (${maxStore} kg)!`, 'danger', 2.4);
+      return false;
+    }
+    this.syncSeedTotals();
+    this.audio.playCoin();
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public withdrawSeedFromSafeHouse(crop: CropType, qty = 1): boolean {
+    const have = this.save.safeHouse.seedsByCrop?.[crop] ?? 0;
+    if (have <= 0 || qty <= 0) return false;
+    const maxBag = this.getEffectiveMaxCargo();
+    let moved = 0;
+    const target = Math.min(have, qty);
+    for (let i = 0; i < target; i++) {
+      if (getCargoUsed(this.save.inventory) + SEED_WEIGHT > maxBag + 0.001) break;
+      this.save.safeHouse.seedsByCrop![crop] = (this.save.safeHouse.seedsByCrop![crop] ?? 0) - 1;
+      this.save.inventory.seedsByCrop[crop] = (this.save.inventory.seedsByCrop[crop] ?? 0) + 1;
+      moved++;
+    }
+    if (moved <= 0) {
+      this.showBanner('Your bag is full! Free weight first', 'danger', 2.4);
+      return false;
+    }
+    this.syncSeedTotals();
+    this.audio.playCoin();
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public depositSeedToWagon(crop: CropType, qty = 1): boolean {
+    if ((this.save.wagonTier ?? 0) <= 0) {
+      this.showBanner("Buy a wagon at Gunnar's Stable first", 'danger', 2.4);
+      return false;
+    }
+    const have = this.save.inventory.seedsByCrop?.[crop] ?? 0;
+    if (have <= 0 || qty <= 0) return false;
+    const maxWagon = getWagonStorageMax(this.save);
+    if (!this.save.wagonStorage.seedsByCrop) this.save.wagonStorage.seedsByCrop = {};
+    let moved = 0;
+    const target = Math.min(have, qty);
+    for (let i = 0; i < target; i++) {
+      if (getCargoUsed(this.save.wagonStorage) + SEED_WEIGHT > maxWagon + 0.001) break;
+      this.save.inventory.seedsByCrop[crop] = (this.save.inventory.seedsByCrop[crop] ?? 0) - 1;
+      this.save.wagonStorage.seedsByCrop[crop] = (this.save.wagonStorage.seedsByCrop[crop] ?? 0) + 1;
+      moved++;
+    }
+    if (moved <= 0) {
+      this.showBanner(`Wagon cargo is full (${maxWagon} kg)!`, 'danger', 2.4);
+      return false;
+    }
+    this.syncSeedTotals();
+    this.audio.playCoin();
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public withdrawSeedFromWagon(crop: CropType, qty = 1): boolean {
+    const have = this.save.wagonStorage.seedsByCrop?.[crop] ?? 0;
+    if (have <= 0 || qty <= 0) return false;
+    const maxBag = this.getEffectiveMaxCargo();
+    let moved = 0;
+    const target = Math.min(have, qty);
+    for (let i = 0; i < target; i++) {
+      if (getCargoUsed(this.save.inventory) + SEED_WEIGHT > maxBag + 0.001) break;
+      this.save.wagonStorage.seedsByCrop![crop] = (this.save.wagonStorage.seedsByCrop![crop] ?? 0) - 1;
+      this.save.inventory.seedsByCrop[crop] = (this.save.inventory.seedsByCrop[crop] ?? 0) + 1;
+      moved++;
+    }
+    if (moved <= 0) {
+      this.showBanner('Your bag is full! Free weight first', 'danger', 2.4);
+      return false;
+    }
+    this.syncSeedTotals();
+    this.audio.playCoin();
+    this.persistSave();
+    this.emitHud();
+    return true;
   }
 
   public buyLeatherBag(): boolean {
@@ -5462,12 +5586,12 @@ export class FjordfallEngine {
       const rec = COOKING_RECIPES.find((r) => r.id === foodId);
       label = rec ? rec.name : foodId;
     } else {
-      const k = itemKey as keyof StashState;
+      const k = itemKey as StashItemKey;
       const have = this.save.inventory[k] ?? 0;
       if (have <= 0) return false;
       droppedQty = Math.min(have, qty);
       this.save.inventory[k] = have - droppedQty;
-      const names: Record<keyof StashState, string> = {
+      const names: Record<StashItemKey, string> = {
         crops: 'Crops',
         meat: 'Raw Meat',
         hides: 'Animal Hides',
@@ -5521,7 +5645,7 @@ export class FjordfallEngine {
       const foodId = b.itemKey.slice(7) as CookedFoodId;
       this.save.cookedFoods[foodId] = (this.save.cookedFoods[foodId] ?? 0) + b.qty;
     } else {
-      const k = b.itemKey as keyof StashState;
+      const k = b.itemKey as StashItemKey;
       this.save.inventory[k] = (this.save.inventory[k] ?? 0) + b.qty;
     }
     this.save.droppedItems.splice(idx, 1);
@@ -5612,6 +5736,10 @@ export class FjordfallEngine {
 
   public buyFingerling(species: FishSpecies, qty = 2): boolean {
     const def = FISH_DEFS[species];
+    if (def.fishingZone === 'ocean' || def.isRare || !isEverydaySilverFish(species)) {
+      this.showBanner(`${def.name} is a rare ocean fish — catch it in the deep ocean!`, 'danger', 2.8);
+      return false;
+    }
     const costSilver = def.fingerlingCost * qty;
     if (this.getTotalSilver() < costSilver) {
       this.showBanner(`Need ${formatMoney(costSilver)} for ${qty} ${def.fingerlingName}s`, 'danger', 2.2);
@@ -8161,9 +8289,14 @@ export class FjordfallEngine {
     );
   }
 
-  public hireEmployee(role: EmployeeRole, preferredName?: string): boolean {
-    if ((this.save.reputation ?? 0) < EMPLOYEE_UNLOCK_REPUTATION) {
-      this.showBanner(`Need ${EMPLOYEE_UNLOCK_REPUTATION.toLocaleString()} Reputation to hire employees`, 'danger', 2.8);
+  public hireEmployee(role: EmployeeRole, preferredName?: string, viaBroker = false): boolean {
+    if (role === 'farmhand' || role === 'tender') {
+      if (!viaBroker && this.talkingNpcId !== WORKER_BROKER_NPC_ID) {
+        this.showBanner('Speak with Halvor (Labor Broker) in Skagen to hire Farmhands or Livestock Tenders.', 'danger', 3.0);
+        return false;
+      }
+    } else if ((this.save.reputation ?? 0) < EMPLOYEE_UNLOCK_REPUTATION) {
+      this.showBanner(`Need ${EMPLOYEE_UNLOCK_REPUTATION.toLocaleString()} Reputation to hire a Barkeep`, 'danger', 2.8);
       return false;
     }
     if (role === 'barkeep' && !this.save.ownsTavern) {
@@ -8701,11 +8834,14 @@ export class FjordfallEngine {
     for (const hs of this.save.horses ?? []) {
       hs.ageDays = (hs.ageDays ?? HORSE_GROW_DAYS) + 1;
     }
-    // Pond fish age by in-game days (accelerated by Pond Tier growth multiplier!)
+    // Pond fish age & breed by in-game days (accelerated by Pond Tier growth multiplier!)
     if (this.save.pondBuilt && (this.save.pondFish?.length ?? 0) > 0 && this.save.pondFeed > 0.5) {
       const pondMult = getPondGrowthMult(this.save);
       for (const pf of this.save.pondFish) {
         pf.ageDays = (pf.ageDays ?? 0) + 1;
+        if (typeof pf.breedCooldown === 'number' && pf.breedCooldown > 0) {
+          pf.breedCooldown = Math.max(0, pf.breedCooldown - 1);
+        }
         if (pf.stage === 'fingerling') {
           pf.progress = Math.min(1, pf.progress + (1 / Math.max(1, FISH_GROW_DAYS)) * pondMult);
           if (pf.progress >= 1) {
@@ -8713,6 +8849,36 @@ export class FjordfallEngine {
             const def = FISH_DEFS[pf.species ?? 'trout'];
             if (!silent) {
               this.showBanner(`A ${def.name} in your pond is ready to harvest!`, 'gold', 3.0);
+            }
+          }
+        }
+      }
+      // Fish breeding: 2+ grown fish of the same species off cooldown give birth to a baby fry!
+      const maxPond = getMaxPondFish(this.save);
+      if (this.save.pondFeed > 5 && this.save.pondFish.length < maxPond) {
+        const readyBySpecies = new Map<FishSpecies, PondFishSave[]>();
+        for (const pf of this.save.pondFish) {
+          if (pf.stage === 'grown' && (pf.breedCooldown ?? 0) <= 0) {
+            const sp = pf.species ?? 'trout';
+            const arr = readyBySpecies.get(sp) ?? [];
+            arr.push(pf);
+            readyBySpecies.set(sp, arr);
+          }
+        }
+        for (const [sp, parents] of readyBySpecies) {
+          if (parents.length >= 2 && this.save.pondFish.length < maxPond) {
+            parents[0].breedCooldown = 6;
+            parents[1].breedCooldown = 6;
+            this.save.pondFish.push({
+              id: `pf_fry_${Date.now()}_${Math.floor(Math.random() * 9999)}`,
+              species: sp,
+              progress: 0,
+              ageDays: 0,
+              breedCooldown: 0,
+              stage: 'fingerling',
+            });
+            if (!silent) {
+              this.showBanner(`A new ${FISH_DEFS[sp].fingerlingName} was born in your fish pond!`, 'gold', 3.0);
             }
           }
         }
@@ -9417,16 +9583,16 @@ export class FjordfallEngine {
       this.showBanner(`${item.name} is already at full durability.`, 'neutral', 2.0);
       return false;
     }
-    const cost = getWeaponRepairCost(item);
-    if (this.save.gold < cost) {
-      this.showBanner(`Need ${cost.toLocaleString()}g to repair ${item.name}.`, 'danger', 2.6);
+    const costSilver = getWeaponRepairCost(item);
+    if (this.getTotalSilver() < costSilver) {
+      this.showBanner(`Need ${formatMoney(costSilver)} to repair ${item.name}.`, 'danger', 2.6);
       return false;
     }
-    this.save.gold -= cost;
+    this.spendSilver(costSilver);
     item.durability = maxDur;
     item.maxDurability = maxDur;
     this.audio.playAnvilHit(true);
-    this.showBanner(`Repaired ${item.name} to ${maxDur}/${maxDur} for ${cost.toLocaleString()}g!`, 'gold', 2.8);
+    this.showBanner(`Repaired ${item.name} to ${maxDur}/${maxDur} for ${formatMoney(costSilver)}!`, 'gold', 2.8);
     this.persistSave();
     this.emitHud();
     return true;
@@ -10143,6 +10309,7 @@ export class FjordfallEngine {
       return;
     }
     this.save.activeHorseId = horseId;
+    h.returningHome = false;
     if (this.save.leadingHorseId === horseId) {
       this.save.leadingHorseId = null;
       if (this.leadRopeMesh) this.leadRopeMesh.visible = false;
@@ -10162,9 +10329,47 @@ export class FjordfallEngine {
   public releaseLeadingHorse(): void {
     if (!this.save.leadingHorseId) return;
     const h = this.save.horses.find((x) => x.id === this.save.leadingHorseId);
+    const ent = this.horseEntities.find((e) => e.id === this.save.leadingHorseId);
+    if (h && ent) {
+      h.stayX = ent.pos.x;
+      h.stayZ = ent.pos.z;
+      h.stayYaw = ent.yaw;
+      h.returningHome = false;
+    }
     this.save.leadingHorseId = null;
     if (this.leadRopeMesh) this.leadRopeMesh.visible = false;
-    this.showBanner(`Tied & released ${h?.name ?? 'horse'}`, 'neutral', 1.8);
+    this.showBanner(`Tied & released ${h?.name ?? 'horse'} — stays here until told Go Home`, 'neutral', 2.2);
+    this.persistSave();
+    this.emitHud();
+  }
+
+  public sendHorseHome(horseId?: string): void {
+    const targetId =
+      horseId ??
+      this.save.leadingHorseId ??
+      (this.mounted ? this.save.activeHorseId : null) ??
+      this.getNearestMountableHorse(8)?.id ??
+      this.save.activeHorseId ??
+      this.save.horses[0]?.id;
+    if (!targetId) return;
+    const h = this.save.horses.find((x) => x.id === targetId);
+    if (!h) return;
+    if (this.save.hitchedHorseId === targetId) {
+      this.showBanner(`Unhitch ${h.name} from the wagon before sending home.`, 'neutral', 2.2);
+      return;
+    }
+    if (this.mounted && this.save.activeHorseId === targetId) {
+      this.mounted = false;
+    }
+    if (this.save.leadingHorseId === targetId) {
+      this.save.leadingHorseId = null;
+      if (this.leadRopeMesh) this.leadRopeMesh.visible = false;
+    }
+    h.stayX = undefined;
+    h.stayZ = undefined;
+    h.stayYaw = undefined;
+    h.returningHome = true;
+    this.showBanner(`Sent ${h.name} home to Skagen stable.`, 'neutral', 2.4);
     this.persistSave();
     this.emitHud();
   }
@@ -10250,9 +10455,15 @@ export class FjordfallEngine {
         this.wagonPos.z - Math.sin(this.wagonYaw) * 2.4,
       );
       ent.rig.group.position.copy(ent.pos);
+      if (h) {
+        h.stayX = ent.pos.x;
+        h.stayZ = ent.pos.z;
+        h.stayYaw = ent.yaw;
+        h.returningHome = false;
+      }
     }
     this.audio.playHit(false);
-    this.showBanner(`Unhitched ${h?.name ?? 'horse'} from the wagon`, 'neutral', 2.2);
+    this.showBanner(`Unhitched ${h?.name ?? 'horse'} — stays here until told Go Home`, 'neutral', 2.4);
     this.persistSave();
     this.emitHud();
   }
@@ -10300,6 +10511,7 @@ export class FjordfallEngine {
     if (this.mounted) {
       this.mounted = false;
       const ent = this.horseEntities.find((e) => e.id === this.save.activeHorseId);
+      const h = this.save.horses.find((x) => x.id === this.save.activeHorseId);
       if (ent) {
         ent.pos.set(
           this.playerPos.x + Math.cos(this.playerYaw) * 1.9,
@@ -10310,8 +10522,14 @@ export class FjordfallEngine {
         ent.rig.group.position.copy(ent.pos);
         ent.rig.group.rotation.y = ent.yaw;
         ent.hitProxy.visible = true;
+        if (h) {
+          h.stayX = ent.pos.x;
+          h.stayZ = ent.pos.z;
+          h.stayYaw = ent.yaw;
+          h.returningHome = false;
+        }
       }
-      this.showBanner('Dismounted horse', 'neutral', 1.5);
+      this.showBanner(`Dismounted ${h?.name ?? 'horse'} — stays here until told Go Home`, 'neutral', 2.0);
     } else {
       const nearest = this.getNearestMountableHorse(5.2);
       if (!nearest) {
@@ -11835,21 +12053,30 @@ export class FjordfallEngine {
         ent.pos.y = walkSurfaceHeightAt(activeIsl, ent.pos.x, ent.pos.z);
         activeLedHorseEnt = ent;
       } else if (isHome) {
-        // Idle horses rest in their stall inside the Horse Stable (or gently graze nearby if unbuilt)
-        const stallPos = this.getHorseStallPosition(saveH.homeSlot);
-        const dx = stallPos.x - ent.pos.x;
-        const dz = stallPos.z - ent.pos.z;
-        const dist = Math.hypot(dx, dz);
-        if (dist > 0.25) {
-          ent.pos.x += (dx / dist) * Math.min(dist, 3.8 * dt);
-          ent.pos.z += (dz / dist) * Math.min(dist, 3.8 * dt);
-          ent.yaw += angleDiff(ent.yaw, Math.atan2(dx, dz)) * Math.min(1, dt * 6);
-          isMoving = true;
-          animSpeed = 7.5;
+        // Stay right where dismounted/released until explicitly told "Go Home"
+        if (!saveH.returningHome && typeof saveH.stayX === 'number' && typeof saveH.stayZ === 'number') {
+          ent.pos.x = saveH.stayX;
+          ent.pos.z = saveH.stayZ;
+          if (typeof saveH.stayYaw === 'number') ent.yaw = saveH.stayYaw;
+          ent.pos.y = walkSurfaceHeightAt(skagen, ent.pos.x, ent.pos.z);
         } else {
-          ent.yaw += angleDiff(ent.yaw, 0) * Math.min(1, dt * 4);
+          // Returning home (or never left stable) — trot to stall inside the Horse Stable
+          const stallPos = this.getHorseStallPosition(saveH.homeSlot);
+          const dx = stallPos.x - ent.pos.x;
+          const dz = stallPos.z - ent.pos.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist > 0.25) {
+            ent.pos.x += (dx / dist) * Math.min(dist, 4.2 * dt);
+            ent.pos.z += (dz / dist) * Math.min(dist, 4.2 * dt);
+            ent.yaw += angleDiff(ent.yaw, Math.atan2(dx, dz)) * Math.min(1, dt * 6);
+            isMoving = true;
+            animSpeed = 7.5;
+          } else {
+            ent.yaw += angleDiff(ent.yaw, 0) * Math.min(1, dt * 4);
+            saveH.returningHome = false;
+          }
+          ent.pos.y = islandHeightAt(skagen, ent.pos.x, ent.pos.z) + (this.save.horseStableBuilt ? 0.22 : 0);
         }
-        ent.pos.y = islandHeightAt(skagen, ent.pos.x, ent.pos.z) + (this.save.horseStableBuilt ? 0.22 : 0);
       }
 
       ent.rig.group.position.copy(ent.pos);
@@ -12396,6 +12623,40 @@ export class FjordfallEngine {
               if (pf.progress >= 1) {
                 pf.stage = 'grown';
                 this.showBanner(`A ${def.name} in your pond is ready to harvest!`, 'gold', 3.0);
+              }
+            }
+          }
+          // Occasional real-time pond breeding when 2+ grown fish of the same species share the fed pond
+          const maxPond = getMaxPondFish(this.save);
+          if (this.save.pondFeed > 5 && this.save.pondFish.length < maxPond) {
+            this.pondBreedTimer += dt;
+            if (this.pondBreedTimer >= 165) {
+              this.pondBreedTimer = 0;
+              const readyBySpecies = new Map<FishSpecies, PondFishSave[]>();
+              for (const pf of this.save.pondFish) {
+                if (pf.stage === 'grown' && (pf.breedCooldown ?? 0) <= 0) {
+                  const sp = pf.species ?? 'trout';
+                  const arr = readyBySpecies.get(sp) ?? [];
+                  arr.push(pf);
+                  readyBySpecies.set(sp, arr);
+                }
+              }
+              for (const [sp, parents] of readyBySpecies) {
+                if (parents.length >= 2 && this.save.pondFish.length < maxPond) {
+                  parents[0].breedCooldown = 4;
+                  parents[1].breedCooldown = 4;
+                  this.save.pondFish.push({
+                    id: `pf_fry_${Date.now()}_${Math.floor(Math.random() * 9999)}`,
+                    species: sp,
+                    progress: 0,
+                    ageDays: 0,
+                    breedCooldown: 0,
+                    stage: 'fingerling',
+                  });
+                  this.showBanner(`A new ${FISH_DEFS[sp].fingerlingName} was born in your fish pond!`, 'gold', 3.0);
+                  this.persistSave();
+                  break;
+                }
               }
             }
           }
@@ -15245,7 +15506,10 @@ export class FjordfallEngine {
       cargoMax: this.getEffectiveMaxCargo(),
       safeHouseUsed: getCargoUsed(this.save.safeHouse),
       safeHouseMax: getHouseMaxStorage(this.save),
-      safeHouse: { ...this.save.safeHouse },
+      safeHouse: {
+        ...this.save.safeHouse,
+        seedsByCrop: { ...(this.save.safeHouse.seedsByCrop ?? {}) },
+      },
       penBuilt: this.save.penBuilt,
       penTier: getPenTier(this.save),
       penMaxAnimals: getMaxPenAnimals(this.save),
@@ -15445,7 +15709,10 @@ export class FjordfallEngine {
       hasFishingRod: Boolean(this.save.hasFishingRod && (this.save.fishingRodDurability ?? 0) > 0),
       fishingRodDurability: Math.max(0, Math.round(this.save.fishingRodDurability ?? 0)),
       normalWeaponDurability: { ...(this.save.normalWeaponDurability ?? {}) },
-      wagonStorage: { ...(this.save.wagonStorage ?? { crops: 0, meat: 0, hides: 0, eggs: 0, feed: 0, fish: 0, ore: 0, wood: 0, plunder: 0 }) },
+      wagonStorage: {
+        ...(this.save.wagonStorage ?? { crops: 0, meat: 0, hides: 0, eggs: 0, feed: 0, fish: 0, ore: 0, wood: 0, plunder: 0 }),
+        seedsByCrop: { ...(this.save.wagonStorage?.seedsByCrop ?? {}) },
+      },
       wagonStorageUsed: getCargoUsed(this.save.wagonStorage ?? { crops: 0, meat: 0, hides: 0, eggs: 0, feed: 0, fish: 0, ore: 0, wood: 0, plunder: 0 }),
       wagonStorageMax: getWagonStorageMax(this.save),
       hotbarSlots: (this.save.hotbarSlots ?? DEFAULT_HOTBAR_SLOTS).map((s) => ({ ...s })),

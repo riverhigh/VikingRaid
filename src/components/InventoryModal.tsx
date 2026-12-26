@@ -36,6 +36,8 @@ import {
   CROP_DEFS,
   CROP_TYPES_LIST,
   DroppableItemKey,
+  FISH_DEFS,
+  FISH_SPECIES_LIST,
   FISHING_ROD_MAX_USES,
   formatStatBonusSummary,
   GAUNTLETS_DEFS,
@@ -48,7 +50,8 @@ import {
   isRarityRepairable,
   migrateWeaponRarity,
   OffHandItemId,
-  StashState,
+  SEED_WEIGHT,
+  StashItemKey,
   UNIQUE_PERK_DEFS,
   UniquePerkId,
   WEAPON_RARITY_DEFS,
@@ -81,6 +84,7 @@ interface UnifiedBagItem {
   name: string;
   qty: number;
   weightEach: number;
+  slotsEach?: number;
   rarity: WeaponRarity;
   subtitle: string;
   statsText?: string;
@@ -99,11 +103,11 @@ interface UnifiedBagItem {
 }
 
 const CATEGORY_TABS: { id: Exclude<InventoryCategory, 'all'>; label: string }[] = [
-  { id: 'gear', label: 'Weapons & Armor' },
+  { id: 'gear', label: 'Gear' },
   { id: 'food', label: 'Food & Water' },
   { id: 'seeds', label: 'Seeds & Crops' },
   { id: 'materials', label: 'Materials' },
-  { id: 'misc', label: 'Misc / Exotic' },
+  { id: 'misc', label: 'Misc & Fry' },
 ];
 
 function renderItemIcon(icon: UnifiedBagItem['icon']) {
@@ -360,6 +364,7 @@ export function InventoryModal({
         name: rec.name,
         qty,
         weightEach: 1,
+        slotsEach: 1,
         rarity: rec.vigorSeconds >= 120 ? 'Rare' : 'Common',
         subtitle: `+${rec.hpRestore} HP · +${rec.hungerRestore} Food`,
         icon: 'food',
@@ -380,6 +385,7 @@ export function InventoryModal({
         name: item.name,
         qty,
         weightEach: 0.6,
+        slotsEach: 1,
         rarity: item.vigorSeconds >= 60 ? 'Uncommon' : 'Common',
         subtitle: `+${item.hpRestore} HP · +${item.hungerRestore} Food${item.thirstRestore > 0 ? ` · +${item.thirstRestore} Drink` : ''}${item.vigorSeconds > 0 ? ` · ${item.vigorSeconds}s Vigor` : ''}`,
         icon: 'food',
@@ -392,21 +398,21 @@ export function InventoryModal({
     if (hud.inventory.meat > 0) {
       list.push({
         key: 'inv:meat', category: 'food', name: 'Raw Meat', qty: hud.inventory.meat,
-        weightEach: CARGO_WEIGHTS.meat, rarity: 'Common', subtitle: 'Cook over campfire',
+        weightEach: CARGO_WEIGHTS.meat, slotsEach: 1, rarity: 'Common', subtitle: 'Cook over campfire',
         icon: 'food', dropKey: 'meat', sellValue: 32,
       });
     }
     if ((hud.inventory.eggs ?? 0) > 0) {
       list.push({
         key: 'inv:eggs', category: 'food', name: 'Fresh Eggs', qty: hud.inventory.eggs,
-        weightEach: CARGO_WEIGHTS.eggs, rarity: 'Common', subtitle: 'Market or tavern goods',
+        weightEach: CARGO_WEIGHTS.eggs, slotsEach: 1, rarity: 'Common', subtitle: 'Market or tavern goods',
         icon: 'egg', dropKey: 'eggs', sellValue: 15,
       });
     }
     if (hud.inventory.fish > 0) {
       list.push({
         key: 'inv:fish', category: 'food', name: 'Fresh Fish', qty: hud.inventory.fish,
-        weightEach: CARGO_WEIGHTS.fish, rarity: 'Common', subtitle: 'Cook or sell at harbor',
+        weightEach: CARGO_WEIGHTS.fish, slotsEach: 1, rarity: 'Common', subtitle: 'Cook or sell at harbor',
         icon: 'fish', dropKey: 'fish', sellValue: 28,
       });
     }
@@ -417,7 +423,7 @@ export function InventoryModal({
       if (sQty > 0) {
         list.push({
           key: `seed:${ct}`, category: 'seeds', name: CROP_DEFS[ct].seedName, qty: sQty,
-          weightEach: 0.2, rarity: 'Common', subtitle: `Grows in ${CROP_DEFS[ct].growDays}d`,
+          weightEach: SEED_WEIGHT, slotsEach: 1, rarity: 'Common', subtitle: `Grows in ${CROP_DEFS[ct].growDays}d · Storable`,
           icon: 'seed',
         });
       }
@@ -425,7 +431,7 @@ export function InventoryModal({
       if (cQty > 0) {
         list.push({
           key: `crop:${ct}`, category: 'seeds', name: CROP_DEFS[ct].name, qty: cQty,
-          weightEach: CROP_DEFS[ct].weight, rarity: 'Common', subtitle: 'Harvested crop',
+          weightEach: CROP_DEFS[ct].weight, slotsEach: 1, rarity: 'Common', subtitle: 'Harvested crop',
           icon: 'crop', sellValue: CROP_DEFS[ct].sellPrice,
         });
       }
@@ -433,13 +439,13 @@ export function InventoryModal({
     if (hud.inventory.crops > 0 && CROP_TYPES_LIST.every((ct) => (hud.inventory.cropsByType?.[ct] ?? 0) === 0)) {
       list.push({
         key: 'inv:crops', category: 'seeds', name: 'Mixed Crops', qty: hud.inventory.crops,
-        weightEach: CARGO_WEIGHTS.crops, rarity: 'Common', subtitle: 'Haul to market or chest',
+        weightEach: CARGO_WEIGHTS.crops, slotsEach: 1, rarity: 'Common', subtitle: 'Haul to market or chest',
         icon: 'crop', dropKey: 'crops', sellValue: 26,
       });
     }
 
     // Materials
-    const matDefs: { k: keyof StashState; name: string; icon: UnifiedBagItem['icon']; sell: number; sub: string }[] = [
+    const matDefs: { k: StashItemKey; name: string; icon: UnifiedBagItem['icon']; sell: number; sub: string }[] = [
       { k: 'wood', name: 'Timber Wood', icon: 'wood', sell: 5, sub: 'Heavy building & forge timber' },
       { k: 'ore', name: 'Iron Ore', icon: 'ore', sell: 15, sub: 'Dense ore for forging blades' },
       { k: 'hides', name: 'Animal Hides', icon: 'hide', sell: 48, sub: 'Thick leather & forge material' },
@@ -451,37 +457,70 @@ export function InventoryModal({
       if (q > 0) {
         list.push({
           key: `inv:${m.k}`, category: 'materials', name: m.name, qty: q,
-          weightEach: CARGO_WEIGHTS[m.k], rarity: m.k === 'hides' ? 'Uncommon' : 'Common',
+          weightEach: CARGO_WEIGHTS[m.k], slotsEach: 1, rarity: m.k === 'hides' ? 'Uncommon' : 'Common',
           subtitle: m.sub, icon: m.icon, dropKey: m.k, sellValue: m.sell,
         });
       }
+    }
+
+    // Pond Fingerlings (count toward Item Slots!)
+    for (const sp of FISH_SPECIES_LIST) {
+      const fQty = hud.inventory.fingerlingsBySpecies?.[sp] ?? 0;
+      if (fQty > 0) {
+        list.push({
+          key: `fry:${sp}`,
+          category: 'misc',
+          name: FISH_DEFS[sp].fingerlingName,
+          qty: fQty,
+          weightEach: 0,
+          slotsEach: 1,
+          rarity: FISH_DEFS[sp].isRare ? 'Rare' : 'Common',
+          subtitle: 'Stock into Fish Pond (takes bag slot)',
+          icon: 'fish',
+        });
+      }
+    }
+
+    // Quiver Arrows
+    if ((hud.inventory.arrows ?? 0) > 0) {
+      list.push({
+        key: 'inv:arrows',
+        category: 'misc',
+        name: 'Quiver Arrows',
+        qty: hud.inventory.arrows ?? 0,
+        weightEach: 0,
+        slotsEach: 0,
+        rarity: 'Common',
+        subtitle: 'Ammo for bows (0 slots, 0 kg)',
+        icon: 'sword',
+      });
     }
 
     // Exotic / Misc
     if (hud.exoticIngots > 0) {
       list.push({
         key: 'exotic:sky_ingot', category: 'misc', name: 'Sky-Iron Ingot', qty: hud.exoticIngots,
-        weightEach: 2, rarity: 'Mythical', subtitle: 'Boosts forge rarity odds',
+        weightEach: 2, slotsEach: 1, rarity: 'Mythical', subtitle: 'Boosts forge rarity odds',
         icon: 'gem', sellValue: 110,
       });
     }
     if (hud.exoticSpices > 0) {
       list.push({
         key: 'exotic:spice', category: 'misc', name: 'Saffron & Silk Dyes', qty: hud.exoticSpices,
-        weightEach: 1, rarity: 'Rare', subtitle: 'Luxury trade cargo',
+        weightEach: 1, slotsEach: 1, rarity: 'Rare', subtitle: 'Luxury trade cargo',
         icon: 'gem', sellValue: 185,
       });
     }
     if (hud.hasVarangianCloak) {
       list.push({
         key: 'exotic:cloak', category: 'misc', name: 'Varangian Mantle', qty: 1,
-        weightEach: 2, rarity: 'Legendary', subtitle: '+20 Max HP · +3 DEF · +2 SPD · +2 DEX',
+        weightEach: 2, slotsEach: 0, rarity: 'Legendary', subtitle: '+20 Max HP · +3 DEF · +2 SPD · +2 DEX',
         equipped: true, icon: 'shield',
       });
     }
 
     return list;
-  }, [hud, onBuyOrEquipArmor, onBuyOrEquipGear, onDrinkWaterskin, onEatCooked, onEquipCrafted, onEquipOffHand, onSelectWeapon, onUnequip]);
+  }, [hud, onBuyOrEquipArmor, onBuyOrEquipGear, onDrinkWaterskin, onEatBakery, onEatCooked, onEquipCrafted, onEquipOffHand, onSelectWeapon, onUnequip]);
 
   const filtered = items.filter((i) => i.category === category);
   const selected = items.find((i) => i.key === selectedKey) ?? null;
@@ -708,6 +747,33 @@ export function InventoryModal({
               />
             </div>
           </div>
+          {/* Live Space Breakdown by Category */}
+          <div className="col-span-2 flex flex-wrap items-center gap-1.5 pt-1 text-[10px] tabular-nums">
+            <span className="text-stone-400 font-semibold mr-0.5">Space used:</span>
+            {CATEGORY_TABS.map((t) => {
+              const catItems = items.filter((i) => i.category === t.id);
+              const catSlots = catItems.reduce((s, i) => s + (i.slotsEach ?? 0) * i.qty, 0);
+              const catWt = Math.round(catItems.reduce((s, i) => s + i.weightEach * i.qty, 0) * 10) / 10;
+              if (catSlots <= 0 && catWt <= 0) return null;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => {
+                    setCategory(t.id);
+                    setMobileView('bag');
+                  }}
+                  className={`px-2 py-0.5 rounded border cursor-pointer transition-colors ${
+                    category === t.id
+                      ? 'bg-amber-400/20 border-amber-400/50 text-amber-200 font-semibold'
+                      : 'bg-white/[0.04] border-white/10 text-stone-300 hover:bg-white/10'
+                  }`}
+                >
+                  {t.label}: {catSlots > 0 ? `${catSlots} slot${catSlots === 1 ? '' : 's'}` : ''}{catSlots > 0 && catWt > 0 ? ' · ' : ''}{catWt > 0 ? `${catWt} kg` : ''}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {/* Over-encumbered warning */}
@@ -800,22 +866,27 @@ export function InventoryModal({
 
           {/* RIGHT: Categorized Bag */}
           <div className={`${mobileView === 'bag' ? 'flex' : 'hidden'} md:flex flex-col flex-1 min-w-0 min-h-0 gap-2.5`}>
-            {/* Category Filter Tabs */}
-            <div className="flex gap-1.5 overflow-x-auto pb-1 shrink-0 viking-scroll">
-              {CATEGORY_TABS.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => setCategory(t.id)}
-                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                    category === t.id
-                      ? 'bg-amber-400 text-stone-950'
-                      : 'bg-white/5 text-stone-300 hover:bg-white/10'
-                  }`}
-                >
-                  {t.label}
-                </button>
-              ))}
+            {/* Category Filter Tabs (wrapped cleanly so Materials never clips on mobile) */}
+            <div className="flex flex-wrap gap-1.5 shrink-0">
+              {CATEGORY_TABS.map((t) => {
+                const catSlots = items
+                  .filter((i) => i.category === t.id)
+                  .reduce((s, i) => s + (i.slotsEach ?? 0) * i.qty, 0);
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setCategory(t.id)}
+                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors tabular-nums ${
+                      category === t.id
+                        ? 'bg-amber-400 text-stone-950'
+                        : 'bg-white/5 text-stone-300 hover:bg-white/10'
+                    }`}
+                  >
+                    {t.label}{catSlots > 0 ? ` (${catSlots})` : ''}
+                  </button>
+                );
+              })}
             </div>
 
             {/* Item Grid */}
@@ -869,7 +940,8 @@ export function InventoryModal({
                         <div className="text-right shrink-0 tabular-nums">
                           <div className="text-xs font-bold text-amber-200">×{item.qty}</div>
                           <div className="text-[10px] text-stone-400">
-                            {(item.weightEach * item.qty).toFixed(item.weightEach % 1 === 0 ? 0 : 1)} kg
+                            {(item.slotsEach ?? 0) > 0 ? `${(item.slotsEach ?? 0) * item.qty} sl · ` : ''}
+                            {(Math.round(item.weightEach * item.qty * 10) / 10).toFixed(item.weightEach % 1 === 0 ? 0 : 1)} kg
                           </div>
                         </div>
                       </button>

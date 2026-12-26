@@ -45,6 +45,8 @@ import {
   FISHING_ROD_COST_SILVER,
   FISHING_ROD_MAX_USES,
   FishSpecies,
+  OCEAN_FISH_SPECIES,
+  PIER_FISH_SPECIES,
   formatAnimalAge,
   formatMoney,
   AnimalMarketEntry,
@@ -74,7 +76,7 @@ import {
   POND_BUILD_COST,
   POND_UPGRADES,
   SHIP_TIERS,
-  StashState,
+  StashItemKey,
   computeInnRoomRate,
   EMPLOYEE_DEFS,
   EMPLOYEE_UNLOCK_REPUTATION,
@@ -116,8 +118,8 @@ interface VillageModalProps {
   onHireMerc: (t: MercType) => void;
   onFortify: (islandId: string) => void;
   onCollectTax: (islandId?: string) => void;
-  onDeposit: (item: keyof StashState, qty?: number) => void;
-  onWithdraw: (item: keyof StashState, qty?: number) => void;
+  onDeposit: (item: StashItemKey, qty?: number) => void;
+  onWithdraw: (item: StashItemKey, qty?: number) => void;
   onDepositAll: () => void;
   onBuyLeatherBag: () => void;
   onBuyHorseSaddlebag: () => void;
@@ -191,7 +193,7 @@ interface VillageModalProps {
 type HarborTab = 'shipyard' | 'crew' | 'realm';
 
 const STASH_ITEMS: {
-  id: keyof StashState;
+  id: StashItemKey;
   label: string;
   weight: number;
 }[] = [
@@ -554,9 +556,9 @@ export function VillageModal(props: VillageModalProps) {
               </div>
 
               <div className="space-y-2.5">
-                <div className="text-xs font-semibold text-stone-300">Pond Fingerling Species (×2)</div>
+                <div className="text-xs font-semibold text-stone-300">Pond Fingerling Species (×2 · Pier / Freshwater Only)</div>
                 <div className="divide-y divide-white/8 border-t border-b border-white/10">
-                  {FISH_SPECIES_LIST.map((sp) => {
+                  {PIER_FISH_SPECIES.map((sp) => {
                     const def = FISH_DEFS[sp];
                     const owned = hud.inventory.fingerlingsBySpecies?.[sp] ?? 0;
                     const cost = def.fingerlingCost * 2;
@@ -569,17 +571,11 @@ export function VillageModal(props: VillageModalProps) {
                               style={{ backgroundColor: `#${def.bodyColor.toString(16).padStart(6, '0')}` }}
                             />
                             <span>{def.fingerlingName}</span>
-                            <span
-                              className={`text-[10px] font-semibold ${
-                                def.fishingZone === 'ocean' ? 'text-sky-300' : 'text-emerald-300'
-                              }`}
-                            >
-                              {def.fishingZone === 'ocean' ? 'Rare Ocean' : 'Pier / Pond'}
-                            </span>
+                            <span className="text-[10px] font-semibold text-emerald-300">Pier / Pond</span>
                             <span className="text-xs text-stone-400 tabular-nums">· Owned {owned}</span>
                           </div>
                           <p className="text-xs text-stone-400 mt-0.5 tabular-nums">
-                            {def.description} · Grows in ~{Math.round(def.growSeconds / 60)} min · Sells {formatMoney(isEverydaySilverFish(sp) ? def.sellPrice : def.sellPrice * SILVER_PER_GOLD)}
+                            {def.description} · Sells {formatMoney(def.sellPrice)} · 2+ grown breed in pond
                           </p>
                         </div>
                         <button
@@ -591,6 +587,29 @@ export function VillageModal(props: VillageModalProps) {
                         >
                           Buy · {formatMoney(cost)}
                         </button>
+                      </div>
+                    );
+                  })}
+                  {OCEAN_FISH_SPECIES.map((sp) => {
+                    const def = FISH_DEFS[sp];
+                    return (
+                      <div key={sp} className="flex items-center justify-between py-2.5 gap-3 opacity-80">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 text-sm font-medium">
+                            <span
+                              className="w-2.5 h-2.5 rounded-full shrink-0"
+                              style={{ backgroundColor: `#${def.bodyColor.toString(16).padStart(6, '0')}` }}
+                            />
+                            <span>{def.name}</span>
+                            <span className="text-[10px] font-semibold text-sky-300">Rare Ocean</span>
+                          </div>
+                          <p className="text-xs text-stone-400 mt-0.5">
+                            Not sold in town — catch in the deep ocean, then sell below for {formatMoney(def.sellPrice * SILVER_PER_GOLD)}!
+                          </p>
+                        </div>
+                        <span className="px-2.5 py-1.5 rounded bg-sky-500/10 border border-sky-400/25 text-[10.5px] font-semibold text-sky-300 whitespace-nowrap shrink-0">
+                          Ocean Only
+                        </span>
                       </div>
                     );
                   })}
@@ -739,6 +758,30 @@ export function VillageModal(props: VillageModalProps) {
                       </div>
                     </div>
                   </div>
+                  {props.onGiveStaffFund && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/8 text-xs">
+                      <div className="min-w-0">
+                        <span className="font-semibold text-amber-200">Worker Feed Fund:</span>{' '}
+                        <span className="text-emerald-300 font-bold tabular-nums">{formatMoney(hud.staffFundSilver)}</span>
+                        <span className="text-stone-400 ml-1.5 text-[11px]">(Staff buy feed &amp; draw well water)</span>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {[5, 20].map((amt) => (
+                          <button
+                            key={amt}
+                            type="button"
+                            onClick={() => props.onGiveStaffFund?.(amt)}
+                            disabled={hud.gold < amt}
+                            className={`px-2.5 py-1 rounded text-[11px] font-bold tabular-nums cursor-pointer ${
+                              hud.gold >= amt ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                            }`}
+                          >
+                            +{amt}g
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                   {hud.penTier < 4 && props.onUpgradePen && (() => {
                     const next = PEN_UPGRADES[(hud.penTier + 1) as 2 | 3 | 4];
                     const canAfford = totalPurseSilver >= next.costGold * SILVER_PER_GOLD;
@@ -855,8 +898,8 @@ export function VillageModal(props: VillageModalProps) {
                     </div>
                     <p className="text-xs text-stone-400 mt-0.5 tabular-nums">
                       {hud.pondBuilt
-                        ? `${POND_UPGRADES[hud.pondTier].name} · ${hud.pondGrowthMult}x growth · Feed ${hud.pondFeed}/${hud.pondBarrelMax}% · ${hud.pondFish.filter((f) => f.stage === 'grown').length} ready`
-                        : 'Stock with Trout, Salmon, Char, or Pike from Astrid’s Market'}
+                        ? `${POND_UPGRADES[hud.pondTier].name} · ${hud.pondGrowthMult}x growth · Feed ${hud.pondFeed}/${hud.pondBarrelMax}% · ${hud.pondFish.filter((f) => f.stage === 'grown').length} ready · 2+ grown breed fry`
+                        : 'Stock with Perch, Trout & Salmon from Market, or ocean catches'}
                     </p>
                   </div>
                   {!hud.pondBuilt ? (
@@ -1365,6 +1408,30 @@ export function VillageModal(props: VillageModalProps) {
                         </button>
                       </div>
                     </div>
+                    {props.onGiveStaffFund && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/8 text-xs">
+                        <div className="min-w-0">
+                          <span className="font-semibold text-amber-200">Worker Feed Fund:</span>{' '}
+                          <span className="text-emerald-300 font-bold tabular-nums">{formatMoney(hud.staffFundSilver)}</span>
+                          <span className="text-stone-400 ml-1.5 text-[11px]">(Give money for hired help to buy feed)</span>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {[5, 20].map((amt) => (
+                            <button
+                              key={amt}
+                              type="button"
+                              onClick={() => props.onGiveStaffFund?.(amt)}
+                              disabled={hud.gold < amt}
+                              className={`px-2.5 py-1 rounded text-[11px] font-bold tabular-nums cursor-pointer ${
+                                hud.gold >= amt ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                              }`}
+                            >
+                              +{amt}g
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                     {/* Straw Egg Basket beside the coop */}
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-white/8 text-xs">
                       <div className="min-w-0">
@@ -1897,53 +1964,46 @@ export function VillageModal(props: VillageModalProps) {
                         </div>
                       </div>
 
-                      {hud.reputation < EMPLOYEE_UNLOCK_REPUTATION ? (
-                        <div className="p-3 rounded border border-amber-400/30 bg-amber-500/10 space-y-1.5">
-                          <div className="font-semibold text-amber-200">
-                            Hiring Unlocks at {EMPLOYEE_UNLOCK_REPUTATION.toLocaleString()} Reputation
-                          </div>
-                          <div className="text-[11px] text-stone-300 tabular-nums">
-                            Current Reputation: {hud.reputation.toLocaleString()} / {EMPLOYEE_UNLOCK_REPUTATION.toLocaleString()}
-                          </div>
-                          <div className="h-1.5 rounded-sm bg-black/50 overflow-hidden">
-                            <div
-                              className="h-full bg-amber-400 transition-all"
-                              style={{ width: `${Math.min(100, (hud.reputation / EMPLOYEE_UNLOCK_REPUTATION) * 100)}%` }}
-                            />
-                          </div>
+                      {/* Single Worker Broker Notice for Farmhands & Tenders */}
+                      <div className="p-3 rounded border border-amber-400/30 bg-amber-500/10 space-y-1">
+                        <div className="font-semibold text-amber-200">
+                          Hire Farmhands &amp; Livestock Tenders via Halvor Only
                         </div>
-                      ) : (
-                        <div className="divide-y divide-white/8 border-y border-white/10">
-                          {(['farmhand', 'tender', 'barkeep'] as EmployeeRole[]).map((role) => {
-                            const def = EMPLOYEE_DEFS[role];
-                            const max = role === 'barkeep' ? 1 : 2;
-                            const count = (hud.employees ?? []).filter((e) => e.role === role).length;
-                            const blocked = count >= max || hud.gold < def.signFee;
-                            return (
-                              <div key={role} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-                                <div>
-                                  <div className="font-semibold text-stone-100">
-                                    {def.name} <span className="text-stone-400 font-normal">({count}/{max})</span>
-                                  </div>
-                                  <p className="text-[11px] text-stone-400">{def.description}</p>
-                                  <div className="text-[10.5px] text-amber-300 tabular-nums mt-0.5">
-                                    Sign Fee: {def.signFee}g · Salary: {def.monthlySalary}g/month
-                                  </div>
-                                </div>
-                                <button
-                                  onClick={() => props.onHireEmployee(role)}
-                                  disabled={blocked}
-                                  className={`px-3 py-1.5 rounded text-xs font-bold cursor-pointer whitespace-nowrap ${
-                                    !blocked ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
-                                  }`}
-                                >
-                                  {count >= max ? 'Max Hired' : `Hire · ${def.signFee}g`}
-                                </button>
+                        <p className="text-[11px] text-stone-300">
+                          Meet <span className="font-semibold text-stone-100">Halvor</span> (Village Elder &amp; Labor Broker, south on Kingsroad) to find Farmhands &amp; Livestock Tenders. Fee: <span className="text-amber-300 font-semibold">200g per worker</span> · Salary: <span className="text-amber-300 font-semibold">50g/month</span>.
+                        </p>
+                        <div className="text-[10.5px] text-stone-400 tabular-nums">
+                          Current Farmhands: {(hud.employees ?? []).filter((e) => e.role === 'farmhand').length}/2 · Livestock Tenders: {(hud.employees ?? []).filter((e) => e.role === 'tender').length}/2
+                        </div>
+                      </div>
+
+                      {hud.ownsTavern && hud.reputation >= EMPLOYEE_UNLOCK_REPUTATION && (() => {
+                        const def = EMPLOYEE_DEFS.barkeep;
+                        const count = (hud.employees ?? []).filter((e) => e.role === 'barkeep').length;
+                        const blocked = count >= 1 || hud.gold < def.signFee;
+                        return (
+                          <div className="flex flex-wrap items-center justify-between gap-2 py-2.5 border-y border-white/10">
+                            <div>
+                              <div className="font-semibold text-stone-100">
+                                {def.name} <span className="text-stone-400 font-normal">({count}/1)</span>
                               </div>
-                            );
-                          })}
-                        </div>
-                      )}
+                              <p className="text-[11px] text-stone-400">{def.description}</p>
+                              <div className="text-[10.5px] text-amber-300 tabular-nums mt-0.5">
+                                Sign Fee: {def.signFee}g · Salary: {def.monthlySalary}g/month
+                              </div>
+                            </div>
+                            <button
+                              onClick={() => props.onHireEmployee('barkeep')}
+                              disabled={blocked}
+                              className={`px-3 py-1.5 rounded text-xs font-bold cursor-pointer whitespace-nowrap ${
+                                !blocked ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                              }`}
+                            >
+                              {count >= 1 ? 'Max Hired' : `Hire · ${def.signFee}g`}
+                            </button>
+                          </div>
+                        );
+                      })()}
 
                       {(hud.employees ?? []).length > 0 && (
                         <div className="space-y-1.5">

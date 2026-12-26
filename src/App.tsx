@@ -1193,6 +1193,17 @@ export default function App() {
                       {hud.mounted ? 'Dismount' : 'Mount'}
                     </button>
                   )}
+
+                  {(hud.leadingHorseId || hud.canMountHorse) && !hud.mounted && !hud.drivingWagon && (
+                    <button
+                      type="button"
+                      onClick={() => engineRef.current?.sendHorseHome()}
+                      className="px-3 py-2.5 rounded-full border border-sky-400/45 text-sky-200 font-semibold text-xs cursor-pointer whitespace-nowrap"
+                      style={{ backgroundColor: 'rgba(14, 22, 32, 0.88)' }}
+                    >
+                      Go Home
+                    </button>
+                  )}
                 </div>
 
                 {/* Combat Action Buttons */}
@@ -1499,6 +1510,8 @@ export default function App() {
           onOpenCharacter={() => setCharacterOpen(true)}
           onHireEmployee={(role, name) => engineRef.current?.hireEmployee(role, name)}
           onPayEmployeeWages={() => engineRef.current?.payEmployeeWages()}
+          onGiveStaffFund={(amt) => engineRef.current?.giveStaffFund(amt)}
+          onWithdrawStaffFund={() => engineRef.current?.withdrawStaffFund()}
           onAcceptEarlTask={(taskId) => engineRef.current?.acceptEarlTask(taskId)}
           onCompleteEarlTask={() => engineRef.current?.completeEarlTask()}
           onAbandonEarlTask={() => engineRef.current?.abandonEarlTask()}
@@ -1642,6 +1655,10 @@ export default function App() {
           onDepositWagon={(item, qty) => engineRef.current?.depositToWagon(item, qty)}
           onWithdrawWagon={(item, qty) => engineRef.current?.withdrawFromWagon(item, qty)}
           onDepositAllWagon={() => engineRef.current?.depositAllToWagon()}
+          onDepositSeedChest={(crop, qty) => engineRef.current?.depositSeedToSafeHouse(crop, qty)}
+          onWithdrawSeedChest={(crop, qty) => engineRef.current?.withdrawSeedFromSafeHouse(crop, qty)}
+          onDepositSeedWagon={(crop, qty) => engineRef.current?.depositSeedToWagon(crop, qty)}
+          onWithdrawSeedWagon={(crop, qty) => engineRef.current?.withdrawSeedFromWagon(crop, qty)}
           onClose={() => setTransferTarget(null)}
         />
       )}

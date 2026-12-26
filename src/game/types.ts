@@ -213,7 +213,7 @@ export const VILLAGE_NPCS: NpcDef[] = [
   {
     id: 'halvor',
     name: 'Halvor',
-    role: 'Village Elder',
+    role: 'Village Elder & Labor Broker',
     x: 23,
     z: 142,
     homeX: 89,
@@ -221,7 +221,7 @@ export const VILLAGE_NPCS: NpcDef[] = [
     rotY: -1.4,
     tunicColor: 0x4b5c6e,
     cloakColor: 0x8d3a2c,
-    greeting: 'Your inherited homestead lies west off the Kingsroad inside its own fenced yard. All markets line the harbor dock for easy trading!',
+    greeting: 'Your homestead lies west off the Kingsroad. Need Farmhands or Livestock Tenders? Pay me a 200g finder’s fee per worker and pay them 50g/month—I am the only broker in Skagen.',
   },
   {
     id: 'astrid',
@@ -830,24 +830,28 @@ export const BASKET_MAX_ITEMS = 200;
 export const CROP_BASKET_COST = 65;
 export const EGG_BASKET_COST = 65;
 
+export const WORKER_BROKER_NPC_ID: NpcId = 'halvor';
+export const WORKER_FINDER_FEE = 200;
+export const WORKER_MONTHLY_SALARY = 50;
+
 export const EMPLOYEE_DEFS: Record<EmployeeRole, EmployeeRoleDef> = {
   farmhand: {
     role: 'farmhand',
     name: 'Farmhand',
-    signFee: 200,
-    monthlySalary: 123,
+    signFee: WORKER_FINDER_FEE,
+    monthlySalary: WORKER_MONTHLY_SALARY,
     tunicColor: 0x4d7c43,
     cloakColor: 0x705436,
-    description: 'Waters crops and harvests ready crops into your Crop Basket (up to 200).',
+    description: 'Waters crops and harvests ready crops into your Crop Basket (up to 200). Hire through Halvor.',
   },
   tender: {
     role: 'tender',
     name: 'Livestock Tender',
-    signFee: 224,
-    monthlySalary: 141,
+    signFee: WORKER_FINDER_FEE,
+    monthlySalary: WORKER_MONTHLY_SALARY,
     tunicColor: 0x8a5e32,
     cloakColor: 0x4a3b2a,
-    description: 'Fills water from the well, buys feed using your Staff Fund, and places eggs in the Straw Egg Basket (up to 200).',
+    description: 'Fills water from the well, buys feed from your Staff Feed Fund, and gathers eggs into the Straw Egg Basket (up to 200). Hire through Halvor.',
   },
   barkeep: {
     role: 'barkeep',
@@ -1385,6 +1389,7 @@ export interface PondFishSave {
   species: FishSpecies;
   progress: number; // 0..1 fingerling -> grown (10 in-game days)
   ageDays?: number;
+  breedCooldown?: number; // in-game days until this fish can breed again
   stage: 'fingerling' | 'grown';
 }
 
@@ -2774,6 +2779,10 @@ export const MYTHICAL_RELIC_CATALOG: MysticalShopWeaponDef[] = [
   },
 ];
 
+/**
+ * Returns the repair cost in **Silver** (100s = 1g), scaled from 80s up to 10g (1000s)
+ * depending on weapon rarity rank and fraction of durability missing.
+ */
 export function getWeaponRepairCost(item: CraftedWeaponItem): number {
   const rarity = migrateWeaponRarity(item.rarity);
   if (!isRarityRepairable(rarity)) return 0;
@@ -2781,17 +2790,16 @@ export function getWeaponRepairCost(item: CraftedWeaponItem): number {
   const curDur = Math.max(0, Math.min(maxDur, item.durability ?? maxDur));
   if (curDur >= maxDur || maxDur <= 0) return 0;
   const missingFrac = (maxDur - curDur) / maxDur;
-  const fullRateByRarity: Record<WeaponRarity, { pct: number; min: number }> = {
-    Common: { pct: 0, min: 0 },
-    Uncommon: { pct: 0.32, min: 30 },
-    Unique: { pct: 0.3, min: 60 },
-    Rare: { pct: 0.28, min: 110 },
-    Legendary: { pct: 0.24, min: 320 },
-    Mythical: { pct: 0.1, min: 2000 },
+  const fullRepairSilverByRarity: Record<WeaponRarity, number> = {
+    Common: 0,
+    Uncommon: 180,   // up to 1g 80s
+    Unique: 320,     // up to 3g 20s
+    Rare: 480,       // up to 4g 80s
+    Legendary: 720,  // up to 7g 20s
+    Mythical: 1000,  // up to 10g
   };
-  const cfg = fullRateByRarity[rarity];
-  const fullCost = Math.max(cfg.min, Math.round(item.sellValue * cfg.pct));
-  return Math.max(15, Math.round(fullCost * missingFrac));
+  const fullSilver = fullRepairSilverByRarity[rarity];
+  return Math.min(1000, Math.max(80, Math.round(fullSilver * missingFrac)));
 }
 
 export const SMITH_RANK_NAMES = ['Uninitiated', 'Apprentice', 'Journeyman', 'Master', 'Grandmaster', 'Mythical'] as const;
@@ -3249,6 +3257,10 @@ export interface HorseSave {
   stamina: number; // 0..100
   homeSlot: number; // 0..3 stall index inside player Horse Stable
   ageDays?: number;
+  stayX?: number;
+  stayZ?: number;
+  stayYaw?: number;
+  returningHome?: boolean;
 }
 
 export interface LivestockSave {
@@ -3525,6 +3537,8 @@ export const MARKET_PRICES = {
   meatHeal: 45,
   plunderSell: 1, // direct gold value per unit if traded
 };
+
+export const SEED_WEIGHT = 0.2;
 
 export const CARGO_WEIGHTS = {
   crops: 2,
@@ -4002,7 +4016,10 @@ export interface StashState {
   ore: number;
   wood: number;
   plunder: number;
+  seedsByCrop?: Partial<Record<CropType, number>>;
 }
+
+export type StashItemKey = Exclude<keyof StashState, 'seedsByCrop'>;
 
 export interface InventoryState {
   seeds: number;
@@ -4495,6 +4512,7 @@ export function createInitialSave(): SaveState {
       ore: 0,
       wood: 0,
       plunder: 0,
+      seedsByCrop: { wheat: 0, carrot: 0, barley: 0, tomato: 0, pumpkin: 0 },
     },
     farmPlots: [
       { stage: 'empty', progress: 0, cropType: 'wheat' },
@@ -4617,6 +4635,7 @@ export function createInitialSave(): SaveState {
       ore: 0,
       wood: 0,
       plunder: 0,
+      seedsByCrop: { wheat: 0, carrot: 0, barley: 0, tomato: 0, pumpkin: 0 },
     },
     hotbarSlots: DEFAULT_HOTBAR_SLOTS.map((s) => ({ ...s })),
     droppedItems: [],
@@ -4627,7 +4646,8 @@ export function createInitialSave(): SaveState {
 }
 
 export function getCargoUsed(inv: StashState): number {
-  return (
+  const seedQty = Object.values(inv.seedsByCrop ?? {}).reduce((a, b) => a + (b || 0), 0);
+  const total =
     inv.crops * CARGO_WEIGHTS.crops +
     inv.meat * CARGO_WEIGHTS.meat +
     inv.hides * CARGO_WEIGHTS.hides +
@@ -4636,8 +4656,9 @@ export function getCargoUsed(inv: StashState): number {
     (inv.fish ?? 0) * CARGO_WEIGHTS.fish +
     (inv.ore ?? 0) * CARGO_WEIGHTS.ore +
     (inv.wood ?? 0) * CARGO_WEIGHTS.wood +
-    inv.plunder * CARGO_WEIGHTS.plunder
-  );
+    inv.plunder * CARGO_WEIGHTS.plunder +
+    seedQty * SEED_WEIGHT;
+  return Math.round(total * 10) / 10;
 }
 
 export function getHouseMaxStorage(save: SaveState): number {
@@ -4985,6 +5006,7 @@ export interface ContextPrompt {
     | 'horse_stable_feed'
     | 'mount_horse'
     | 'lead_horse'
+    | 'send_horse_home'
     | 'hitch_horse'
     | 'unhitch_horse'
     | 'drive_wagon'

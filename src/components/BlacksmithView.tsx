@@ -940,19 +940,22 @@ export function BlacksmithView({
                     )}
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                    {needsRepair && (
-                      <button
-                        onClick={() => onRepairCrafted(item.id)}
-                        disabled={hud.gold < repairCost}
-                        className={`px-2.5 py-1.5 rounded text-xs font-bold tabular-nums cursor-pointer ${
-                          hud.gold >= repairCost
-                            ? 'bg-sky-400 hover:bg-sky-300 text-stone-950'
-                            : 'bg-white/5 text-stone-500 cursor-not-allowed'
-                        }`}
-                      >
-                        Repair · {repairCost.toLocaleString()}g
-                      </button>
-                    )}
+                    {needsRepair && (() => {
+                      const canAffordRepair = getTotalSilver(hud) >= repairCost;
+                      return (
+                        <button
+                          onClick={() => onRepairCrafted(item.id)}
+                          disabled={!canAffordRepair}
+                          className={`px-2.5 py-1.5 rounded text-xs font-bold tabular-nums cursor-pointer ${
+                            canAffordRepair
+                              ? 'bg-sky-400 hover:bg-sky-300 text-stone-950'
+                              : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                          }`}
+                        >
+                          Repair · {formatMoney(repairCost)}
+                        </button>
+                      );
+                    })()}
                     {!isEquipped && (
                       <button
                         onClick={() => onEquipCrafted(item.id)}

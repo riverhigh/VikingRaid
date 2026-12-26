@@ -36,6 +36,7 @@ import {
   VILLAGE_NPCS,
   WEAPON_RARITY_DEFS,
   WeaponRarity,
+  WORKER_BROKER_NPC_ID,
 } from '../game/types';
 
 function getEarlTaskProgressClient(hud: HudSnapshot, task: EarlTaskDef): number {
@@ -87,6 +88,8 @@ interface NpcDialogModalProps {
   onOpenCharacter?: () => void;
   onHireEmployee?: (role: EmployeeRole, preferredName?: string) => void;
   onPayEmployeeWages?: () => void;
+  onGiveStaffFund?: (goldAmount: number) => void;
+  onWithdrawStaffFund?: () => void;
   onAcceptEarlTask?: (taskId: string) => void;
   onCompleteEarlTask?: () => void;
   onAbandonEarlTask?: () => void;
@@ -112,6 +115,8 @@ export function NpcDialogModal({
   onOpenCharacter,
   onHireEmployee,
   onPayEmployeeWages,
+  onGiveStaffFund,
+  onWithdrawStaffFund,
   onAcceptEarlTask,
   onCompleteEarlTask,
   onAbandonEarlTask,
@@ -1056,11 +1061,16 @@ export function NpcDialogModal({
             </div>
           )}
 
-          {/* QUICK EMPLOYEE HIRING WHEN TALKING TO ELIGIBLE VILLAGERS AT 2,000+ REPUTATION */}
-          {!isEarl && !isCaptain && npcId !== 'orik' && onHireEmployee && hud.reputation >= EMPLOYEE_UNLOCK_REPUTATION && (
-            <div className="mt-3 p-3 rounded border border-emerald-400/25 bg-emerald-500/10 space-y-2 text-xs">
-              <div className="font-semibold text-emerald-200">
-                Hire Staff (Unlocked at {EMPLOYEE_UNLOCK_REPUTATION.toLocaleString()} Reputation)
+          {/* SINGLE WORKER BROKER (HALVOR) — 200g FINDER'S FEE · 50g/MO + FEED FUND */}
+          {npcId === WORKER_BROKER_NPC_ID && onHireEmployee && (
+            <div className="mt-3 p-3 rounded border border-emerald-400/30 bg-emerald-500/10 space-y-2.5 text-xs">
+              <div>
+                <div className="font-semibold text-emerald-200">
+                  Labor Broker — Find Farmhands &amp; Livestock Tenders
+                </div>
+                <p className="text-[11px] text-stone-300 mt-0.5">
+                  Pay Halvor a <span className="text-amber-300 font-semibold">200g finder&apos;s fee</span> per worker, then pay each worker <span className="text-amber-300 font-semibold">50g/month</span>. Unpaid workers stop working.
+                </p>
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {(['farmhand', 'tender'] as EmployeeRole[]).map((role) => {
@@ -1070,17 +1080,61 @@ export function NpcDialogModal({
                   return (
                     <button
                       key={role}
-                      onClick={() => onHireEmployee(role, npc.name.split(' ')[0])}
+                      type="button"
+                      onClick={() => onHireEmployee(role)}
                       disabled={disabled}
                       className={`px-2.5 py-1.5 rounded text-[11px] font-semibold cursor-pointer tabular-nums ${
                         !disabled ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
                       }`}
                     >
-                      {count >= 2 ? `${def.name} Max` : `Hire as ${def.name} · ${def.signFee}g`}
+                      {count >= 2
+                        ? `${def.name} Max (2/2)`
+                        : `Hire ${def.name} · ${def.signFee}g (${def.monthlySalary}g/mo)`}
                     </button>
                   );
                 })}
               </div>
+
+              {onGiveStaffFund && (
+                <div className="pt-2 border-t border-emerald-400/20 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-amber-200">Staff Feed &amp; Supply Fund</span>
+                    <span className={`font-bold tabular-nums ${hud.staffFundSilver >= MARKET_PRICES.feedBuy ? 'text-emerald-300' : 'text-amber-300'}`}>
+                      {formatMoney(hud.staffFundSilver)}
+                    </span>
+                  </div>
+                  <p className="text-[10.5px] text-stone-300">
+                    Give your hired help money here to buy feed ({formatMoney(MARKET_PRICES.feedBuy)} each) for your animal barrels. Water is fetched free from the well.
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[5, 20, 50].map((amt) => (
+                      <button
+                        key={amt}
+                        type="button"
+                        onClick={() => onGiveStaffFund(amt)}
+                        disabled={hud.gold < amt}
+                        className={`px-2.5 py-1 rounded text-[11px] font-bold tabular-nums cursor-pointer ${
+                          hud.gold >= amt ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                        }`}
+                      >
+                        Give +{amt}g
+                      </button>
+                    ))}
+                    {onWithdrawStaffFund && (
+                      <button
+                        type="button"
+                        onClick={onWithdrawStaffFund}
+                        disabled={hud.staffFundSilver <= 0}
+                        className={`px-2.5 py-1 rounded text-[11px] font-semibold cursor-pointer ${
+                          hud.staffFundSilver > 0 ? 'bg-white/15 text-stone-100 hover:bg-white/25' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                        }`}
+                      >
+                        Withdraw
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>
