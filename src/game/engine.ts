@@ -1159,6 +1159,8 @@ export class FjordfallEngine {
   private swordComboStep = 0;
   private swordComboResetTimer = 0;
   private shieldDurability = 100;
+  private shieldOnBack = false;
+  private horseBreedCheckTimer = 6;
   private blockPressTimestamp = -10;
   private parryFlash = 0;
   private headshotFlash = 0;
@@ -1720,6 +1722,10 @@ export class FjordfallEngine {
         parsed.horses.push({
           id: 'horse_legacy_1',
           name: HORSE_NAMES[0],
+          sex: 'male',
+          stage: 'adult',
+          ageProgress: 1,
+          breedCooldown: 0,
           coatColor: HORSE_COATS[0],
           water: 85,
           feed: 85,
@@ -1728,6 +1734,16 @@ export class FjordfallEngine {
           homeSlot: 0,
         });
       }
+      parsed.horses.forEach((h: HorseSave, idx: number) => {
+        if (h.sex !== 'male' && h.sex !== 'female') h.sex = idx % 2 === 0 ? 'male' : 'female';
+        if (h.stage !== 'foal' && h.stage !== 'adult') h.stage = 'adult';
+        if (typeof h.ageProgress !== 'number' || !Number.isFinite(h.ageProgress)) {
+          h.ageProgress = h.stage === 'foal' ? 0 : 1;
+        }
+        if (typeof h.breedCooldown !== 'number' || !Number.isFinite(h.breedCooldown)) {
+          h.breedCooldown = 0;
+        }
+      });
       parsed.hasHorse = parsed.horses.length > 0;
       if (typeof parsed.activeHorseId !== 'string') parsed.activeHorseId = parsed.horses[0]?.id ?? null;
       if (typeof parsed.leadingHorseId !== 'string') parsed.leadingHorseId = null;
@@ -5246,10 +5262,31 @@ export class FjordfallEngine {
   }
 
   public setBlockHeld(held: boolean): void {
+    if (this.shieldOnBack) {
+      this.blockHeld = false;
+      return;
+    }
     if (held && !this.blockHeld) {
       this.blockPressTimestamp = this.elapsed;
     }
     this.blockHeld = held;
+  }
+
+  public toggleShieldOnBack(): void {
+    if (this.weapon !== 'sword') return;
+    this.shieldOnBack = !this.shieldOnBack;
+    if (this.shieldOnBack) this.blockHeld = false;
+    this.fpvHands.setShieldOnBack(this.shieldOnBack);
+    this.playerRig.setShieldVisible(!this.shieldOnBack);
+    this.audio.playCoin();
+    this.showBanner(
+      this.shieldOnBack
+        ? 'Shield on back — Two-Handed Sword (+25% damage)'
+        : 'Shield equipped — Sword & Shield guard',
+      'gold',
+      2.2,
+    );
+    this.emitHud();
   }
 
   public setBoostHeld(held: boolean): void {
@@ -5490,7 +5527,8 @@ export class FjordfallEngine {
     }
     this.weapon = w;
     this.playerRig.setWeapon(w);
-    this.playerRig.setShieldVisible(w === 'sword');
+    this.playerRig.setShieldVisible(w === 'sword' && !this.shieldOnBack);
+    this.fpvHands.setShieldOnBack(this.shieldOnBack);
     this.fpvHands.setWeapon(w);
     if (w !== 'bow') {
       this.arrowIgnitingTimer = 0;
@@ -12903,7 +12941,7 @@ export class FjordfallEngine {
     return true;
   }
 
-  public buyHorse(tier: 'work' | 'war' = 'work'): boolean {
+  public buyHorse(tier: 'work' | 'war' = 'work', sex: AnimalSex = 'male'): boolean {
     if (!this.save.horseStableBuilt) {
       this.showBanner('Build a Horse Stable on your farm before buying a horse!', 'danger', 3.0);
       return false;
@@ -12930,6 +12968,10 @@ export class FjordfallEngine {
       id: `horse_${Date.now()}_${Math.floor(Math.random() * 999)}`,
       name: namePool[this.save.horses.length % namePool.length],
       tier,
+      sex,
+      stage: 'adult',
+      ageProgress: 1,
+      breedCooldown: 0,
       coatColor: coatPool[this.save.horses.length % coatPool.length],
       water: 90,
       feed: 90,
@@ -12942,8 +12984,9 @@ export class FjordfallEngine {
     this.save.activeHorseId = newHorse.id;
     this.syncHorseMeshes();
     this.audio.playCoin();
+    const sexLabel = sex === 'male' ? '♂ Stallion' : '♀ Mare';
     this.showBanner(
-      `Bought ${isWar ? 'Warhorse ' : ''}${newHorse.name} (${formatMoney(costSilver)})! Visit your Horse Stable`,
+      `Bought ${isWar ? 'Warhorse ' : ''}${newHorse.name} (${sexLabel} · ${formatMoney(costSilver)})! Visit your Horse Stable`,
       'gold',
       3.0,
     );
@@ -13450,6 +13493,8 @@ export class FjordfallEngine {
     for (const ent of this.horseEntities) {
       if (!ent.hitProxy.visible) continue;
       if (ent.id === this.save.hitchedHorseId) continue;
+      const hs = this.save.horses.find((x) => x.id === ent.id);
+      if (hs?.stage === 'foal') continue;
       const dist = Math.hypot(ent.pos.x - this.playerPos.x, ent.pos.z - this.playerPos.z);
       if (dist <= maxDist && (!best || dist < best.dist)) {
         best = { id: ent.id, dist };
@@ -13530,6 +13575,10 @@ export class FjordfallEngine {
   private mountHorse(horseId: string): void {
     const h = this.save.horses.find((x) => x.id === horseId);
     if (!h || this.mode !== 'land') return;
+    if (h.stage === 'foal') {
+      this.showBanner(`${h.name} is still a foal — wait until it grows into an adult!`, 'neutral', 2.4);
+      return;
+    }
     if (this.getHitchedHorseIds().includes(horseId)) {
       this.toggleDriveWagon();
       return;
@@ -13720,6 +13769,10 @@ export class FjordfallEngine {
     const h = this.save.horses.find((x) => x.id === hid);
     if (!h) {
       this.showBanner('Buy a horse first!', 'danger', 2.4);
+      return;
+    }
+    if (h.stage === 'foal') {
+      this.showBanner(`${h.name} is still a foal — too young to pull a wagon!`, 'neutral', 2.4);
       return;
     }
     const ids = this.getHitchedHorseIds();
@@ -14087,6 +14140,7 @@ export class FjordfallEngine {
       : 1.0;
 
     this.audio.playSwordSwing(this.weapon === 'axe' || isHeavy);
+    const twoHandBonus = this.weapon === 'sword' && this.shieldOnBack ? 1.25 : 1.0;
     const dmgScale =
       meleeDurMult *
       (1 + (this.save.weaponLevel - 1) * 0.24 + this.save.damageBonus) *
@@ -14094,6 +14148,7 @@ export class FjordfallEngine {
       swordMasteryMult *
       critMult *
       heavyMult *
+      twoHandBonus *
       (this.mounted ? def.horseBonus : 1);
     const dmg = Math.round(baseDmg * dmgScale);
     const fwdX = Math.sin(this.playerYaw);
@@ -14754,6 +14809,7 @@ export class FjordfallEngine {
     const blocking =
       this.mode === 'land' &&
       this.weapon === 'sword' &&
+      !this.shieldOnBack &&
       (this.blockHeld || this.mouseDownRight || this.keys.has('KeyQ'));
     const nearAlly =
       this.mode === 'land' &&
@@ -14907,7 +14963,10 @@ export class FjordfallEngine {
       if (this.weapon === 'spear' && !this.thrownSpear) this.startSpearThrowCharge();
     }
     else if (e.code === 'KeyQ' && !e.repeat) {
-      this.blockPressTimestamp = this.elapsed;
+      if (!this.shieldOnBack) this.blockPressTimestamp = this.elapsed;
+    }
+    else if (e.code === 'KeyB' && !e.repeat) {
+      if (this.weapon === 'sword') this.toggleShieldOnBack();
     }
     else if (e.code === 'Space' && this.mode === 'land' && this.playerGrounded) {
       this.playerVel.y = 8.4;
@@ -15644,12 +15703,13 @@ export class FjordfallEngine {
       this.wagonHitProxy.visible = false;
     }
 
-    // Drain horse water & feed gradually when playing (15% reduced), and update stable troughs
+    // Drain horse water & feed gradually when playing, grow foals, and breed Stallion + Mare pairs in stable
     const horses = this.save.horses ?? [];
     if (this.phase === 'playing' && horses.length > 0) {
       const rate = (this.save.horseStableBuilt ? 0.24 : 0.36) * 0.85 * dt;
       let totalW = 0;
       let totalF = 0;
+      let horsesChanged = false;
       for (let i = 0; i < horses.length; i++) {
         const h = horses[i];
         const activeBoost =
@@ -15659,8 +15719,85 @@ export class FjordfallEngine {
             : 1.0;
         h.water = Math.max(0, h.water - rate * activeBoost);
         h.feed = Math.max(0, h.feed - rate * 0.85 * 0.7 * 0.85 * activeBoost);
+        if ((h.breedCooldown ?? 0) > 0) {
+          h.breedCooldown = Math.max(0, (h.breedCooldown ?? 0) - dt);
+        }
+        if (h.stage === 'foal') {
+          const wellFed = h.water > 5 && h.feed > 5;
+          h.ageProgress = Math.min(1, (h.ageProgress ?? 0) + dt / (wellFed ? 180 : 420));
+          if (h.ageProgress >= 1) {
+            h.stage = 'adult';
+            h.ageProgress = 1;
+            h.breedCooldown = 60;
+            horsesChanged = true;
+            this.audio.playVictoryFanfare();
+            this.showBanner(
+              `${h.name} has grown into an adult ${h.sex === 'male' ? '♂ Stallion' : '♀ Mare'}!`,
+              'gold',
+              3.4,
+            );
+          }
+        }
         totalW += h.water;
         totalF += h.feed;
+      }
+      this.horseBreedCheckTimer -= dt;
+      if (this.horseBreedCheckTimer <= 0) {
+        this.horseBreedCheckTimer = 6;
+        if (this.save.horseStableBuilt && horses.length < MAX_STABLE_HORSES) {
+          const stallion = horses.find(
+            (h) => h.sex === 'male' && h.stage !== 'foal' && h.water >= 35 && h.feed >= 35 && (h.breedCooldown ?? 0) <= 0,
+          );
+          const mare = horses.find(
+            (h) => h.sex === 'female' && h.stage !== 'foal' && h.water >= 35 && h.feed >= 35 && (h.breedCooldown ?? 0) <= 0,
+          );
+          if (stallion && mare) {
+            const foalSex: AnimalSex = Math.random() < 0.5 ? 'male' : 'female';
+            const foalTier: 'work' | 'war' = stallion.tier === 'war' || mare.tier === 'war' ? 'war' : 'work';
+            const usedSlots = new Set(horses.map((h) => h.homeSlot));
+            let foalSlot = mare.homeSlot;
+            for (let s = 0; s < 4; s++) {
+              if (!usedSlots.has(s)) {
+                foalSlot = s;
+                break;
+              }
+            }
+            const namePool = foalTier === 'war' ? WARHORSE_NAMES : HORSE_NAMES;
+            const foalName = namePool[(horses.length + Math.floor(Math.random() * namePool.length)) % namePool.length];
+            const foalCoat = Math.random() < 0.5 ? stallion.coatColor : mare.coatColor;
+            stallion.breedCooldown = 240;
+            mare.breedCooldown = 240;
+            horses.push({
+              id: `foal_${Date.now()}_${Math.floor(Math.random() * 999)}`,
+              name: foalName,
+              tier: foalTier,
+              sex: foalSex,
+              stage: 'foal',
+              ageProgress: 0,
+              breedCooldown: 0,
+              motherId: mare.id,
+              coatColor: foalCoat,
+              water: 95,
+              feed: 95,
+              health: 100,
+              stamina: 100,
+              homeSlot: foalSlot,
+            });
+            this.syncHorseMeshes();
+            horsesChanged = true;
+            this.spawnParticles(this.playerHorseStablePos.clone().add(new THREE.Vector3(0, 1.3, 0)), 0xffd56a, 16, 5.2, 0.9);
+            this.audio.playVictoryFanfare();
+            this.showBanner(
+              `A foal was born! ${foalName} (${foalSex === 'male' ? '♂ Colt' : '♀ Filly'}) in your Horse Stable!`,
+              'gold',
+              4.0,
+            );
+          }
+        }
+      }
+      if (horsesChanged) {
+        this.persistSave();
+        this.emitHud();
       }
       const avgW = totalW / horses.length;
       const avgF = totalF / horses.length;
@@ -15843,8 +15980,14 @@ export class FjordfallEngine {
           if (typeof saveH.stayYaw === 'number') ent.yaw = saveH.stayYaw;
           ent.pos.y = walkSurfaceHeightAt(skagen, ent.pos.x, ent.pos.z);
         } else {
-          // Returning home (or never left stable) — trot to stall inside the Horse Stable
+          // Returning home (or never left stable) — trot to stall inside the Horse Stable (foals stand near mother)
           const stallPos = this.getHorseStallPosition(saveH.homeSlot);
+          if (saveH.stage === 'foal' && saveH.motherId) {
+            const motherEnt = this.horseEntities.find((e) => e.id === saveH.motherId);
+            if (motherEnt && motherEnt.rig.group.visible) {
+              stallPos.set(motherEnt.pos.x + 1.15, motherEnt.pos.y, motherEnt.pos.z + 0.55);
+            }
+          }
           const dx = stallPos.x - ent.pos.x;
           const dz = stallPos.z - ent.pos.z;
           const dist = Math.hypot(dx, dz);
@@ -15862,10 +16005,19 @@ export class FjordfallEngine {
         }
       }
 
+      const horseScale = saveH.stage === 'foal' ? 0.52 + (saveH.ageProgress ?? 0) * 0.48 : 1.0;
+      ent.rig.group.scale.setScalar(horseScale);
       ent.rig.group.position.copy(ent.pos);
       ent.rig.group.rotation.y = ent.yaw;
-      ent.hitProxy.position.set(ent.pos.x, ent.pos.y + 1.15, ent.pos.z);
+      ent.hitProxy.position.set(ent.pos.x, ent.pos.y + 1.15 * horseScale, ent.pos.z);
       ent.hitProxy.rotation.y = ent.yaw;
+      if (ent.hitProxy.userData.interact) {
+        ent.hitProxy.userData.interact.label =
+          saveH.stage === 'foal'
+            ? `${saveH.name} (Foal ${Math.round((saveH.ageProgress ?? 0) * 100)}%)`
+            : `Mount ${saveH.name}`;
+        ent.hitProxy.userData.interact.shortLabel = saveH.stage === 'foal' ? 'Foal' : 'Mount';
+      }
 
       if (isMoving && animSpeed > 0) ent.walkPhase += dt * animSpeed;
       const isRiddenNow = this.mounted && this.save.activeHorseId === ent.id;
@@ -17452,7 +17604,9 @@ export class FjordfallEngine {
     if (this.runicWardTimer > 0) this.runicWardTimer = Math.max(0, this.runicWardTimer - dt);
     // Regenerate shield durability slowly when lowered
     const shieldBlockingNow =
-      this.weapon === 'sword' && (this.blockHeld || this.mouseDownRight || this.keys.has('KeyQ'));
+      this.weapon === 'sword' &&
+      !this.shieldOnBack &&
+      (this.blockHeld || this.mouseDownRight || this.keys.has('KeyQ'));
     if (!shieldBlockingNow && this.shieldDurability < 100) {
       this.shieldDurability = Math.min(100, this.shieldDurability + dt * 3.5);
     }
@@ -17894,7 +18048,9 @@ export class FjordfallEngine {
     }
 
     const blocking =
-      this.weapon === 'sword' && (this.blockHeld || this.mouseDownRight || this.keys.has('KeyQ'));
+      this.weapon === 'sword' &&
+      !this.shieldOnBack &&
+      (this.blockHeld || this.mouseDownRight || this.keys.has('KeyQ'));
     this.inShieldWallStance =
       blocking &&
       this.formation === 'shield_wall' &&
@@ -19122,38 +19278,72 @@ export class FjordfallEngine {
         const swayY = Math.sin(this.playerWalkPhase * 2) * bobAmp * 0.55;
         const idleBreath = Math.sin(this.elapsed * 2.1) * 0.008;
 
-        // Responsive FPV framing: keeps sword/axe/spear hand AND shield clearly inside frame on portrait mobile & desktop!
+        // Responsive FPV framing: wide natural spacing between shield & sword, sword raised higher so hilt/wrist/forearm show clearly!
         const isPortraitView = this.camera.aspect < 1.0;
+        const isSwordTwoHand = this.weapon === 'sword' && this.shieldOnBack;
 
-        // Left hand / Shield raised up & nudged slightly inward into frame (blocks smoothly toward center)
+        // Left hand / Shield positioned naturally on outer left (well separated from sword)
         const recoilZ = this.fpvBlockRecoil * 0.12;
-        const shieldRestX = isPortraitView ? -0.145 : -0.295;
-        const shieldBlockX = isPortraitView ? -0.075 : -0.14;
-        const shieldRestY = isPortraitView ? -0.245 : -0.265;
-        const shieldBlockY = isPortraitView ? -0.165 : -0.18;
-        const shieldRestZ = isPortraitView ? -0.68 : -0.60;
-        const shieldBlockZ = isPortraitView ? -0.56 : -0.46;
+        const shieldRestX = isPortraitView ? -0.235 : -0.41;
+        const shieldBlockX = isPortraitView ? -0.085 : -0.16;
+        const shieldRestY = isPortraitView ? -0.215 : -0.235;
+        const shieldBlockY = isPortraitView ? -0.145 : -0.155;
+        const shieldRestZ = isPortraitView ? -0.66 : -0.58;
+        const shieldBlockZ = isPortraitView ? -0.54 : -0.46;
+        // Subtle shield counter-balance recoil during 1H sword swings
+        const swingBalance =
+          !isSwordTwoHand && this.weapon === 'sword' && this.playerSwingAnim > 0
+            ? Math.sin((1 - this.playerSwingAnim) * Math.PI)
+            : 0;
+        const shieldCounterX = -swingBalance * 0.045;
+        const shieldCounterZ = swingBalance * 0.06;
+        const shieldCounterRotY = swingBalance * 0.22;
         this.fpvHands.leftHand.position.set(
-          THREE.MathUtils.lerp(shieldRestX, shieldBlockX, this.fpvBlockLerp) - swayX * 0.55,
-          THREE.MathUtils.lerp(shieldRestY, shieldBlockY, this.fpvBlockLerp) + swayY * 0.55 + idleBreath,
-          THREE.MathUtils.lerp(shieldRestZ, shieldBlockZ, this.fpvBlockLerp) + recoilZ,
+          THREE.MathUtils.lerp(shieldRestX, shieldBlockX, this.fpvBlockLerp) - swayX * 0.45 + shieldCounterX,
+          THREE.MathUtils.lerp(shieldRestY, shieldBlockY, this.fpvBlockLerp) + swayY * 0.55 + idleBreath - swingBalance * 0.025,
+          THREE.MathUtils.lerp(shieldRestZ, shieldBlockZ, this.fpvBlockLerp) + recoilZ + shieldCounterZ,
         );
         this.fpvHands.leftHand.rotation.set(
-          THREE.MathUtils.lerp(-0.06, -0.18, this.fpvBlockLerp),
-          THREE.MathUtils.lerp(0.22, 0.28, this.fpvBlockLerp),
-          THREE.MathUtils.lerp(-0.06, 0, this.fpvBlockLerp) + this.fpvBlockRecoil * 0.14,
+          THREE.MathUtils.lerp(-0.08, -0.16, this.fpvBlockLerp),
+          THREE.MathUtils.lerp(0.36, 0.22, this.fpvBlockLerp) + shieldCounterRotY,
+          THREE.MathUtils.lerp(-0.10, -0.02, this.fpvBlockLerp) + this.fpvBlockRecoil * 0.14,
         );
 
-        // Right hand / Weighty weapon swing, thrust & axe cleave animations (responsive for portrait & desktop)
-        const baseRx = isPortraitView ? 0.135 : 0.31;
-        const baseRy = isPortraitView ? -0.255 : -0.265;
-        const baseRz = isPortraitView ? -0.66 : -0.58;
-        let rx = baseRx + swayX;
-        let ry = baseRy + swayY + idleBreath;
-        let rz = baseRz;
-        let rotX = 0;
-        let rotY = 0;
-        let rotZ = 0;
+        // Right hand / Raised natural combat guard posture (clearly spaced from shield on left)
+        const baseRx =
+          this.weapon === 'sword'
+            ? isSwordTwoHand
+              ? isPortraitView ? 0.125 : 0.24
+              : isPortraitView ? 0.21 : 0.39
+            : isPortraitView ? 0.135 : 0.31;
+        const baseRy =
+          this.weapon === 'sword'
+            ? isPortraitView ? -0.18 : -0.19
+            : isPortraitView ? -0.255 : -0.265;
+        const baseRz =
+          this.weapon === 'sword'
+            ? isSwordTwoHand
+              ? isPortraitView ? -0.58 : -0.52
+              : isPortraitView ? -0.62 : -0.55
+            : isPortraitView ? -0.66 : -0.58;
+        const restRotX =
+          this.weapon === 'sword'
+            ? isSwordTwoHand ? -0.16 : -0.10 + this.fpvBlockLerp * -0.16
+            : 0;
+        const restRotY =
+          this.weapon === 'sword'
+            ? isSwordTwoHand ? 0.28 : 0.14 + this.fpvBlockLerp * 0.12
+            : 0;
+        const restRotZ =
+          this.weapon === 'sword'
+            ? isSwordTwoHand ? 0.28 : 0.12 - this.fpvBlockLerp * 0.10
+            : 0;
+        let rx = baseRx + swayX + (this.weapon === 'sword' && !isSwordTwoHand ? this.fpvBlockLerp * 0.04 : 0);
+        let ry = baseRy + swayY + idleBreath + (this.weapon === 'sword' && !isSwordTwoHand ? this.fpvBlockLerp * 0.035 : 0);
+        let rz = baseRz + (this.weapon === 'sword' && !isSwordTwoHand ? this.fpvBlockLerp * 0.05 : 0);
+        let rotX = restRotX + Math.sin(this.elapsed * 1.65) * (this.weapon === 'sword' ? 0.018 : 0);
+        let rotY = restRotY;
+        let rotZ = restRotZ + Math.cos(this.elapsed * 1.45) * (this.weapon === 'sword' ? 0.014 : 0);
 
         if (this.weapon === 'bow') {
           const draw = this.bowDrawPct;
@@ -19398,59 +19588,92 @@ export class FjordfallEngine {
           } else if (this.weapon === 'bow') {
             // Bow release/twang/reload are driven directly in the bow block above
           } else if (this.swordComboStep === 1) {
-            // Sword Combo 2: crisp upward reverse backhand sweep across viewport with crescent glow arc
-            if (p < 0.19) {
-              const t = easeOutCubic(p / 0.19);
-              rx -= t * 0.34;
-              ry -= t * 0.18;
-              rz += t * 0.10;
-              rotX = -t * 0.18;
-              rotY = -t * 0.72;
-              rotZ = t * 0.65;
+            // Sword Combo 2: fluid low-left to high-right rising backhand cleave with smooth edge alignment
+            const easeInQuad = (x: number) => x * x;
+            const easeOutQuart = (x: number) => 1 - Math.pow(1 - x, 4);
+            const heavyArc = isSwordTwoHand ? 1.18 : 1.0;
+            const cWindRx = rx - 0.32 * heavyArc;
+            const cWindRy = ry - 0.14;
+            const cWindRz = rz + 0.08;
+            const cWindRotX = restRotX - 0.16;
+            const cWindRotY = restRotY - 0.62 * heavyArc;
+            const cWindRotZ = restRotZ + 0.88;
+            const cEndRx = rx + 0.24 * heavyArc;
+            const cEndRy = ry + 0.16;
+            const cEndRz = rz - 0.14;
+            const cEndRotX = restRotX - 0.42;
+            const cEndRotY = restRotY + 0.72 * heavyArc;
+            const cEndRotZ = restRotZ - 0.82;
+            if (p < 0.23) {
+              const t = easeInOut(p / 0.23);
+              rx = THREE.MathUtils.lerp(rx, cWindRx, t);
+              ry = THREE.MathUtils.lerp(ry, cWindRy, t);
+              rz = THREE.MathUtils.lerp(rz, cWindRz, t);
+              rotX = THREE.MathUtils.lerp(rotX, cWindRotX, t);
+              rotY = THREE.MathUtils.lerp(rotY, cWindRotY, t);
+              rotZ = THREE.MathUtils.lerp(rotZ, cWindRotZ, t);
             } else if (p < 0.54) {
-              const t = easeOutCubic((p - 0.19) / 0.35);
-              rx = THREE.MathUtils.lerp(rx - 0.34, 0.50, t);
-              ry = THREE.MathUtils.lerp(ry - 0.18, 0.10, t);
-              rz = THREE.MathUtils.lerp(rz + 0.10, -0.76, t);
-              rotX = THREE.MathUtils.lerp(-0.18, -0.45, t);
-              rotY = THREE.MathUtils.lerp(-0.72, 0.90, t);
-              rotZ = THREE.MathUtils.lerp(0.65, -0.88, t);
+              const raw = (p - 0.23) / 0.31;
+              const t = easeOutQuart(raw);
+              const whip = Math.sin(raw * Math.PI);
+              rx = THREE.MathUtils.lerp(cWindRx, cEndRx, t);
+              ry = THREE.MathUtils.lerp(cWindRy, cEndRy, t) + whip * 0.03;
+              rz = THREE.MathUtils.lerp(cWindRz, cEndRz, t) - whip * 0.12;
+              rotX = THREE.MathUtils.lerp(cWindRotX, cEndRotX, t) - whip * 0.18;
+              rotY = THREE.MathUtils.lerp(cWindRotY, cEndRotY, t);
+              rotZ = THREE.MathUtils.lerp(cWindRotZ, cEndRotZ, t);
               showSlash = true;
-              const fade = Math.sin(t * Math.PI);
-              this.fpvHands.slashTrailMat.opacity = fade * 0.96;
-              this.fpvHands.slashGlowMat.opacity = fade * 0.62;
-              this.fpvHands.slashTrail.position.set(0.0, -0.02, -0.82);
-              this.fpvHands.slashTrail.scale.set(-1.02, 0.96, 1);
-              this.fpvHands.slashTrail.rotation.set(0.18, 0.12, -1.65 + t * 1.45);
+              const fade = Math.sin(Math.min(1, raw) * Math.PI);
+              this.fpvHands.slashTrailMat.opacity = fade * 0.94;
+              this.fpvHands.slashGlowMat.opacity = fade * 0.56;
+              this.fpvHands.slashTrail.position.set(0.0, 0.02, -0.82);
+              this.fpvHands.slashTrail.scale.set(-1.04, 0.98, 1);
+              this.fpvHands.slashTrail.rotation.set(0.18, 0.12, -1.55 + easeInQuad(raw) * 1.4);
             } else {
               const t = easeInOut((p - 0.54) / 0.46);
-              rx = THREE.MathUtils.lerp(0.50, rx, t);
-              ry = THREE.MathUtils.lerp(0.10, ry, t);
-              rz = THREE.MathUtils.lerp(-0.76, rz, t);
-              rotX = THREE.MathUtils.lerp(-0.45, 0, t);
-              rotY = THREE.MathUtils.lerp(0.90, 0, t);
-              rotZ = THREE.MathUtils.lerp(-0.88, 0, t);
+              rx = THREE.MathUtils.lerp(cEndRx, rx, t);
+              ry = THREE.MathUtils.lerp(cEndRy, ry, t);
+              rz = THREE.MathUtils.lerp(cEndRz, rz, t);
+              rotX = THREE.MathUtils.lerp(cEndRotX, rotX, t);
+              rotY = THREE.MathUtils.lerp(cEndRotY, rotY, t);
+              rotZ = THREE.MathUtils.lerp(cEndRotZ, rotZ, t);
             }
           } else if (this.swordComboStep === 2) {
-            // Sword Combo 3: explosive forward lunge thrust finisher with kinetic wind streaks & shockwave ring
-            if (p < 0.20) {
-              const t = easeOutCubic(p / 0.20);
-              rx += t * 0.06;
-              ry -= t * 0.08;
-              rz += t * 0.22;
-              rotX = -t * 0.45;
-              rotZ = -t * 0.12;
-            } else if (p < 0.50) {
-              const t = easeOutCubic((p - 0.20) / 0.30);
-              rx = THREE.MathUtils.lerp(rx + 0.06, 0.12, t);
-              ry = THREE.MathUtils.lerp(ry - 0.08, -0.05, t);
-              rz = THREE.MathUtils.lerp(rz + 0.22, -0.94, t);
-              rotX = THREE.MathUtils.lerp(-0.45, -1.16, t);
-              rotY = t * 0.12;
-              showThrust = t > 0.1;
-              const fade = Math.sin(t * Math.PI);
+            // Sword Combo 3: coiled forward lunge thrust along crosshair line
+            const easeOutQuart = (x: number) => 1 - Math.pow(1 - x, 4);
+            const cWindRx = rx + 0.05;
+            const cWindRy = ry - 0.05;
+            const cWindRz = rz + 0.16;
+            const cWindRotX = restRotX - 0.36;
+            const cWindRotY = restRotY - 0.10;
+            const cWindRotZ = restRotZ - 0.14;
+            const cEndRx = isPortraitView ? 0.06 : 0.11;
+            const cEndRy = -0.09;
+            const cEndRz = rz - 0.32;
+            const cEndRotX = -1.24;
+            const cEndRotY = 0.08;
+            const cEndRotZ = 0.06;
+            if (p < 0.22) {
+              const t = easeInOut(p / 0.22);
+              rx = THREE.MathUtils.lerp(rx, cWindRx, t);
+              ry = THREE.MathUtils.lerp(ry, cWindRy, t);
+              rz = THREE.MathUtils.lerp(rz, cWindRz, t);
+              rotX = THREE.MathUtils.lerp(rotX, cWindRotX, t);
+              rotY = THREE.MathUtils.lerp(rotY, cWindRotY, t);
+              rotZ = THREE.MathUtils.lerp(rotZ, cWindRotZ, t);
+            } else if (p < 0.49) {
+              const raw = (p - 0.22) / 0.27;
+              const t = easeOutQuart(raw);
+              rx = THREE.MathUtils.lerp(cWindRx, cEndRx, t);
+              ry = THREE.MathUtils.lerp(cWindRy, cEndRy, t);
+              rz = THREE.MathUtils.lerp(cWindRz, cEndRz, t);
+              rotX = THREE.MathUtils.lerp(cWindRotX, cEndRotX, t);
+              rotY = THREE.MathUtils.lerp(cWindRotY, cEndRotY, t);
+              rotZ = THREE.MathUtils.lerp(cWindRotZ, cEndRotZ, t);
+              showThrust = t > 0.08;
+              const fade = Math.sin(raw * Math.PI);
               this.fpvHands.thrustTrailMat.opacity = fade * 0.9;
-              this.fpvHands.thrustTrail.position.set(0.05, -0.04, THREE.MathUtils.lerp(-0.78, -1.18, t));
+              this.fpvHands.thrustTrail.position.set(0.04, -0.02, THREE.MathUtils.lerp(-0.78, -1.18, t));
               this.fpvHands.thrustTrail.scale.set(0.82 + t * 0.35, 0.82 + t * 0.35, 0.8 + t * 0.55);
               this.fpvHands.thrustTrail.rotation.z = -t * 1.9;
               this.fpvHands.thrustRing.scale.setScalar(0.5 + t * 1.9);
@@ -19458,46 +19681,63 @@ export class FjordfallEngine {
               this.fpvHands.thrustGleam.scale.setScalar(0.55 + fade * 1.35);
               this.fpvHands.thrustGleamMat.opacity = fade * 0.9;
             } else {
-              const t = easeInOut((p - 0.50) / 0.50);
-              rx = THREE.MathUtils.lerp(0.12, rx, t);
-              ry = THREE.MathUtils.lerp(-0.05, ry, t);
-              rz = THREE.MathUtils.lerp(-0.94, rz, t);
-              rotX = THREE.MathUtils.lerp(-1.16, 0, t);
-              rotY = THREE.MathUtils.lerp(0.12, 0, t);
+              const t = easeInOut((p - 0.49) / 0.51);
+              rx = THREE.MathUtils.lerp(cEndRx, rx, t);
+              ry = THREE.MathUtils.lerp(cEndRy, ry, t);
+              rz = THREE.MathUtils.lerp(cEndRz, rz, t);
+              rotX = THREE.MathUtils.lerp(cEndRotX, rotX, t);
+              rotY = THREE.MathUtils.lerp(cEndRotY, rotY, t);
+              rotZ = THREE.MathUtils.lerp(cEndRotZ, rotZ, t);
             }
           } else {
-            // Sword Combo 1: wide forehand high-right to low-left diagonal slash with layered crescent ribbon
-            if (p < 0.19) {
-              const t = easeOutCubic(p / 0.19);
-              rx += t * 0.24;
-              ry += t * 0.28;
-              rz += t * 0.14;
-              rotX = t * 0.44;
-              rotY = t * 0.48;
-              rotZ = -t * 0.55;
-            } else if (p < 0.54) {
-              const t = easeOutCubic((p - 0.19) / 0.35);
-              rx = THREE.MathUtils.lerp(rx + 0.24, -0.34, t);
-              ry = THREE.MathUtils.lerp(ry + 0.28, -0.22, t);
-              rz = THREE.MathUtils.lerp(rz + 0.14, -0.80, t);
-              rotX = THREE.MathUtils.lerp(0.44, -1.16, t);
-              rotY = THREE.MathUtils.lerp(0.48, -0.78, t);
-              rotZ = THREE.MathUtils.lerp(-0.55, 0.72, t);
+            // Sword Combo 1: natural high-right to low-left diagonal Viking cleave with weighty follow-through
+            const easeOutQuart = (x: number) => 1 - Math.pow(1 - x, 4);
+            const heavyArc = isSwordTwoHand ? 1.18 : 1.0;
+            const cWindRx = rx + 0.14 * heavyArc;
+            const cWindRy = ry + 0.24;
+            const cWindRz = rz + 0.11;
+            const cWindRotX = restRotX + 0.52;
+            const cWindRotY = restRotY + 0.36 * heavyArc;
+            const cWindRotZ = restRotZ - 0.62;
+            const cEndRx = rx - (isSwordTwoHand ? 0.38 : 0.44);
+            const cEndRy = ry - 0.20;
+            const cEndRz = rz - 0.16;
+            const cEndRotX = restRotX - 0.92;
+            const cEndRotY = restRotY - 0.68 * heavyArc;
+            const cEndRotZ = restRotZ + 0.78;
+            if (p < 0.24) {
+              const t = easeInOut(p / 0.24);
+              rx = THREE.MathUtils.lerp(rx, cWindRx, t);
+              ry = THREE.MathUtils.lerp(ry, cWindRy, t);
+              rz = THREE.MathUtils.lerp(rz, cWindRz, t);
+              rotX = THREE.MathUtils.lerp(rotX, cWindRotX, t);
+              rotY = THREE.MathUtils.lerp(rotY, cWindRotY, t);
+              rotZ = THREE.MathUtils.lerp(rotZ, cWindRotZ, t);
+            } else if (p < 0.55) {
+              const raw = (p - 0.24) / 0.31;
+              const t = easeOutQuart(raw);
+              const whip = Math.sin(raw * Math.PI);
+              rx = THREE.MathUtils.lerp(cWindRx, cEndRx, t);
+              ry = THREE.MathUtils.lerp(cWindRy, cEndRy, t) + whip * 0.04;
+              rz = THREE.MathUtils.lerp(cWindRz, cEndRz, t) - whip * 0.14;
+              rotX = THREE.MathUtils.lerp(cWindRotX, cEndRotX, t);
+              rotY = THREE.MathUtils.lerp(cWindRotY, cEndRotY, t);
+              rotZ = THREE.MathUtils.lerp(cWindRotZ, cEndRotZ, t) + whip * 0.12;
               showSlash = true;
-              const fade = Math.sin(t * Math.PI);
-              this.fpvHands.slashTrailMat.opacity = fade * 0.96;
-              this.fpvHands.slashGlowMat.opacity = fade * 0.65;
-              this.fpvHands.slashTrail.position.set(0.02, -0.02, -0.82);
+              const fade = Math.sin(raw * Math.PI);
+              this.fpvHands.slashTrailMat.opacity = fade * 0.94;
+              this.fpvHands.slashGlowMat.opacity = fade * 0.58;
+              this.fpvHands.slashTrail.position.set(0.02, 0.02, -0.82);
               this.fpvHands.slashTrail.scale.set(1.04, 1.0, 1);
-              this.fpvHands.slashTrail.rotation.set(0.26, -0.08, 0.92 - t * 1.45);
+              this.fpvHands.slashTrail.rotation.set(0.24, -0.08, 0.96 - raw * 1.48);
             } else {
-              const t = easeInOut((p - 0.54) / 0.46);
-              rx = THREE.MathUtils.lerp(-0.34, rx, t);
-              ry = THREE.MathUtils.lerp(-0.22, ry, t);
-              rz = THREE.MathUtils.lerp(-0.80, rz, t);
-              rotX = THREE.MathUtils.lerp(-1.16, 0, t);
-              rotY = THREE.MathUtils.lerp(-0.78, 0, t);
-              rotZ = THREE.MathUtils.lerp(0.72, 0, t);
+              const t = easeInOut((p - 0.55) / 0.45);
+              rx = THREE.MathUtils.lerp(cEndRx, rx, t);
+              ry = THREE.MathUtils.lerp(cEndRy, ry, t);
+              rz = THREE.MathUtils.lerp(cEndRz, rz, t);
+              rotX = THREE.MathUtils.lerp(cEndRotX, rotX, t);
+              rotY = THREE.MathUtils.lerp(cEndRotY, rotY, t);
+              rotZ = THREE.MathUtils.lerp(cEndRotZ, rotZ, t);
             }
           }
         }
@@ -19607,11 +19847,17 @@ export class FjordfallEngine {
           this.fpvHands.slashTrail.visible = false;
           this.fpvHands.thrustTrail.visible = false;
         } else {
-          this.fpvHands.setHandCurl(0.92, 0.98);
+          this.fpvHands.setHandCurl(isSwordTwoHand ? 0.96 : 0.92, 0.98);
           this.fpvHands.slashTrail.visible = showSlash;
           this.fpvHands.thrustTrail.visible = showThrust;
           this.fpvHands.rightHand.position.set(rx, ry, rz);
           this.fpvHands.rightHand.rotation.set(rotX, rotY, rotZ);
+          if (isSwordTwoHand) {
+            // Physically lock left hand onto the lower leather hilt directly beneath right hand
+            _vecTmp.set(-0.012, -0.072, 0.022).applyEuler(this.fpvHands.rightHand.rotation);
+            this.fpvHands.leftHand.position.copy(this.fpvHands.rightHand.position).add(_vecTmp);
+            this.fpvHands.leftHand.rotation.set(rotX + 0.04, rotY + 0.06, rotZ + 0.14);
+          }
         }
       }
     }
@@ -20853,6 +21099,7 @@ export class FjordfallEngine {
       swordChargePct: this.swordChargePct,
       swordComboStep: this.swordComboStep,
       shieldDurability: Math.round(this.shieldDurability),
+      shieldOnBack: this.shieldOnBack,
       parryFlash: this.parryFlash,
       headshotFlash: this.headshotFlash,
       climbingLadder: Boolean(this.activeLadderClimb),

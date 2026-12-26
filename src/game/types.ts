@@ -4432,6 +4432,11 @@ export interface HorseSave {
   id: string;
   name: string;
   tier?: 'work' | 'war';
+  sex?: AnimalSex;
+  stage?: 'foal' | 'adult';
+  ageProgress?: number; // 0..1 foal -> adult
+  breedCooldown?: number; // seconds left before eligible to breed
+  motherId?: string;
   coatColor: number;
   water: number; // 0..100
   feed: number; // 0..100
@@ -6962,6 +6967,7 @@ export interface HudSnapshot {
   swordChargePct: number;
   swordComboStep: number;
   shieldDurability: number;
+  shieldOnBack: boolean;
   parryFlash: number;
   headshotFlash: number;
   climbingLadder: boolean;

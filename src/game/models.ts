@@ -3578,6 +3578,7 @@ export interface FpvHandsRig {
   reinL: THREE.Mesh;
   reinR: THREE.Mesh;
   setWeapon: (w: WeaponId) => void;
+  setShieldOnBack: (onBack: boolean) => void;
   setGauntlets: (id: GauntletsId) => void;
   setDrivingReins: (driving: boolean) => void;
   setHandCurl: (leftCurl: number, rightCurl: number, spread?: number) => void;
@@ -3945,29 +3946,28 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
   const rightHand = makeUnifiedWeaponArm(1);
   const leftHand = makeUnifiedWeaponArm(-1);
 
-  // Shield on left hand (raised slightly higher & nudged into frame while keeping crosshair clear)
+  // Shield on left hand (positioned naturally on outer left forearm, clear of sword & crosshair)
   const shield = new THREE.Mesh(
     new THREE.CylinderGeometry(0.24, 0.24, 0.04, 16),
     makeMat(0xffffff, 0.58, 0.16, { map: textures.shieldPlayer }),
   );
-  shield.rotation.x = Math.PI / 2;
-  shield.rotation.z = -0.22;
-  shield.position.set(0.03, 0.055, -0.15);
+  shield.rotation.set(Math.PI / 2, 0.08, -0.16);
+  shield.position.set(-0.035, 0.048, -0.135);
   leftHand.add(shield);
 
   // Weapon meshes positioned cleanly pointing forward-up in FPV
   const fpvWeapons: Partial<Record<WeaponId, THREE.Group>> = {};
 
-  // Sculpted Viking Sword (beveled double-edged blade, dark fuller, curved gold-capped guard, lobed pommel)
+  // Sculpted Viking Sword (extended leather grip for natural 1H & 2H holding, curved gold guard, beveled blade)
   const sword = new THREE.Group();
   const sPommel = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.042, 0.042), gold);
-  sPommel.position.y = -0.145;
+  sPommel.position.y = -0.175;
   const sPommelCap = new THREE.Mesh(new THREE.SphereGeometry(0.026, 8, 6), gold);
   sPommelCap.scale.set(1.3, 0.72, 0.85);
-  sPommelCap.position.y = -0.168;
-  const sHilt = new THREE.Mesh(new THREE.CylinderGeometry(0.023, 0.027, 0.24, 8), leatherMat);
-  sHilt.position.y = -0.01;
-  for (const ry of [-0.075, -0.025, 0.025, 0.07]) {
+  sPommelCap.position.y = -0.198;
+  const sHilt = new THREE.Mesh(new THREE.CylinderGeometry(0.023, 0.027, 0.29, 8), leatherMat);
+  sHilt.position.y = -0.025;
+  for (const ry of [-0.105, -0.055, -0.005, 0.045, 0.088]) {
     const rib = new THREE.Mesh(new THREE.TorusGeometry(0.0255, 0.0045, 5, 10), wood);
     rib.rotation.x = Math.PI / 2;
     rib.position.y = ry;
@@ -3984,7 +3984,7 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
     new THREE.ExtrudeGeometry(sGuardShape, { depth: 0.044, bevelEnabled: true, bevelThickness: 0.008, bevelSize: 0.006, bevelSegments: 1 }),
     gold,
   );
-  sGuard.position.set(0, 0.125, -0.022);
+  sGuard.position.set(0, 0.135, -0.022);
   // Extruded tapered diamond blade + recessed central fuller groove
   const bladeShape = new THREE.Shape();
   bladeShape.moveTo(-0.042, 0);
@@ -3997,14 +3997,14 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
     new THREE.ExtrudeGeometry(bladeShape, { depth: 0.012, bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.008, bevelSegments: 1 }),
     iron,
   );
-  sBlade.position.set(0, 0.145, -0.006);
+  sBlade.position.set(0, 0.155, -0.006);
   const sFuller = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.58, 0.04), darkSteel);
-  sFuller.position.set(0, 0.45, 0);
+  sFuller.position.set(0, 0.46, 0);
   const sEdgeGloss = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.72, 0.03), makeMat(0xf0f7ff, 0.12, 0.98, { emissive: 0x3b4858, emissiveIntensity: 0.28 }));
-  sEdgeGloss.position.set(-0.036, 0.52, 0);
+  sEdgeGloss.position.set(-0.036, 0.53, 0);
   sword.add(sPommel, sPommelCap, sHilt, sGuard, sBlade, sFuller, sEdgeGloss);
-  sword.rotation.set(-0.18, 0.22, 0.24);
-  sword.position.set(0, 0.06, -0.05);
+  sword.rotation.set(-0.20, 0.15, 0.15);
+  sword.position.set(0, 0.092, -0.035);
   fpvWeapons.sword = sword;
 
   // Sculpted Viking Leaf-Blade Spear (ash shaft, leather wrap, butt cap, gold-collared socket, ridged leaf blade)
@@ -4451,6 +4451,7 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
   group.add(leftHand, rightHand, bow, slashTrail, thrustTrail, torchTrail, reinsGroup);
   group.visible = false;
 
+  let shieldOnBackState = false;
   return {
     group,
     rightHand,
@@ -4487,6 +4488,10 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
       handFingerRigs.left?.applyCurl(leftCurl, spread);
       handFingerRigs.right?.applyCurl(rightCurl, spread);
     },
+    setShieldOnBack(onBack: boolean) {
+      shieldOnBackState = onBack;
+      shield.visible = !onBack && !reinsGroup.visible && Boolean(fpvWeapons.sword?.visible);
+    },
     setWeapon(w: WeaponId) {
       const isBow = w === 'bow';
       (Object.keys(fpvWeapons) as WeaponId[]).forEach((k) => {
@@ -4496,7 +4501,7 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
       bow.visible = isBow;
       leftHand.visible = w === 'sword' || w === 'unarmed';
       rightHand.visible = !isBow;
-      shield.visible = w === 'sword';
+      shield.visible = w === 'sword' && !shieldOnBackState;
       if (w === 'unarmed') {
         handFingerRigs.left?.applyCurl(0.38);
         handFingerRigs.right?.applyCurl(0.38);

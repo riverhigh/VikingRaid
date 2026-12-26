@@ -118,7 +118,7 @@ interface VillageModalProps {
   onBuyOrUpgradeShip: () => void;
   onBuyShipUpgrade?: (key: ShipUpgradeKey) => void;
   onRepairShip: () => void;
-  onBuyHorse: (tier?: 'work' | 'war') => void;
+  onBuyHorse: (tier?: 'work' | 'war', sex?: 'male' | 'female') => void;
   onBuildHorseStable: () => void;
   onFeedHorse: (id: string) => void;
   onWaterHorse: (id: string) => void;
@@ -1209,7 +1209,7 @@ export function VillageModal(props: VillageModalProps) {
                   const warHorseSilver = getAnimalMarketPriceSilver(WARHORSE_PRICE_SILVER, 'warhorse', hud.animalMarket);
                   return (
                     <>
-                      <div className="flex items-center justify-between py-3 gap-3">
+                      <div className="flex flex-wrap items-center justify-between py-3 gap-3">
                         <div>
                           <div className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
                             <span>Working Horse</span>
@@ -1217,7 +1217,7 @@ export function VillageModal(props: VillageModalProps) {
                             <span className="text-xs text-stone-400 tabular-nums">({hud.horses.length}/{MAX_STABLE_HORSES})</span>
                           </div>
                           <p className="text-xs text-stone-400">
-                            Supports 2 saddlebags · hitch to wagons · daily water &amp; feed
+                            Supports 2 saddlebags · hitch to wagons · adult ♂ + ♀ breed foals!
                           </p>
                         </div>
                         {!hud.horseStableBuilt ? (
@@ -1225,18 +1225,29 @@ export function VillageModal(props: VillageModalProps) {
                         ) : hud.horses.length >= MAX_STABLE_HORSES ? (
                           <span className="text-xs text-emerald-300 font-medium">Stable Full</span>
                         ) : (
-                          <button
-                            onClick={() => props.onBuyHorse('work')}
-                            disabled={totalPurseSilver < workHorseSilver}
-                            className={`px-3.5 py-2 rounded text-xs font-semibold tabular-nums whitespace-nowrap shrink-0 cursor-pointer ${
-                              totalPurseSilver >= workHorseSilver ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
-                            }`}
-                          >
-                            Buy · {formatMoney(workHorseSilver)}
-                          </button>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              onClick={() => props.onBuyHorse('work', 'male')}
+                              disabled={totalPurseSilver < workHorseSilver}
+                              className={`px-2.5 py-2 rounded text-xs font-semibold tabular-nums whitespace-nowrap cursor-pointer ${
+                                totalPurseSilver >= workHorseSilver ? 'bg-sky-300 text-stone-950 hover:bg-sky-200' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                              }`}
+                            >
+                              ♂ {formatMoney(workHorseSilver)}
+                            </button>
+                            <button
+                              onClick={() => props.onBuyHorse('work', 'female')}
+                              disabled={totalPurseSilver < workHorseSilver}
+                              className={`px-2.5 py-2 rounded text-xs font-semibold tabular-nums whitespace-nowrap cursor-pointer ${
+                                totalPurseSilver >= workHorseSilver ? 'bg-rose-300 text-stone-950 hover:bg-rose-200' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                              }`}
+                            >
+                              ♀ {formatMoney(workHorseSilver)}
+                            </button>
+                          </div>
                         )}
                       </div>
-                      <div className="flex items-center justify-between py-3 gap-3">
+                      <div className="flex flex-wrap items-center justify-between py-3 gap-3">
                         <div>
                           <div className="flex flex-wrap items-center gap-1.5 text-sm font-medium text-amber-200">
                             <span>Warhorse / Earl&apos;s Steed</span>
@@ -1251,15 +1262,26 @@ export function VillageModal(props: VillageModalProps) {
                         ) : hud.horses.length >= MAX_STABLE_HORSES ? (
                           <span className="text-xs text-emerald-300 font-medium">Stable Full</span>
                         ) : (
-                          <button
-                            onClick={() => props.onBuyHorse('war')}
-                            disabled={totalPurseSilver < warHorseSilver}
-                            className={`px-3.5 py-2 rounded text-xs font-semibold tabular-nums whitespace-nowrap shrink-0 cursor-pointer ${
-                              totalPurseSilver >= warHorseSilver ? 'bg-amber-500 text-stone-950 hover:bg-amber-400' : 'bg-white/5 text-stone-500 cursor-not-allowed'
-                            }`}
-                          >
-                            Buy · {formatMoney(warHorseSilver)}
-                          </button>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              onClick={() => props.onBuyHorse('war', 'male')}
+                              disabled={totalPurseSilver < warHorseSilver}
+                              className={`px-2.5 py-2 rounded text-xs font-semibold tabular-nums whitespace-nowrap cursor-pointer ${
+                                totalPurseSilver >= warHorseSilver ? 'bg-sky-400 text-stone-950 hover:bg-sky-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                              }`}
+                            >
+                              ♂ {formatMoney(warHorseSilver)}
+                            </button>
+                            <button
+                              onClick={() => props.onBuyHorse('war', 'female')}
+                              disabled={totalPurseSilver < warHorseSilver}
+                              className={`px-2.5 py-2 rounded text-xs font-semibold tabular-nums whitespace-nowrap cursor-pointer ${
+                                totalPurseSilver >= warHorseSilver ? 'bg-rose-400 text-stone-950 hover:bg-rose-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                              }`}
+                            >
+                              ♀ {formatMoney(warHorseSilver)}
+                            </button>
+                          </div>
                         )}
                       </div>
                     </>
@@ -1285,8 +1307,11 @@ export function VillageModal(props: VillageModalProps) {
                       </div>
                       {hud.horses.map((h) => {
                         const isHitched = hitchedIds.includes(h.id);
+                        const isFoal = h.stage === 'foal';
+                        const isMale = (h.sex ?? 'male') === 'male';
                         const waterPct = Math.round(h.water);
                         const feedPct = Math.round(h.feed);
+                        const growPct = Math.round((h.ageProgress ?? 0) * 100);
                         const coatHex = `#${h.coatColor.toString(16).padStart(6, '0')}`;
                         return (
                           <div
@@ -1294,9 +1319,17 @@ export function VillageModal(props: VillageModalProps) {
                             className="flex flex-wrap items-center justify-between gap-2 rounded bg-white/5 px-2.5 py-2"
                           >
                             <div className="min-w-0">
-                              <div className="flex items-center gap-1.5 text-xs font-semibold text-stone-100">
+                              <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold text-stone-100">
                                 <span className="w-2.5 h-2.5 rounded-full inline-block border border-white/25" style={{ backgroundColor: coatHex }} />
                                 <span>{h.name}</span>
+                                <span className={`text-[10.5px] font-medium ${isMale ? 'text-sky-300' : 'text-rose-300'}`}>
+                                  {isMale ? '♂ Stallion' : '♀ Mare'}
+                                </span>
+                                {isFoal && (
+                                  <span className="text-[10px] text-amber-300 font-medium tabular-nums">
+                                    · Foal {growPct}%
+                                  </span>
+                                )}
                                 {isHitched && <span className="text-[10px] text-amber-300 font-medium">· Hitched</span>}
                               </div>
                               <div className="text-[10.5px] text-stone-400 tabular-nums mt-0.5">
@@ -1316,7 +1349,7 @@ export function VillageModal(props: VillageModalProps) {
                               >
                                 Feed
                               </button>
-                              {hud.wagonTier > 0 && (
+                              {hud.wagonTier > 0 && !isFoal && (
                                 isHitched ? (
                                   <button
                                     onClick={() => props.onUnhitchHorse(h.id)}
@@ -2794,32 +2827,43 @@ export function VillageModal(props: VillageModalProps) {
                   const warHorseSilver = getAnimalMarketPriceSilver(WARHORSE_PRICE_SILVER, 'warhorse', hud.animalMarket);
                   return (
                     <>
-                      <div className="flex items-center justify-between py-3 gap-3">
+                      <div className="flex flex-wrap items-center justify-between py-3 gap-3">
                         <div>
                           <div className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
                             <span>Working Horse</span>
                             <MarketTrendBadge entry={horseTrend} />
                             <span className="text-xs text-stone-400 tabular-nums">({hud.horses.length}/{MAX_STABLE_HORSES})</span>
                           </div>
-                          <p className="text-xs text-stone-400">Supports 2 saddlebags, travel &amp; wagon pulling</p>
+                          <p className="text-xs text-stone-400">Supports 2 saddlebags, travel, wagon pulling &amp; breeding foals</p>
                         </div>
                         {!hud.horseStableBuilt ? (
                           <span className="text-[11px] text-amber-300/90 font-semibold whitespace-nowrap">Build Stable First</span>
                         ) : hud.horses.length >= MAX_STABLE_HORSES ? (
                           <span className="text-xs text-emerald-300 font-medium">Stable Full</span>
                         ) : (
-                          <button
-                            onClick={() => props.onBuyHorse('work')}
-                            disabled={totalPurseSilver < workHorseSilver}
-                            className={`px-3.5 py-2 rounded text-xs font-semibold tabular-nums cursor-pointer ${
-                              totalPurseSilver >= workHorseSilver ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
-                            }`}
-                          >
-                            Buy · {formatMoney(workHorseSilver)}
-                          </button>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              onClick={() => props.onBuyHorse('work', 'male')}
+                              disabled={totalPurseSilver < workHorseSilver}
+                              className={`px-2.5 py-2 rounded text-xs font-semibold tabular-nums whitespace-nowrap cursor-pointer ${
+                                totalPurseSilver >= workHorseSilver ? 'bg-sky-300 text-stone-950 hover:bg-sky-200' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                              }`}
+                            >
+                              ♂ {formatMoney(workHorseSilver)}
+                            </button>
+                            <button
+                              onClick={() => props.onBuyHorse('work', 'female')}
+                              disabled={totalPurseSilver < workHorseSilver}
+                              className={`px-2.5 py-2 rounded text-xs font-semibold tabular-nums whitespace-nowrap cursor-pointer ${
+                                totalPurseSilver >= workHorseSilver ? 'bg-rose-300 text-stone-950 hover:bg-rose-200' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                              }`}
+                            >
+                              ♀ {formatMoney(workHorseSilver)}
+                            </button>
+                          </div>
                         )}
                       </div>
-                      <div className="flex items-center justify-between py-3 gap-3">
+                      <div className="flex flex-wrap items-center justify-between py-3 gap-3">
                         <div>
                           <div className="flex flex-wrap items-center gap-1.5 text-sm font-medium text-amber-200">
                             <span>Warhorse / Earl&apos;s Steed</span>
@@ -2832,15 +2876,26 @@ export function VillageModal(props: VillageModalProps) {
                         ) : hud.horses.length >= MAX_STABLE_HORSES ? (
                           <span className="text-xs text-emerald-300 font-medium">Stable Full</span>
                         ) : (
-                          <button
-                            onClick={() => props.onBuyHorse('war')}
-                            disabled={totalPurseSilver < warHorseSilver}
-                            className={`px-3.5 py-2 rounded text-xs font-semibold tabular-nums cursor-pointer ${
-                              totalPurseSilver >= warHorseSilver ? 'bg-amber-500 text-stone-950 hover:bg-amber-400' : 'bg-white/5 text-stone-500 cursor-not-allowed'
-                            }`}
-                          >
-                            Buy · {formatMoney(warHorseSilver)}
-                          </button>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              onClick={() => props.onBuyHorse('war', 'male')}
+                              disabled={totalPurseSilver < warHorseSilver}
+                              className={`px-2.5 py-2 rounded text-xs font-semibold tabular-nums whitespace-nowrap cursor-pointer ${
+                                totalPurseSilver >= warHorseSilver ? 'bg-sky-400 text-stone-950 hover:bg-sky-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                              }`}
+                            >
+                              ♂ {formatMoney(warHorseSilver)}
+                            </button>
+                            <button
+                              onClick={() => props.onBuyHorse('war', 'female')}
+                              disabled={totalPurseSilver < warHorseSilver}
+                              className={`px-2.5 py-2 rounded text-xs font-semibold tabular-nums whitespace-nowrap cursor-pointer ${
+                                totalPurseSilver >= warHorseSilver ? 'bg-rose-400 text-stone-950 hover:bg-rose-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                              }`}
+                            >
+                              ♀ {formatMoney(warHorseSilver)}
+                            </button>
+                          </div>
                         )}
                       </div>
                     </>

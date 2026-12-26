@@ -1445,7 +1445,25 @@ export default function App() {
                   >
                     <span>Dodge</span>
                   </button>
-                  {hud.weapon === 'sword' && (
+                  {hud.weapon === 'sword' && !hud.drivingWagon && (
+                    <button
+                      type="button"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onPointerUp={(e) => e.stopPropagation()}
+                      onPointerCancel={(e) => e.stopPropagation()}
+                      onClick={() => engineRef.current?.toggleShieldOnBack()}
+                      className={`flex items-center gap-1 px-3 py-3 rounded-full border font-semibold text-xs active:scale-95 transition-colors cursor-pointer whitespace-nowrap ${
+                        hud.shieldOnBack
+                          ? 'bg-amber-400 text-stone-950 border-amber-300 shadow-lg'
+                          : 'border-white/25 text-stone-100'
+                      }`}
+                      style={hud.shieldOnBack ? undefined : { backgroundColor: 'rgba(14, 18, 24, 0.86)' }}
+                    >
+                      {hud.shieldOnBack ? <Swords className="w-3.5 h-3.5" /> : <Shield className="w-3.5 h-3.5" />}
+                      <span>{hud.shieldOnBack ? '2H · Equip Shield' : 'Shield Back (2H)'}</span>
+                    </button>
+                  )}
+                  {hud.weapon === 'sword' && !hud.shieldOnBack && (
                     <button
                       onPointerDown={(e) => {
                         e.stopPropagation();
@@ -1659,7 +1677,7 @@ export default function App() {
           onBuyOrUpgradeShip={() => engineRef.current?.buyOrUpgradeShip()}
           onBuyShipUpgrade={(key) => engineRef.current?.buyShipUpgrade(key)}
           onRepairShip={() => engineRef.current?.repairShip()}
-          onBuyHorse={(tier) => engineRef.current?.buyHorse(tier)}
+          onBuyHorse={(tier, sex) => engineRef.current?.buyHorse(tier, sex)}
           onBuildHorseStable={() => engineRef.current?.buildPlayerHorseStableAction()}
           onFeedHorse={(id) => engineRef.current?.feedHorseDirect(id)}
           onWaterHorse={(id) => engineRef.current?.waterHorseDirect(id)}
