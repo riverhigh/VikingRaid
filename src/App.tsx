@@ -11,6 +11,7 @@ import {
   Fish,
   Flame,
   Footprints,
+  Hammer,
   Hand,
   Home,
   Map as MapIcon,
@@ -1034,7 +1035,7 @@ export default function App() {
                     style={{ backgroundColor: 'rgba(14, 18, 24, 0.86)' }}
                   >
                     <Anchor className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                    <span>Harbor</span>
+                    <span>Shipyard</span>
                   </button>
                 )}
 
@@ -1044,17 +1045,23 @@ export default function App() {
                     className={`flex items-center justify-center gap-1 px-2.5 py-2.5 rounded-full border font-semibold text-[11px] sm:text-xs shadow-lg active:scale-95 cursor-pointer whitespace-nowrap truncate ${
                       hud.secondaryPrompt.action === 'land_with_earl'
                         ? 'border-amber-300/65 text-amber-100'
-                        : 'border-teal-300/45 text-teal-100'
+                        : hud.secondaryPrompt.action === 'dock'
+                          ? 'border-amber-300/45 text-amber-100'
+                          : 'border-teal-300/45 text-teal-100'
                     }`}
                     style={{
                       backgroundColor:
                         hud.secondaryPrompt.action === 'land_with_earl'
                           ? 'rgba(58, 32, 16, 0.92)'
-                          : 'rgba(12, 28, 34, 0.9)',
+                          : hud.secondaryPrompt.action === 'dock'
+                            ? 'rgba(28, 26, 20, 0.92)'
+                            : 'rgba(12, 28, 34, 0.9)',
                     }}
                   >
                     {hud.secondaryPrompt.action === 'land_with_earl' ? (
                       <Swords className="w-3.5 h-3.5 shrink-0 text-amber-300" />
+                    ) : hud.secondaryPrompt.action === 'dock' ? (
+                      <Hammer className="w-3.5 h-3.5 shrink-0 text-amber-300" />
                     ) : (
                       <Fish className="w-3.5 h-3.5 shrink-0" />
                     )}
@@ -1314,6 +1321,7 @@ export default function App() {
           onBuyWeapon={(w) => engineRef.current?.buyWeapon(w)}
           onUpgradeWeapons={() => engineRef.current?.upgradeWeapons()}
           onBuyOrUpgradeShip={() => engineRef.current?.buyOrUpgradeShip()}
+          onBuyShipUpgrade={(key) => engineRef.current?.buyShipUpgrade(key)}
           onRepairShip={() => engineRef.current?.repairShip()}
           onBuyHorse={(tier) => engineRef.current?.buyHorse(tier)}
           onBuildHorseStable={() => engineRef.current?.buildPlayerHorseStableAction()}

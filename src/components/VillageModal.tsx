@@ -16,6 +16,7 @@ import {
   Store,
   Truck,
   Users,
+  Wind,
   X,
 } from 'lucide-react';
 import { CoinDisplay, SilverValueDisplay } from './CoinDisplay';
@@ -78,6 +79,9 @@ import {
   POND_BUILD_COST,
   POND_UPGRADES,
   SHIP_TIERS,
+  SHIP_UPGRADE_DEFS,
+  SHIP_UPGRADE_KEYS,
+  ShipUpgradeKey,
   StashItemKey,
   computeInnRoomRate,
   EMPLOYEE_DEFS,
@@ -107,6 +111,7 @@ interface VillageModalProps {
   onBuyWeapon: (w: WeaponId) => void;
   onUpgradeWeapons: () => void;
   onBuyOrUpgradeShip: () => void;
+  onBuyShipUpgrade?: (key: ShipUpgradeKey) => void;
   onRepairShip: () => void;
   onBuyHorse: (tier?: 'work' | 'war') => void;
   onBuildHorseStable: () => void;
@@ -2381,10 +2386,10 @@ export function VillageModal(props: VillageModalProps) {
                 <div className="flex items-center justify-between gap-4 pb-4 border-b border-white/10">
                   <div>
                     <div className="font-semibold text-sm text-amber-300">
-                      {!hud.hasShip ? `Buy First Boat: ${nextShip.name}` : `Upgrade to ${nextShip.name}`}
+                      {!hud.hasShip ? `Buy First Boat: ${nextShip.name}` : `Upgrade Class: ${nextShip.name}`}
                     </div>
                     <p className="text-xs text-stone-400 mt-0.5 tabular-nums">
-                      {nextShip.maxCrew} Crew · {nextShip.maxCargo} Cargo · {nextShip.description}
+                      {nextShip.maxCrew} Crew · {nextShip.maxCargo} Cargo · {nextShip.maxHp} Hull HP · {nextShip.description}
                     </p>
                   </div>
                   <button
@@ -2394,8 +2399,112 @@ export function VillageModal(props: VillageModalProps) {
                       hud.gold >= nextShip.cost ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
                     }`}
                   >
-                    Buy · {nextShip.cost.toLocaleString()}g
+                    {!hud.hasShip ? 'Buy' : 'Upgrade'} · {nextShip.cost.toLocaleString()}g
                   </button>
+                </div>
+              )}
+
+              {hud.hasShip && (
+                <div className="py-4 border-b border-white/10 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="text-sm font-semibold text-amber-200">
+                        {hud.shipName} Refits &amp; Upgrades
+                      </div>
+                      <p className="text-xs text-stone-400 tabular-nums">
+                        Hull {hud.shipHp}/{hud.shipMaxHp} · Crew {hud.crew.shield + hud.crew.berserker + hud.crew.archer + hud.crew.horseman}/{hud.maxCrew} · Cargo {hud.cargoMax}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-3 text-[11px] font-medium tabular-nums text-stone-300">
+                      <span>Gold <span className="text-amber-300 font-semibold">{hud.gold.toLocaleString()}g</span></span>
+                      <span>Wood <span className="text-amber-200 font-semibold">{hud.inventory.wood ?? 0}</span></span>
+                      <span>Ore <span className="text-sky-200 font-semibold">{hud.inventory.ore ?? 0}</span></span>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {SHIP_UPGRADE_KEYS.map((key) => {
+                      const def = SHIP_UPGRADE_DEFS[key];
+                      const lv =
+                        key === 'hull'
+                          ? hud.shipHullUpgrade
+                          : key === 'cargo'
+                            ? hud.shipCargoUpgrade
+                            : key === 'sail'
+                              ? hud.shipSailUpgrade
+                              : hud.shipCrewUpgrade;
+                      const maxed = lv >= def.tiers.length;
+                      const next = maxed ? null : def.tiers[lv];
+                      const woodHave = hud.inventory.wood ?? 0;
+                      const oreHave = hud.inventory.ore ?? 0;
+                      const canAfford = Boolean(
+                        next && hud.gold >= next.gold && woodHave >= next.wood && oreHave >= next.ore,
+                      );
+                      const Icon =
+                        key === 'hull'
+                          ? Shield
+                          : key === 'cargo'
+                            ? Package
+                            : key === 'sail'
+                              ? Wind
+                              : Users;
+                      return (
+                        <div
+                          key={key}
+                          className="rounded-lg border border-white/10 bg-white/[0.03] p-3 flex flex-col justify-between gap-2.5"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex items-start gap-2">
+                              <div className="mt-0.5 rounded-md bg-amber-400/15 p-1.5 text-amber-300">
+                                <Icon className="w-3.5 h-3.5" />
+                              </div>
+                              <div>
+                                <div className="text-xs font-semibold text-stone-100">{def.name}</div>
+                                <div className="text-[11px] text-stone-400 leading-snug mt-0.5">{def.description}</div>
+                              </div>
+                            </div>
+                            <span className="text-[10.5px] font-semibold tabular-nums text-amber-300 shrink-0">
+                              {lv}/{def.tiers.length}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1">
+                            {def.tiers.map((_, idx) => (
+                              <div
+                                key={idx}
+                                className={`h-1.5 flex-1 rounded-full ${
+                                  idx < lv ? 'bg-amber-400' : 'bg-white/10'
+                                }`}
+                              />
+                            ))}
+                          </div>
+                          {maxed ? (
+                            <div className="text-[11px] font-semibold text-emerald-300">Fully Upgraded</div>
+                          ) : next ? (
+                            <div className="flex items-center justify-between gap-2 pt-0.5">
+                              <div className="text-[10.5px] tabular-nums space-y-0.5">
+                                <div className="font-semibold text-emerald-300">{next.label}</div>
+                                <div className="flex flex-wrap gap-x-2 text-stone-400">
+                                  <span className={hud.gold >= next.gold ? 'text-amber-200' : 'text-rose-300'}>{next.gold}g</span>
+                                  <span className={woodHave >= next.wood ? 'text-stone-300' : 'text-rose-300'}>{next.wood} Wood</span>
+                                  <span className={oreHave >= next.ore ? 'text-stone-300' : 'text-rose-300'}>{next.ore} Ore</span>
+                                </div>
+                              </div>
+                              <button
+                                onClick={() => props.onBuyShipUpgrade?.(key)}
+                                disabled={!canAfford}
+                                className={`px-3 py-1.5 rounded text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
+                                  canAfford
+                                    ? 'bg-amber-400 text-stone-950 hover:bg-amber-300'
+                                    : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                                }`}
+                              >
+                                Upgrade
+                              </button>
+                            </div>
+                          ) : null}
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
 

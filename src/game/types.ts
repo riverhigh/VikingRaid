@@ -3334,6 +3334,114 @@ export const SHIP_TIERS: ShipTierDef[] = [
   },
 ];
 
+export type ShipUpgradeKey = 'hull' | 'cargo' | 'sail' | 'crew';
+
+export interface ShipUpgradeTierDef {
+  gold: number;
+  wood: number;
+  ore: number;
+  bonus: number;
+  label: string;
+}
+
+export interface ShipUpgradeDef {
+  key: ShipUpgradeKey;
+  name: string;
+  shortLabel: string;
+  description: string;
+  tiers: ShipUpgradeTierDef[];
+}
+
+export const SHIP_UPGRADE_DEFS: Record<ShipUpgradeKey, ShipUpgradeDef> = {
+  hull: {
+    key: 'hull',
+    name: 'Hull Reinforcement',
+    shortLabel: 'Hull Armor',
+    description: 'Iron strapping & thick oak ribs raise max Hull HP',
+    tiers: [
+      { gold: 180, wood: 6, ore: 4, bonus: 80, label: '+80 Hull HP' },
+      { gold: 420, wood: 12, ore: 10, bonus: 100, label: '+100 Hull HP' },
+      { gold: 850, wood: 20, ore: 18, bonus: 130, label: '+130 Hull HP' },
+    ],
+  },
+  cargo: {
+    key: 'cargo',
+    name: 'Cargo Hold Expansion',
+    shortLabel: 'Cargo Hold',
+    description: 'Lashed crates & barrels expand deck storage capacity',
+    tiers: [
+      { gold: 160, wood: 8, ore: 2, bonus: 120, label: '+120 Cargo' },
+      { gold: 380, wood: 14, ore: 6, bonus: 180, label: '+180 Cargo' },
+      { gold: 780, wood: 22, ore: 12, bonus: 250, label: '+250 Cargo' },
+    ],
+  },
+  sail: {
+    key: 'sail',
+    name: 'Sail & Oars Rigging',
+    shortLabel: 'Sail & Oars',
+    description: 'Broader wool sails & balanced ash oars boost speed & Oar Boost',
+    tiers: [
+      { gold: 150, wood: 5, ore: 2, bonus: 14, label: '+14% Speed' },
+      { gold: 360, wood: 10, ore: 6, bonus: 14, label: '+14% Speed' },
+      { gold: 720, wood: 16, ore: 10, bonus: 16, label: '+16% Speed' },
+    ],
+  },
+  crew: {
+    key: 'crew',
+    name: 'Crew Quarters',
+    shortLabel: 'Crew Berths',
+    description: 'Extra thwarts & gear lockers let you sail with more crew',
+    tiers: [
+      { gold: 200, wood: 8, ore: 3, bonus: 3, label: '+3 Max Crew' },
+      { gold: 450, wood: 14, ore: 8, bonus: 3, label: '+3 Max Crew' },
+      { gold: 900, wood: 20, ore: 14, bonus: 4, label: '+4 Max Crew' },
+    ],
+  },
+};
+
+export const SHIP_UPGRADE_KEYS: ShipUpgradeKey[] = ['hull', 'cargo', 'sail', 'crew'];
+
+export function getShipUpgradeBonus(
+  key: ShipUpgradeKey,
+  level: number,
+): number {
+  const tiers = SHIP_UPGRADE_DEFS[key].tiers;
+  const clamped = Math.max(0, Math.min(tiers.length, Math.floor(level || 0)));
+  let total = 0;
+  for (let i = 0; i < clamped; i++) total += tiers[i].bonus;
+  return total;
+}
+
+export function getShipUpgradeLevel(
+  save: Partial<Pick<SaveState, 'shipHullUpgrade' | 'shipCargoUpgrade' | 'shipSailUpgrade' | 'shipCrewUpgrade'>>,
+  key: ShipUpgradeKey,
+): number {
+  const raw =
+    key === 'hull'
+      ? save.shipHullUpgrade
+      : key === 'cargo'
+        ? save.shipCargoUpgrade
+        : key === 'sail'
+          ? save.shipSailUpgrade
+          : save.shipCrewUpgrade;
+  return Math.max(0, Math.min(3, Math.floor(raw ?? 0)));
+}
+
+export function getShipMaxHp(
+  save: Pick<SaveState, 'hasShip' | 'shipLevel' | 'shipHullUpgrade'>,
+): number {
+  if (!save.hasShip) return 140;
+  const base = SHIP_TIERS[Math.min(3, Math.max(0, save.shipLevel - 1))].maxHp;
+  return base + getShipUpgradeBonus('hull', save.shipHullUpgrade ?? 0);
+}
+
+export function getShipSpeedMult(
+  save: Pick<SaveState, 'shipSailUpgrade'>,
+): number {
+  return 1 + getShipUpgradeBonus('sail', save.shipSailUpgrade ?? 0) / 100;
+}
+
+
 export interface WeaponDef {
   id: WeaponId;
   name: string;
@@ -4305,6 +4413,10 @@ export interface SaveState {
   huntsWon: number;
   hasShip: boolean;
   shipLevel: number; // 1..4 (only active when hasShip is true)
+  shipHullUpgrade?: number; // 0..3
+  shipCargoUpgrade?: number; // 0..3
+  shipSailUpgrade?: number; // 0..3
+  shipCrewUpgrade?: number; // 0..3
   weaponLevel: number; // 1..4
   hasHorse: boolean;
   horseStableBuilt: boolean;
@@ -4469,6 +4581,10 @@ export function createInitialSave(): SaveState {
     huntsWon: 0,
     hasShip: false,
     shipLevel: 1,
+    shipHullUpgrade: 0,
+    shipCargoUpgrade: 0,
+    shipSailUpgrade: 0,
+    shipCrewUpgrade: 0,
     weaponLevel: 1,
     hasHorse: false,
     horseStableBuilt: false,
@@ -4743,12 +4859,19 @@ export function getMaxCargo(save: SaveState): number {
   const bagWeightBonus =
     playerBagCount * LEATHER_BAG_BONUS_WEIGHT + saddleCount * SADDLEBAG_BONUS_WEIGHT;
   if (!save.hasShip) return 24 + wagonBonus + bagWeightBonus;
-  return SHIP_TIERS[Math.min(3, Math.max(0, save.shipLevel - 1))].maxCargo + wagonBonus + bagWeightBonus;
+  const cargoUpgradeBonus = getShipUpgradeBonus('cargo', save.shipCargoUpgrade ?? 0);
+  return (
+    SHIP_TIERS[Math.min(3, Math.max(0, save.shipLevel - 1))].maxCargo +
+    cargoUpgradeBonus +
+    wagonBonus +
+    bagWeightBonus
+  );
 }
 
 export function getMaxCrew(save: SaveState): number {
   if (!save.hasShip) return 0;
-  return SHIP_TIERS[Math.min(3, Math.max(0, save.shipLevel - 1))].maxCrew;
+  const crewUpgradeBonus = getShipUpgradeBonus('crew', save.shipCrewUpgrade ?? 0);
+  return SHIP_TIERS[Math.min(3, Math.max(0, save.shipLevel - 1))].maxCrew + crewUpgradeBonus;
 }
 
 export const HERSIR_REP_REQ = 150_000;
@@ -5162,6 +5285,10 @@ export interface HudSnapshot {
   hasShip: boolean;
   shipName: string;
   shipLevel: number;
+  shipHullUpgrade: number;
+  shipCargoUpgrade: number;
+  shipSailUpgrade: number;
+  shipCrewUpgrade: number;
   cargoUsed: number;
   cargoMax: number;
   safeHouseUsed: number;

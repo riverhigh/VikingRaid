@@ -280,6 +280,11 @@ import {
   SaveState,
   SETTINGS_STORAGE_KEY,
   SHIP_TIERS,
+  SHIP_UPGRADE_DEFS,
+  ShipUpgradeKey,
+  getShipMaxHp,
+  getShipSpeedMult,
+  getShipUpgradeLevel,
   getForgeStaminaCost,
   getForgeTimeAdvance,
   getForgeWoodFuelCost,
@@ -1190,6 +1195,10 @@ export class FjordfallEngine {
       if (typeof parsed.taxDueDays !== 'number') parsed.taxDueDays = 0;
       if (typeof parsed.taxPaidMonths !== 'number') parsed.taxPaidMonths = 0;
       if (typeof parsed.ownsSkagenTitle !== 'boolean') parsed.ownsSkagenTitle = false;
+      if (typeof parsed.shipHullUpgrade !== 'number') parsed.shipHullUpgrade = 0;
+      if (typeof parsed.shipCargoUpgrade !== 'number') parsed.shipCargoUpgrade = 0;
+      if (typeof parsed.shipSailUpgrade !== 'number') parsed.shipSailUpgrade = 0;
+      if (typeof parsed.shipCrewUpgrade !== 'number') parsed.shipCrewUpgrade = 0;
       if (typeof parsed.inventory.ore !== 'number') parsed.inventory.ore = 0;
       if (typeof parsed.inventory.wood !== 'number') parsed.inventory.wood = 2;
       if (typeof parsed.inventory.feed !== 'number') parsed.inventory.feed = 2;
@@ -1690,6 +1699,13 @@ export class FjordfallEngine {
     this.playerShip = buildLongship(this.textures, true, Math.max(0, this.getTotalCrew()));
     const shipScale = this.save.hasShip ? SHIP_TIERS[this.save.shipLevel - 1].scale : 0.78;
     this.playerShip.group.scale.setScalar(shipScale);
+    this.playerShip.updateShipUpgrades(
+      this.save.shipLevel,
+      this.save.shipHullUpgrade ?? 0,
+      this.save.shipCargoUpgrade ?? 0,
+      this.save.shipSailUpgrade ?? 0,
+      this.save.shipCrewUpgrade ?? 0,
+    );
     this.playerShipPos.set(0, 0, 228);
     this.playerShipYaw = Math.PI * 0.72;
     this.playerShip.group.position.copy(this.playerShipPos);
@@ -3666,13 +3682,20 @@ export class FjordfallEngine {
     const { total } = this.getEffectiveStats();
     const defHp = Math.max(0, total.def - 10) * 2;
     this.playerMaxHp = 100 + tierHp + this.save.hpBonus + cloakHp + defHp;
-    this.playerShipMaxHp = this.save.hasShip ? SHIP_TIERS[this.save.shipLevel - 1].maxHp : 140;
+    this.playerShipMaxHp = getShipMaxHp(this.save);
     if (this.playerShip) {
       const crewCount = Math.max(0, this.getTotalCrew());
       this.playerShip.updateShieldCount(Math.min(12, crewCount));
       this.playerShip.updateCrewCount(crewCount);
       const scale = this.save.hasShip ? SHIP_TIERS[this.save.shipLevel - 1].scale : 0.78;
       this.playerShip.group.scale.setScalar(scale);
+      this.playerShip.updateShipUpgrades(
+        this.save.shipLevel,
+        this.save.shipHullUpgrade ?? 0,
+        this.save.shipCargoUpgrade ?? 0,
+        this.save.shipSailUpgrade ?? 0,
+        this.save.shipCrewUpgrade ?? 0,
+      );
     }
     if (this.playerRig) {
       const wantHorns = tier === 'Jarl';
@@ -9960,6 +9983,39 @@ export class FjordfallEngine {
     return true;
   }
 
+  public buyShipUpgrade(key: ShipUpgradeKey): boolean {
+    if (!this.save.hasShip) {
+      this.showBanner('Buy a vessel first before upgrading!', 'danger', 2.4);
+      return false;
+    }
+    const def = SHIP_UPGRADE_DEFS[key];
+    const currentLv = getShipUpgradeLevel(this.save, key);
+    if (currentLv >= def.tiers.length) return false;
+    const next = def.tiers[currentLv];
+    const woodHave = this.save.inventory.wood ?? 0;
+    const oreHave = this.save.inventory.ore ?? 0;
+    if (this.save.gold < next.gold || woodHave < next.wood || oreHave < next.ore) {
+      this.showBanner(`Need ${next.gold}g · ${next.wood} Wood · ${next.ore} Ore`, 'danger', 2.6);
+      return false;
+    }
+    this.save.gold -= next.gold;
+    this.save.inventory.wood = woodHave - next.wood;
+    this.save.inventory.ore = oreHave - next.ore;
+    if (key === 'hull') this.save.shipHullUpgrade = currentLv + 1;
+    else if (key === 'cargo') this.save.shipCargoUpgrade = currentLv + 1;
+    else if (key === 'sail') this.save.shipSailUpgrade = currentLv + 1;
+    else this.save.shipCrewUpgrade = currentLv + 1;
+    this.recomputePlayerStats();
+    if (key === 'hull') {
+      this.playerShipHp = Math.min(this.playerShipMaxHp, this.playerShipHp + next.bonus);
+    }
+    this.audio.playAnvilHit(true);
+    this.showBanner(`${def.name} Lv.${currentLv + 1}! (${next.label})`, 'gold', 3.4);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
   public repairShip(): boolean {
     const missing = Math.ceil(this.playerShipMaxHp - this.playerShipHp);
     if (missing <= 0) return false;
@@ -13245,30 +13301,51 @@ export class FjordfallEngine {
   }
 
   private animateShipBob(ship: LongshipRig, x: number, z: number, speedNorm: number): void {
-    const t = this.elapsed * 1.4;
-    const bob = Math.sin(x * 0.08 + t * 0.8) * 0.3 + Math.cos(z * 0.07 + t * 0.7) * 0.22;
-    ship.hullGroup.position.y = bob - 0.1;
-    ship.hullGroup.rotation.z = Math.sin(t + x * 0.1) * 0.04;
-    ship.hullGroup.rotation.x = Math.cos(t * 0.8 + z * 0.1) * 0.03 - speedNorm * 0.035;
+    const t = this.elapsed * 1.15;
+    // Track ocean wave height smoothly while keeping buoyancy offset strictly high enough for a 100% dry deck
+    const waveBob = Math.sin(x * 0.08 + t) * 0.34 + Math.cos(z * 0.07 + t * 0.85) * 0.26;
+    ship.hullGroup.position.y = 0.24 + waveBob * 0.28;
+    ship.hullGroup.rotation.z = Math.sin(t * 0.9 + x * 0.08) * 0.024;
+    ship.hullGroup.rotation.x = Math.cos(t * 0.72 + z * 0.08) * 0.02 - speedNorm * 0.028;
 
-    const oarPhase = this.elapsed * (2.2 + speedNorm * 7.5);
-    const stroke = 0.38 * (0.18 + speedNorm * 0.85);
+    // 3D elliptical rowing stroke: dip -> power pull back -> lift -> feather forward recovery
+    const oarPhase = this.elapsed * (1.8 + speedNorm * 7.8);
+    const sweepAmp = 0.08 + speedNorm * 0.34;
+    const dipAmp = 0.05 + speedNorm * 0.16;
     ship.oarsL.forEach((oar, i) => {
-      oar.rotation.y = Math.sin(oarPhase + i * 0.45) * stroke;
+      const p = oarPhase + i * 0.36;
+      const side = (oar.userData.side as number) ?? -1;
+      // sweep > 0 pulls blade backward (-Z); dip < 0 dips blade below waterline
+      const sweep = Math.sin(p) * sweepAmp;
+      const dip = -Math.cos(p) * dipAmp + (speedNorm < 0.08 ? -0.02 : 0.02);
+      oar.rotation.y = side * sweep;
+      oar.rotation.z = side * dip;
     });
     ship.oarsR.forEach((oar, i) => {
-      oar.rotation.y = -Math.sin(oarPhase + i * 0.45) * stroke;
+      const p = oarPhase + i * 0.36;
+      const side = (oar.userData.side as number) ?? 1;
+      const sweep = Math.sin(p) * sweepAmp;
+      const dip = -Math.cos(p) * dipAmp + (speedNorm < 0.08 ? -0.02 : 0.02);
+      oar.rotation.y = side * sweep;
+      oar.rotation.z = side * dip;
     });
-    // Animate visible crew rowing in rhythm with the oars
+    // Sync seated rowers torso lean and arm pull directly with the oar cycle
     ship.crewFigs.forEach((fig, i) => {
       if (i < 8) {
         const pairIdx = Math.floor(i / 2);
-        fig.rotation.x = Math.sin(oarPhase + pairIdx * 0.45) * (0.06 + speedNorm * 0.22);
+        const p = oarPhase + pairIdx * 0.36;
+        const pull = Math.sin(p);
+        fig.rotation.x = pull * (0.04 + speedNorm * 0.24);
+        const armPivot = fig.userData.armPivot as THREE.Group | undefined;
+        if (armPivot) {
+          armPivot.rotation.x = pull * (0.12 + speedNorm * 0.42);
+          armPivot.rotation.z = Math.cos(p) * (i % 2 === 0 ? -0.14 : 0.14) * (0.25 + speedNorm * 0.75);
+        }
       } else {
-        fig.rotation.x = Math.sin(this.elapsed * 1.4 + i) * 0.035;
+        fig.rotation.x = Math.sin(this.elapsed * 1.4 + i) * 0.03;
       }
     });
-    ship.sailMesh.scale.z = 0.75 + speedNorm * 0.6 + Math.sin(this.elapsed * 2.5) * 0.08;
+    ship.sailMesh.scale.z = 0.78 + speedNorm * 0.58 + Math.sin(this.elapsed * 2.5) * 0.08;
   }
 
   private updateSailing(dt: number): void {
@@ -13317,9 +13394,11 @@ export class FjordfallEngine {
       this.sailLookOffset = THREE.MathUtils.damp(this.sailLookOffset, 0, 5, dt);
     } else {
       const tierBonus = SHIP_TIERS[Math.min(3, Math.max(0, this.save.shipLevel - 1))].speedBonus;
+      const sailMult = getShipSpeedMult(this.save);
       const windAlignment = Math.cos(angleDiff(this.playerShipYaw, this.windAngle));
       const windBonus = windAlignment > 0.35 ? 1.22 : 1.0;
-      const maxSpeed = (16 + tierBonus) * (1 + this.save.speedBonus) * windBonus * (brace ? 1.18 : 1);
+      const boostMult = brace ? 1.18 + (this.save.shipSailUpgrade ?? 0) * 0.04 : 1;
+      const maxSpeed = (16 + tierBonus) * sailMult * (1 + this.save.speedBonus) * windBonus * boostMult;
 
       const turnRate = 2.05;
       this.sailSteerSmooth = THREE.MathUtils.damp(this.sailSteerSmooth, steer, 7, dt);
@@ -14711,8 +14790,8 @@ export class FjordfallEngine {
       this.fpvHands.group.visible = false;
       const shipScale = this.playerShip.group.scale.y || 1;
       if (this.walkingOnShip) {
-        // First-person deck walk directly on the recessed planks among crew, shields & prow
-        const deckWorld = _vecA.set(this.shipDeckLocalX, 0.56 + 1.56 + Math.sin(this.playerWalkPhase * 2) * 0.035, this.shipDeckLocalZ);
+        // First-person deck walk directly on the raised dry planks among crew, shields & prow
+        const deckWorld = _vecA.set(this.shipDeckLocalX, 1.12 + 1.56 + Math.sin(this.playerWalkPhase * 2) * 0.035, this.shipDeckLocalZ);
         this.playerShip.hullGroup.localToWorld(deckWorld);
         this.camera.position.lerp(deckWorld, Math.min(1, dt * 16));
         this.camera.rotation.order = 'YXZ';
@@ -15168,7 +15247,7 @@ export class FjordfallEngine {
         const owner = this.save.islands[nearest.def.id].owner;
         if (owner === 'player') {
           primary = { key: 'E', label: `Dock at ${nearest.def.name}`, shortLabel: 'Dock', action: 'dock_ship', targetId: nearest.def.id };
-          secondary = { key: 'M', label: `Manage ${nearest.def.name}`, shortLabel: 'Harbor', action: 'dock', targetId: nearest.def.id };
+          secondary = { key: 'M', label: `Open Shipyard at ${nearest.def.name}`, shortLabel: 'Shipyard', action: 'dock', targetId: nearest.def.id };
         } else {
           primary = { key: 'E', label: `Dock at ${nearest.def.name} (Visit / Raid)`, shortLabel: 'Dock', action: 'dock_ship', targetId: nearest.def.id };
           secondary = { key: 'R', label: `Raid ${nearest.def.name} w/ Earl Hakon`, shortLabel: 'Raid w/ Earl', action: 'land_with_earl', targetId: nearest.def.id };
@@ -15178,7 +15257,7 @@ export class FjordfallEngine {
       } else if (this.fishingState === 'idle') {
         const hasRod = Boolean(this.save.hasFishingRod && (this.save.fishingRodDurability ?? 0) > 0);
         secondary = hasRod
-          ? { key: 'F', label: `Cast Line (${this.save.fishingRodDurability}/${FISHING_ROD_MAX_USES})`, shortLabel: `Cast (${this.save.fishingRodDurability})`, action: 'cast_fish' }
+          ? { key: 'F', label: `Cast Rod (${this.save.fishingRodDurability}/${FISHING_ROD_MAX_USES})`, shortLabel: `Cast Rod (${this.save.fishingRodDurability})`, action: 'cast_fish' }
           : { key: 'F', label: "Need Fishing Rod (Astrid's Market)", shortLabel: 'No Rod', action: 'cast_fish' };
       }
     } else if (this.insideHouse) {
@@ -15891,6 +15970,10 @@ export class FjordfallEngine {
       hasShip: this.save.hasShip,
       shipName: shipDef ? shipDef.name : 'No Ship',
       shipLevel: this.save.shipLevel,
+      shipHullUpgrade: this.save.shipHullUpgrade ?? 0,
+      shipCargoUpgrade: this.save.shipCargoUpgrade ?? 0,
+      shipSailUpgrade: this.save.shipSailUpgrade ?? 0,
+      shipCrewUpgrade: this.save.shipCrewUpgrade ?? 0,
       cargoUsed: getCargoUsed(this.save.inventory),
       cargoMax: this.getEffectiveMaxCargo(),
       safeHouseUsed: getCargoUsed(this.save.safeHouse),
