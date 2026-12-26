@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GameTextures } from './textures';
-import { AnimalKind, BirdSpecies, CaveBeastKind, CropStage, CropType, Faction, FISH_DEFS, HouseFurnitureType, LivestockSpecies, NpcDef, PondFishSave, WeaponId } from './types';
+import { AnimalKind, BirdSpecies, CaveBeastKind, CropStage, CropType, Faction, FISH_DEFS, GauntletsId, HouseFurnitureType, LivestockSpecies, NpcDef, PondFishSave, WeaponId } from './types';
 
 export interface StickmanRig {
   group: THREE.Group;
@@ -20,6 +20,7 @@ export interface StickmanRig {
   shadow: THREE.Mesh;
   setWeapon: (w: WeaponId | 'none') => void;
   setShieldVisible: (v: boolean) => void;
+  setGauntlets: (id: GauntletsId) => void;
   setHitFlash: (active: boolean) => void;
   setMountedPose: (mounted: boolean, anchorOffset?: boolean) => void;
 }
@@ -351,6 +352,7 @@ export function buildStickmanWarrior(
     scale?: number;
     isPlayer?: boolean;
     tunicOverride?: number;
+    gauntlets?: GauntletsId;
   },
 ): StickmanRig {
   const {
@@ -361,6 +363,7 @@ export function buildStickmanWarrior(
     scale = 1,
     isPlayer = false,
     tunicOverride,
+    gauntlets = 'none',
   } = options;
   const fCol = FACTION_COLORS[faction];
 
@@ -513,12 +516,79 @@ export function buildStickmanWarrior(
     head.add(crown);
   }
 
+  const skinHandMat = makeMat(isPlayer ? 0xeedcc8 : 0xe4d5c0, 0.72, 0.0);
+  const clothWrapMat = makeMat(0xdfd3b9, 0.88, 0.02);
+  const hideBracerMat = makeMat(0x523119, 0.78, 0.06);
+  const steelGauntMat = makeMat(0xb6c1cb, 0.28, 0.88);
+  const gauntletLayers: Record<Exclude<GauntletsId, 'none'>, THREE.Group[]> = {
+    cloth_wraps: [],
+    hide_bracers: [],
+    steel_gauntlets: [],
+  };
+
+  const attachStickmanHandGear = (arm: THREE.Group) => {
+    const fist = new THREE.Mesh(new THREE.SphereGeometry(0.082, 8, 6), skinHandMat);
+    fist.position.set(0, -0.52, 0.01);
+    arm.add(fist);
+
+    // Cloth wraps (cream linen bands on forearm & hand)
+    const cg = new THREE.Group();
+    const cwFore = new THREE.Mesh(new THREE.CylinderGeometry(0.078, 0.072, 0.22, 8), clothWrapMat);
+    cwFore.position.set(0, -0.34, 0);
+    const cwTie = new THREE.Mesh(new THREE.CylinderGeometry(0.082, 0.082, 0.03, 8), leatherMat);
+    cwTie.position.set(0, -0.43, 0);
+    const cwHand = new THREE.Mesh(new THREE.SphereGeometry(0.092, 8, 6), clothWrapMat);
+    cwHand.scale.set(1.04, 0.9, 1.06);
+    cwHand.position.set(0, -0.52, 0.01);
+    cg.add(cwFore, cwTie, cwHand);
+    arm.add(cg);
+    gauntletLayers.cloth_wraps.push(cg);
+
+    // Studded hide bracers
+    const hg = new THREE.Group();
+    const hbFore = new THREE.Mesh(new THREE.CylinderGeometry(0.092, 0.08, 0.26, 8), hideBracerMat);
+    hbFore.position.set(0, -0.35, 0);
+    const hbCuff = new THREE.Mesh(new THREE.CylinderGeometry(0.098, 0.096, 0.05, 8), leatherMat);
+    hbCuff.position.set(0, -0.24, 0);
+    const hbHand = new THREE.Mesh(new THREE.BoxGeometry(0.175, 0.145, 0.18), hideBracerMat);
+    hbHand.position.set(0, -0.51, 0.015);
+    const hbStud = new THREE.Mesh(new THREE.SphereGeometry(0.025, 6, 5), goldMat);
+    hbStud.position.set(0, -0.34, 0.088);
+    hg.add(hbFore, hbCuff, hbHand, hbStud);
+    arm.add(hg);
+    gauntletLayers.hide_bracers.push(hg);
+
+    // Steel war gauntlets
+    const sg = new THREE.Group();
+    const svFore = new THREE.Mesh(new THREE.CylinderGeometry(0.098, 0.084, 0.27, 8), steelGauntMat);
+    svFore.position.set(0, -0.35, 0);
+    const svTrim = new THREE.Mesh(new THREE.CylinderGeometry(0.104, 0.102, 0.045, 8), goldMat);
+    svTrim.position.set(0, -0.23, 0);
+    const svWrist = new THREE.Mesh(new THREE.CylinderGeometry(0.092, 0.092, 0.055, 8), steelMat);
+    svWrist.position.set(0, -0.46, 0);
+    const svHand = new THREE.Mesh(new THREE.BoxGeometry(0.185, 0.155, 0.195), steelGauntMat);
+    svHand.position.set(0, -0.52, 0.015);
+    const svKnuckle = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.045, 0.07), goldMat);
+    svKnuckle.position.set(0, -0.52, 0.098);
+    sg.add(svFore, svTrim, svWrist, svHand, svKnuckle);
+    arm.add(sg);
+    gauntletLayers.steel_gauntlets.push(sg);
+  };
+
+  const applyStickmanGauntlets = (id: GauntletsId) => {
+    for (const key of ['cloth_wraps', 'hide_bracers', 'steel_gauntlets'] as const) {
+      const show = key === id;
+      for (const g of gauntletLayers[key]) g.visible = show;
+    }
+  };
+
   const armR = new THREE.Group();
   armR.position.set(0.3, 0.64, 0);
   const armRMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.055, 0.58, 6), stickMat);
   armRMesh.position.y = -0.25;
   armRMesh.castShadow = true;
   armR.add(armRMesh);
+  attachStickmanHandGear(armR);
   body.add(armR);
 
   const armL = new THREE.Group();
@@ -527,7 +597,10 @@ export function buildStickmanWarrior(
   armLMesh.position.y = -0.25;
   armLMesh.castShadow = true;
   armL.add(armLMesh);
+  attachStickmanHandGear(armL);
   body.add(armL);
+
+  applyStickmanGauntlets(gauntlets);
 
   const shieldTex =
     faction === 'player'
@@ -617,6 +690,9 @@ export function buildStickmanWarrior(
     },
     setShieldVisible(v) {
       shieldMesh.visible = v;
+    },
+    setGauntlets(id) {
+      applyStickmanGauntlets(id);
     },
     setHitFlash(active) {
       tunicMat.emissive.copy(active ? flashColor : new THREE.Color(0x000000));
@@ -3331,7 +3407,147 @@ export function buildEntityFlameGroup(scale = 1, withLight = false): EntityFlame
   };
 }
 
-// ---- FIRST-PERSON VIEWMODEL HANDS (Weapon + Shield mounted to Camera) ----
+// ---- PROCEDURAL FPV ATTACK TRAIL TEXTURES (zero external assets) ----
+function createSlashArcTexture(): THREE.CanvasTexture {
+  const w = 256;
+  const h = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, w, h);
+
+  // Tapered glowing crescent slash ribbon (bright white-hot leading edge, warm smear tail)
+  for (let x = 0; x < w; x++) {
+    const u = x / (w - 1); // 0 = tail, 1 = leading edge
+    const tailFade = Math.pow(u, 1.85);
+    const tipFade = Math.min(1, (1 - u) * 7.5);
+    const alphaX = tailFade * tipFade;
+    const thickness = Math.sin(u * Math.PI * 0.92) * 0.96 + 0.04;
+    const centerY = h * 0.52;
+    const halfH = (h * 0.44) * thickness;
+    const grad = ctx.createLinearGradient(0, centerY - halfH, 0, centerY + halfH);
+    grad.addColorStop(0, `rgba(255, 224, 150, 0)`);
+    grad.addColorStop(0.28, `rgba(255, 212, 128, ${alphaX * 0.48})`);
+    grad.addColorStop(0.62, `rgba(255, 240, 198, ${alphaX * 0.92})`);
+    grad.addColorStop(0.84, `rgba(255, 255, 255, ${alphaX})`);
+    grad.addColorStop(1, `rgba(255, 255, 255, 0)`);
+    ctx.fillStyle = grad;
+    ctx.fillRect(x, centerY - halfH, 1.5, halfH * 2);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createFlameArcTexture(): THREE.CanvasTexture {
+  const w = 256;
+  const h = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, w, h);
+
+  for (let x = 0; x < w; x++) {
+    const u = x / (w - 1);
+    const tailFade = Math.pow(u, 1.25);
+    const tipFade = Math.min(1, (1 - u) * 5.2);
+    const alphaX = tailFade * tipFade;
+    const flutter = 0.85 + Math.sin(u * 28) * 0.14 + Math.cos(u * 45) * 0.08;
+    const halfH = h * 0.46 * Math.sin(u * Math.PI * 0.95) * flutter;
+    const centerY = h * 0.5;
+    const grad = ctx.createLinearGradient(0, centerY - halfH, 0, centerY + halfH);
+    grad.addColorStop(0, 'rgba(255, 68, 0, 0)');
+    grad.addColorStop(0.25, `rgba(255, 92, 16, ${alphaX * 0.72})`);
+    grad.addColorStop(0.58, `rgba(255, 178, 42, ${alphaX * 0.95})`);
+    grad.addColorStop(0.8, `rgba(255, 248, 190, ${alphaX})`);
+    grad.addColorStop(1, 'rgba(255, 120, 20, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(x, centerY - halfH, 1.5, halfH * 2);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createPolarArcGeometry(
+  innerR: number,
+  outerR: number,
+  thetaStart: number,
+  thetaLength: number,
+  segments = 28,
+): THREE.BufferGeometry {
+  const geo = new THREE.BufferGeometry();
+  const positions = new Float32Array((segments + 1) * 2 * 3);
+  const uvs = new Float32Array((segments + 1) * 2 * 2);
+  const indices: number[] = [];
+
+  for (let i = 0; i <= segments; i++) {
+    const u = i / segments;
+    const ang = thetaStart + u * thetaLength;
+    const c = Math.cos(ang);
+    const s = Math.sin(ang);
+    // Subtle outer curvature taper toward the tail/tip for a razor-sharp crescent feel
+    const widthScale = Math.sin(Math.pow(u, 0.72) * Math.PI);
+    const rIn = innerR + (outerR - innerR) * (1 - widthScale) * 0.28;
+    const rOut = outerR - (outerR - innerR) * (1 - widthScale) * 0.14;
+
+    const vi = i * 2;
+    positions[vi * 3 + 0] = c * rIn;
+    positions[vi * 3 + 1] = s * rIn;
+    positions[vi * 3 + 2] = 0;
+    uvs[vi * 2 + 0] = u;
+    uvs[vi * 2 + 1] = 0;
+
+    positions[(vi + 1) * 3 + 0] = c * rOut;
+    positions[(vi + 1) * 3 + 1] = s * rOut;
+    positions[(vi + 1) * 3 + 2] = Math.sin(u * Math.PI) * 0.08;
+    uvs[(vi + 1) * 2 + 0] = u;
+    uvs[(vi + 1) * 2 + 1] = 1;
+
+    if (i < segments) {
+      indices.push(vi, vi + 1, vi + 2, vi + 1, vi + 3, vi + 2);
+    }
+  }
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function createThrustStreakTexture(): THREE.CanvasTexture {
+  const w = 128;
+  const h = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, w, h);
+
+  // Longitudinal kinetic speed streaks around perimeter
+  for (let i = 0; i < 14; i++) {
+    const x = (i + 0.5) * (w / 14);
+    const width = i % 3 === 0 ? 5.5 : 2.8;
+    const grad = ctx.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0, 'rgba(255,255,255,0)');
+    grad.addColorStop(0.18, 'rgba(220,245,255,0.92)');
+    grad.addColorStop(0.52, 'rgba(180,232,255,0.52)');
+    grad.addColorStop(1, 'rgba(150,210,255,0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(x - width * 0.5, i % 2 === 0 ? 0 : 18, width, h - (i % 2 === 0 ? 0 : 18));
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+// ---- FIRST-PERSON VIEWMODEL HANDS (Unified Hands + Visible Gauntlets + Sculpted Weapons) ----
 export interface FpvHandsRig {
   group: THREE.Group;
   rightHand: THREE.Group;
@@ -3347,14 +3563,22 @@ export interface FpvHandsRig {
   bowArrowFlame: EntityFlameRig;
   bowGripHand: THREE.Group;
   bowDrawHand: THREE.Group;
-  slashTrail: THREE.Mesh;
+  slashTrail: THREE.Group;
   slashTrailMat: THREE.MeshBasicMaterial;
-  thrustTrail: THREE.Mesh;
+  slashGlowMat: THREE.MeshBasicMaterial;
+  thrustTrail: THREE.Group;
   thrustTrailMat: THREE.MeshBasicMaterial;
+  thrustRing: THREE.Mesh;
+  thrustRingMat: THREE.MeshBasicMaterial;
+  thrustGleam: THREE.Mesh;
+  thrustGleamMat: THREE.MeshBasicMaterial;
+  torchTrail: THREE.Mesh;
+  torchTrailMat: THREE.MeshBasicMaterial;
   reinsGroup: THREE.Group;
   reinL: THREE.Mesh;
   reinR: THREE.Mesh;
   setWeapon: (w: WeaponId) => void;
+  setGauntlets: (id: GauntletsId) => void;
   setDrivingReins: (driving: boolean) => void;
   updateBowRig: (drawPct: number, twangZ: number, limbFlexOverride?: number) => void;
   updateBowDrawArm: (handPos: THREE.Vector3) => void;
@@ -3363,35 +3587,201 @@ export interface FpvHandsRig {
 export function buildFpvHands(textures: GameTextures): FpvHandsRig {
   const group = new THREE.Group();
   const skinMat = makeMat(0xeedcc8, 0.72, 0.0);
+  const skinShadeMat = makeMat(0xd9bfa5, 0.76, 0.0);
   const sleeveMat = makeMat(0x9e2f26, 0.84, 0.02);
-  const bracerMat = makeMat(0x5b3b22, 0.8, 0.06);
-  const iron = makeMat(0xbcc6cf, 0.25, 0.9);
-  const darkSteel = makeMat(0x5f6a72, 0.34, 0.82);
-  const wood = makeMat(0x7c4f2b, 0.82, 0.04);
+  const sleeveTrimMat = makeMat(0x6c1d18, 0.88, 0.02);
+  const clothWrapMat = makeMat(0xe2d6be, 0.9, 0.02);
+  const hideBracerMat = makeMat(0x55331a, 0.78, 0.06);
+  const leatherMat = makeMat(0x3a2414, 0.84, 0.04);
+  const steelGauntMat = makeMat(0xbac6d0, 0.24, 0.9);
+  const iron = makeMat(0xc4cfd8, 0.22, 0.92);
+  const darkSteel = makeMat(0x505a63, 0.36, 0.84);
+  const wood = makeMat(0x7c4f2b, 0.8, 0.04);
   const bowWood = makeMat(0x8e592d, 0.74, 0.05);
   const riserWood = makeMat(0x593418, 0.8, 0.04);
-  const leatherMat = makeMat(0x3a2414, 0.86, 0.03);
   const hornMat = makeMat(0xe6dcc5, 0.56, 0.08);
-  const gold = makeMat(0xe2b144, 0.24, 0.9);
+  const gold = makeMat(0xe2b144, 0.22, 0.92);
 
-  const makeArm = (side: 1 | -1) => {
+  // Track gauntlet layer groups across ALL 4 hands (main L/R + bow grip/draw)
+  const gauntletLayers: Record<Exclude<GauntletsId, 'none'>, THREE.Group[]> = {
+    cloth_wraps: [],
+    hide_bracers: [],
+    steel_gauntlets: [],
+  };
+  const bareForearmMeshes: THREE.Object3D[] = [];
+
+  // Reusable math helpers for segment orientation
+  const _upY = new THREE.Vector3(0, 1, 0);
+  const _segDir = new THREE.Vector3();
+  const _quat = new THREE.Quaternion();
+  const positionSegment = (obj: THREE.Object3D, a: THREE.Vector3, b: THREE.Vector3) => {
+    _segDir.subVectors(b, a);
+    const len = Math.max(0.001, _segDir.length());
+    obj.position.addVectors(a, b).multiplyScalar(0.5);
+    obj.scale.set(1, len, 1);
+    _segDir.divideScalar(len);
+    _quat.setFromUnitVectors(_upY, _segDir);
+    obj.quaternion.copy(_quat);
+  };
+
+  // Unified hand + gauntlet geometry builder used identically by sword, shield, spear, axe, AND bow hands!
+  const attachUnifiedHandGear = (parent: THREE.Group, handPos: THREE.Vector3, side: 1 | -1, scale = 1.0) => {
+    const handRoot = new THREE.Group();
+    handRoot.position.copy(handPos);
+    handRoot.scale.setScalar(scale);
+
+    // Core bare hand (palm + curled fingers + thumb)
+    const fist = new THREE.Mesh(new THREE.SphereGeometry(0.046, 10, 8), skinMat);
+    fist.scale.set(1.0, 0.92, 1.12);
+    const fingers = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.042, 0.044), skinShadeMat);
+    fingers.position.set(0, 0.004, -0.036);
+    const thumb = new THREE.Mesh(new THREE.SphereGeometry(0.02, 7, 6), skinMat);
+    thumb.scale.set(0.9, 1.0, 1.48);
+    thumb.position.set(-side * 0.038, 0.022, -0.012);
+    thumb.rotation.z = side * 0.35;
+    handRoot.add(fist, fingers, thumb);
+
+    // Cloth Wraps (Linen Grip Wraps)
+    const cg = new THREE.Group();
+    const cwPalm = new THREE.Mesh(new THREE.SphereGeometry(0.0505, 10, 8), clothWrapMat);
+    cwPalm.scale.set(1.03, 0.94, 1.14);
+    const cwBand = new THREE.Mesh(new THREE.BoxGeometry(0.082, 0.048, 0.056), clothWrapMat);
+    cwBand.position.set(0, 0.006, -0.028);
+    const cwTie = new THREE.Mesh(new THREE.TorusGeometry(0.043, 0.007, 6, 10), leatherMat);
+    cwTie.position.set(0, 0, 0.038);
+    cg.add(cwPalm, cwBand, cwTie);
+    handRoot.add(cg);
+    gauntletLayers.cloth_wraps.push(cg);
+
+    // Studded Hide Bracers (glove guard)
+    const hg = new THREE.Group();
+    const hhBack = new THREE.Mesh(new THREE.BoxGeometry(0.084, 0.054, 0.078), hideBracerMat);
+    hhBack.position.set(0, 0.016, -0.004);
+    const hhCuff = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.046, 0.036, 9), leatherMat);
+    hhCuff.rotation.x = Math.PI / 2;
+    hhCuff.position.set(0, 0, 0.036);
+    for (const sx of [-0.024, 0, 0.024]) {
+      const stud = new THREE.Mesh(new THREE.SphereGeometry(0.009, 6, 5), gold);
+      stud.position.set(sx, 0.046, -0.02);
+      hg.add(stud);
+    }
+    hg.add(hhBack, hhCuff);
+    handRoot.add(hg);
+    gauntletLayers.hide_bracers.push(hg);
+
+    // Steel War Gauntlets (articulated plate glove + gold knuckle crest)
+    const sg = new THREE.Group();
+    const shPlate = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.058, 0.084), steelGauntMat);
+    shPlate.position.set(0, 0.018, -0.006);
+    const shKnuckle = new THREE.Mesh(new THREE.BoxGeometry(0.094, 0.024, 0.036), gold);
+    shKnuckle.position.set(0, 0.03, -0.034);
+    const shFinger1 = new THREE.Mesh(new THREE.BoxGeometry(0.084, 0.032, 0.026), darkSteel);
+    shFinger1.position.set(0, -0.004, -0.052);
+    const shCuff = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.056, 0.042, 10), steelGauntMat);
+    shCuff.rotation.x = Math.PI / 2;
+    shCuff.position.set(0, 0.002, 0.042);
+    const shThumbPlate = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.026, 0.044), steelGauntMat);
+    shThumbPlate.position.set(-side * 0.046, 0.026, -0.01);
+    sg.add(shPlate, shKnuckle, shFinger1, shCuff, shThumbPlate);
+    handRoot.add(sg);
+    gauntletLayers.steel_gauntlets.push(sg);
+
+    parent.add(handRoot);
+    return handRoot;
+  };
+
+  // Shared tapered forearm/vambrace geometries so ALL 4 arms match identically!
+  const foreSegGeo = new THREE.CylinderGeometry(0.046, 0.036, 1, 10);
+  const sleeveSegGeo = new THREE.CylinderGeometry(0.058, 0.048, 1, 10);
+  const cuffRingGeo = new THREE.CylinderGeometry(0.050, 0.048, 0.026, 10);
+  const vambraceGeo = new THREE.CylinderGeometry(0.052, 0.041, 1, 10);
+  const elbowJointGeo = new THREE.SphereGeometry(0.046, 8, 7);
+  const wristJointGeo = new THREE.SphereGeometry(0.034, 8, 7);
+
+  const attachForearmGear = (parent: THREE.Group, wrist: THREE.Vector3, elbow: THREE.Vector3, radiusScale = 1.0) => {
+    // Bare skin forearm (shown when gauntlets === 'none')
+    const bareFore = new THREE.Mesh(foreSegGeo, skinMat);
+    positionSegment(bareFore, wrist, elbow);
+    bareFore.scale.x *= radiusScale;
+    bareFore.scale.z *= radiusScale;
+    parent.add(bareFore);
+    bareForearmMeshes.push(bareFore);
+
+    // Cloth wraps forearm
+    const cwG = new THREE.Group();
+    const cwBase = new THREE.Mesh(foreSegGeo, clothWrapMat);
+    positionSegment(cwBase, wrist, elbow);
+    cwBase.scale.x *= radiusScale * 1.04;
+    cwBase.scale.z *= radiusScale * 1.04;
+    const cwMid = new THREE.Mesh(cuffRingGeo, leatherMat);
+    cwMid.position.addVectors(wrist, elbow).multiplyScalar(0.5);
+    cwMid.quaternion.copy(cwBase.quaternion);
+    cwMid.scale.setScalar(radiusScale);
+    cwG.add(cwBase, cwMid);
+    parent.add(cwG);
+    gauntletLayers.cloth_wraps.push(cwG);
+
+    // Hide bracer forearm
+    const hbG = new THREE.Group();
+    const hbBase = new THREE.Mesh(vambraceGeo, hideBracerMat);
+    positionSegment(hbBase, wrist, elbow);
+    hbBase.scale.x *= radiusScale;
+    hbBase.scale.z *= radiusScale;
+    const hbCuffTop = new THREE.Mesh(cuffRingGeo, leatherMat);
+    hbCuffTop.position.copy(elbow);
+    hbCuffTop.quaternion.copy(hbBase.quaternion);
+    hbCuffTop.scale.setScalar(radiusScale * 1.08);
+    hbG.add(hbBase, hbCuffTop);
+    parent.add(hbG);
+    gauntletLayers.hide_bracers.push(hbG);
+
+    // Steel vambrace forearm
+    const svG = new THREE.Group();
+    const svBase = new THREE.Mesh(vambraceGeo, steelGauntMat);
+    positionSegment(svBase, wrist, elbow);
+    svBase.scale.x *= radiusScale * 1.06;
+    svBase.scale.z *= radiusScale * 1.06;
+    const svTrim = new THREE.Mesh(cuffRingGeo, gold);
+    svTrim.position.copy(elbow);
+    svTrim.quaternion.copy(svBase.quaternion);
+    svTrim.scale.setScalar(radiusScale * 1.12);
+    const svWristBand = new THREE.Mesh(cuffRingGeo, darkSteel);
+    svWristBand.position.copy(wrist);
+    svWristBand.quaternion.copy(svBase.quaternion);
+    svWristBand.scale.setScalar(radiusScale * 0.94);
+    svG.add(svBase, svTrim, svWristBand);
+    parent.add(svG);
+    gauntletLayers.steel_gauntlets.push(svG);
+
+    return { bareFore, cwG, hbG, svG };
+  };
+
+  // Build standard right/left weapon hands using the EXACT unified geometry
+  const makeUnifiedWeaponArm = (side: 1 | -1) => {
     const hand = new THREE.Group();
-    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.088, 0.56, 8), sleeveMat);
-    arm.rotation.x = Math.PI * 0.42;
-    arm.position.set(0, -0.06, 0.24);
-    const bracer = new THREE.Mesh(new THREE.CylinderGeometry(0.064, 0.072, 0.24, 8), bracerMat);
-    bracer.rotation.x = Math.PI * 0.42;
-    bracer.position.set(0, -0.01, 0.08);
-    const fist = new THREE.Mesh(new THREE.SphereGeometry(0.074, 8, 7), skinMat);
-    fist.scale.set(0.95, 0.9, 1.15);
-    fist.position.set(0, 0.02, -0.02);
-    hand.add(arm, bracer, fist);
+    const handPos = new THREE.Vector3(0, 0.012, -0.02);
+    const wristPos = new THREE.Vector3(0, -0.008, 0.045);
+    const elbowPos = new THREE.Vector3(side * 0.055, -0.068, 0.215);
+    const shoulderPos = new THREE.Vector3(side * 0.145, -0.145, 0.42);
+
+    attachUnifiedHandGear(hand, handPos, side, 1.0);
+    const wristJ = new THREE.Mesh(wristJointGeo, skinMat);
+    wristJ.position.copy(wristPos);
+    attachForearmGear(hand, wristPos, elbowPos, 1.0);
+    const cuff = new THREE.Mesh(cuffRingGeo, sleeveTrimMat);
+    cuff.position.copy(elbowPos);
+    const elbowJ = new THREE.Mesh(elbowJointGeo, sleeveMat);
+    elbowJ.position.copy(elbowPos);
+    const sleeve = new THREE.Mesh(sleeveSegGeo, sleeveMat);
+    positionSegment(sleeve, elbowPos, shoulderPos);
+    cuff.quaternion.copy(sleeve.quaternion);
+    hand.add(wristJ, cuff, elbowJ, sleeve);
     hand.position.set(side * 0.36, -0.32, -0.58);
     return hand;
   };
 
-  const rightHand = makeArm(1);
-  const leftHand = makeArm(-1);
+  const rightHand = makeUnifiedWeaponArm(1);
+  const leftHand = makeUnifiedWeaponArm(-1);
 
   // Shield on left hand (compact FPV profile, nudged lower-left for clear sightlines)
   const shield = new THREE.Mesh(
@@ -3406,34 +3796,93 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
   // Weapon meshes positioned cleanly pointing forward-up in FPV
   const fpvWeapons: Partial<Record<WeaponId, THREE.Group>> = {};
 
-  // Sword
+  // Sculpted Viking Sword (beveled double-edged blade, dark fuller, curved gold-capped guard, lobed pommel)
   const sword = new THREE.Group();
-  const sHilt = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.03, 0.22, 6), wood);
-  const sGuard = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.04, 0.06), gold);
-  sGuard.position.y = 0.12;
-  const sBlade = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.84, 0.02), iron);
-  sBlade.position.y = 0.56;
-  const sTip = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.18, 4), iron);
-  sTip.rotation.y = Math.PI * 0.25;
-  sTip.scale.set(1, 1, 0.4);
-  sTip.position.y = 1.06;
-  sword.add(sHilt, sGuard, sBlade, sTip);
-  sword.rotation.set(-0.28, 0.14, 0.18);
-  sword.position.set(0, 0.06, -0.04);
+  const sPommel = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.042, 0.042), gold);
+  sPommel.position.y = -0.145;
+  const sPommelCap = new THREE.Mesh(new THREE.SphereGeometry(0.026, 8, 6), gold);
+  sPommelCap.scale.set(1.3, 0.72, 0.85);
+  sPommelCap.position.y = -0.168;
+  const sHilt = new THREE.Mesh(new THREE.CylinderGeometry(0.023, 0.027, 0.24, 8), leatherMat);
+  sHilt.position.y = -0.01;
+  for (const ry of [-0.075, -0.025, 0.025, 0.07]) {
+    const rib = new THREE.Mesh(new THREE.TorusGeometry(0.0255, 0.0045, 5, 10), wood);
+    rib.rotation.x = Math.PI / 2;
+    rib.position.y = ry;
+    sword.add(rib);
+  }
+  // Curved Viking crossguard
+  const sGuardShape = new THREE.Shape();
+  sGuardShape.moveTo(-0.135, 0.022);
+  sGuardShape.quadraticCurveTo(0, -0.018, 0.135, 0.022);
+  sGuardShape.lineTo(0.135, -0.02);
+  sGuardShape.quadraticCurveTo(0, -0.048, -0.135, -0.02);
+  sGuardShape.closePath();
+  const sGuard = new THREE.Mesh(
+    new THREE.ExtrudeGeometry(sGuardShape, { depth: 0.044, bevelEnabled: true, bevelThickness: 0.008, bevelSize: 0.006, bevelSegments: 1 }),
+    gold,
+  );
+  sGuard.position.set(0, 0.125, -0.022);
+  // Extruded tapered diamond blade + recessed central fuller groove
+  const bladeShape = new THREE.Shape();
+  bladeShape.moveTo(-0.042, 0);
+  bladeShape.lineTo(0.042, 0);
+  bladeShape.lineTo(0.028, 0.78);
+  bladeShape.lineTo(0, 0.96);
+  bladeShape.lineTo(-0.028, 0.78);
+  bladeShape.closePath();
+  const sBlade = new THREE.Mesh(
+    new THREE.ExtrudeGeometry(bladeShape, { depth: 0.012, bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.008, bevelSegments: 1 }),
+    iron,
+  );
+  sBlade.position.set(0, 0.145, -0.006);
+  const sFuller = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.58, 0.04), darkSteel);
+  sFuller.position.set(0, 0.45, 0);
+  const sEdgeGloss = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.72, 0.03), makeMat(0xf0f7ff, 0.12, 0.98, { emissive: 0x3b4858, emissiveIntensity: 0.28 }));
+  sEdgeGloss.position.set(-0.036, 0.52, 0);
+  sword.add(sPommel, sPommelCap, sHilt, sGuard, sBlade, sFuller, sEdgeGloss);
+  sword.rotation.set(-0.26, 0.14, 0.18);
+  sword.position.set(0, 0.05, -0.04);
   fpvWeapons.sword = sword;
 
-  // Spear
+  // Sculpted Viking Leaf-Blade Spear (ash shaft, leather wrap, butt cap, gold-collared socket, ridged leaf blade)
   const spear = new THREE.Group();
-  const spShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.032, 1.85, 7), wood);
-  spShaft.position.y = 0.35;
-  const spRing = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.08, 6), gold);
-  spRing.position.y = 1.24;
-  const spHead = new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.34, 4), iron);
-  spHead.scale.set(1, 1, 0.4);
-  spHead.position.y = 1.44;
-  spear.add(spShaft, spRing, spHead);
-  spear.rotation.set(-1.12, 0.08, 0.12);
-  spear.position.set(-0.02, 0.02, 0.18);
+  const spButt = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.12, 7), darkSteel);
+  spButt.rotation.x = Math.PI;
+  spButt.position.y = -0.62;
+  const spShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, 1.88, 9), wood);
+  spShaft.position.y = 0.34;
+  const spGrip = new THREE.Mesh(new THREE.CylinderGeometry(0.031, 0.031, 0.34, 9), leatherMat);
+  spGrip.position.y = 0.02;
+  const spSocket = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.028, 0.22, 8), darkSteel);
+  spSocket.position.y = 1.24;
+  const spRingBot = new THREE.Mesh(new THREE.TorusGeometry(0.033, 0.007, 6, 10), gold);
+  spRingBot.rotation.x = Math.PI / 2;
+  spRingBot.position.y = 1.15;
+  const spRingTop = new THREE.Mesh(new THREE.TorusGeometry(0.04, 0.008, 6, 10), gold);
+  spRingTop.rotation.x = Math.PI / 2;
+  spRingTop.position.y = 1.33;
+  // Twin side wings (authentic Norse winged spear lugs)
+  const spWings = new THREE.Mesh(new THREE.BoxGeometry(0.145, 0.026, 0.026), darkSteel);
+  spWings.position.y = 1.29;
+  // Sculpted leaf-shaped spearhead + gleaming center ridge
+  const leafShape = new THREE.Shape();
+  leafShape.moveTo(0, 0);
+  leafShape.quadraticCurveTo(0.088, 0.12, 0.064, 0.25);
+  leafShape.lineTo(0, 0.44);
+  leafShape.lineTo(-0.064, 0.25);
+  leafShape.quadraticCurveTo(-0.088, 0.12, 0, 0);
+  const spHead = new THREE.Mesh(
+    new THREE.ExtrudeGeometry(leafShape, { depth: 0.01, bevelEnabled: true, bevelThickness: 0.014, bevelSize: 0.006, bevelSegments: 1 }),
+    iron,
+  );
+  spHead.position.set(0, 1.33, -0.005);
+  const spRidge = new THREE.Mesh(new THREE.ConeGeometry(0.016, 0.4, 4), makeMat(0xeef6ff, 0.14, 0.96, { emissive: 0x384654, emissiveIntensity: 0.25 }));
+  spRidge.position.set(0, 1.54, 0);
+  spRidge.scale.set(0.85, 1, 1.65);
+  spear.add(spButt, spShaft, spGrip, spSocket, spRingBot, spRingTop, spWings, spHead, spRidge);
+  spear.rotation.set(-1.18, 0.08, 0.1);
+  spear.position.set(-0.01, 0.01, 0.22);
   fpvWeapons.spear = spear;
 
   // Dane Axe
@@ -3461,7 +3910,6 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
   // Standalone sculpted Viking Recurve Bow Rig (framed cleanly in FPV on portrait & landscape)
   const bow = new THREE.Group();
 
-  // Riser / Grip (slightly ahead of the resting bowstring at z = -0.055 for authentic brace height)
   const riserCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(0, -0.095, -0.044),
     new THREE.Vector3(0, -0.035, -0.058),
@@ -3469,19 +3917,16 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
     new THREE.Vector3(0, 0.095, -0.044),
   ]);
   const riser = new THREE.Mesh(new THREE.TubeGeometry(riserCurve, 10, 0.024, 8, false), riserWood);
-  // Wrapped leather grip + twin brass ferrules
   const gripWrap = new THREE.Mesh(new THREE.CylinderGeometry(0.0265, 0.0265, 0.115, 8), leatherMat);
   gripWrap.position.set(0, -0.018, -0.058);
   const topRing = new THREE.Mesh(new THREE.CylinderGeometry(0.0275, 0.0275, 0.014, 8), gold);
   topRing.position.set(0, 0.048, -0.054);
   const botRing = new THREE.Mesh(new THREE.CylinderGeometry(0.0275, 0.0275, 0.014, 8), gold);
   botRing.position.set(0, -0.076, -0.050);
-  // Arrow rest shelf on left side of riser
   const arrowShelf = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.01, 0.04), hornMat);
   arrowShelf.position.set(-0.022, 0.014, -0.055);
   bow.add(riser, gripWrap, topRing, botRing, arrowShelf);
 
-  // Articulated Upper Recurve Limb
   const upperPivot = new THREE.Vector3(0, 0.088, -0.044);
   const bowUpperLimb = new THREE.Group();
   bowUpperLimb.position.copy(upperPivot);
@@ -3503,7 +3948,6 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
   bowUpperLimb.add(uLimbMesh, uWrap, uTipCap);
   bow.add(bowUpperLimb);
 
-  // Articulated Lower Recurve Limb
   const lowerPivot = new THREE.Vector3(0, -0.088, -0.044);
   const bowLowerLimb = new THREE.Group();
   bowLowerLimb.position.copy(lowerPivot);
@@ -3525,7 +3969,6 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
   bowLowerLimb.add(lLimbMesh, lWrap, lTipCap);
   bow.add(bowLowerLimb);
 
-  // Dynamic two-segment V-bowstring (thick crisp cylinders stay glued to flexing horn tips)
   const stringMat = makeMat(0xf4ecda, 0.65, 0.04, { emissive: 0x3b3426, emissiveIntensity: 0.2 });
   const strSegGeo = new THREE.CylinderGeometry(0.0046, 0.0046, 1, 6);
   const bowStringTop = new THREE.Mesh(strSegGeo, stringMat);
@@ -3536,7 +3979,6 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
   );
   bow.add(bowStringTop, bowStringBot, bowNockBead);
 
-  // Detailed Nocked Arrow (shaft + binding + 3 feathered vanes + iron broadhead)
   const bowArrow = new THREE.Group();
   const arrowShaftMat = makeMat(0xc89a64, 0.76, 0.03);
   const aShaftBow = new THREE.Mesh(new THREE.CylinderGeometry(0.0072, 0.0078, 0.56, 6), arrowShaftMat);
@@ -3545,7 +3987,6 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
   const aNock = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.006, 0.022, 5), hornMat);
   aNock.rotation.x = Math.PI / 2;
   aNock.position.set(0, 0, 0.002);
-  // Broadhead collar & gleaming diamond iron arrowhead
   const aCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.0085, 0.03, 6), darkSteel);
   aCollar.rotation.x = Math.PI / 2;
   aCollar.position.set(0, 0, -0.545);
@@ -3554,7 +3995,6 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
   aTipBow.rotation.z = Math.PI * 0.25;
   aTipBow.scale.set(1, 1, 0.36);
   aTipBow.position.set(0, 0, -0.595);
-  // 3-vane feathered fletching near nock
   const fletchCream = makeMat(0xf4efe4, 0.85, 0);
   const fletchRed = makeMat(0xc53c2c, 0.82, 0);
   for (let i = 0; i < 3; i++) {
@@ -3577,89 +4017,107 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
   bow.add(bowArrow);
 
   // Reusable scratch vectors for zero-allocation dynamic string & connected arm updates
-  const _upY = new THREE.Vector3(0, 1, 0);
   const _tipTop = new THREE.Vector3();
   const _tipBot = new THREE.Vector3();
   const _nock = new THREE.Vector3();
-  const _segDir = new THREE.Vector3();
-  const _quat = new THREE.Quaternion();
   const _wrist = new THREE.Vector3();
   const _elbow = new THREE.Vector3();
   const _shoulder = new THREE.Vector3();
   const _defaultDrawHand = new THREE.Vector3();
 
-  const positionSegment = (mesh: THREE.Mesh, a: THREE.Vector3, b: THREE.Vector3) => {
-    _segDir.subVectors(b, a);
-    const len = Math.max(0.001, _segDir.length());
-    mesh.position.addVectors(a, b).multiplyScalar(0.5);
-    mesh.scale.set(1, len, 1);
-    _segDir.divideScalar(len);
-    _quat.setFromUnitVectors(_upY, _segDir);
-    mesh.quaternion.copy(_quat);
-  };
-
-  // Shared slimmed, tapered arm geometries (10 radial segments for crisp Viking silhouette)
-  const bracerSegGeo = new THREE.CylinderGeometry(0.029, 0.021, 1, 10);
-  const sleeveSegGeo = new THREE.CylinderGeometry(0.043, 0.031, 1, 10);
-  const cuffRingGeo = new THREE.CylinderGeometry(0.032, 0.030, 0.022, 10);
-  const wristJointGeo = new THREE.SphereGeometry(0.021, 8, 7);
-  const elbowJointGeo = new THREE.SphereGeometry(0.031, 8, 7);
-
-  // Connected Left Arm (Bow-Holding Arm: Shoulder → Sleeve → Elbow → Bracer → Wrist → Grip Fist)
+  // Connected Left Arm (Bow-Holding Arm): COMPACT proportions matching sword/shield/axe hands!
   const bowGripHand = new THREE.Group();
-  const bgHandPos = new THREE.Vector3(0.0, -0.024, -0.056);
-  const bgWristPos = new THREE.Vector3(-0.014, -0.056, -0.024);
-  const bgElbowPos = new THREE.Vector3(-0.115, -0.225, 0.185);
-  const bgShoulderPos = new THREE.Vector3(-0.265, -0.455, 0.455);
+  const bgHandPos = new THREE.Vector3(0.0, -0.022, -0.056);
+  const bgWristPos = new THREE.Vector3(-0.016, -0.050, -0.008);
+  const bgElbowPos = new THREE.Vector3(-0.088, -0.148, 0.118);
+  const bgShoulderPos = new THREE.Vector3(-0.185, -0.245, 0.235);
 
-  const bgFist = new THREE.Mesh(new THREE.SphereGeometry(0.029, 10, 8), skinMat);
-  bgFist.scale.set(1.08, 0.96, 1.08);
-  bgFist.position.copy(bgHandPos);
-  // Subtle leather knuckle wrap / curled fingers gripping front of bow riser
-  const bgFingers = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.044, 0.036), skinMat);
-  bgFingers.position.set(bgHandPos.x + 0.024, bgHandPos.y + 0.002, bgHandPos.z - 0.012);
-  const bgThumb = new THREE.Mesh(new THREE.SphereGeometry(0.014, 7, 6), skinMat);
-  bgThumb.scale.set(0.9, 1.0, 1.5);
-  bgThumb.position.set(bgHandPos.x - 0.018, bgHandPos.y + 0.024, bgHandPos.z - 0.004);
+  attachUnifiedHandGear(bowGripHand, bgHandPos, -1, 0.88);
   const bgWristJoint = new THREE.Mesh(wristJointGeo, skinMat);
   bgWristJoint.position.copy(bgWristPos);
-  const bgBracer = new THREE.Mesh(bracerSegGeo, bracerMat);
-  positionSegment(bgBracer, bgWristPos, bgElbowPos);
-  const bgCuff = new THREE.Mesh(cuffRingGeo, leatherMat);
+  bgWristJoint.scale.setScalar(0.88);
+  attachForearmGear(bowGripHand, bgWristPos, bgElbowPos, 0.88);
+  const bgCuff = new THREE.Mesh(cuffRingGeo, sleeveTrimMat);
   bgCuff.position.copy(bgElbowPos);
-  bgCuff.quaternion.copy(bgBracer.quaternion);
+  bgCuff.scale.setScalar(0.88);
   const bgElbowJoint = new THREE.Mesh(elbowJointGeo, sleeveMat);
   bgElbowJoint.position.copy(bgElbowPos);
+  bgElbowJoint.scale.setScalar(0.88);
   const bgSleeve = new THREE.Mesh(sleeveSegGeo, sleeveMat);
   positionSegment(bgSleeve, bgElbowPos, bgShoulderPos);
-  bowGripHand.add(bgFist, bgFingers, bgThumb, bgWristJoint, bgBracer, bgCuff, bgElbowJoint, bgSleeve);
+  bgSleeve.scale.x *= 0.88;
+  bgSleeve.scale.z *= 0.88;
+  bgCuff.quaternion.copy(bgSleeve.quaternion);
+  bowGripHand.add(bgWristJoint, bgCuff, bgElbowJoint, bgSleeve);
   bow.add(bowGripHand);
 
-  // Connected Right Arm (Draw/String Arm: dynamically connects Hand → Wrist → Bracer → Elbow → Sleeve)
+  // Connected Right Arm (Draw/String Arm): COMPACT proportions matching sword/shield/axe hands!
   const bowDrawHand = new THREE.Group();
-  const bdFist = new THREE.Mesh(new THREE.SphereGeometry(0.026, 10, 8), skinMat);
-  bdFist.scale.set(0.86, 0.94, 1.24);
+  const bdHandRoot = attachUnifiedHandGear(bowDrawHand, new THREE.Vector3(), 1, 0.86);
   const bdWristJoint = new THREE.Mesh(wristJointGeo, skinMat);
-  const bdBracer = new THREE.Mesh(bracerSegGeo, bracerMat);
-  const bdCuff = new THREE.Mesh(cuffRingGeo, leatherMat);
+  bdWristJoint.scale.setScalar(0.86);
+  const bdFore = attachForearmGear(bowDrawHand, new THREE.Vector3(0, 0, 0), new THREE.Vector3(0.1, -0.1, 0.15), 0.86);
+  const bdCuff = new THREE.Mesh(cuffRingGeo, sleeveTrimMat);
+  bdCuff.scale.setScalar(0.86);
   const bdElbowJoint = new THREE.Mesh(elbowJointGeo, sleeveMat);
+  bdElbowJoint.scale.setScalar(0.86);
   const bdSleeve = new THREE.Mesh(sleeveSegGeo, sleeveMat);
-  bowDrawHand.add(bdFist, bdWristJoint, bdBracer, bdCuff, bdElbowJoint, bdSleeve);
+  bowDrawHand.add(bdWristJoint, bdCuff, bdElbowJoint, bdSleeve);
   bow.add(bowDrawHand);
 
   const updateBowDrawArm = (handPos: THREE.Vector3) => {
-    bdFist.position.copy(handPos);
-    _wrist.set(handPos.x + 0.018, handPos.y - 0.014, handPos.z + 0.028);
-    _elbow.set(handPos.x + 0.165, handPos.y - 0.155, handPos.z + 0.215);
-    _shoulder.set(handPos.x + 0.34, handPos.y - 0.38, handPos.z + 0.44);
+    bdHandRoot.position.copy(handPos);
+    _wrist.set(handPos.x + 0.016, handPos.y - 0.018, handPos.z + 0.042);
+    _elbow.set(handPos.x + 0.095, handPos.y - 0.115, handPos.z + 0.155);
+    _shoulder.set(handPos.x + 0.195, handPos.y - 0.215, handPos.z + 0.275);
 
     bdWristJoint.position.copy(_wrist);
-    positionSegment(bdBracer, _wrist, _elbow);
-    bdCuff.position.copy(_elbow);
-    bdCuff.quaternion.copy(bdBracer.quaternion);
+    positionSegment(bdFore.bareFore, _wrist, _elbow);
+    bdFore.bareFore.scale.x *= 0.86;
+    bdFore.bareFore.scale.z *= 0.86;
+
+    // Position the forearm gauntlet layer segments so they always hug the dynamically bent draw arm
+    const updateLayerForearm = (grp: THREE.Group, thickness: number, addTopCuff: boolean, addWristBand: boolean) => {
+      const base = grp.children[0];
+      if (base) {
+        positionSegment(base, _wrist, _elbow);
+        base.scale.x *= thickness;
+        base.scale.z *= thickness;
+      }
+      if (grp.children[1]) {
+        if (addTopCuff) {
+          grp.children[1].position.copy(_elbow);
+        } else {
+          grp.children[1].position.addVectors(_wrist, _elbow).multiplyScalar(0.5);
+        }
+        grp.children[1].quaternion.copy(base.quaternion);
+      }
+      if (addWristBand && grp.children[2]) {
+        grp.children[2].position.copy(_wrist);
+        grp.children[2].quaternion.copy(base.quaternion);
+      }
+    };
+    updateLayerForearm(bdFore.cwG, 0.86 * 1.04, false, false);
+    updateLayerForearm(bdFore.hbG, 0.86, true, false);
+    updateLayerForearm(bdFore.svG, 0.86 * 1.06, true, true);
+
     bdElbowJoint.position.copy(_elbow);
     positionSegment(bdSleeve, _elbow, _shoulder);
+    bdSleeve.scale.x *= 0.86;
+    bdSleeve.scale.z *= 0.86;
+    bdCuff.position.copy(_elbow);
+    bdCuff.quaternion.copy(bdSleeve.quaternion);
   };
+
+  const applyFpvGauntlets = (id: GauntletsId) => {
+    const bare = id === 'none';
+    for (const m of bareForearmMeshes) m.visible = bare;
+    for (const key of ['cloth_wraps', 'hide_bracers', 'steel_gauntlets'] as const) {
+      const show = key === id;
+      for (const g of gauntletLayers[key]) g.visible = show;
+    }
+  };
+  applyFpvGauntlets('none');
 
   const updateBowRig = (drawPct: number, twangZ: number, limbFlexOverride?: number) => {
     const draw = Math.max(0, Math.min(1, drawPct));
@@ -3669,7 +4127,6 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
     bowUpperLimb.rotation.x = flexRad;
     bowLowerLimb.rotation.x = -flexRad;
 
-    // Exact horn tip world positions inside bowGroup local space
     const c = Math.cos(flexRad);
     const s = Math.sin(flexRad);
     _tipTop.set(
@@ -3683,21 +4140,18 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
       lowerPivot.z - lTipLocal.y * s + lTipLocal.z * c,
     );
 
-    // Midpoint nock vertex pulled back cleanly into a taut V-shape (plus release rebound twang)
     const restZ = (_tipTop.z + _tipBot.z) * 0.5;
     const nockY = 0.014;
-    const nockZ = restZ + draw * 0.265 + twangZ;
+    const nockZ = restZ + draw * 0.245 + twangZ;
     _nock.set(0, nockY, nockZ);
 
     positionSegment(bowStringTop, _tipTop, _nock);
     positionSegment(bowStringBot, _tipBot, _nock);
     bowNockBead.position.copy(_nock);
 
-    // Lock arrow nock directly to string midpoint vertex (resting against inward arrow shelf)
     bowArrow.position.set(-0.008 * (1 - draw * 0.4), nockY, nockZ);
     bowArrow.rotation.set(0, -0.022, 0);
 
-    // Keep the entire connected draw arm anchored cleanly behind the arrow nock
     _defaultDrawHand.set(0.018, nockY - 0.004, nockZ + 0.016);
     updateBowDrawArm(_defaultDrawHand);
   };
@@ -3712,35 +4166,102 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
     m.visible = false;
   });
 
-  // Dynamic FPV blade slash arc ribbon & spear thrust streak (zero external assets)
-  const slashTrailGeo = new THREE.RingGeometry(0.46, 0.72, 20, 1, -0.85, 1.7);
+  // ---- UPGRADED PROCEDURAL COMBAT ATTACK VFX ----
+  const slashTex = createSlashArcTexture();
+  const slashTrail = new THREE.Group();
+  const slashGeo = createPolarArcGeometry(0.42, 0.88, -1.12, 2.24, 30);
   const slashTrailMat = new THREE.MeshBasicMaterial({
-    color: 0xffe4a8,
+    map: slashTex,
+    color: 0xfff0c8,
     transparent: true,
     opacity: 0,
     side: THREE.DoubleSide,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
   });
-  const slashTrail = new THREE.Mesh(slashTrailGeo, slashTrailMat);
-  slashTrail.position.set(0.02, -0.04, -0.78);
+  const slashCoreMesh = new THREE.Mesh(slashGeo, slashTrailMat);
+  const slashGlowGeo = createPolarArcGeometry(0.30, 0.98, -1.04, 2.08, 30);
+  const slashGlowMat = new THREE.MeshBasicMaterial({
+    map: slashTex,
+    color: 0xffb347,
+    transparent: true,
+    opacity: 0,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const slashGlowMesh = new THREE.Mesh(slashGlowGeo, slashGlowMat);
+  slashGlowMesh.position.z = -0.022;
+  slashTrail.add(slashGlowMesh, slashCoreMesh);
+  slashTrail.position.set(0.02, -0.03, -0.82);
   slashTrail.visible = false;
 
-  const thrustTrailGeo = new THREE.ConeGeometry(0.11, 0.92, 10, 1, true);
-  thrustTrailGeo.rotateX(-Math.PI / 2);
+  // Multi-layered Spear Thrust VFX (fluted wind streaks + expanding shockwave ring + gleaming tip star)
+  const streakTex = createThrustStreakTexture();
+  const thrustTrail = new THREE.Group();
+  const thrustConeGeo = new THREE.CylinderGeometry(0.018, 0.165, 1.08, 14, 1, true);
+  thrustConeGeo.rotateX(-Math.PI / 2);
   const thrustTrailMat = new THREE.MeshBasicMaterial({
-    color: 0xdff5ff,
+    map: streakTex,
+    color: 0xdaf4ff,
     transparent: true,
     opacity: 0,
     side: THREE.DoubleSide,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
   });
-  const thrustTrail = new THREE.Mesh(thrustTrailGeo, thrustTrailMat);
-  thrustTrail.position.set(0.08, -0.06, -1.05);
+  const thrustStreakMesh = new THREE.Mesh(thrustConeGeo, thrustTrailMat);
+  const thrustInnerGeo = new THREE.CylinderGeometry(0.008, 0.068, 0.88, 10, 1, true);
+  thrustInnerGeo.rotateX(-Math.PI / 2);
+  const thrustInnerMesh = new THREE.Mesh(thrustInnerGeo, thrustTrailMat);
+  thrustInnerMesh.position.z = -0.14;
+
+  const thrustRingMat = new THREE.MeshBasicMaterial({
+    color: 0xe6f8ff,
+    transparent: true,
+    opacity: 0,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const thrustRing = new THREE.Mesh(new THREE.RingGeometry(0.07, 0.115, 18), thrustRingMat);
+  thrustRing.position.z = -0.12;
+
+  const thrustGleamMat = new THREE.MeshBasicMaterial({
+    color: 0xffffff,
+    transparent: true,
+    opacity: 0,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const thrustGleam = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.24), thrustGleamMat);
+  thrustGleam.rotation.z = Math.PI * 0.25;
+  thrustGleam.position.z = -0.56;
+
+  thrustTrail.add(thrustStreakMesh, thrustInnerMesh, thrustRing, thrustGleam);
+  thrustTrail.position.set(0.08, -0.05, -0.96);
   thrustTrail.visible = false;
 
-  // Visible symmetric leather wagon reins extending straight from driver's fists toward the horse collar
+  // Blazing Flame Torch Swing Crescent Trail
+  const flameArcTex = createFlameArcTexture();
+  const torchTrailMat = new THREE.MeshBasicMaterial({
+    map: flameArcTex,
+    color: 0xffb347,
+    transparent: true,
+    opacity: 0,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const torchTrail = new THREE.Mesh(
+    createPolarArcGeometry(0.30, 0.84, -1.08, 2.16, 28),
+    torchTrailMat,
+  );
+  torchTrail.position.set(-0.04, -0.04, -0.82);
+  torchTrail.visible = false;
+
+  // Visible symmetric leather wagon reins (camera-space stubs kept hidden)
   const leatherReinMat = makeMat(0x4a2e19, 0.78, 0.08);
   const reinsGroup = new THREE.Group();
   const reinCurveL = new THREE.CatmullRomCurve3([
@@ -3759,14 +4280,13 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
   const reinR = new THREE.Mesh(new THREE.TubeGeometry(reinCurveR, 12, 0.017, 6, false), leatherReinMat);
   const brassCross = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.025, 0.025), gold);
   brassCross.position.set(0, -0.50, -2.42);
-  // Static camera-space rein stubs hidden — real world-space leather reins attach dynamically from wagon bench to each hitched horse's bridle
   reinL.visible = false;
   reinR.visible = false;
   brassCross.visible = false;
   reinsGroup.add(reinL, reinR, brassCross);
   reinsGroup.visible = false;
 
-  group.add(leftHand, rightHand, bow, slashTrail, thrustTrail, reinsGroup);
+  group.add(leftHand, rightHand, bow, slashTrail, thrustTrail, torchTrail, reinsGroup);
   group.visible = false;
 
   return {
@@ -3786,13 +4306,21 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
     bowDrawHand,
     slashTrail,
     slashTrailMat,
+    slashGlowMat,
     thrustTrail,
     thrustTrailMat,
+    thrustRing,
+    thrustRingMat,
+    thrustGleam,
+    thrustGleamMat,
+    torchTrail,
+    torchTrailMat,
     reinsGroup,
     reinL,
     reinR,
     updateBowRig,
     updateBowDrawArm,
+    setGauntlets: applyFpvGauntlets,
     setWeapon(w: WeaponId) {
       const isBow = w === 'bow';
       (Object.keys(fpvWeapons) as WeaponId[]).forEach((k) => {
@@ -3817,6 +4345,7 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
         shield.visible = false;
         slashTrail.visible = false;
         thrustTrail.visible = false;
+        torchTrail.visible = false;
       }
     },
   };

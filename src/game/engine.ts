@@ -1110,6 +1110,9 @@ export class FjordfallEngine {
   private playerWalkPhase = 0;
   private playerAttackTimer = 0;
   private playerSwingAnim = 0;
+  private torchAttackTimer = 0;
+  private torchSwingAnim = 0;
+  private torchComboDir: 1 | -1 = 1;
   private playerHitFlash = 0;
   private dodgeTimer = 0;
   private dodgeDuration = 0.28;
@@ -2050,6 +2053,7 @@ export class FjordfallEngine {
     this.textures = createGameTextures(this.renderer.capabilities.getMaxAnisotropy());
     this.fpvHands = buildFpvHands(this.textures);
     this.fpvHands.setWeapon(this.weapon);
+    this.fpvHands.setGauntlets(this.save.gauntlets ?? 'none');
     this.camera.add(this.fpvHands.group);
 
     // Moving low-poly Sun, Phase-Accurate Moon & Starfield for dynamic day-night sky
@@ -2300,6 +2304,7 @@ export class FjordfallEngine {
       scale: 1.06,
       isPlayer: true,
       tunicOverride,
+      gauntlets: this.save.gauntlets ?? 'none',
     });
   }
 
@@ -2316,6 +2321,7 @@ export class FjordfallEngine {
     this.playerRig.group.rotation.copy(rot);
     this.playerRig.group.visible = vis;
     this.playerRig.shadow.visible = !this.mounted;
+    this.fpvHands?.setGauntlets(this.save.gauntlets ?? 'none');
     (parent ?? this.scene).add(this.playerRig.group);
   }
 
@@ -7098,6 +7104,8 @@ export class FjordfallEngine {
       this.save.boots = 'none';
     } else if (slot === 'gauntlets') {
       this.save.gauntlets = 'none';
+      this.fpvHands?.setGauntlets('none');
+      this.playerRig?.setGauntlets('none');
     } else if (slot === 'offHand') {
       this.save.offHand = 'none';
     }
@@ -9255,6 +9263,8 @@ export class FjordfallEngine {
         this.showBanner(`Purchased & equipped ${def.name}`, 'gold', 2.4);
       }
       this.save.gauntlets = gId;
+      this.fpvHands?.setGauntlets(gId);
+      this.playerRig?.setGauntlets(gId);
     }
     this.recomputePlayerStats();
     this.persistSave();
@@ -13270,6 +13280,10 @@ export class FjordfallEngine {
 
   // ---- COMBAT (UNITS + WILD ANIMALS) ----
   private playerAttack(options?: { drawPower?: number; isHeavy?: boolean }): void {
+    if (this.weapon === 'unarmed' && this.holdingTorch !== 'none' && !this.torchPlanted) {
+      this.performTorchAttack();
+      return;
+    }
     if (this.playerAttackTimer > 0) return;
     const def = WEAPONS[this.weapon];
     const { total } = this.getEffectiveStats();
@@ -13454,6 +13468,10 @@ export class FjordfallEngine {
         u.burnTickTimer = 0.65;
         this.spawnParticles(u.pos.clone().add(new THREE.Vector3(0, 1.3, 0)), 0xff4500, 8, 4.5, 0.55);
       }
+      this.spawnMeleeImpactSparks(
+        u.pos.clone().add(new THREE.Vector3(0, 1.3, 0)),
+        isLaevateinnHit ? 'fire' : isHeavy || this.weapon === 'axe' ? 'heavy' : 'steel',
+      );
     }
 
       const hitUnits = this.units.filter((u) => {
@@ -13495,6 +13513,10 @@ export class FjordfallEngine {
         } else {
           this.damageAnimal(a, dmg, new THREE.Vector3(dx, 0.15, dz).normalize());
         }
+        this.spawnMeleeImpactSparks(
+          a.pos.clone().add(new THREE.Vector3(0, 0.95, 0)),
+          isLaevateinnHit ? 'fire' : isHeavy || this.weapon === 'axe' ? 'heavy' : 'steel',
+        );
       }
 
       if (this.inCave) {
@@ -13518,6 +13540,10 @@ export class FjordfallEngine {
           } else {
             this.damageCaveBeast(cb, dmg, new THREE.Vector3(dx, 0.15, dz).normalize(), this.holdingTorch === 'lit' || isLaevateinnHit);
           }
+          this.spawnMeleeImpactSparks(
+            cb.pos.clone().add(new THREE.Vector3(0, 1.6, 0)),
+            this.holdingTorch === 'lit' || isLaevateinnHit ? 'fire' : 'steel',
+          );
         }
       // Bonus lightning strike chance when swinging Mjolnir
       if (this.isMjolnirEquipped() && this.mjolnirLightningCd <= 0 && hitAny) {
@@ -13541,6 +13567,150 @@ export class FjordfallEngine {
       // Crisp forward reach impulse even on a whiffed spear thrust
       this.fpvPunchZ += -0.055;
       this.fpvPunchPitch += -0.012;
+    }
+  }
+
+  private spawnMeleeImpactSparks(pos: THREE.Vector3, kind: 'steel' | 'fire' | 'heavy'): void {
+    if (kind === 'fire') {
+      this.spawnParticles(pos, 0xffa62b, 10, 6.2, 0.5);
+      this.spawnParticles(pos, 0xff4500, 8, 4.8, 0.62);
+      this.spawnParticles(pos, 0xfff3b0, 4, 3.6, 0.3);
+    } else if (kind === 'heavy') {
+      this.spawnParticles(pos, 0xffd27a, 9, 6.8, 0.42);
+      this.spawnParticles(pos, 0xffffff, 5, 5.2, 0.25);
+    } else {
+      this.spawnParticles(pos, 0xfff0c8, 7, 5.8, 0.35);
+      this.spawnParticles(pos, 0xbfdfff, 4, 4.5, 0.24);
+    }
+  }
+
+  public performTorchAttack(): void {
+    this.audio.unlock();
+    if (this.phase !== 'playing' || this.mode !== 'land') return;
+    if (this.holdingTorch === 'none' || this.torchPlanted) {
+      this.showBanner('Hold an unplanted Fire Torch first!', 'neutral', 1.8);
+      return;
+    }
+    if (this.torchAttackTimer > 0) return;
+    const isLit = this.holdingTorch === 'lit';
+    const stamCost = 8;
+    if (this.playerStamina < stamCost) {
+      this.showBanner('Low stamina — catch your breath!', 'neutral', 1.2);
+      return;
+    }
+    this.playerStamina = Math.max(0, this.playerStamina - stamCost);
+    this.torchAttackTimer = isLit ? 0.52 : 0.48;
+    this.torchSwingAnim = 1.0;
+    this.torchComboDir = this.torchComboDir === 1 ? -1 : 1;
+
+    this.audio.playSwordSwing(false);
+    if (isLit) this.audio.playBellows();
+    this.fpvPunchZ += -0.06;
+    this.fpvPunchPitch += -0.02;
+    this.fpvPunchYaw += this.torchComboDir * 0.028;
+
+    const { total } = this.getEffectiveStats();
+    const masterySword = this.save.mastery?.sword ?? 1;
+    const strMult = 1 + Math.max(0, total.str - 10) * 0.022;
+    const baseDmg = isLit ? 22 : 11;
+    const dmg = Math.round(
+      baseDmg * (1 + (this.save.weaponLevel - 1) * 0.16 + this.save.damageBonus) * strMult * (1 + (masterySword - 1) * 0.01),
+    );
+    const range = 3.65;
+    const arcCos = Math.cos(1.15);
+    const fwdX = Math.sin(this.playerYaw);
+    const fwdZ = Math.cos(this.playerYaw);
+
+    // Spray bright embers forward along the swing arc even on a whiff
+    if (isLit && this.torchMeshRig) {
+      this.torchMeshRig.flameRig.group.getWorldPosition(_vecTmp);
+      this.spawnParticles(_vecTmp.clone(), 0xff9a2a, 10, 4.6, 0.48);
+      this.spawnParticles(_vecTmp.clone(), 0xfff0b0, 4, 3.2, 0.25);
+    }
+
+    let hitAny = false;
+    for (const u of this.units) {
+      if (u.faction === 'player' || u.dead) continue;
+      const dx = u.pos.x - this.playerPos.x;
+      const dz = u.pos.z - this.playerPos.z;
+      const dist = Math.sqrt(dx * dx + dz * dz);
+      if (dist > range) continue;
+      const dot = (dx * fwdX + dz * fwdZ) / Math.max(0.001, dist);
+      if (dot < arcCos) continue;
+      hitAny = true;
+      if ((u.frozenTimer ?? 0) > 0 && isLit) {
+        u.frozenTimer = 0;
+        const shatterDmg = Math.round(dmg * 2 + 40);
+        this.spawnParticles(u.pos.clone().add(new THREE.Vector3(0, 1.3, 0)), 0x7dd3fc, 16, 8.5, 0.75);
+        this.audio.playShieldBreak();
+        this.showBanner(`FIRE SHATTER! ${shatterDmg} dmg`, 'gold', 1.6);
+        this.damageUnit(u, shatterDmg, new THREE.Vector3(dx, 0.3, dz).normalize(), 8.5, false, { armorPen: 0.65, isHeavy: true });
+      } else {
+        this.damageUnit(u, dmg, new THREE.Vector3(dx, 0.3, dz).normalize(), isLit ? 6.4 : 4.2, false, {
+          armorPen: isLit ? 0.35 : 0.1,
+          sourceWeapon: 'unarmed',
+        });
+      }
+      if (isLit && !u.dead) {
+        u.burnTimer = Math.max(u.burnTimer ?? 0, 5.5);
+        u.burnTickTimer = Math.min(u.burnTickTimer ?? 0.55, 0.55);
+      }
+      this.spawnMeleeImpactSparks(u.pos.clone().add(new THREE.Vector3(0, 1.3, 0)), isLit ? 'fire' : 'steel');
+    }
+
+    for (const a of this.animals) {
+      if (a.dead) continue;
+      const dx = a.pos.x - this.playerPos.x;
+      const dz = a.pos.z - this.playerPos.z;
+      const dist = Math.sqrt(dx * dx + dz * dz);
+      if (dist > range + 0.3) continue;
+      const dot = (dx * fwdX + dz * fwdZ) / Math.max(0.001, dist);
+      if (dot < arcCos) continue;
+      hitAny = true;
+      if ((a.frozenTimer ?? 0) > 0 && isLit) {
+        a.frozenTimer = 0;
+        const shatterDmg = Math.round(dmg * 2 + 40);
+        this.audio.playShieldBreak();
+        this.damageAnimal(a, shatterDmg, new THREE.Vector3(dx, 0.15, dz).normalize());
+      } else {
+        this.damageAnimal(a, dmg, new THREE.Vector3(dx, 0.15, dz).normalize());
+      }
+      if (isLit && !a.dead) {
+        a.burnTimer = Math.max(a.burnTimer ?? 0, 4.8);
+        a.burnTickTimer = Math.min(a.burnTickTimer ?? 0.6, 0.6);
+      }
+      this.spawnMeleeImpactSparks(a.pos.clone().add(new THREE.Vector3(0, 0.95, 0)), isLit ? 'fire' : 'steel');
+    }
+
+    if (this.inCave) {
+      for (const cb of this.caveBeasts) {
+        if (cb.dead) continue;
+        const dx = cb.pos.x - this.playerPos.x;
+        const dz = cb.pos.z - this.playerPos.z;
+        const dist = Math.sqrt(dx * dx + dz * dz);
+        if (dist > range + (cb.isBoss ? 1.8 : 1.0)) continue;
+        const dot = (dx * fwdX + dz * fwdZ) / Math.max(0.001, dist);
+        if (dot < Math.cos(1.25)) continue;
+        hitAny = true;
+        if ((cb.frozenTimer ?? 0) > 0 && isLit) {
+          cb.frozenTimer = 0;
+          const shatterDmg = Math.round(dmg * 2 + 45);
+          this.audio.playShieldBreak();
+          this.damageCaveBeast(cb, shatterDmg, new THREE.Vector3(dx, 0.15, dz).normalize(), true);
+        } else {
+          this.damageCaveBeast(cb, isLit ? Math.round(dmg * 1.45) : dmg, new THREE.Vector3(dx, 0.15, dz).normalize(), isLit);
+        }
+        this.spawnMeleeImpactSparks(cb.pos.clone().add(new THREE.Vector3(0, 1.5, 0)), isLit ? 'fire' : 'steel');
+      }
+    }
+
+    if (hitAny) {
+      this.addShake(isLit ? 0.42 : 0.22, 0.15);
+      this.hitstopTimer = Math.max(this.hitstopTimer, isLit ? 0.046 : 0.028);
+      if (isLit) {
+        this.save.torchLitTimer = Math.max(1, (this.save.torchLitTimer ?? 0) - 2.5);
+        this.audio.playQuenchSizzle();
+      }
     }
   }
 
@@ -14070,6 +14240,9 @@ export class FjordfallEngine {
     else if (e.code === 'KeyC') this.setOrder('hold');
     else if (e.code === 'KeyJ') {
       if (!e.repeat) this.startAttackHold();
+    }
+    else if (e.code === 'KeyH' && !e.repeat) {
+      if (this.holdingTorch !== 'none' && !this.torchPlanted) this.performTorchAttack();
     }
     else if (e.code === 'KeyQ' && !e.repeat) {
       this.blockPressTimestamp = this.elapsed;
@@ -16409,6 +16582,8 @@ export class FjordfallEngine {
     }
 
     if (this.playerAttackTimer > 0) this.playerAttackTimer -= dt;
+    if (this.torchAttackTimer > 0) this.torchAttackTimer -= dt;
+    if (this.torchSwingAnim > 0) this.torchSwingAnim = Math.max(0, this.torchSwingAnim - dt * 2.8);
     if (this.playerSwingAnim > 0) {
       const swingSpeed = this.weapon === 'spear' ? 3.2 : this.weapon === 'axe' ? 2.6 : 3.0;
       this.playerSwingAnim = Math.max(0, this.playerSwingAnim - dt * swingSpeed);
@@ -18188,156 +18363,198 @@ export class FjordfallEngine {
         let showSlash = false;
         let showThrust = false;
 
+        // Dynamic slash color (fiery orange-gold for Laevateinn, icy blue for Frost, gleaming steel-gold otherwise)
+        const eqCraftedVfx = this.save.equippedCraftedId
+          ? this.save.craftedWeapons.find((c) => c.id === this.save.equippedCraftedId && c.weaponType === this.weapon)
+          : undefined;
+        const eqRelic = eqCraftedVfx && !eqCraftedVfx.sealed ? eqCraftedVfx.relicId : undefined;
+        const isFireWeapon = eqRelic === 'laevateinn';
+        this.fpvHands.slashTrailMat.color.setHex(isFireWeapon ? 0xffe099 : 0xfff5dc);
+        this.fpvHands.slashGlowMat.color.setHex(isFireWeapon ? 0xff4e00 : this.weapon === 'axe' ? 0xffa838 : 0xffcf70);
+        this.fpvHands.thrustTrailMat.color.setHex(isFireWeapon ? 0xffbe6e : 0xdaf4ff);
+        this.fpvHands.thrustRingMat.color.setHex(isFireWeapon ? 0xff9a38 : 0xeaf8ff);
+
         if (this.playerSwingAnim > 0) {
           const p = 1 - this.playerSwingAnim;
           const easeOutCubic = (x: number) => 1 - Math.pow(1 - x, 3);
           const easeInOut = (x: number) => (x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2);
 
           if (this.weapon === 'spear') {
-            // Crisp underarm draw-back → explosive forward thrust toward crosshair → clean guard recoil
-            if (p < 0.24) {
-              const t = easeOutCubic(p / 0.24);
+            // Crisp Viking spear thrust: pull back -> razor-straight forward lunge (kept cleanly in frame!) -> rebound
+            if (p < 0.22) {
+              const t = easeOutCubic(p / 0.22);
               rx += t * 0.08;
-              ry -= t * 0.09;
-              rz += t * 0.24;
+              ry -= t * 0.07;
+              rz += t * 0.22;
               rotX = t * 0.14;
-              rotY = -t * 0.08;
-              rotZ = t * 0.1;
+              rotY = -t * 0.06;
+              rotZ = t * 0.08;
             } else if (p < 0.52) {
-              const t = easeOutCubic((p - 0.24) / 0.28);
-              rx = THREE.MathUtils.lerp(rx + 0.08, 0.14, t);
-              ry = THREE.MathUtils.lerp(ry - 0.09, -0.06, t);
-              rz = THREE.MathUtils.lerp(rz + 0.24, -1.16, t);
-              rotX = THREE.MathUtils.lerp(0.14, -0.22, t);
-              rotY = THREE.MathUtils.lerp(-0.08, 0.14, t);
-              rotZ = THREE.MathUtils.lerp(0.1, -0.04, t);
-              showThrust = t > 0.15;
-              this.fpvHands.thrustTrailMat.opacity = Math.sin(t * Math.PI) * 0.55;
-              this.fpvHands.thrustTrail.position.set(0.06, -0.04, THREE.MathUtils.lerp(-0.92, -1.35, t));
-              this.fpvHands.thrustTrail.scale.set(0.85 + t * 0.35, 0.85 + t * 0.35, 0.9 + t * 0.55);
+              const t = easeOutCubic((p - 0.22) / 0.30);
+              rx = THREE.MathUtils.lerp(rx + 0.08, 0.15, t);
+              ry = THREE.MathUtils.lerp(ry - 0.07, -0.05, t);
+              rz = THREE.MathUtils.lerp(rz + 0.22, -0.96, t);
+              rotX = THREE.MathUtils.lerp(0.14, -0.18, t);
+              rotY = THREE.MathUtils.lerp(-0.06, 0.12, t);
+              rotZ = THREE.MathUtils.lerp(0.08, -0.04, t);
+              showThrust = t > 0.08;
+              const fade = Math.sin(Math.min(1, t) * Math.PI);
+              this.fpvHands.thrustTrailMat.opacity = fade * 0.92;
+              this.fpvHands.thrustTrail.position.set(0.07, -0.04, THREE.MathUtils.lerp(-0.82, -1.24, t));
+              this.fpvHands.thrustTrail.scale.set(0.75 + t * 0.45, 0.75 + t * 0.45, 0.85 + t * 0.65);
+              this.fpvHands.thrustTrail.rotation.z = t * 2.2;
+              this.fpvHands.thrustRing.scale.setScalar(0.55 + t * 2.15);
+              this.fpvHands.thrustRingMat.opacity = Math.max(0, 1 - t) * 0.88;
+              this.fpvHands.thrustGleam.scale.setScalar(0.6 + fade * 1.45);
+              this.fpvHands.thrustGleamMat.opacity = fade * 0.95;
             } else {
               const t = easeInOut((p - 0.52) / 0.48);
-              rx = THREE.MathUtils.lerp(0.14, rx, t);
-              ry = THREE.MathUtils.lerp(-0.06, ry, t);
-              rz = THREE.MathUtils.lerp(-1.16, rz, t);
-              rotX = THREE.MathUtils.lerp(-0.22, 0, t);
-              rotY = THREE.MathUtils.lerp(0.14, 0, t);
+              rx = THREE.MathUtils.lerp(0.15, rx, t);
+              ry = THREE.MathUtils.lerp(-0.05, ry, t);
+              rz = THREE.MathUtils.lerp(-0.96, rz, t);
+              rotX = THREE.MathUtils.lerp(-0.18, 0, t);
+              rotY = THREE.MathUtils.lerp(0.12, 0, t);
               rotZ = THREE.MathUtils.lerp(-0.04, 0, t);
+              if (p < 0.68) {
+                showThrust = true;
+                const ft = 1 - (p - 0.52) / 0.16;
+                this.fpvHands.thrustTrailMat.opacity = ft * 0.35;
+                this.fpvHands.thrustRingMat.opacity = 0;
+                this.fpvHands.thrustGleamMat.opacity = ft * 0.28;
+              }
             }
           } else if (this.weapon === 'axe') {
-            if (p < 0.25) {
-              const t = easeOutCubic(p / 0.25);
-              rx += t * 0.1;
+            if (p < 0.24) {
+              const t = easeOutCubic(p / 0.24);
+              rx += t * 0.12;
               ry += t * 0.26;
               rz += t * 0.14;
-              rotX = t * 0.55;
+              rotX = t * 0.58;
               rotZ = -t * 0.42;
-            } else if (p < 0.6) {
-              const t = easeOutCubic((p - 0.25) / 0.35);
-              rx = THREE.MathUtils.lerp(rx + 0.1, -0.22, t);
+            } else if (p < 0.60) {
+              const t = easeOutCubic((p - 0.24) / 0.36);
+              rx = THREE.MathUtils.lerp(rx + 0.12, -0.24, t);
               ry = THREE.MathUtils.lerp(ry + 0.26, -0.24, t);
               rz = THREE.MathUtils.lerp(rz + 0.14, -0.78, t);
-              rotX = THREE.MathUtils.lerp(0.55, -1.38, t);
-              rotY = t * 0.25;
+              rotX = THREE.MathUtils.lerp(0.58, -1.36, t);
+              rotY = t * 0.28;
               rotZ = THREE.MathUtils.lerp(-0.42, 0.65, t);
               showSlash = true;
-              this.fpvHands.slashTrailMat.opacity = Math.sin(t * Math.PI) * 0.5;
-              this.fpvHands.slashTrail.rotation.set(0.35, -0.1, -0.9 + t * 0.9);
+              const fade = Math.sin(t * Math.PI);
+              this.fpvHands.slashTrailMat.opacity = fade * 0.92;
+              this.fpvHands.slashGlowMat.opacity = fade * 0.58;
+              this.fpvHands.slashTrail.position.set(0.02, -0.02, -0.82);
+              this.fpvHands.slashTrail.scale.set(1.06, 1.06, 1);
+              this.fpvHands.slashTrail.rotation.set(0.32, -0.14, 1.15 - t * 1.55);
             } else {
-              const t = easeInOut((p - 0.6) / 0.4);
-              rx = THREE.MathUtils.lerp(-0.22, rx, t);
+              const t = easeInOut((p - 0.60) / 0.40);
+              rx = THREE.MathUtils.lerp(-0.24, rx, t);
               ry = THREE.MathUtils.lerp(-0.24, ry, t);
               rz = THREE.MathUtils.lerp(-0.78, rz, t);
-              rotX = THREE.MathUtils.lerp(-1.38, 0, t);
-              rotY = THREE.MathUtils.lerp(0.25, 0, t);
+              rotX = THREE.MathUtils.lerp(-1.36, 0, t);
+              rotY = THREE.MathUtils.lerp(0.28, 0, t);
               rotZ = THREE.MathUtils.lerp(0.65, 0, t);
             }
           } else if (this.weapon === 'bow') {
             // Bow release/twang/reload are driven directly in the bow block above
           } else if (this.swordComboStep === 1) {
-            // Sword Combo 2: snappy horizontal/upward reverse backhand slash across screen
-            if (p < 0.2) {
-              const t = easeOutCubic(p / 0.2);
+            // Sword Combo 2: crisp upward reverse backhand sweep across viewport with crescent glow arc
+            if (p < 0.19) {
+              const t = easeOutCubic(p / 0.19);
               rx -= t * 0.34;
-              ry -= t * 0.16;
-              rz += t * 0.1;
+              ry -= t * 0.18;
+              rz += t * 0.10;
               rotX = -t * 0.18;
               rotY = -t * 0.72;
               rotZ = t * 0.65;
             } else if (p < 0.54) {
-              const t = easeOutCubic((p - 0.2) / 0.34);
-              rx = THREE.MathUtils.lerp(rx - 0.34, 0.52, t);
-              ry = THREE.MathUtils.lerp(ry - 0.16, 0.08, t);
-              rz = THREE.MathUtils.lerp(rz + 0.1, -0.78, t);
+              const t = easeOutCubic((p - 0.19) / 0.35);
+              rx = THREE.MathUtils.lerp(rx - 0.34, 0.50, t);
+              ry = THREE.MathUtils.lerp(ry - 0.18, 0.10, t);
+              rz = THREE.MathUtils.lerp(rz + 0.10, -0.76, t);
               rotX = THREE.MathUtils.lerp(-0.18, -0.45, t);
-              rotY = THREE.MathUtils.lerp(-0.72, 0.92, t);
+              rotY = THREE.MathUtils.lerp(-0.72, 0.90, t);
               rotZ = THREE.MathUtils.lerp(0.65, -0.88, t);
               showSlash = true;
-              this.fpvHands.slashTrailMat.opacity = Math.sin(t * Math.PI) * 0.62;
-              this.fpvHands.slashTrail.rotation.set(0.2, 0.0, 2.6 - t * 1.4);
+              const fade = Math.sin(t * Math.PI);
+              this.fpvHands.slashTrailMat.opacity = fade * 0.96;
+              this.fpvHands.slashGlowMat.opacity = fade * 0.62;
+              this.fpvHands.slashTrail.position.set(0.0, -0.02, -0.82);
+              this.fpvHands.slashTrail.scale.set(-1.02, 0.96, 1);
+              this.fpvHands.slashTrail.rotation.set(0.18, 0.12, -1.65 + t * 1.45);
             } else {
               const t = easeInOut((p - 0.54) / 0.46);
-              rx = THREE.MathUtils.lerp(0.52, rx, t);
-              ry = THREE.MathUtils.lerp(0.08, ry, t);
-              rz = THREE.MathUtils.lerp(-0.78, rz, t);
+              rx = THREE.MathUtils.lerp(0.50, rx, t);
+              ry = THREE.MathUtils.lerp(0.10, ry, t);
+              rz = THREE.MathUtils.lerp(-0.76, rz, t);
               rotX = THREE.MathUtils.lerp(-0.45, 0, t);
-              rotY = THREE.MathUtils.lerp(0.92, 0, t);
+              rotY = THREE.MathUtils.lerp(0.90, 0, t);
               rotZ = THREE.MathUtils.lerp(-0.88, 0, t);
             }
           } else if (this.swordComboStep === 2) {
-            // Sword Combo 3: explosive forward lunge thrust finisher
-            if (p < 0.2) {
-              const t = easeOutCubic(p / 0.2);
+            // Sword Combo 3: explosive forward lunge thrust finisher with kinetic wind streaks & shockwave ring
+            if (p < 0.20) {
+              const t = easeOutCubic(p / 0.20);
               rx += t * 0.06;
               ry -= t * 0.08;
               rz += t * 0.22;
               rotX = -t * 0.45;
               rotZ = -t * 0.12;
-            } else if (p < 0.5) {
-              const t = easeOutCubic((p - 0.2) / 0.3);
+            } else if (p < 0.50) {
+              const t = easeOutCubic((p - 0.20) / 0.30);
               rx = THREE.MathUtils.lerp(rx + 0.06, 0.12, t);
               ry = THREE.MathUtils.lerp(ry - 0.08, -0.05, t);
-              rz = THREE.MathUtils.lerp(rz + 0.22, -1.08, t);
-              rotX = THREE.MathUtils.lerp(-0.45, -1.18, t);
+              rz = THREE.MathUtils.lerp(rz + 0.22, -0.94, t);
+              rotX = THREE.MathUtils.lerp(-0.45, -1.16, t);
               rotY = t * 0.12;
-              showThrust = t > 0.18;
-              this.fpvHands.thrustTrailMat.opacity = Math.sin(t * Math.PI) * 0.58;
-              this.fpvHands.thrustTrail.position.set(0.05, -0.04, THREE.MathUtils.lerp(-0.88, -1.28, t));
-              this.fpvHands.thrustTrail.scale.set(0.9, 0.9, 0.95 + t * 0.45);
+              showThrust = t > 0.1;
+              const fade = Math.sin(t * Math.PI);
+              this.fpvHands.thrustTrailMat.opacity = fade * 0.9;
+              this.fpvHands.thrustTrail.position.set(0.05, -0.04, THREE.MathUtils.lerp(-0.78, -1.18, t));
+              this.fpvHands.thrustTrail.scale.set(0.82 + t * 0.35, 0.82 + t * 0.35, 0.8 + t * 0.55);
+              this.fpvHands.thrustTrail.rotation.z = -t * 1.9;
+              this.fpvHands.thrustRing.scale.setScalar(0.5 + t * 1.9);
+              this.fpvHands.thrustRingMat.opacity = Math.max(0, 1 - t) * 0.85;
+              this.fpvHands.thrustGleam.scale.setScalar(0.55 + fade * 1.35);
+              this.fpvHands.thrustGleamMat.opacity = fade * 0.9;
             } else {
-              const t = easeInOut((p - 0.5) / 0.5);
+              const t = easeInOut((p - 0.50) / 0.50);
               rx = THREE.MathUtils.lerp(0.12, rx, t);
               ry = THREE.MathUtils.lerp(-0.05, ry, t);
-              rz = THREE.MathUtils.lerp(-1.08, rz, t);
-              rotX = THREE.MathUtils.lerp(-1.18, 0, t);
+              rz = THREE.MathUtils.lerp(-0.94, rz, t);
+              rotX = THREE.MathUtils.lerp(-1.16, 0, t);
               rotY = THREE.MathUtils.lerp(0.12, 0, t);
             }
           } else {
-            // Sword Combo 1: wide forehand high-right to low-left diagonal slash with trail arc
-            if (p < 0.2) {
-              const t = easeOutCubic(p / 0.2);
-              rx += t * 0.22;
+            // Sword Combo 1: wide forehand high-right to low-left diagonal slash with layered crescent ribbon
+            if (p < 0.19) {
+              const t = easeOutCubic(p / 0.19);
+              rx += t * 0.24;
               ry += t * 0.28;
               rz += t * 0.14;
-              rotX = t * 0.42;
+              rotX = t * 0.44;
               rotY = t * 0.48;
               rotZ = -t * 0.55;
             } else if (p < 0.54) {
-              const t = easeOutCubic((p - 0.2) / 0.34);
-              rx = THREE.MathUtils.lerp(rx + 0.22, -0.36, t);
+              const t = easeOutCubic((p - 0.19) / 0.35);
+              rx = THREE.MathUtils.lerp(rx + 0.24, -0.34, t);
               ry = THREE.MathUtils.lerp(ry + 0.28, -0.22, t);
-              rz = THREE.MathUtils.lerp(rz + 0.14, -0.82, t);
-              rotX = THREE.MathUtils.lerp(0.42, -1.16, t);
+              rz = THREE.MathUtils.lerp(rz + 0.14, -0.80, t);
+              rotX = THREE.MathUtils.lerp(0.44, -1.16, t);
               rotY = THREE.MathUtils.lerp(0.48, -0.78, t);
               rotZ = THREE.MathUtils.lerp(-0.55, 0.72, t);
               showSlash = true;
-              this.fpvHands.slashTrailMat.opacity = Math.sin(t * Math.PI) * 0.68;
-              this.fpvHands.slashTrail.rotation.set(0.28, 0.0, -0.65 + t * 1.35);
+              const fade = Math.sin(t * Math.PI);
+              this.fpvHands.slashTrailMat.opacity = fade * 0.96;
+              this.fpvHands.slashGlowMat.opacity = fade * 0.65;
+              this.fpvHands.slashTrail.position.set(0.02, -0.02, -0.82);
+              this.fpvHands.slashTrail.scale.set(1.04, 1.0, 1);
+              this.fpvHands.slashTrail.rotation.set(0.26, -0.08, 0.92 - t * 1.45);
             } else {
               const t = easeInOut((p - 0.54) / 0.46);
-              rx = THREE.MathUtils.lerp(-0.36, rx, t);
+              rx = THREE.MathUtils.lerp(-0.34, rx, t);
               ry = THREE.MathUtils.lerp(-0.22, ry, t);
-              rz = THREE.MathUtils.lerp(-0.82, rz, t);
+              rz = THREE.MathUtils.lerp(-0.80, rz, t);
               rotX = THREE.MathUtils.lerp(-1.16, 0, t);
               rotY = THREE.MathUtils.lerp(-0.78, 0, t);
               rotZ = THREE.MathUtils.lerp(0.72, 0, t);
@@ -21522,22 +21739,79 @@ export class FjordfallEngine {
         const right = _vecB.set(1, 0, 0).applyQuaternion(this.camera.quaternion).normalize();
         const up = _vecC.set(0, 1, 0).applyQuaternion(this.camera.quaternion).normalize();
         const bob = Math.sin(this.elapsed * 3.1) * 0.008;
+
+        // Animated sweeping torch attack arc + blazing flame trail
+        let swR = 0;
+        let swU = 0;
+        let swF = 0;
+        let swRotX = 0;
+        let swRotZ = 0;
+        let flareBoost = 1.0;
+        let showTorchArc = false;
+        if (this.torchSwingAnim > 0) {
+          const p = 1 - this.torchSwingAnim;
+          const dir = this.torchComboDir;
+          if (p < 0.22) {
+            const t = p / 0.22;
+            const e = 1 - Math.pow(1 - t, 3);
+            swR = -dir * e * 0.16;
+            swU = e * 0.14;
+            swF = -e * 0.08;
+            swRotX = -e * 0.22;
+            swRotZ = dir * e * 0.45;
+          } else if (p < 0.58) {
+            const t = (p - 0.22) / 0.36;
+            const e = 1 - Math.pow(1 - t, 3);
+            swR = THREE.MathUtils.lerp(-dir * 0.16, dir * 0.42, e);
+            swU = THREE.MathUtils.lerp(0.14, -0.06, e);
+            swF = THREE.MathUtils.lerp(-0.08, 0.28, Math.sin(e * Math.PI));
+            swRotX = THREE.MathUtils.lerp(-0.22, -1.08, e);
+            swRotZ = THREE.MathUtils.lerp(dir * 0.45, -dir * 0.92, e);
+            flareBoost = 1.0 + Math.sin(t * Math.PI) * 0.95;
+            if (this.holdingTorch === 'lit') {
+              showTorchArc = true;
+              const fade = Math.sin(t * Math.PI);
+              this.fpvHands.torchTrailMat.opacity = fade * 0.95;
+              this.fpvHands.torchTrail.scale.set(dir > 0 ? 1 : -1, 1, 1);
+              this.fpvHands.torchTrail.position.set(0, -0.02, -0.80);
+              this.fpvHands.torchTrail.rotation.set(0.24, 0, dir * (0.95 - t * 1.45));
+            }
+          } else {
+            const t = (p - 0.58) / 0.42;
+            const e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+            swR = THREE.MathUtils.lerp(dir * 0.42, 0, e);
+            swU = THREE.MathUtils.lerp(-0.06, 0, e);
+            swRotX = THREE.MathUtils.lerp(-1.08, 0, e);
+            swRotZ = THREE.MathUtils.lerp(-dir * 0.92, 0, e);
+          }
+        }
+        if (this.fpvHands) {
+          this.fpvHands.torchTrail.visible = showTorchArc;
+        }
+
         this.torchMeshRig.group.visible = true;
-        this.torchMeshRig.group.scale.setScalar(isPortrait ? 0.36 : 0.42);
+        this.torchMeshRig.group.scale.setScalar((isPortrait ? 0.36 : 0.42) * (1 + (flareBoost - 1) * 0.12));
         this.torchMeshRig.group.position
           .copy(this.camera.position)
-          .addScaledVector(fwd, 0.72)
-          .addScaledVector(right, isPortrait ? -0.105 : -0.24)
-          .addScaledVector(up, (isPortrait ? -0.34 : -0.36) + bob);
+          .addScaledVector(fwd, 0.72 + swF)
+          .addScaledVector(right, (isPortrait ? -0.105 : -0.24) + swR)
+          .addScaledVector(up, (isPortrait ? -0.34 : -0.36) + bob + swU);
         this.torchMeshRig.group.quaternion.copy(this.camera.quaternion);
-        this.torchMeshRig.group.rotateX(0.2);
-        this.torchMeshRig.group.rotateZ(-0.14);
+        this.torchMeshRig.group.rotateX(0.2 + swRotX);
+        this.torchMeshRig.group.rotateZ(-0.14 + swRotZ);
+
+        if (this.holdingTorch === 'lit' && this.torchSwingAnim > 0.35 && this.torchSwingAnim < 0.82 && Math.random() < dt * 36) {
+          this.torchMeshRig.flameRig.group.getWorldPosition(_vecTmp);
+          this.spawnParticles(_vecTmp.clone(), 0xff8c1a, 2, 2.2, 0.38);
+        }
+        this.torchMeshRig.light.intensity = this.holdingTorch === 'lit' ? 5.6 * flareBoost : 0;
       }
 
       if (this.holdingTorch === 'lit') {
         const torchVisibleNow = this.torchMeshRig.group.visible;
         if (torchVisibleNow) {
-          this.torchMeshRig.animate(this.elapsed, this.torchPlanted ? 1.12 : 0.95);
+          const swingBoost = this.torchSwingAnim > 0 ? 1.0 + Math.sin((1 - this.torchSwingAnim) * Math.PI) * 0.65 : 1.0;
+          this.torchMeshRig.animate(this.elapsed, (this.torchPlanted ? 1.12 : 0.95) * swingBoost);
           if (Math.random() < dt * (this.torchPlanted ? 11 : 6)) {
             this.torchMeshRig.flameRig.group.getWorldPosition(_vecTmp);
             this.spawnParticles(_vecTmp.clone(), 0xff8c1a, 1, this.torchPlanted ? 2.1 : 1.1, 0.38);
@@ -21552,12 +21826,15 @@ export class FjordfallEngine {
           this.torchPlanted = false;
           this.torchMeshRig.group.visible = false;
           this.torchMeshRig.setLit(false);
+          if (this.fpvHands) this.fpvHands.torchTrail.visible = false;
           this.showBanner('Your Fire Torch burned out.', 'neutral', 2.2);
           this.emitHud();
         }
       } else if (this.torchMeshRig.light) {
         this.torchMeshRig.light.intensity = 0;
       }
+    } else if (this.fpvHands?.torchTrail.visible) {
+      this.fpvHands.torchTrail.visible = false;
     }
 
     for (let i = this.burningTargets.length - 1; i >= 0; i--) {
