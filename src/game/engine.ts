@@ -13570,7 +13570,7 @@ export class FjordfallEngine {
     if (birdCount > 0 && this.phase === 'playing') {
       const drain = (0.18 + birdCount * 0.05) * 0.85 * dt;
       this.save.coopWater = Math.max(0, this.save.coopWater - drain);
-      this.save.coopFeed = Math.max(0, this.save.coopFeed - drain * 0.85 * 0.7);
+      this.save.coopFeed = Math.max(0, this.save.coopFeed - drain * 0.85 * 0.7 * 0.85);
     }
     const cared = this.save.coopWater > 1 && this.save.coopFeed > 1;
 
@@ -13646,9 +13646,15 @@ export class FjordfallEngine {
       ent.yaw += angleDiff(ent.yaw, ent.wanderAngle) * Math.min(1, dt * 4);
       ent.pos.x = THREE.MathUtils.clamp(ent.pos.x + Math.sin(ent.yaw) * 0.7 * dt, this.coopPos.x - 3.2, this.coopPos.x + 3.2);
       ent.pos.z = THREE.MathUtils.clamp(ent.pos.z + Math.cos(ent.yaw) * 0.7 * dt, this.coopPos.z - 2.1, this.coopPos.z + 2.1);
-      ent.pos.y = islandHeightAt(skagen, ent.pos.x, ent.pos.z);
+      ent.pos.y = islandHeightAt(skagen, ent.pos.x, ent.pos.z) + 0.04;
       ent.mesh.position.copy(ent.pos);
       ent.mesh.rotation.y = ent.yaw;
+      const birdLegs = ent.mesh.userData.legs as THREE.Group[] | undefined;
+      if (birdLegs && birdLegs.length >= 2) {
+        const stride = Math.sin(this.elapsed * 8.5 + i * 1.7) * 0.36;
+        birdLegs[0].rotation.x = stride;
+        birdLegs[1].rotation.x = -stride;
+      }
       if (ent.hitProxy) {
         ent.hitProxy.position.set(ent.pos.x, ent.pos.y + 0.45 * sc, ent.pos.z);
         ent.hitProxy.visible = this.mode === 'land' && this.activeIslandId === 'skagen' && !this.insideHouse && !this.insideEarlHall && !this.insideTavern && this.save.coopBuilt;
@@ -13741,7 +13747,7 @@ export class FjordfallEngine {
             ? 1.55
             : 1.0;
         h.water = Math.max(0, h.water - rate * activeBoost);
-        h.feed = Math.max(0, h.feed - rate * 0.85 * 0.7 * activeBoost);
+        h.feed = Math.max(0, h.feed - rate * 0.85 * 0.7 * 0.85 * activeBoost);
         totalW += h.water;
         totalF += h.feed;
       }
@@ -14179,7 +14185,7 @@ export class FjordfallEngine {
       if (animalCount > 0) {
         const drainRate = (0.35 + animalCount * 0.08) * 0.85 * dt;
         this.save.penWater = Math.max(0, this.save.penWater - drainRate);
-        this.save.penFeed = Math.max(0, this.save.penFeed - drainRate * 0.85 * 0.7);
+        this.save.penFeed = Math.max(0, this.save.penFeed - drainRate * 0.85 * 0.7 * 0.85);
       }
       const troughSig = `${Math.round(this.save.penWater)}|${Math.round(this.save.penFeed)}`;
       if (troughSig !== this.lastTroughSig) {
@@ -14456,7 +14462,7 @@ export class FjordfallEngine {
         }
         const pondMult = getPondGrowthMult(this.save);
         if (this.save.pondFish.length > 0 && this.save.pondFeed > 0.5) {
-          this.save.pondFeed = Math.max(0, this.save.pondFeed - dt * (0.14 + this.save.pondFish.length * 0.04) * 0.85 * 0.7);
+          this.save.pondFeed = Math.max(0, this.save.pondFeed - dt * (0.14 + this.save.pondFish.length * 0.04) * 0.85 * 0.7 * 0.85);
           for (const pf of this.save.pondFish) {
             if (pf.stage === 'fingerling') {
               const def = FISH_DEFS[pf.species ?? 'trout'];

@@ -5623,23 +5623,83 @@ export function buildBirdMesh(species: BirdSpecies): THREE.Group {
   const g = new THREE.Group();
   const isTurkey = species === 'turkey';
   const bodyColor = isTurkey ? 0x5c3c28 : 0xf4efe4;
+  const bodyMat = makeMat(bodyColor, 0.85, 0);
   const combMat = makeMat(0xc93228, 0.55, 0);
-  const beakMat = makeMat(0xe8a838, 0.6, 0);
+  const beakMat = makeMat(0xe89a28, 0.55, 0.04);
 
-  const body = new THREE.Mesh(new THREE.SphereGeometry(isTurkey ? 0.34 : 0.24, 8, 7), makeMat(bodyColor, 0.85, 0));
+  const legHeight = isTurkey ? 0.38 : 0.28;
+  const hipY = legHeight + 0.02;
+  const bodyY = isTurkey ? 0.62 : 0.44;
+  const legSpread = isTurkey ? 0.14 : 0.1;
+
+  // Articulated legs (feathered thigh cuff + sturdy shank + splayed 3-toed feet)
+  const legs: THREE.Group[] = [];
+  for (const lx of [-legSpread, legSpread]) {
+    const legPivot = new THREE.Group();
+    legPivot.position.set(lx, hipY, 0);
+
+    const thigh = new THREE.Mesh(
+      new THREE.CylinderGeometry(isTurkey ? 0.088 : 0.068, isTurkey ? 0.052 : 0.04, isTurkey ? 0.14 : 0.11, 6),
+      bodyMat,
+    );
+    thigh.position.y = -0.02;
+    thigh.castShadow = true;
+
+    const shank = new THREE.Mesh(
+      new THREE.CylinderGeometry(isTurkey ? 0.044 : 0.036, isTurkey ? 0.038 : 0.031, legHeight, 6),
+      beakMat,
+    );
+    shank.position.y = -legHeight * 0.5;
+    shank.castShadow = true;
+
+    // 3 forward splayed toes + rear heel spur
+    const toeLen = isTurkey ? 0.16 : 0.12;
+    const toeW = isTurkey ? 0.032 : 0.026;
+    const toeH = 0.024;
+    for (const [ang, len] of [
+      [0, toeLen],
+      [0.48, toeLen * 0.86],
+      [-0.48, toeLen * 0.86],
+      [Math.PI, toeLen * 0.5],
+    ] as [number, number][]) {
+      const toe = new THREE.Mesh(new THREE.BoxGeometry(toeW, toeH, len), beakMat);
+      toe.position.set(Math.sin(ang) * len * 0.45, -legHeight + toeH * 0.5 - 0.005, Math.cos(ang) * len * 0.45);
+      toe.rotation.y = ang;
+      legPivot.add(toe);
+    }
+
+    legPivot.add(thigh, shank);
+    g.add(legPivot);
+    legs.push(legPivot);
+  }
+  g.userData.legs = legs;
+
+  const body = new THREE.Mesh(new THREE.SphereGeometry(isTurkey ? 0.34 : 0.24, 9, 8), bodyMat);
   body.scale.set(0.95, 0.88, 1.25);
-  body.position.y = isTurkey ? 0.48 : 0.34;
+  body.position.y = bodyY;
   body.castShadow = true;
 
+  // Sculpted side wings
+  const wingMat = makeMat(isTurkey ? 0x4b2f1f : 0xe9e1d0, 0.86, 0);
+  for (const s of [-1, 1]) {
+    const wing = new THREE.Mesh(new THREE.SphereGeometry(isTurkey ? 0.18 : 0.13, 6, 6), wingMat);
+    wing.scale.set(0.36, 0.72, 1.35);
+    wing.position.set(s * (isTurkey ? 0.29 : 0.21), bodyY + 0.02, -0.02);
+    wing.rotation.z = s * -0.18;
+    wing.castShadow = true;
+    g.add(wing);
+  }
+
   const head = new THREE.Mesh(new THREE.SphereGeometry(isTurkey ? 0.16 : 0.14, 7, 6), makeMat(isTurkey ? 0x6b2f2a : bodyColor, 0.8, 0));
-  head.position.set(0, isTurkey ? 0.86 : 0.62, isTurkey ? 0.24 : 0.18);
+  head.position.set(0, bodyY + (isTurkey ? 0.38 : 0.28), isTurkey ? 0.24 : 0.18);
+  head.castShadow = true;
 
   const beak = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.14, 5), beakMat);
   beak.rotation.x = Math.PI / 2;
-  beak.position.set(0, isTurkey ? 0.83 : 0.6, isTurkey ? 0.42 : 0.34);
+  beak.position.set(0, bodyY + (isTurkey ? 0.35 : 0.26), isTurkey ? 0.42 : 0.34);
 
   const comb = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.12, 0.14), combMat);
-  comb.position.set(0, isTurkey ? 0.96 : 0.77, isTurkey ? 0.24 : 0.19);
+  comb.position.set(0, bodyY + (isTurkey ? 0.48 : 0.43), isTurkey ? 0.24 : 0.19);
 
   // Tail (fanned for turkey!)
   const tail = isTurkey
@@ -5647,17 +5707,12 @@ export function buildBirdMesh(species: BirdSpecies): THREE.Group {
     : new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.26, 5), makeMat(0xebe4d4, 0.88, 0));
   if (isTurkey) {
     tail.rotation.x = Math.PI / 2.6;
-    tail.position.set(0, 0.68, -0.4);
+    tail.position.set(0, bodyY + 0.2, -0.4);
   } else {
     tail.rotation.x = -0.5;
-    tail.position.set(0, 0.44, -0.28);
+    tail.position.set(0, bodyY + 0.1, -0.28);
   }
 
-  for (const lx of [-0.09, 0.09]) {
-    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, isTurkey ? 0.3 : 0.2, 4), beakMat);
-    leg.position.set(lx, isTurkey ? 0.15 : 0.1, 0);
-    g.add(leg);
-  }
   g.add(body, head, beak, comb, tail);
   return g;
 }
