@@ -397,6 +397,18 @@ export default function App() {
                     )}
                   </>
                 )}
+                {hud.weapon === 'spear' && hud.spearChargePct > 0.02 && (
+                  <div
+                    className="absolute rounded-full border transition-all duration-75"
+                    style={{
+                      width: `${Math.round(52 - hud.spearChargePct * 34)}px`,
+                      height: `${Math.round(52 - hud.spearChargePct * 34)}px`,
+                      borderColor: hud.spearChargePct > 0.85 ? 'rgba(251, 191, 36, 0.98)' : 'rgba(254, 243, 199, 0.85)',
+                      borderWidth: hud.spearChargePct > 0.85 ? '2px' : '1.5px',
+                      boxShadow: hud.spearChargePct > 0.85 ? '0 0 10px rgba(251, 191, 36, 0.55)' : 'none',
+                    }}
+                  />
+                )}
                 {hud.headshotFlash > 0.05 && (
                   <div
                     className="absolute w-7 h-7 rounded-full border-2 border-red-400"
@@ -1400,14 +1412,32 @@ export default function App() {
                       type="button"
                       onPointerDown={(e) => {
                         e.stopPropagation();
-                        engineRef.current?.throwSpear();
+                        engineRef.current?.startSpearThrowCharge();
                       }}
-                      onPointerUp={(e) => e.stopPropagation()}
-                      onPointerCancel={(e) => e.stopPropagation()}
-                      className="flex items-center gap-1 px-3 py-3 rounded-full bg-amber-600 hover:bg-amber-500 border border-amber-300/75 text-stone-950 font-bold text-xs active:scale-95 shadow-lg cursor-pointer whitespace-nowrap"
+                      onPointerUp={(e) => {
+                        e.stopPropagation();
+                        engineRef.current?.releaseSpearThrow();
+                      }}
+                      onPointerLeave={(e) => {
+                        e.stopPropagation();
+                        engineRef.current?.releaseSpearThrow();
+                      }}
+                      onPointerCancel={(e) => {
+                        e.stopPropagation();
+                        engineRef.current?.cancelSpearThrowCharge();
+                      }}
+                      className="relative overflow-hidden flex items-center gap-1 px-3 py-3 rounded-full bg-amber-600 hover:bg-amber-500 border border-amber-300/75 text-stone-950 font-bold text-xs active:scale-95 shadow-lg cursor-pointer whitespace-nowrap select-none touch-none"
                     >
-                      <Swords className="w-3.5 h-3.5 shrink-0" />
-                      <span>Throw</span>
+                      {hud.spearChargePct > 0.01 && (
+                        <span
+                          className="absolute inset-y-0 left-0 bg-amber-200/65 pointer-events-none"
+                          style={{ width: `${Math.round(hud.spearChargePct * 100)}%` }}
+                        />
+                      )}
+                      <Swords className="relative z-10 w-3.5 h-3.5 shrink-0" />
+                      <span className="relative z-10">
+                        {hud.spearChargePct > 0.02 ? `Hold ${Math.round(hud.spearChargePct * 100)}%` : 'Hold Throw'}
+                      </span>
                     </button>
                   )}
                   {hud.spearThrown && (

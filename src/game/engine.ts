@@ -1142,6 +1142,10 @@ export class FjordfallEngine {
   private attackHoldActive = false;
   private attackHoldTime = 0;
   private bowDrawPct = 0;
+  private spearChargeActive = false;
+  private spearChargeTime = 0;
+  private spearChargePct = 0;
+  private readonly SPEAR_CHARGE_DURATION = 0.85;
   private bowDrawSfxPlayed = false;
   private bowTwangTimer = 0;
   private bowLastShotPower = 0.6;
@@ -5427,6 +5431,9 @@ export class FjordfallEngine {
       this.arrowIgnitingTimer = 0;
       this.fpvHands.bowArrowFlame.setVisible(false);
     }
+    if (w !== 'spear') {
+      this.cancelSpearThrowCharge();
+    }
     this.emitHud();
   }
 
@@ -9116,7 +9123,7 @@ export class FjordfallEngine {
     return group;
   }
 
-  public throwSpear(): void {
+  public startSpearThrowCharge(): void {
     if (this.phase !== 'playing' || this.mode !== 'land' || this.drivingWagon || this.activeLadderClimb) return;
     if (this.weapon !== 'spear') {
       this.showBanner('Equip a spear to throw it!', 'neutral', 1.8);
@@ -9126,8 +9133,48 @@ export class FjordfallEngine {
       this.showBanner('Your spear is already out there — retrieve it manually!', 'danger', 2.2);
       return;
     }
-    const stamCost = 14;
-    if (this.playerStamina < stamCost) {
+    if (this.playerStamina < 10) {
+      this.showBanner('Low stamina — catch your breath!', 'neutral', 1.4);
+      return;
+    }
+    if (this.spearChargeActive) return;
+    this.audio.unlock();
+    this.spearChargeActive = true;
+    this.spearChargeTime = 0;
+    this.spearChargePct = 0;
+    this.emitHud();
+  }
+
+  public releaseSpearThrow(): void {
+    if (!this.spearChargeActive) return;
+    const charge = Math.max(0.25, this.spearChargePct);
+    this.spearChargeActive = false;
+    this.spearChargeTime = 0;
+    this.spearChargePct = 0;
+    this.throwSpear(charge);
+  }
+
+  public cancelSpearThrowCharge(): void {
+    if (!this.spearChargeActive && this.spearChargePct <= 0) return;
+    this.spearChargeActive = false;
+    this.spearChargeTime = 0;
+    this.spearChargePct = 0;
+    this.emitHud();
+  }
+
+  public throwSpear(chargePower = 1.0): void {
+    if (this.phase !== 'playing' || this.mode !== 'land' || this.drivingWagon || this.activeLadderClimb) return;
+    if (this.weapon !== 'spear') {
+      this.showBanner('Equip a spear to throw it!', 'neutral', 1.8);
+      return;
+    }
+    if (this.thrownSpear) {
+      this.showBanner('Your spear is already out there — retrieve it manually!', 'danger', 2.2);
+      return;
+    }
+    const pwr = THREE.MathUtils.clamp(chargePower, 0.25, 1.0);
+    const stamCost = Math.round(10 + pwr * 8);
+    if (this.playerStamina < Math.min(stamCost, 10)) {
       this.showBanner('Low stamina — catch your breath!', 'neutral', 1.4);
       return;
     }
@@ -9148,20 +9195,22 @@ export class FjordfallEngine {
     const durMult = equippedCrafted
       ? getWeaponDurabilityDamageMult(equippedCrafted.durability ?? rDef.durability, equippedCrafted.maxDurability ?? rDef.durability)
       : 1.0;
-    // Throw damage scales directly with BOTH Strength and Dexterity
+    // Throw damage scales directly with BOTH Strength, Dexterity, AND wind-up momentum (0.55x..1.30x)
     const statMult = 1 + strAbove * 0.045 + dexAbove * 0.038;
-    const critChance = Math.min(0.6, 0.08 + rDef.critBonus + dexAbove * 0.014);
+    const momentumMult = 0.55 + pwr * 0.75;
+    const critChance = Math.min(0.6, 0.08 + rDef.critBonus + dexAbove * 0.014 + (pwr > 0.9 ? 0.1 : 0));
     const isCrit = Math.random() < critChance;
     const throwDmg = Math.round(
       baseDmg *
         durMult *
         (1 + (this.save.weaponLevel - 1) * 0.24 + this.save.damageBonus) *
         statMult *
+        momentumMult *
         (this.mounted ? def.horseBonus : 1) *
         (isCrit ? 1.5 : 1.0),
     );
-    const throwSpeed = 29 + Math.min(20, strAbove * 0.55 + dexAbove * 0.65);
-    const throwGravity = Math.max(7.2, 13.5 - dexAbove * 0.16);
+    const throwSpeed = 18 + pwr * 20 + Math.min(18, strAbove * 0.55 + dexAbove * 0.65);
+    const throwGravity = Math.max(6.8, 18.5 - pwr * 6.5 - dexAbove * 0.14);
 
     // Apply normal weapon wear before removing from hand
     this.applyEquippedWeaponWear(1);
@@ -9226,7 +9275,8 @@ export class FjordfallEngine {
     });
 
     this.audio.playSwordSwing(true);
-    this.showBanner(`Spear thrown! (${throwDmg} DMG · STR+DEX) — Retrieve it manually!`, isCrit ? 'gold' : 'neutral', 2.4);
+    const momPct = Math.round(pwr * 100);
+    this.showBanner(`Spear thrown! (${momPct}% power · ${throwDmg} DMG · STR+DEX) — Retrieve it manually!`, isCrit || pwr > 0.9 ? 'gold' : 'neutral', 2.4);
     this.emitHud();
   }
 
@@ -14599,7 +14649,7 @@ export class FjordfallEngine {
       if (this.holdingTorch !== 'none' && !this.torchPlanted) this.performTorchAttack();
     }
     else if (e.code === 'KeyV' && !e.repeat) {
-      if (this.weapon === 'spear' && !this.thrownSpear) this.throwSpear();
+      if (this.weapon === 'spear' && !this.thrownSpear) this.startSpearThrowCharge();
     }
     else if (e.code === 'KeyQ' && !e.repeat) {
       this.blockPressTimestamp = this.elapsed;
@@ -14613,6 +14663,7 @@ export class FjordfallEngine {
   private handleKeyUp(e: KeyboardEvent): void {
     this.keys.delete(e.code);
     if (e.code === 'KeyJ') this.endAttackHold();
+    if (e.code === 'KeyV') this.releaseSpearThrow();
   }
 
   private handlePointerDown(e: PointerEvent): void {
@@ -17005,6 +17056,16 @@ export class FjordfallEngine {
       this.bowDrawPct = Math.max(0, this.bowDrawPct - dt * 7);
       this.swordChargePct = Math.max(0, this.swordChargePct - dt * 6);
     }
+    if (this.spearChargeActive) {
+      if (this.weapon !== 'spear' || this.thrownSpear || this.phase !== 'playing' || this.mode !== 'land' || this.drivingWagon) {
+        this.cancelSpearThrowCharge();
+      } else {
+        this.spearChargeTime += dt;
+        this.spearChargePct = Math.min(1, this.spearChargeTime / this.SPEAR_CHARGE_DURATION);
+      }
+    } else if (this.spearChargePct > 0) {
+      this.spearChargePct = Math.max(0, this.spearChargePct - dt * 8);
+    }
     if (this.playerHitFlash > 0) {
       this.playerHitFlash -= dt;
       if (this.playerHitFlash <= 0) this.playerRig.setHitFlash(false);
@@ -18570,7 +18631,8 @@ export class FjordfallEngine {
       this.horsePitchBob = THREE.MathUtils.damp(this.horsePitchBob, targetHorsePitch, 10, dt);
 
       const bowZoom = this.weapon === 'bow' && !this.drivingWagon ? this.bowDrawPct * 11 : 0;
-      const targetFov = THREE.MathUtils.clamp((galloping ? 72.5 : 68) - bowZoom, 58, 76);
+      const spearZoom = this.weapon === 'spear' && !this.drivingWagon ? this.spearChargePct * 4.5 : 0;
+      const targetFov = THREE.MathUtils.clamp((galloping ? 72.5 : 68) - bowZoom - spearZoom, 58, 76);
       if (Math.abs(this.camera.fov - targetFov) > 0.05) {
         this.camera.fov = THREE.MathUtils.clamp(
           THREE.MathUtils.damp(this.camera.fov, targetFov, bowZoom > 0 ? 7.5 : 5.5, dt),
@@ -18622,23 +18684,35 @@ export class FjordfallEngine {
         const swayY = Math.sin(this.playerWalkPhase * 2) * bobAmp * 0.55;
         const idleBreath = Math.sin(this.elapsed * 2.1) * 0.008;
 
-        // Left hand / Shield raise + recoil on block (nudged lower-left for clear FPV crosshair sightlines)
+        // Responsive FPV framing: keeps sword/axe/spear hand AND shield clearly inside frame on portrait mobile & desktop!
+        const isPortraitView = this.camera.aspect < 1.0;
+
+        // Left hand / Shield raised up & nudged slightly inward into frame (blocks smoothly toward center)
         const recoilZ = this.fpvBlockRecoil * 0.12;
+        const shieldRestX = isPortraitView ? -0.145 : -0.295;
+        const shieldBlockX = isPortraitView ? -0.075 : -0.14;
+        const shieldRestY = isPortraitView ? -0.245 : -0.265;
+        const shieldBlockY = isPortraitView ? -0.165 : -0.18;
+        const shieldRestZ = isPortraitView ? -0.68 : -0.60;
+        const shieldBlockZ = isPortraitView ? -0.56 : -0.46;
         this.fpvHands.leftHand.position.set(
-          THREE.MathUtils.lerp(-0.40, -0.16, this.fpvBlockLerp) - swayX * 0.6,
-          THREE.MathUtils.lerp(-0.38, -0.23, this.fpvBlockLerp) + swayY * 0.6 + idleBreath,
-          THREE.MathUtils.lerp(-0.60, -0.46, this.fpvBlockLerp) + recoilZ,
+          THREE.MathUtils.lerp(shieldRestX, shieldBlockX, this.fpvBlockLerp) - swayX * 0.55,
+          THREE.MathUtils.lerp(shieldRestY, shieldBlockY, this.fpvBlockLerp) + swayY * 0.55 + idleBreath,
+          THREE.MathUtils.lerp(shieldRestZ, shieldBlockZ, this.fpvBlockLerp) + recoilZ,
         );
         this.fpvHands.leftHand.rotation.set(
-          THREE.MathUtils.lerp(0, -0.18, this.fpvBlockLerp),
-          THREE.MathUtils.lerp(0, 0.25, this.fpvBlockLerp),
-          this.fpvBlockRecoil * 0.14,
+          THREE.MathUtils.lerp(-0.06, -0.18, this.fpvBlockLerp),
+          THREE.MathUtils.lerp(0.22, 0.28, this.fpvBlockLerp),
+          THREE.MathUtils.lerp(-0.06, 0, this.fpvBlockLerp) + this.fpvBlockRecoil * 0.14,
         );
 
-        // Right hand / Weighty weapon swing, thrust & axe cleave animations
-        let rx = 0.36 + swayX;
-        let ry = -0.32 + swayY + idleBreath;
-        let rz = -0.58;
+        // Right hand / Weighty weapon swing, thrust & axe cleave animations (responsive for portrait & desktop)
+        const baseRx = isPortraitView ? 0.135 : 0.31;
+        const baseRy = isPortraitView ? -0.255 : -0.265;
+        const baseRz = isPortraitView ? -0.66 : -0.58;
+        let rx = baseRx + swayX;
+        let ry = baseRy + swayY + idleBreath;
+        let rz = baseRz;
         let rotX = 0;
         let rotY = 0;
         let rotZ = 0;
@@ -18774,6 +18848,16 @@ export class FjordfallEngine {
           rotX += ch * 0.65;
           rotZ -= ch * 0.35;
         }
+        if (this.spearChargePct > 0.01 && this.weapon === 'spear') {
+          const ch = this.spearChargePct;
+          const tension = ch > 0.85 ? (ch - 0.85) / 0.15 : 0;
+          rx += ch * 0.09 + Math.sin(this.elapsed * 28) * tension * 0.0045;
+          ry += ch * 0.28 + Math.cos(this.elapsed * 24) * tension * 0.004;
+          rz += ch * 0.20;
+          rotX += ch * 0.52;
+          rotY -= ch * 0.12;
+          rotZ -= ch * 0.18;
+        }
 
         // Reset FPV weapon trails each frame unless actively swinging
         let showSlash = false;
@@ -18796,27 +18880,29 @@ export class FjordfallEngine {
           const easeInOut = (x: number) => (x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2);
 
           if (this.weapon === 'spear') {
-            // Crisp Viking spear thrust: pull back -> razor-straight forward lunge (kept cleanly in frame!) -> rebound
+            // Crisp Viking spear thrust: pull back -> tight forward lunge (no stray sleeve/hand exposure) -> rebound
+            const lungeZ = baseRz - 0.24;
+            const lungeX = isPortraitView ? 0.075 : 0.15;
             if (p < 0.22) {
               const t = easeOutCubic(p / 0.22);
-              rx += t * 0.08;
-              ry -= t * 0.07;
-              rz += t * 0.22;
-              rotX = t * 0.14;
-              rotY = -t * 0.06;
-              rotZ = t * 0.08;
+              rx += t * 0.06;
+              ry -= t * 0.05;
+              rz += t * 0.16;
+              rotX = t * 0.12;
+              rotY = -t * 0.05;
+              rotZ = t * 0.06;
             } else if (p < 0.52) {
               const t = easeOutCubic((p - 0.22) / 0.30);
-              rx = THREE.MathUtils.lerp(rx + 0.08, 0.15, t);
-              ry = THREE.MathUtils.lerp(ry - 0.07, -0.05, t);
-              rz = THREE.MathUtils.lerp(rz + 0.22, -0.96, t);
-              rotX = THREE.MathUtils.lerp(0.14, -0.18, t);
-              rotY = THREE.MathUtils.lerp(-0.06, 0.12, t);
-              rotZ = THREE.MathUtils.lerp(0.08, -0.04, t);
+              rx = THREE.MathUtils.lerp(rx + 0.06, lungeX, t);
+              ry = THREE.MathUtils.lerp(ry - 0.05, -0.09, t);
+              rz = THREE.MathUtils.lerp(rz + 0.16, lungeZ, t);
+              rotX = THREE.MathUtils.lerp(0.12, -0.16, t);
+              rotY = THREE.MathUtils.lerp(-0.05, 0.10, t);
+              rotZ = THREE.MathUtils.lerp(0.06, -0.03, t);
               showThrust = t > 0.08;
               const fade = Math.sin(Math.min(1, t) * Math.PI);
               this.fpvHands.thrustTrailMat.opacity = fade * 0.92;
-              this.fpvHands.thrustTrail.position.set(0.07, -0.04, THREE.MathUtils.lerp(-0.82, -1.24, t));
+              this.fpvHands.thrustTrail.position.set(0.06, -0.04, THREE.MathUtils.lerp(-0.82, -1.24, t));
               this.fpvHands.thrustTrail.scale.set(0.75 + t * 0.45, 0.75 + t * 0.45, 0.85 + t * 0.65);
               this.fpvHands.thrustTrail.rotation.z = t * 2.2;
               this.fpvHands.thrustRing.scale.setScalar(0.55 + t * 2.15);
@@ -18825,12 +18911,12 @@ export class FjordfallEngine {
               this.fpvHands.thrustGleamMat.opacity = fade * 0.95;
             } else {
               const t = easeInOut((p - 0.52) / 0.48);
-              rx = THREE.MathUtils.lerp(0.15, rx, t);
-              ry = THREE.MathUtils.lerp(-0.05, ry, t);
-              rz = THREE.MathUtils.lerp(-0.96, rz, t);
-              rotX = THREE.MathUtils.lerp(-0.18, 0, t);
-              rotY = THREE.MathUtils.lerp(0.12, 0, t);
-              rotZ = THREE.MathUtils.lerp(-0.04, 0, t);
+              rx = THREE.MathUtils.lerp(lungeX, rx, t);
+              ry = THREE.MathUtils.lerp(-0.09, ry, t);
+              rz = THREE.MathUtils.lerp(lungeZ, rz, t);
+              rotX = THREE.MathUtils.lerp(-0.16, 0, t);
+              rotY = THREE.MathUtils.lerp(0.10, 0, t);
+              rotZ = THREE.MathUtils.lerp(-0.03, 0, t);
               if (p < 0.68) {
                 showThrust = true;
                 const ft = 1 - (p - 0.52) / 0.16;
@@ -20184,6 +20270,7 @@ export class FjordfallEngine {
         this.thrownSpear?.lodged && this.thrownSpear.zone === this.getTorchZoneKey()
           ? Math.round(Math.hypot(this.playerPos.x - this.thrownSpear.pos.x, this.playerPos.z - this.thrownSpear.pos.z))
           : 0,
+      spearChargePct: this.spearChargePct,
       bowDrawPct: this.bowDrawPct,
       swordChargePct: this.swordChargePct,
       swordComboStep: this.swordComboStep,

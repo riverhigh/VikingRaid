@@ -3761,8 +3761,8 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
     const hand = new THREE.Group();
     const handPos = new THREE.Vector3(0, 0.012, -0.02);
     const wristPos = new THREE.Vector3(0, -0.008, 0.045);
-    const elbowPos = new THREE.Vector3(side * 0.055, -0.068, 0.215);
-    const shoulderPos = new THREE.Vector3(side * 0.145, -0.145, 0.42);
+    const elbowPos = new THREE.Vector3(side * 0.068, -0.088, 0.225);
+    const shoulderPos = new THREE.Vector3(side * 0.24, -0.30, 0.64);
 
     attachUnifiedHandGear(hand, handPos, side, 1.0);
     const wristJ = new THREE.Mesh(wristJointGeo, skinMat);
@@ -3783,14 +3783,14 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
   const rightHand = makeUnifiedWeaponArm(1);
   const leftHand = makeUnifiedWeaponArm(-1);
 
-  // Shield on left hand (compact FPV profile, nudged lower-left for clear sightlines)
+  // Shield on left hand (raised slightly higher & nudged into frame while keeping crosshair clear)
   const shield = new THREE.Mesh(
     new THREE.CylinderGeometry(0.24, 0.24, 0.04, 16),
     makeMat(0xffffff, 0.58, 0.16, { map: textures.shieldPlayer }),
   );
   shield.rotation.x = Math.PI / 2;
   shield.rotation.z = -0.22;
-  shield.position.set(0.01, 0.01, -0.16);
+  shield.position.set(0.03, 0.055, -0.15);
   leftHand.add(shield);
 
   // Weapon meshes positioned cleanly pointing forward-up in FPV
@@ -3841,8 +3841,8 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
   const sEdgeGloss = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.72, 0.03), makeMat(0xf0f7ff, 0.12, 0.98, { emissive: 0x3b4858, emissiveIntensity: 0.28 }));
   sEdgeGloss.position.set(-0.036, 0.52, 0);
   sword.add(sPommel, sPommelCap, sHilt, sGuard, sBlade, sFuller, sEdgeGloss);
-  sword.rotation.set(-0.26, 0.14, 0.18);
-  sword.position.set(0, 0.05, -0.04);
+  sword.rotation.set(-0.18, 0.22, 0.24);
+  sword.position.set(0, 0.06, -0.05);
   fpvWeapons.sword = sword;
 
   // Sculpted Viking Leaf-Blade Spear (ash shaft, leather wrap, butt cap, gold-collared socket, ridged leaf blade)
@@ -4328,7 +4328,7 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
         if (m) m.visible = k === w;
       });
       bow.visible = isBow;
-      leftHand.visible = !isBow;
+      leftHand.visible = w === 'sword' || w === 'unarmed';
       rightHand.visible = !isBow;
       shield.visible = w === 'sword';
     },

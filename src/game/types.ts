@@ -6943,6 +6943,7 @@ export interface HudSnapshot {
   arrows: number;
   spearThrown: boolean;
   spearThrownDist: number;
+  spearChargePct: number;
   bowDrawPct: number;
   swordChargePct: number;
   swordComboStep: number;
