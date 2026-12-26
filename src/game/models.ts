@@ -40,6 +40,7 @@ export interface HorseRig {
   lowerBR?: THREE.Group;
   tail: THREE.Mesh;
   riderAnchor: THREE.Object3D;
+  staticReins?: THREE.Mesh[];
 }
 
 export function animateHorseGait(
@@ -974,6 +975,7 @@ export function buildHorse(textures: GameTextures, coatColor = 0x5f432c): HorseR
   }
 
   // Draped leather reins curving from neck sides smoothly back to rider hands
+  const staticReins: THREE.Mesh[] = [];
   for (const s of [-1, 1]) {
     const reinCurve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(s * 0.14, 0.44, 0.44),
@@ -982,6 +984,7 @@ export function buildHorse(textures: GameTextures, coatColor = 0x5f432c): HorseR
     ]);
     const rein = new THREE.Mesh(new THREE.TubeGeometry(reinCurve, 8, 0.014, 4, false), leatherMat);
     neckInner.add(rein);
+    staticReins.push(rein);
   }
 
   // Sculpted graceful flowing tail (CatmullRomCurve3 cascade)
@@ -1068,6 +1071,7 @@ export function buildHorse(textures: GameTextures, coatColor = 0x5f432c): HorseR
     lowerBR: br.lower,
     tail: tailGroup,
     riderAnchor,
+    staticReins,
   };
 }
 
