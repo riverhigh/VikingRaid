@@ -583,7 +583,7 @@ export function NpcDialogModal({
           {/* EARL HAKON: Monthly Taxes, 20 Commissions, Standing & Earlship of Skagen */}
           {isEarl && (
             <div className="space-y-3 pt-3 border-t border-white/10">
-              {/* Earl's 20 Commissions (50-150g Land / 180-300g Boat) */}
+              {/* Earl's 20 Commissions (150-360g Land / 420-700g Boat) */}
               {(() => {
                 const activeTask = hud.activeEarlTaskId
                   ? EARL_TASKS.find((t) => t.id === hud.activeEarlTaskId) ?? null
@@ -601,7 +601,7 @@ export function NpcDialogModal({
                       </span>
                     </div>
                     <p className="text-[10.5px] text-stone-300 leading-snug">
-                      Hard contracts pay <strong className="text-amber-300">50–150g</strong>. Sea expeditions requiring a boat pay up to <strong className="text-sky-300">300g</strong>.
+                      Hard contracts pay <strong className="text-amber-300">150–360g</strong>. Sea expeditions requiring a boat pay up to <strong className="text-sky-300">700g</strong>.
                     </p>
 
                     {activeTask && (() => {
