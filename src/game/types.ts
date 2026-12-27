@@ -245,7 +245,7 @@ export const VILLAGE_NPCS: NpcDef[] = [
     rotY: 0.0,
     tunicColor: 0x6b1d1d,
     cloakColor: 0xd4a442,
-    greeting: 'Every hearth under my banner owes monthly tribute. Pay promptly, earn true Reputation across the fjord, and challenge me only when worthy.',
+    greeting: 'Every hearth under my banner owes monthly tribute. Pay promptly, tend your land with pride, and serve Skagen well.',
     isWealthy: true,
     wealthLabel: 'Richest in Skagen (#1)',
   },
@@ -3491,6 +3491,7 @@ export const MONTHS_PER_YEAR = 13;
 export const DAYS_PER_MONTH = 28;
 export const DAYS_PER_YEAR = MONTHS_PER_YEAR * DAYS_PER_MONTH; // 364 days/year
 export const EARLSHIP_GOLD_COST = 12000;
+export const EARLSHIP_PEOPLE_DISTRIBUTION_GOLD = 50;
 export const EARLSHIP_RENOWN_REQ = 250;
 
 // Reputation System (slow-growing prestige gated for challenging/dethroning the Earl)
@@ -3560,6 +3561,13 @@ export type TutorialStage =
   | 'sleep_bed'
   | 'open_chest'
   | 'earl_summon'
+  | 'done';
+
+export type OlafHorseQuestStage =
+  | 'not_started'
+  | 'approach'
+  | 'fetch_horse'
+  | 'return_horse'
   | 'done';
 
 export const FATHER_LETTER_SECRET_REVEAL_REP = 500_000;
@@ -5385,18 +5393,18 @@ export interface EarlTaskDef {
 }
 
 export const EARL_TASKS: EarlTaskDef[] = [
-  // 12 Hard / Very Hard Land Tasks (150g - 360g) — Reputation-locked so only 1 task is available at the start
+  // 12 Hard / Very Hard Land Tasks (300g - 940g) — Reputation-locked (0 - 4,750 Rep)
   {
     id: 'earl_t01',
     title: 'Watch-Road Timber Fuel',
     kind: 'wood',
-    target: 14,
+    target: 200,
     difficulty: 'Hard',
     requiresBoat: false,
     minRep: 0,
-    rewardGold: 150,
-    rewardRep: 30,
-    description: 'Deliver 14 timber logs to keep Skagen watchtower braziers burning all month.',
+    rewardGold: 300,
+    rewardRep: 35,
+    description: 'Deliver 200 timber logs to keep Skagen watchtower braziers burning all month.',
   },
   {
     id: 'earl_t02',
@@ -5405,22 +5413,22 @@ export const EARL_TASKS: EarlTaskDef[] = [
     target: 24,
     difficulty: 'Hard',
     requiresBoat: false,
-    minRep: 150,
-    rewardGold: 170,
-    rewardRep: 35,
+    minRep: 250,
+    rewardGold: 350,
+    rewardRep: 45,
     description: 'Supply 24 fresh farm eggs for Earl Hakon’s morning garrison mess.',
   },
   {
     id: 'earl_t03',
     title: 'Palisade Timber Levy',
     kind: 'wood',
-    target: 20,
+    target: 220,
     difficulty: 'Very Hard',
     requiresBoat: false,
-    minRep: 400,
-    rewardGold: 190,
-    rewardRep: 40,
-    description: 'Haul 20 heavy timber logs to reinforce the north compound palisade.',
+    minRep: 500,
+    rewardGold: 400,
+    rewardRep: 55,
+    description: 'Haul 220 heavy timber logs to reinforce the north compound palisade.',
   },
   {
     id: 'earl_t04',
@@ -5430,8 +5438,8 @@ export const EARL_TASKS: EarlTaskDef[] = [
     difficulty: 'Very Hard',
     requiresBoat: false,
     minRep: 800,
-    rewardGold: 210,
-    rewardRep: 45,
+    rewardGold: 460,
+    rewardRep: 65,
     description: 'Deliver 25 harvested crops to fill the Earl’s stone granary vaults.',
   },
   {
@@ -5441,9 +5449,9 @@ export const EARL_TASKS: EarlTaskDef[] = [
     target: 18,
     difficulty: 'Very Hard',
     requiresBoat: false,
-    minRep: 1500,
-    rewardGold: 230,
-    rewardRep: 50,
+    minRep: 1150,
+    rewardGold: 520,
+    rewardRep: 75,
     description: 'Catch and deliver 18 fresh fish to salt for the winter longhouse.',
   },
   {
@@ -5453,9 +5461,9 @@ export const EARL_TASKS: EarlTaskDef[] = [
     target: 16,
     difficulty: 'Very Hard',
     requiresBoat: false,
-    minRep: 2500,
-    rewardGold: 250,
-    rewardRep: 55,
+    minRep: 1500,
+    rewardGold: 580,
+    rewardRep: 85,
     description: 'Turn in 16 cuts of raw meat for the garrison butcher block.',
   },
   {
@@ -5465,9 +5473,9 @@ export const EARL_TASKS: EarlTaskDef[] = [
     target: 15,
     difficulty: 'Very Hard',
     requiresBoat: false,
-    minRep: 4000,
-    rewardGold: 265,
-    rewardRep: 55,
+    minRep: 1950,
+    rewardGold: 640,
+    rewardRep: 95,
     description: 'Mine and haul 15 iron ore chunks from beyond the north palisade.',
   },
   {
@@ -5477,9 +5485,9 @@ export const EARL_TASKS: EarlTaskDef[] = [
     target: 8,
     difficulty: 'Very Hard',
     requiresBoat: false,
-    minRep: 6000,
-    rewardGold: 280,
-    rewardRep: 60,
+    minRep: 2400,
+    rewardGold: 700,
+    rewardRep: 105,
     description: 'Cook and deliver 8 hearty meals to fuel the Earl’s evening feast.',
   },
   {
@@ -5489,9 +5497,9 @@ export const EARL_TASKS: EarlTaskDef[] = [
     target: 14,
     difficulty: 'Very Hard',
     requiresBoat: false,
-    minRep: 9000,
-    rewardGold: 295,
-    rewardRep: 65,
+    minRep: 2950,
+    rewardGold: 760,
+    rewardRep: 115,
     description: 'Deliver 14 cured animal hides to line the guard captain’s winter cloaks.',
   },
   {
@@ -5501,9 +5509,9 @@ export const EARL_TASKS: EarlTaskDef[] = [
     target: 5,
     difficulty: 'Very Hard',
     requiresBoat: false,
-    minRep: 13000,
-    rewardGold: 315,
-    rewardRep: 75,
+    minRep: 3500,
+    rewardGold: 820,
+    rewardRep: 130,
     description: 'Track and slay 5 wild beasts threatening Skagen’s outlying roads.',
   },
   {
@@ -5513,9 +5521,9 @@ export const EARL_TASKS: EarlTaskDef[] = [
     target: 22,
     difficulty: 'Very Hard',
     requiresBoat: false,
-    minRep: 18000,
-    rewardGold: 340,
-    rewardRep: 80,
+    minRep: 4100,
+    rewardGold: 880,
+    rewardRep: 145,
     description: 'Deliver 22 iron ore chunks to forge new mail for the royal houseguard.',
   },
   {
@@ -5525,13 +5533,13 @@ export const EARL_TASKS: EarlTaskDef[] = [
     target: 8,
     difficulty: 'Very Hard',
     requiresBoat: false,
-    minRep: 25000,
-    rewardGold: 360,
-    rewardRep: 95,
+    minRep: 4750,
+    rewardGold: 940,
+    rewardRep: 160,
     description: 'Eliminate 8 dangerous wild beasts in a single Earl’s commission.',
   },
 
-  // 8 Hard Boat / Sea Expedition Tasks (420g - 700g)
+  // 8 Hard Boat / Sea Expedition Tasks (1,010g - 1,500g) — Reputation-locked (5,400 - 10,000 Rep)
   {
     id: 'earl_t13',
     title: 'Deep-Sea Char Charter',
@@ -5539,9 +5547,9 @@ export const EARL_TASKS: EarlTaskDef[] = [
     target: 2,
     difficulty: 'Sea Expedition',
     requiresBoat: true,
-    minRep: 35000,
-    rewardGold: 420,
-    rewardRep: 110,
+    minRep: 5400,
+    rewardGold: 1010,
+    rewardRep: 175,
     description: 'Sail into open ocean and land 2 rare fish (Char, Pike, Sturgeon, or Moonfin).',
   },
   {
@@ -5551,9 +5559,9 @@ export const EARL_TASKS: EarlTaskDef[] = [
     target: 5,
     difficulty: 'Sea Expedition',
     requiresBoat: true,
-    minRep: 50000,
-    rewardGold: 460,
-    rewardRep: 125,
+    minRep: 6050,
+    rewardGold: 1080,
+    rewardRep: 190,
     description: 'Sail across the fjord, raid enemy shores, and deliver 5 plunder crates.',
   },
   {
@@ -5563,9 +5571,9 @@ export const EARL_TASKS: EarlTaskDef[] = [
     target: 2,
     difficulty: 'Sea Expedition',
     requiresBoat: true,
-    minRep: 70000,
-    rewardGold: 500,
-    rewardRep: 140,
+    minRep: 6700,
+    rewardGold: 1150,
+    rewardRep: 205,
     description: 'Acquire 2 crates of Saffron & Silk Dyes via sea raids or Orik’s exotic trade.',
   },
   {
@@ -5575,9 +5583,9 @@ export const EARL_TASKS: EarlTaskDef[] = [
     target: 4,
     difficulty: 'Sea Expedition',
     requiresBoat: true,
-    minRep: 95000,
-    rewardGold: 540,
-    rewardRep: 155,
+    minRep: 7350,
+    rewardGold: 1220,
+    rewardRep: 220,
     description: 'Voyage far beyond the breakwater and bring back 4 rare ocean fish.',
   },
   {
@@ -5587,9 +5595,9 @@ export const EARL_TASKS: EarlTaskDef[] = [
     target: 2,
     difficulty: 'Sea Expedition',
     requiresBoat: true,
-    minRep: 130000,
-    rewardGold: 580,
-    rewardRep: 160,
+    minRep: 8000,
+    rewardGold: 1290,
+    rewardRep: 240,
     description: 'Deliver 2 Sky-Iron Ingots won on distant voyages or exotic merchant deals.',
   },
   {
@@ -5599,9 +5607,9 @@ export const EARL_TASKS: EarlTaskDef[] = [
     target: 10,
     difficulty: 'Sea Expedition',
     requiresBoat: true,
-    minRep: 175000,
-    rewardGold: 630,
-    rewardRep: 190,
+    minRep: 8650,
+    rewardGold: 1360,
+    rewardRep: 260,
     description: 'Bring back 10 plunder crates seized from fortified coastal strongholds.',
   },
   {
@@ -5611,9 +5619,9 @@ export const EARL_TASKS: EarlTaskDef[] = [
     target: 2,
     difficulty: 'Sea Expedition',
     requiresBoat: true,
-    minRep: 240000,
-    rewardGold: 665,
-    rewardRep: 220,
+    minRep: 9300,
+    rewardGold: 1430,
+    rewardRep: 280,
     description: 'Launch your boat and complete 2 successful raids for the Earl’s banner.',
   },
   {
@@ -5623,9 +5631,9 @@ export const EARL_TASKS: EarlTaskDef[] = [
     target: 3,
     difficulty: 'Sea Expedition',
     requiresBoat: true,
-    minRep: 320000,
-    rewardGold: 700,
-    rewardRep: 260,
+    minRep: 10000,
+    rewardGold: 1500,
+    rewardRep: 320,
     description: 'Command your ship across the archipelago and win 3 victorious raids.',
   },
 ];
@@ -6222,6 +6230,9 @@ export interface SaveState {
   tutorialStage?: TutorialStage;
   homeChestClaimed?: boolean;
   earlIntroCompleted?: boolean;
+  earlWifeGiftClaimed?: boolean;
+  earlDefeated?: boolean;
+  olafHorseQuestStage?: OlafHorseQuestStage;
   fatherNoteOwned?: boolean;
   fatherNoteDecoded?: boolean;
   fatherNoteRevealPending?: boolean;
@@ -6514,6 +6525,9 @@ export function createInitialSave(): SaveState {
     tutorialStage: 'dock_elder',
     homeChestClaimed: false,
     earlIntroCompleted: false,
+    earlWifeGiftClaimed: false,
+    earlDefeated: false,
+    olafHorseQuestStage: 'not_started',
     fatherNoteOwned: false,
     fatherNoteDecoded: false,
     fatherNoteRevealPending: false,
@@ -6999,6 +7013,7 @@ export interface ContextPrompt {
     | 'horse_stable_water'
     | 'horse_stable_feed'
     | 'mount_horse'
+    | 'mount_runaway_horse'
     | 'lead_horse'
     | 'send_horse_home'
     | 'hitch_horse'
@@ -7427,6 +7442,11 @@ export interface HudSnapshot {
   tutorialStage: TutorialStage;
   homeChestClaimed: boolean;
   earlIntroCompleted: boolean;
+  earlWifeGiftClaimed: boolean;
+  earlDefeated: boolean;
+  olafHorseQuestStage: OlafHorseQuestStage;
+  ridingRunawayHorse: boolean;
+  welcomeDialogSpeaker: 'earl_hakon' | 'earl_wife' | 'captain_olaf_horse' | null;
   fatherNoteOwned: boolean;
   fatherNoteDecoded: boolean;
   fatherNoteRevealPending: boolean;

@@ -13,8 +13,7 @@ import {
   EARL_RAID_REQ_STATS,
   EARL_TASKS,
   EarlTaskDef,
-  EARLSHIP_GOLD_COST,
-  EARLSHIP_RENOWN_REQ,
+  EARLSHIP_PEOPLE_DISTRIBUTION_GOLD,
   EMPLOYEE_DEFS,
   EMPLOYEE_UNLOCK_REPUTATION,
   EmployeeRole,
@@ -102,6 +101,7 @@ interface NpcDialogModalProps {
   onDepositHunterStorage?: (kind: 'meat' | 'hides', qty: number) => void;
   onWithdrawHunterStorage?: (kind: 'meat' | 'hides', qty: number) => void;
   onSellGodSeed?: () => void;
+  onAcceptOlafHorseTask?: () => void;
 }
 
 export function NpcDialogModal({
@@ -136,6 +136,7 @@ export function NpcDialogModal({
   onDepositHunterStorage,
   onWithdrawHunterStorage,
   onSellGodSeed,
+  onAcceptOlafHorseTask,
 }: NpcDialogModalProps) {
   const [selectedKit, setSelectedKit] = useState<EnlistKitId>('sword');
   const [bakeryMsg, setBakeryMsg] = useState<{ text: string; ok: boolean } | null>(null);
@@ -187,16 +188,21 @@ export function NpcDialogModal({
     Math.round(MARKET_PRICES.plunderSell * Math.max(1.1, hud.merchantPriceMult + 0.18)),
   );
 
-  const canClaimEarl =
+  const showChallengeEarl =
     !hud.ownsSkagenTitle &&
-    hud.taxOwed <= 0 &&
-    hud.renown >= EARLSHIP_RENOWN_REQ &&
-    hud.gold >= EARLSHIP_GOLD_COST;
+    !hud.earlDefeated &&
+    (hud.earlChallengeActive || hud.reputation >= EARL_CHALLENGE_REPUTATION);
 
   const canChallengeEarl =
-    !hud.ownsSkagenTitle &&
+    showChallengeEarl &&
     hud.reputation >= EARL_CHALLENGE_REPUTATION &&
     !hud.earlChallengeActive;
+
+  const showClaimEarl =
+    !hud.ownsSkagenTitle &&
+    hud.earlDefeated &&
+    hud.taxOwed <= 0 &&
+    hud.gold >= EARLSHIP_PEOPLE_DISTRIBUTION_GOLD;
 
   const quickStore: { label: string; tab: HudSnapshot['initialTab'] } | null =
     npcId === 'astrid'
@@ -220,9 +226,13 @@ export function NpcDialogModal({
   const dialogGreeting =
     npcId === 'halvor' && hud.tutorialStage === 'dock_elder'
       ? 'My deepest condolences on your father’s passing. He was loved by every soul in Skagen. Follow the lit torch path west to your family farm, step inside the cabin, and get some rest.'
-      : isEarl && hud.homeChestClaimed && !hud.earlIntroCompleted
-        ? 'Welcome to Skagen’s hall. Your father stood by this town through bitter winters and was respected by all. Accept 50g 50s as my welcome gift — prove your worth in my commissions as your reputation grows.'
-        : npc.greeting;
+      : isEarl && hud.welcomeDialogSpeaker === 'earl_hakon'
+        ? 'Welcome to Skagen’s hall. Your father stood by this town through bitter winters and was respected by all. Speak with my wife, Lady Freydis, beside me — she has set aside a welcome gift for you.'
+        : npcId === 'earl_wife' && hud.welcomeDialogSpeaker === 'earl_wife'
+          ? 'Your father was dear to all of Skagen, and we are glad to have you home. Please accept this purse of 50g 50s from me to help you rebuild the farm.'
+          : isCaptain && hud.welcomeDialogSpeaker === 'captain_olaf_horse'
+            ? 'I am deeply sorry about your father’s passing — he was one of Skagen’s finest. Forgive me for asking so soon, but one of the Earl’s horses bolted and ran straight down to the docks! Please, go find it, ride it back into the Earl’s Stable beside the hall, and I will personally train your mind and stride.'
+            : npc.greeting;
 
   return (
     <div
@@ -269,6 +279,37 @@ export function NpcDialogModal({
 
         <div className="p-5 space-y-4 max-h-[75vh] overflow-y-auto viking-scroll">
           <p className="text-sm text-stone-200 leading-relaxed">&ldquo;{dialogGreeting}&rdquo;</p>
+          {isCaptain && hud.welcomeDialogSpeaker === 'captain_olaf_horse' && (
+            <div className="p-3.5 rounded border border-amber-400/45 bg-amber-950/25 space-y-2.5 text-xs text-amber-100">
+              <div className="font-display text-sm font-bold text-amber-200">
+                Task: Return the Runaway Horse
+              </div>
+              <p className="text-[11px] text-stone-200 leading-relaxed">
+                Go down to the <strong className="text-amber-200">Docks</strong>, mount the Earl&apos;s chestnut runaway horse, and ride it physically back to the <strong className="text-amber-200">Earl&apos;s Stable</strong> (east side of the Great Hall).
+              </p>
+              <div className="text-[11px] text-emerald-300 font-semibold">
+                One-time Reward: +3 Intelligence &amp; +3 Speed
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  onAcceptOlafHorseTask?.();
+                  onClose();
+                }}
+                className="w-full py-2 rounded bg-amber-400 hover:bg-amber-300 text-stone-950 font-bold text-xs cursor-pointer"
+              >
+                Accept &amp; Go to the Docks
+              </button>
+            </div>
+          )}
+          {npcId === 'earl_wife' && hud.welcomeDialogSpeaker === 'earl_wife' && (
+            <div className="p-3 rounded border border-amber-400/45 bg-amber-950/25 flex items-center gap-2.5 text-xs text-amber-100">
+              <Coins className="w-4 h-4 text-amber-300 shrink-0" />
+              <span>
+                <strong className="text-amber-300">Welcome Gift Received:</strong> +50g 50s added to your purse.
+              </span>
+            </div>
+          )}
           {isEarl && hud.weekendFeastActive && (
             <div className="p-2.5 rounded border border-amber-400/40 bg-amber-950/25 text-[11px] text-amber-100">
               <strong className="text-amber-300">Weekend Feast Active!</strong>{' '}
@@ -808,66 +849,58 @@ export function NpcDialogModal({
                     {hud.taxOwed > 0 ? `Pay Monthly Tax · ${hud.taxOwed}g` : 'No Taxes Currently Due'}
                   </button>
 
-                  <div
-                    className="p-3.5 rounded border border-rose-400/45 space-y-2"
-                    style={{ backgroundColor: 'rgba(155, 38, 32, 0.14)' }}
-                  >
-                    <div className="flex items-center gap-1.5 font-display text-sm font-bold text-rose-200">
-                      <Swords className="w-4 h-4 text-rose-300" />
-                      <span>Challenge Earl Hakon</span>
-                    </div>
-                    <p className="text-xs text-stone-300 leading-relaxed">
-                      Face Earl Hakon and his scaled Skagen garrison of Shield-Bearers, Berserkers, Archers, and Horsemen to seize the town by force.
-                    </p>
-                    <div className="text-[11px] text-stone-300 tabular-nums">
-                      Req: {EARL_CHALLENGE_REPUTATION.toLocaleString()} Reputation · Victory: Earlship + 5,000g
-                    </div>
-                    <button
-                      onClick={() => {
-                        onClose();
-                        onChallengeEarl();
-                      }}
-                      disabled={!canChallengeEarl}
-                      className={`w-full py-2 rounded text-xs font-bold tabular-nums cursor-pointer ${
-                        canChallengeEarl
-                          ? 'bg-rose-500 hover:bg-rose-400 text-white'
-                          : 'bg-white/5 text-stone-500 cursor-not-allowed'
-                      }`}
+                  {showChallengeEarl && (
+                    <div
+                      className="p-3.5 rounded border border-rose-400/45 space-y-2"
+                      style={{ backgroundColor: 'rgba(155, 38, 32, 0.14)' }}
                     >
-                      {hud.earlChallengeActive
-                        ? 'Challenge In Progress'
-                        : hud.reputation >= EARL_CHALLENGE_REPUTATION
-                          ? 'Challenge Earl Hakon'
-                          : `Need ${(EARL_CHALLENGE_REPUTATION - hud.reputation).toLocaleString()} More Rep`}
-                    </button>
-                  </div>
+                      <div className="flex items-center gap-1.5 font-display text-sm font-bold text-rose-200">
+                        <Swords className="w-4 h-4 text-rose-300" />
+                        <span>Challenge Earl Hakon</span>
+                      </div>
+                      <p className="text-xs text-stone-300 leading-relaxed">
+                        Face Earl Hakon and his scaled Skagen garrison of Shield-Bearers, Berserkers, Archers, and Horsemen.
+                      </p>
+                      <div className="text-[11px] text-stone-300 tabular-nums">
+                        Victory: +5,000g &amp; unlocks Claim Earlship ({EARLSHIP_PEOPLE_DISTRIBUTION_GOLD}g distributed to the people)
+                      </div>
+                      <button
+                        onClick={() => {
+                          onClose();
+                          onChallengeEarl();
+                        }}
+                        disabled={!canChallengeEarl}
+                        className={`w-full py-2 rounded text-xs font-bold tabular-nums cursor-pointer ${
+                          canChallengeEarl
+                            ? 'bg-rose-500 hover:bg-rose-400 text-white'
+                            : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                        }`}
+                      >
+                        {hud.earlChallengeActive ? 'Challenge In Progress' : 'Challenge Earl Hakon'}
+                      </button>
+                    </div>
+                  )}
 
-                  <div
-                    className="p-3.5 rounded border border-amber-400/40 space-y-2"
-                    style={{ backgroundColor: 'rgba(224, 174, 72, 0.08)' }}
-                  >
-                    <div className="flex items-center gap-1.5 font-display text-sm font-bold text-amber-300">
-                      <Crown className="w-4 h-4" />
-                      <span>Claim Earlship of Skagen</span>
-                    </div>
-                    <p className="text-xs text-stone-300 leading-relaxed">
-                      Waives monthly land taxes forever and pays <strong className="text-amber-200">+260g</strong> monthly town tribute directly to you.
-                    </p>
-                    <div className="text-[11px] text-stone-300 tabular-nums">
-                      Req: {EARLSHIP_GOLD_COST.toLocaleString()}g · {EARLSHIP_RENOWN_REQ} Renown · Taxes Paid
-                    </div>
-                    <button
-                      onClick={onClaimEarlship}
-                      disabled={!canClaimEarl}
-                      className={`w-full py-2 rounded text-xs font-bold tabular-nums cursor-pointer ${
-                        canClaimEarl
-                          ? 'bg-amber-400 hover:bg-amber-300 text-stone-950'
-                          : 'bg-white/5 text-stone-500 cursor-not-allowed'
-                      }`}
+                  {showClaimEarl && (
+                    <div
+                      className="p-3.5 rounded border border-amber-400/40 space-y-2"
+                      style={{ backgroundColor: 'rgba(224, 174, 72, 0.08)' }}
                     >
-                      Claim Earlship · {EARLSHIP_GOLD_COST.toLocaleString()}g
-                    </button>
-                  </div>
+                      <div className="flex items-center gap-1.5 font-display text-sm font-bold text-amber-300">
+                        <Crown className="w-4 h-4" />
+                        <span>Claim Earlship of Skagen</span>
+                      </div>
+                      <p className="text-xs text-stone-300 leading-relaxed">
+                        Earl Hakon has yielded. Distribute <strong className="text-amber-200">{EARLSHIP_PEOPLE_DISTRIBUTION_GOLD}g</strong> to the people of Skagen to become the new Earl, waive monthly land taxes forever, and earn <strong className="text-amber-200">+260g</strong> monthly town tribute.
+                      </p>
+                      <button
+                        onClick={onClaimEarlship}
+                        className="w-full py-2 rounded text-xs font-bold tabular-nums cursor-pointer bg-amber-400 hover:bg-amber-300 text-stone-950"
+                      >
+                        Distribute {EARLSHIP_PEOPLE_DISTRIBUTION_GOLD}g &amp; Claim Earlship
+                      </button>
+                    </div>
+                  )}
                 </>
               ) : (
                 <div

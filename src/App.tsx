@@ -503,10 +503,18 @@ export default function App() {
                     : hud.tutorialStage === 'open_chest'
                       ? "Open your Father's Chest inside the cabin"
                       : hud.tutorialStage === 'earl_summon'
-                        ? "Report to Earl Hakon at the Great Hall"
+                        ? !hud.earlIntroCompleted
+                          ? 'Report to Earl Hakon at the Great Hall'
+                          : 'Speak with Lady Freydis for her welcome gift'
                         : activeEarlTask
                           ? `Commission: ${activeEarlTask.title}`
-                          : null;
+                          : hud.olafHorseQuestStage === 'approach'
+                            ? "Meet Captain Olaf outside Earl's Hall"
+                            : hud.olafHorseQuestStage === 'fetch_horse'
+                              ? 'Find & mount the runaway horse at the Docks'
+                              : hud.olafHorseQuestStage === 'return_horse'
+                                ? "Ride the horse back to the Earl's Stable"
+                                : null;
             return (
           <div className="absolute top-0 left-0 right-0 z-20 w-full max-w-[100vw] box-border overflow-x-hidden pt-[max(0.75rem,calc(env(safe-area-inset-top)+0.5rem))] pl-[max(0.625rem,env(safe-area-inset-left))] pr-[max(0.625rem,env(safe-area-inset-right))] pb-2 sm:pt-[max(0.75rem,calc(env(safe-area-inset-top)+0.5rem))] sm:px-3 flex flex-col gap-2 pointer-events-none">
             <div className="flex items-start justify-between gap-2 w-full min-w-0">
@@ -2006,6 +2014,7 @@ export default function App() {
           onDepositHunterStorage={(kind, qty) => engineRef.current?.depositHunterStorage(kind, qty)}
           onWithdrawHunterStorage={(kind, qty) => engineRef.current?.withdrawHunterStorage(kind, qty)}
           onSellGodSeed={() => engineRef.current?.sellGodSeedToOrik()}
+          onAcceptOlafHorseTask={() => engineRef.current?.acceptOlafHorseTask()}
         />
       )}
 

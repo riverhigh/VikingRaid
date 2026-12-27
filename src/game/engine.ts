@@ -185,7 +185,9 @@ import {
   EarlRaidReport,
   EarlTaskDef,
   EARLSHIP_GOLD_COST,
+  EARLSHIP_PEOPLE_DISTRIBUTION_GOLD,
   EARLSHIP_RENOWN_REQ,
+  OlafHorseQuestStage,
   ENLIST_ARMOR_BONUS,
   ENLIST_STARTER_KITS,
   EnlistKitDef,
@@ -922,6 +924,18 @@ export class FjordfallEngine {
   private runicWardTimer = 0;
   private earlIndoorRig: NpcRig | null = null;
   private earlWifeIndoorRig: NpcRig | null = null;
+  private welcomeDialogSpeaker: 'earl_hakon' | 'earl_wife' | 'captain_olaf_horse' | null = null;
+  private olafPatrolHorse: HorseRig | null = null;
+  private olafPatrolRider: StickmanRig | null = null;
+  private olafPatrolPos = new THREE.Vector3();
+  private olafPatrolYaw = 0;
+  private olafPatrolProxy: THREE.Mesh | null = null;
+  private olafPatrolApproached = false;
+  private runawayHorseRig: HorseRig | null = null;
+  private runawayHorseProxy: THREE.Mesh | null = null;
+  private runawayHorsePos = new THREE.Vector3(2.5, 0, 184);
+  private ridingRunawayHorse = false;
+  private readonly earlStableDeliverPos = new THREE.Vector3(24.2, 0, -52);
   private shipyardRig: ShipyardYardRig | null = null;
   private tutorialArrow: THREE.Group | null = null;
   private playerHorseStableRig!: PlayerHorseStableRig;
@@ -1678,6 +1692,9 @@ export class FjordfallEngine {
       if (!parsed.tutorialStage) parsed.tutorialStage = 'done';
       if (typeof parsed.homeChestClaimed !== 'boolean') parsed.homeChestClaimed = true;
       if (typeof parsed.earlIntroCompleted !== 'boolean') parsed.earlIntroCompleted = true;
+      if (typeof parsed.earlWifeGiftClaimed !== 'boolean') parsed.earlWifeGiftClaimed = Boolean(parsed.earlIntroCompleted);
+      if (typeof parsed.earlDefeated !== 'boolean') parsed.earlDefeated = false;
+      if (typeof parsed.olafHorseQuestStage !== 'string') parsed.olafHorseQuestStage = 'not_started';
       if (typeof parsed.fatherNoteOwned !== 'boolean') parsed.fatherNoteOwned = false;
       if (typeof parsed.fatherNoteDecoded !== 'boolean') parsed.fatherNoteDecoded = false;
       if (typeof parsed.fatherNoteRevealPending !== 'boolean') parsed.fatherNoteRevealPending = false;
@@ -3310,6 +3327,51 @@ export class FjordfallEngine {
       });
     }
 
+    // 3G. CAPTAIN OLAF MOUNTED PATROL (rides up outside Earl's Hall after the first summon)
+    {
+      const olafStartX = this.earlHallPos.x - 16;
+      const olafStartZ = this.earlHallPos.z + 11.5;
+      const olafY = islandHeightAt(skagen, olafStartX, olafStartZ);
+      const oHorse = buildHorse(this.textures, 0x2f2822);
+      const oRider = buildStickmanWarrior(this.textures, {
+        ...SKAGEN_GUARD_UNIFORM,
+        helmet: 'horns',
+        weapon: 'sword',
+        scale: 1.02,
+      });
+      oRider.setMountedPose(true);
+      oHorse.riderAnchor.add(oRider.group);
+      const olafLabel = createLevelLabelSprite(getNpcLevel('captain_olaf'), '#ffd24c', 'Captain Olaf');
+      olafLabel.position.set(0, 3.35, 0);
+      olafLabel.scale.set(3.55, 0.72, 1);
+      oHorse.group.add(olafLabel);
+      oHorse.group.position.set(olafStartX, olafY, olafStartZ);
+      oHorse.group.visible = false;
+      this.skagenTownGroup.add(oHorse.group);
+      this.olafPatrolHorse = oHorse;
+      this.olafPatrolRider = oRider;
+      this.olafPatrolPos.set(olafStartX, olafY, olafStartZ);
+      this.olafPatrolYaw = 0;
+    }
+
+    // 3H. RUNAWAY CHESTNUT HORSE AT THE DOCKS (Captain Olaf's quest)
+    {
+      const rx = 2.5;
+      const rz = 184;
+      const ry = walkSurfaceHeightAt(skagen, rx, rz);
+      const rHorse = buildHorse(this.textures, 0x8b4a26);
+      const rLabel = createLevelLabelSprite(0, '#fbbf24', "Earl's Horse");
+      rLabel.position.set(0, 2.7, 0);
+      rLabel.scale.set(3.2, 0.68, 1);
+      rHorse.group.add(rLabel);
+      rHorse.group.position.set(rx, ry, rz);
+      rHorse.group.rotation.y = Math.PI * 0.85;
+      rHorse.group.visible = false;
+      this.skagenTownGroup.add(rHorse.group);
+      this.runawayHorseRig = rHorse;
+      this.runawayHorsePos.set(rx, ry, rz);
+    }
+
     // 4. ELEVATED ARCHER WATCHTOWERS (Earl's Barracks-side High Post + Twin Larger Harbor High Posts)
     this.watchtowers = [];
     this.towerArchers = [];
@@ -4669,6 +4731,43 @@ export class FjordfallEngine {
     for (const h of this.horseEntities) {
       this.interactables.push(h.hitProxy);
     }
+    if (this.olafPatrolHorse) {
+      const oProxy = new THREE.Mesh(
+        new THREE.BoxGeometry(2.2, 3.2, 3.2),
+        new THREE.MeshBasicMaterial({ visible: false }),
+      );
+      oProxy.position.set(this.olafPatrolPos.x, this.olafPatrolPos.y + 1.5, this.olafPatrolPos.z);
+      oProxy.visible = false;
+      oProxy.userData.interact = {
+        key: 'Tap',
+        label: 'Speak with Captain Olaf',
+        shortLabel: 'Captain Olaf',
+        action: 'talk_npc',
+        targetId: 'captain_olaf',
+        maxDist: 9.0,
+      };
+      this.scene.add(oProxy);
+      this.olafPatrolProxy = oProxy;
+      this.interactables.push(oProxy);
+    }
+    if (this.runawayHorseRig) {
+      const rProxy = new THREE.Mesh(
+        new THREE.BoxGeometry(2.0, 2.5, 3.2),
+        new THREE.MeshBasicMaterial({ visible: false }),
+      );
+      rProxy.position.set(this.runawayHorsePos.x, this.runawayHorsePos.y + 1.2, this.runawayHorsePos.z);
+      rProxy.visible = false;
+      rProxy.userData.interact = {
+        key: 'Tap',
+        label: "Mount Earl's Runaway Horse",
+        shortLabel: 'Ride Horse',
+        action: 'mount_runaway_horse',
+        maxDist: 6.8,
+      };
+      this.scene.add(rProxy);
+      this.runawayHorseProxy = rProxy;
+      this.interactables.push(rProxy);
+    }
     for (const le of this.livestockEntities) {
       if (le.hitProxy) this.interactables.push(le.hitProxy);
     }
@@ -5578,7 +5677,22 @@ export class FjordfallEngine {
     this.spawnEnemyShip(new THREE.Vector3(-410, 0, -220), null);
     this.weapon = 'unarmed';
     this.mounted = false;
+    this.ridingRunawayHorse = false;
+    this.olafPatrolApproached = false;
     this.drivingWagon = false;
+    if (this.olafPatrolHorse) this.olafPatrolHorse.group.visible = false;
+    if (this.olafPatrolProxy) this.olafPatrolProxy.visible = false;
+    const skagenReset = this.islands[0]?.def;
+    if (this.runawayHorseRig && skagenReset) {
+      const ry = walkSurfaceHeightAt(skagenReset, 2.5, 184);
+      this.runawayHorsePos.set(2.5, ry, 184);
+      this.runawayHorseRig.group.position.copy(this.runawayHorsePos);
+      this.runawayHorseRig.group.visible = this.save.olafHorseQuestStage === 'fetch_horse';
+      if (this.runawayHorseProxy) {
+        this.runawayHorseProxy.position.set(2.5, ry + 1.2, 184);
+        this.runawayHorseProxy.visible = this.save.olafHorseQuestStage === 'fetch_horse';
+      }
+    }
     this.insideHouse = false;
     this.insideEarlHall = false;
     this.insideTavern = false;
@@ -5926,6 +6040,8 @@ export class FjordfallEngine {
       this.fillHorseStableFeed();
     } else if (prompt.action === 'mount_horse' && prompt.targetId) {
       this.mountHorse(prompt.targetId);
+    } else if (prompt.action === 'mount_runaway_horse') {
+      this.mountRunawayHorse();
     } else if (prompt.action === 'lead_horse' && prompt.targetId) {
       this.toggleLeadHorse(prompt.targetId);
     } else if (prompt.action === 'send_horse_home') {
@@ -8622,12 +8738,31 @@ export class FjordfallEngine {
     }
     if (npcId === 'earl_hakon' && this.save.homeChestClaimed && !this.save.earlIntroCompleted) {
       this.save.earlIntroCompleted = true;
+      this.welcomeDialogSpeaker = 'earl_hakon';
+      if (this.save.earlWifeGiftClaimed) {
+        this.save.tutorialStage = 'done';
+      }
+      this.audio.playCoin();
+      this.showBanner(
+        this.save.earlWifeGiftClaimed
+          ? 'Earl Hakon welcomes you to Skagen and honors your father.'
+          : 'Earl Hakon welcomes you warmly. Speak with Lady Freydis beside him for her welcome gift of 50g 50s.',
+        'gold',
+        5.0,
+      );
+      this.persistSave();
+    }
+    if (npcId === 'earl_wife' && this.save.homeChestClaimed && !this.save.earlWifeGiftClaimed) {
+      this.save.earlWifeGiftClaimed = true;
+      this.welcomeDialogSpeaker = 'earl_wife';
       this.save.gold += 50;
       this.save.silver = (this.save.silver ?? 0) + 50;
       normalizeWallet(this.save);
-      this.save.tutorialStage = 'done';
+      if (this.save.earlIntroCompleted) {
+        this.save.tutorialStage = 'done';
+      }
       this.audio.playVictoryFanfare();
-      this.showBanner("Earl Hakon honors your father and gifts you 50g 50s to start anew!", 'gold', 5.2);
+      this.showBanner('Lady Freydis welcomes you to Skagen and gifts you 50g 50s!', 'gold', 5.2);
       this.persistSave();
     }
     if (npcId === 'earl_hakon' && this.save.earlCaveSummonsPending) {
@@ -8646,11 +8781,101 @@ export class FjordfallEngine {
       this.showBanner('Earl Hakon honors your cave victory! +1,000g Gift & +2,000 Reputation!', 'gold', 5.5);
       this.persistSave();
     }
+    if (npcId === 'captain_olaf' && this.save.olafHorseQuestStage === 'approach') {
+      this.welcomeDialogSpeaker = 'captain_olaf_horse';
+      this.olafPatrolApproached = true;
+    }
+    this.emitHud();
+  }
+
+  public acceptOlafHorseTask(): void {
+    if (this.save.olafHorseQuestStage === 'done') return;
+    this.save.olafHorseQuestStage = 'fetch_horse';
+    this.welcomeDialogSpeaker = null;
+    if (this.olafPatrolHorse) this.olafPatrolHorse.group.visible = false;
+    if (this.olafPatrolProxy) this.olafPatrolProxy.visible = false;
+    const skagen = this.islands[0]?.def;
+    if (skagen && this.runawayHorseRig) {
+      const ry = walkSurfaceHeightAt(skagen, this.runawayHorsePos.x, this.runawayHorsePos.z);
+      this.runawayHorsePos.y = ry;
+      this.runawayHorseRig.group.position.copy(this.runawayHorsePos);
+      this.runawayHorseRig.group.visible = true;
+      if (this.runawayHorseProxy) {
+        this.runawayHorseProxy.position.set(this.runawayHorsePos.x, ry + 1.2, this.runawayHorsePos.z);
+        this.runawayHorseProxy.visible = true;
+      }
+    }
+    this.showBanner("Follow the golden arrow down to the Docks to find the Earl's runaway horse!", 'gold', 4.6);
+    this.persistSave();
+    this.emitHud();
+  }
+
+  public mountRunawayHorse(): boolean {
+    if (this.save.olafHorseQuestStage !== 'fetch_horse' && this.save.olafHorseQuestStage !== 'return_horse') {
+      return false;
+    }
+    if (this.mode !== 'land' || this.insideHouse || this.insideEarlHall || this.insideTavern) return false;
+    const dist = Math.hypot(this.runawayHorsePos.x - this.playerPos.x, this.runawayHorsePos.z - this.playerPos.z);
+    if (dist > 7.0) {
+      this.showBanner('Walk closer to the runaway horse to mount it.', 'neutral', 2.0);
+      return false;
+    }
+    this.ridingRunawayHorse = true;
+    this.mounted = true;
+    this.drivingWagon = false;
+    this.save.activeHorseId = null;
+    this.save.olafHorseQuestStage = 'return_horse';
+    if (this.runawayHorseRig) this.runawayHorseRig.group.visible = false;
+    if (this.runawayHorseProxy) this.runawayHorseProxy.visible = false;
+    this.fpvHands?.setDrivingReins(false);
+    this.fpvHands?.setWeapon(this.weapon);
+    this.playerPos.set(this.runawayHorsePos.x, this.runawayHorsePos.y, this.runawayHorsePos.z);
+    this.riderYawOffset = 0;
+    this.riderPitchOffset = 0;
+    this.riderLookIdleTime = 0;
+    this.fpvPitch = 0;
+    this.fpvTilt = 0;
+    this.audio.playHit(false);
+    this.showBanner("Mounted the Earl's horse! Follow the golden arrow back to the Earl's Stable.", 'gold', 4.6);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  private completeOlafHorseTask(): void {
+    if (this.save.olafHorseQuestStage === 'done') return;
+    this.ridingRunawayHorse = false;
+    this.mounted = false;
+    this.playerHorseRig.group.visible = false;
+    this.save.olafHorseQuestStage = 'done';
+    if (this.olafPatrolHorse) this.olafPatrolHorse.group.visible = false;
+    if (this.olafPatrolProxy) this.olafPatrolProxy.visible = false;
+    if (this.runawayHorseRig) this.runawayHorseRig.group.visible = false;
+    if (this.runawayHorseProxy) this.runawayHorseProxy.visible = false;
+    this.save.stats.int = (this.save.stats.int ?? 10) + 3;
+    this.save.stats.spd = (this.save.stats.spd ?? 10) + 3;
+    this.recomputePlayerStats();
+    const skagen = this.islands[0]?.def;
+    const sy = skagen ? islandHeightAt(skagen, this.earlStableDeliverPos.x, this.earlStableDeliverPos.z) : this.playerPos.y;
+    this.spawnParticles(new THREE.Vector3(this.earlStableDeliverPos.x + 1.5, sy + 1.5, this.earlStableDeliverPos.z), 0xfbbf24, 22, 8.0, 1.1);
+    this.audio.playVictoryFanfare();
+    this.showBanner(
+      "Returned the runaway horse to Earl's Stable! Captain Olaf rewards you: +3 Intelligence & +3 Speed!",
+      'gold',
+      5.8,
+    );
+    this.persistSave();
     this.emitHud();
   }
 
   public closeNpcDialog(): void {
+    const wasOlafHorseIntro = this.welcomeDialogSpeaker === 'captain_olaf_horse';
     this.talkingNpcId = null;
+    this.welcomeDialogSpeaker = null;
+    if (wasOlafHorseIntro && this.save.olafHorseQuestStage === 'approach') {
+      this.acceptOlafHorseTask();
+      return;
+    }
     this.emitHud();
   }
 
@@ -8712,11 +8937,8 @@ export class FjordfallEngine {
   }
 
   public challengeEarl(): boolean {
-    if (this.save.ownsSkagenTitle) return false;
-    if ((this.save.reputation ?? 0) < EARL_CHALLENGE_REPUTATION) {
-      this.showBanner(`Need ${EARL_CHALLENGE_REPUTATION.toLocaleString()} Reputation to challenge Earl Hakon!`, 'danger', 3.2);
-      return false;
-    }
+    if (this.save.ownsSkagenTitle || this.save.earlDefeated) return false;
+    if ((this.save.reputation ?? 0) < EARL_CHALLENGE_REPUTATION) return false;
     if (this.earlChallengeActive) return false;
 
     const skagen = this.islands[0];
@@ -8833,6 +9055,30 @@ export class FjordfallEngine {
     this.playerYaw = this.savedOutsideYaw;
     this.fpvPitch = 0;
     this.audio.playHit(false);
+    // Trigger Captain Olaf riding up on horseback after leaving Earl's Hall post-summon!
+    if (
+      this.save.earlIntroCompleted &&
+      this.save.earlWifeGiftClaimed &&
+      (this.save.olafHorseQuestStage ?? 'not_started') === 'not_started'
+    ) {
+      this.save.olafHorseQuestStage = 'approach';
+      this.olafPatrolApproached = false;
+      const skagen = this.islands[0]?.def;
+      if (skagen && this.olafPatrolHorse) {
+        const sx = this.earlHallPos.x - 15;
+        const sz = this.earlHallPos.z + 11.5;
+        const sy = islandHeightAt(skagen, sx, sz);
+        this.olafPatrolPos.set(sx, sy, sz);
+        this.olafPatrolHorse.group.position.copy(this.olafPatrolPos);
+        this.olafPatrolHorse.group.visible = true;
+        if (this.olafPatrolProxy) {
+          this.olafPatrolProxy.position.set(sx, sy + 1.5, sz);
+          this.olafPatrolProxy.visible = true;
+        }
+      }
+      this.showBanner('Captain Olaf rides up toward you on horseback!', 'gold', 3.6);
+      this.persistSave();
+    }
     this.emitHud();
   }
 
@@ -8992,25 +9238,26 @@ export class FjordfallEngine {
 
   public claimEarlship(): boolean {
     if (this.save.ownsSkagenTitle) return false;
+    if (!this.save.earlDefeated) return false;
     if ((this.save.taxOwed ?? 0) > 0) {
       this.showBanner('Settle your owed taxes before claiming Earlship!', 'danger', 2.8);
       return false;
     }
-    if (this.save.renown < EARLSHIP_RENOWN_REQ) {
-      this.showBanner(`Need ${EARLSHIP_RENOWN_REQ} Renown to claim Skagen`, 'danger', 2.8);
+    if (this.save.gold < EARLSHIP_PEOPLE_DISTRIBUTION_GOLD) {
+      this.showBanner(`Need ${EARLSHIP_PEOPLE_DISTRIBUTION_GOLD}g to distribute to the people of Skagen`, 'danger', 3.0);
       return false;
     }
-    if (this.save.gold < EARLSHIP_GOLD_COST) {
-      this.showBanner(`Need ${EARLSHIP_GOLD_COST.toLocaleString()}g to buy the Earlship of Skagen`, 'danger', 3.0);
-      return false;
-    }
-    this.save.gold -= EARLSHIP_GOLD_COST;
+    this.save.gold -= EARLSHIP_PEOPLE_DISTRIBUTION_GOLD;
     this.save.ownsSkagenTitle = true;
     this.save.taxOwed = 0;
     this.save.taxDueDays = 0;
     this.save.renown += 120;
     this.audio.playVictoryFanfare();
-    this.showBanner('Hail! You are now Earl of Skagen — tax-free forever!', 'gold', 5.0);
+    this.showBanner(
+      `Distributed ${EARLSHIP_PEOPLE_DISTRIBUTION_GOLD}g to the people of Skagen! Hail — you are now Earl of Skagen!`,
+      'gold',
+      5.2,
+    );
     this.persistSave();
     this.emitHud();
     return true;
@@ -14656,6 +14903,30 @@ export class FjordfallEngine {
       this.toggleDriveWagon();
       return;
     }
+    if (this.ridingRunawayHorse) {
+      this.ridingRunawayHorse = false;
+      this.mounted = false;
+      this.playerHorseRig.group.visible = false;
+      this.save.olafHorseQuestStage = 'fetch_horse';
+      const skagen = this.islands[0]?.def;
+      const dropX = this.playerPos.x + Math.cos(this.playerYaw) * 1.9;
+      const dropZ = this.playerPos.z - Math.sin(this.playerYaw) * 1.9;
+      const dropY = skagen ? walkSurfaceHeightAt(skagen, dropX, dropZ) : this.playerPos.y;
+      this.runawayHorsePos.set(dropX, dropY, dropZ);
+      if (this.runawayHorseRig) {
+        this.runawayHorseRig.group.position.copy(this.runawayHorsePos);
+        this.runawayHorseRig.group.rotation.y = this.playerYaw;
+        this.runawayHorseRig.group.visible = true;
+      }
+      if (this.runawayHorseProxy) {
+        this.runawayHorseProxy.position.set(dropX, dropY + 1.2, dropZ);
+        this.runawayHorseProxy.visible = true;
+      }
+      this.showBanner("Dismounted the Earl's horse — mount it again to ride it to Earl's Stable.", 'neutral', 2.6);
+      this.persistSave();
+      this.emitHud();
+      return;
+    }
     if (!this.save.horses.length) return;
     if (this.mounted) {
       this.mounted = false;
@@ -15538,14 +15809,16 @@ export class FjordfallEngine {
             this.enemyRouting = false;
             this.armyMoraleEnemy = 100;
             this.armyMoralePlayer = 100;
-            this.save.ownsSkagenTitle = true;
-            this.save.taxOwed = 0;
-            this.save.taxDueDays = 0;
+            this.save.earlDefeated = true;
             this.save.gold += 5000;
-            this.addReputation(25000, 'Overthrew Earl Hakon');
-            this.awardBattleXp(55, 'Overthrew Earl Hakon');
+            this.addReputation(25000, 'Defeated Earl Hakon');
+            this.awardBattleXp(55, 'Defeated Earl Hakon');
             this.audio.playVictoryFanfare();
-            this.showBanner('Victory! Earl Hakon yields — You are now Earl of Skagen (+5,000g)!', 'gold', 5.5);
+            this.showBanner(
+              `Victory! Earl Hakon has yielded (+5,000g)! Return to the Great Hall and distribute ${EARLSHIP_PEOPLE_DISTRIBUTION_GOLD}g to the people to become Earl of Skagen.`,
+              'gold',
+              6.0,
+            );
             this.persistSave();
             this.emitHud();
           } else if (left === 0 && this.save.islands[target.islandId].owner !== 'player') {
@@ -18011,6 +18284,63 @@ export class FjordfallEngine {
           animateHorseGait(p.horse, this.elapsed * 6.4 + p.speed, 'trot', this.elapsed, p.speed);
         }
       }
+
+      // 4C. Captain Olaf Mounted Patrol & Runaway Horse Quest
+      const olafStage = this.save.olafHorseQuestStage ?? 'not_started';
+      if (olafStage === 'approach' && this.olafPatrolHorse && !this.insideEarlHall && !this.insideHouse && !this.insideTavern) {
+        this.olafPatrolHorse.group.visible = true;
+        if (this.olafPatrolProxy) this.olafPatrolProxy.visible = true;
+        const dx = this.playerPos.x - this.olafPatrolPos.x;
+        const dz = this.playerPos.z - this.olafPatrolPos.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 4.6) {
+          const step = Math.min(dist - 4.4, 5.4 * dt);
+          this.olafPatrolPos.x += (dx / dist) * step;
+          this.olafPatrolPos.z += (dz / dist) * step;
+          this.olafPatrolPos.y = islandHeightAt(skagen, this.olafPatrolPos.x, this.olafPatrolPos.z);
+          this.olafPatrolYaw = Math.atan2(dx, dz);
+          this.olafPatrolHorse.group.position.copy(this.olafPatrolPos);
+          this.olafPatrolHorse.group.rotation.y = this.olafPatrolYaw;
+          animateHorseGait(this.olafPatrolHorse, this.elapsed * 6.8, 'trot', this.elapsed, 5.4);
+          if (this.olafPatrolProxy) {
+            this.olafPatrolProxy.position.set(this.olafPatrolPos.x, this.olafPatrolPos.y + 1.5, this.olafPatrolPos.z);
+          }
+        } else {
+          this.olafPatrolYaw = Math.atan2(dx, dz);
+          this.olafPatrolHorse.group.rotation.y = this.olafPatrolYaw;
+          animateHorseGait(this.olafPatrolHorse, this.elapsed, 'idle', this.elapsed, 0);
+          if (!this.olafPatrolApproached && !this.talkingNpcId) {
+            this.talkToNpc('captain_olaf');
+          }
+        }
+      } else if (this.olafPatrolHorse && olafStage !== 'approach') {
+        this.olafPatrolHorse.group.visible = false;
+        if (this.olafPatrolProxy) this.olafPatrolProxy.visible = false;
+      }
+
+      if (olafStage === 'fetch_horse' && this.runawayHorseRig && !this.ridingRunawayHorse) {
+        this.runawayHorseRig.group.visible = true;
+        this.runawayHorseRig.group.position.copy(this.runawayHorsePos);
+        this.runawayHorseRig.neck.rotation.x = Math.sin(this.elapsed * 1.4) * 0.12;
+        this.runawayHorseRig.tail.rotation.z = Math.sin(this.elapsed * 2.8) * 0.18;
+        if (this.runawayHorseProxy) {
+          this.runawayHorseProxy.position.set(this.runawayHorsePos.x, this.runawayHorsePos.y + 1.2, this.runawayHorsePos.z);
+          this.runawayHorseProxy.visible = true;
+        }
+      } else if (this.runawayHorseRig && (olafStage !== 'fetch_horse' || this.ridingRunawayHorse)) {
+        this.runawayHorseRig.group.visible = false;
+        if (this.runawayHorseProxy) this.runawayHorseProxy.visible = false;
+      }
+
+      if (olafStage === 'return_horse' && this.ridingRunawayHorse && this.mode === 'land' && !this.insideEarlHall && !this.insideHouse) {
+        const sDist = Math.hypot(
+          this.playerPos.x - this.earlStableDeliverPos.x,
+          this.playerPos.z - this.earlStableDeliverPos.z,
+        );
+        if (sDist <= 6.2) {
+          this.completeOlafHorseTask();
+        }
+      }
     }
 
     for (let i = 0; i < this.npcRigs.length; i++) {
@@ -18120,13 +18450,31 @@ export class FjordfallEngine {
             showArrow = true;
           }
         } else if (stage === 'earl_summon') {
-          if (this.insideEarlHall && this.earlIndoorRig) {
-            this.tutorialArrow.position.set(this.earlIndoorRig.group.position.x, this.earlHallOriginY + 3.4 + bob, this.earlIndoorRig.group.position.z);
-            showArrow = true;
+          if (this.insideEarlHall) {
+            if (!this.save.earlIntroCompleted && this.earlIndoorRig) {
+              this.tutorialArrow.position.set(this.earlIndoorRig.group.position.x, this.earlHallOriginY + 3.4 + bob, this.earlIndoorRig.group.position.z);
+              showArrow = true;
+            } else if (!this.save.earlWifeGiftClaimed && this.earlWifeIndoorRig) {
+              this.tutorialArrow.position.set(this.earlWifeIndoorRig.group.position.x, this.earlHallOriginY + 3.4 + bob, this.earlWifeIndoorRig.group.position.z);
+              showArrow = true;
+            }
           } else if (!this.insideHouse) {
             this.tutorialArrow.position.set(this.earlHallPos.x, this.earlHallPos.y + 5.2 + bob, this.earlHallPos.z + 6.4);
             showArrow = true;
           }
+        }
+      } else if (this.phase === 'playing' && !this.inCave && !this.insideHouse && !this.insideEarlHall && !this.insideTavern) {
+        const olafStageArrow = this.save.olafHorseQuestStage ?? 'not_started';
+        if (olafStageArrow === 'approach' && this.olafPatrolHorse) {
+          this.tutorialArrow.position.set(this.olafPatrolPos.x, this.olafPatrolPos.y + 4.3 + bob, this.olafPatrolPos.z);
+          showArrow = true;
+        } else if (olafStageArrow === 'fetch_horse' && this.runawayHorseRig) {
+          this.tutorialArrow.position.set(this.runawayHorsePos.x, this.runawayHorsePos.y + 3.8 + bob, this.runawayHorsePos.z);
+          showArrow = true;
+        } else if (olafStageArrow === 'return_horse') {
+          const sy = skagen ? islandHeightAt(skagen, this.earlStableDeliverPos.x, this.earlStableDeliverPos.z) : 0;
+          this.tutorialArrow.position.set(this.earlStableDeliverPos.x, sy + 4.6 + bob, this.earlStableDeliverPos.z);
+          showArrow = true;
         }
       }
       this.tutorialArrow.visible = showArrow;
@@ -21402,6 +21750,14 @@ export class FjordfallEngine {
                 action: 'feed_dog',
                 targetId: dog.id,
               };
+            } else if (data.action === 'mount_runaway_horse') {
+              if (this.save.olafHorseQuestStage !== 'fetch_horse' || this.ridingRunawayHorse) continue;
+              primary = {
+                key: 'Tap',
+                label: "Earl's Runaway Horse — Mount & Ride to Earl's Stable",
+                shortLabel: 'Ride Horse',
+                action: 'mount_runaway_horse',
+              };
             } else if (data.action === 'mount_horse' && data.targetId) {
               const horse = this.save.horses.find((h) => h.id === data.targetId);
               if (!horse) continue;
@@ -22164,7 +22520,7 @@ export class FjordfallEngine {
       mounted: this.mounted,
       drivingWagon: this.drivingWagon,
       hasHorse: this.save.hasHorse || (this.save.horses ?? []).length > 0,
-      canMountHorse: this.mode === 'land' && !this.drivingWagon && (this.mounted || Boolean(this.getNearestMountableHorse(5.2))),
+      canMountHorse: this.mode === 'land' && !this.drivingWagon && (this.mounted || this.ridingRunawayHorse || Boolean(this.getNearestMountableHorse(5.2))),
       horseStableBuilt: Boolean(this.save.horseStableBuilt),
       horses: (this.save.horses ?? []).map((h) => ({ ...h })),
       activeHorseId: this.save.activeHorseId ?? null,
@@ -22364,6 +22720,11 @@ export class FjordfallEngine {
       tutorialStage: this.save.tutorialStage ?? 'done',
       homeChestClaimed: Boolean(this.save.homeChestClaimed),
       earlIntroCompleted: Boolean(this.save.earlIntroCompleted),
+      earlWifeGiftClaimed: Boolean(this.save.earlWifeGiftClaimed),
+      earlDefeated: Boolean(this.save.earlDefeated),
+      olafHorseQuestStage: this.save.olafHorseQuestStage ?? 'not_started',
+      ridingRunawayHorse: this.ridingRunawayHorse,
+      welcomeDialogSpeaker: this.welcomeDialogSpeaker,
       fatherNoteOwned: Boolean(this.save.fatherNoteOwned),
       fatherNoteDecoded: Boolean(this.save.fatherNoteDecoded),
       fatherNoteRevealPending: Boolean(this.save.fatherNoteRevealPending),
@@ -22423,7 +22784,7 @@ export class FjordfallEngine {
         rocks: this.seaRocks.map((r) => ({ x: r.x, z: r.z, r: r.r })),
         tutorialTarget: (() => {
           const st = this.save.tutorialStage ?? 'done';
-          if (this.mode !== 'land' || st === 'done' || this.inCave) return null;
+          if (this.mode !== 'land' || this.inCave) return null;
           if (st === 'dock_elder') {
             const halvor = this.npcRigs.find((n) => n.id === 'halvor');
             return halvor ? { x: halvor.pos.x, z: halvor.pos.z, label: 'Elder Halvor' } : { x: -4, z: 187.5, label: 'Elder Halvor' };
@@ -22433,6 +22794,16 @@ export class FjordfallEngine {
           }
           if (st === 'earl_summon') {
             return { x: this.earlHallPos.x, z: this.earlHallPos.z + 6.4, label: "Earl's Hall" };
+          }
+          const olafSt = this.save.olafHorseQuestStage ?? 'not_started';
+          if (olafSt === 'approach') {
+            return { x: this.olafPatrolPos.x, z: this.olafPatrolPos.z, label: 'Captain Olaf' };
+          }
+          if (olafSt === 'fetch_horse') {
+            return { x: this.runawayHorsePos.x, z: this.runawayHorsePos.z, label: 'Runaway Horse' };
+          }
+          if (olafSt === 'return_horse') {
+            return { x: this.earlStableDeliverPos.x, z: this.earlStableDeliverPos.z, label: "Earl's Stable" };
           }
           return null;
         })(),
