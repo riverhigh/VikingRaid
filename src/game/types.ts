@@ -1807,7 +1807,7 @@ export const STAT_META: Record<CombatStatKey, { label: string; short: string; de
 };
 
 export const INITIAL_COMBAT_STATS: CombatStats = { str: 10, def: 10, spd: 10, dex: 10, int: 10 };
-export const MAX_STAT_LEVEL = 250;
+export const MAX_STAT_LEVEL = Number.POSITIVE_INFINITY;
 
 export function statXpForNext(level: number): number {
   return Math.round(55 + level * 4.5 + Math.pow(Math.max(0, level - 8), 1.35) * 2.2);
@@ -3249,6 +3249,19 @@ export const SMITH_RARITY_ODDS: Record<number, [number, number, number, number, 
   5: [5, 32, 0, 46, 14, 3],  // Mythical (Ranks 96–100): 46% Rare, 14% Legendary, 3% Mythical
 };
 
+export function getForgeTierChance(smithLevel: number, rarity: WeaponRarity): number {
+  const lv = Math.max(1, Math.min(5, smithLevel));
+  const odds = SMITH_RARITY_ODDS[lv] ?? SMITH_RARITY_ODDS[1];
+  const idx =
+    rarity === 'Common' ? 0
+      : rarity === 'Uncommon' ? 1
+        : rarity === 'Unique' ? 2
+          : rarity === 'Rare' ? 3
+            : rarity === 'Legendary' ? 4
+              : 5;
+  return odds[idx] ?? 0;
+}
+
 export function rollWeaponRarity(
   smithLevel: number,
   hammerScore: number,
@@ -3263,12 +3276,22 @@ export function rollWeaponRarity(
   const wLeg = lv >= 4 && base[4] > 0 ? base[4] * (1 + luckBonus * 0.65) : 0;
   const wMyth = lv >= 5 && base[5] > 0 ? base[5] * (1 + luckBonus * 0.8) : 0;
   const total = wCommon + wUncommon + wRare + wLeg + wMyth;
+  if (total <= 0) {
+    if (base[0] > 0) return 'Common';
+    if (base[1] > 0) return 'Uncommon';
+    if (base[3] > 0) return 'Rare';
+    if (base[4] > 0) return 'Legendary';
+    return 'Mythical';
+  }
   let r = Math.random() * total;
   if (wCommon > 0 && (r -= wCommon) <= 0) return 'Common';
   if (wUncommon > 0 && (r -= wUncommon) <= 0) return 'Uncommon';
   if (wRare > 0 && (r -= wRare) <= 0) return 'Rare';
   if (wLeg > 0 && (r -= wLeg) <= 0) return 'Legendary';
   if (wMyth > 0) return 'Mythical';
+  if (wLeg > 0) return 'Legendary';
+  if (wRare > 0) return 'Rare';
+  if (wUncommon > 0) return 'Uncommon';
   return 'Common';
 }
 
@@ -3556,7 +3579,7 @@ export function getDefaultWieldReq(item: CraftedWeaponItem): WieldCondition | un
   if (item.relicId) return MYTHIC_RELIC_DEFS[item.relicId].wieldReq;
   if (item.isMjolnir) return MYTHIC_RELIC_DEFS.mjolnir.wieldReq;
   const r = item.rarity ?? 'Common';
-  if (r === 'Mythical') return { minStr: 45, minInt: 30, minLevel: 24, minRep: 15000 };
+  if (r === 'Mythical') return { minStr: 1000, minInt: 30, minLevel: 24, minRep: 15000 };
   if (r === 'Legendary') return { minStr: 18, minLevel: 10, minRep: 900 };
   if (r === 'Unique') return { minStr: 12, minLevel: 6 };
   if (r === 'Rare') return { minStr: 10, minLevel: 4 };
@@ -3682,7 +3705,7 @@ export const MYTHIC_RELIC_DEFS: Record<MythicRelicId, MythicRelicDef> = {
     passiveSummary: 'Lightning strike on hit/L · Homing throw never misses & auto-returns (T)',
     omenTitle: 'The sky fractures with thunder!',
     omenColor: '#38bdf8',
-    wieldReq: { minStr: 65, minDef: 55, minInt: 25, minLevel: 25, minRep: 15000, minRaidsWon: 3 },
+    wieldReq: { minStr: 1000, minDef: 55, minInt: 25, minLevel: 25, minRep: 15000, minRaidsWon: 3 },
   },
   gungnir: {
     id: 'gungnir',
@@ -3697,7 +3720,7 @@ export const MYTHIC_RELIC_DEFS: Record<MythicRelicId, MythicRelicDef> = {
     passiveSummary: 'Unstoppable thrust ignores shields · Homing spear throw never misses (T)',
     omenTitle: 'A deep war-horn echoes as ravens darken the sky!',
     omenColor: '#94a3b8',
-    wieldReq: { minSpd: 55, minDex: 55, minInt: 45, minLevel: 30, minSword: 20, minRep: 20000, requiresSoloCaveClear: true },
+    wieldReq: { minStr: 1000, minSpd: 55, minDex: 55, minInt: 45, minLevel: 30, minSword: 20, minRep: 20000, requiresSoloCaveClear: true },
   },
   sumarbrander: {
     id: 'sumarbrander',
@@ -3712,7 +3735,7 @@ export const MYTHIC_RELIC_DEFS: Record<MythicRelicId, MythicRelicDef> = {
     passiveSummary: 'Autonomous blade hovers & slashes nearby foes on its own (T)',
     omenTitle: 'A golden sunburst sweeps across the fjord!',
     omenColor: '#fbbf24',
-    wieldReq: { minStr: 45, minInt: 40, minRep: 25000, minLevel: 22, requiresFarmBuilt: true },
+    wieldReq: { minStr: 1000, minInt: 40, minRep: 25000, minLevel: 22, requiresFarmBuilt: true },
   },
   hofund: {
     id: 'hofund',
@@ -3727,7 +3750,7 @@ export const MYTHIC_RELIC_DEFS: Record<MythicRelicId, MythicRelicDef> = {
     passiveSummary: 'Watchful Sight reveals hidden foes · +80% counter-parry damage',
     omenTitle: 'A shimmering gold-rainbow flare lights the horizon!',
     omenColor: '#f59e0b',
-    wieldReq: { minDef: 60, minInt: 35, minLevel: 26, minShield: 20, minRaidsWon: 5, minRep: 18000 },
+    wieldReq: { minStr: 1000, minDef: 60, minInt: 35, minLevel: 26, minShield: 20, minRaidsWon: 5, minRep: 18000 },
   },
   laevateinn: {
     id: 'laevateinn',
@@ -3742,7 +3765,7 @@ export const MYTHIC_RELIC_DEFS: Record<MythicRelicId, MythicRelicDef> = {
     passiveSummary: 'Fires scorching ember darts (T) & ignites enemies and wood',
     omenTitle: 'Crimson sparks erupt as the earth rumbles below!',
     omenColor: '#ef4444',
-    wieldReq: { minStr: 50, minInt: 60, minSmithRank: 65, minLevel: 32, minRep: 22000, requiresSoloCaveClear: true },
+    wieldReq: { minStr: 1000, minInt: 60, minSmithRank: 65, minLevel: 32, minRep: 22000, requiresSoloCaveClear: true },
   },
   bow_of_ullr: {
     id: 'bow_of_ullr',
@@ -3757,7 +3780,7 @@ export const MYTHIC_RELIC_DEFS: Record<MythicRelicId, MythicRelicDef> = {
     passiveSummary: 'Zero-gravity flat trajectory · Fast draw · +45% dmg vs beasts',
     omenTitle: 'An icy northern wind sweeps across the ridges!',
     omenColor: '#7dd3fc',
-    wieldReq: { minDex: 65, minSpd: 50, minInt: 30, minLevel: 28, minArchery: 22, minHuntsWon: 35 },
+    wieldReq: { minStr: 1000, minDex: 65, minSpd: 50, minInt: 30, minLevel: 28, minArchery: 22, minHuntsWon: 35 },
   },
 };
 
@@ -4432,15 +4455,18 @@ export function getPenBarrelMax(save: { penTier?: number }): number {
 export const HORSE_STABLE_BUILD_COST = 144;
 export const HORSE_PRICE = 14; // Working Horse base price (~14g 40s, +20%)
 export const HORSE_PRICE_SILVER = 1440; // 14g 40s (+20%)
+export const OX_PRICE_SILVER = Math.round(HORSE_PRICE_SILVER * 0.9); // 12g 96s (10% cheaper than regular horse)
 export const WARHORSE_PRICE_SILVER = 5400; // 54g (+20%, Earl's Steed / Warhorse)
 export const HORSE_GROW_DAYS = 42; // 1.5 months (42 days)
 export const MAX_STABLE_HORSES = 4;
 export const HORSE_COATS = [0x6b4426, 0x3b2c22, 0x9c7b52, 0x7a7f85] as const;
+export const OX_COATS = [0x4a382c, 0x2e241e, 0x6f5542, 0x8d7b68] as const;
 export const WARHORSE_COATS = [0x1f242c, 0x5c1f1f, 0xd8d3c8] as const;
 export const HORSE_NAMES = ['Skadi', 'Baldr', 'Valkyr', 'Stormur'] as const;
+export const OX_NAMES = ['Bram', 'Korn', 'Taurus', 'Grettir'] as const;
 export const WARHORSE_NAMES = ['Sleipnir', 'Hrímfaxi', 'Gyllir', 'Svaðilfari'] as const;
 
-export type AnimalMarketKey = LivestockSpecies | BirdSpecies | 'horse' | 'warhorse';
+export type AnimalMarketKey = LivestockSpecies | BirdSpecies | 'horse' | 'warhorse' | 'ox';
 
 export interface AnimalMarketEntry {
   mult: number; // e.g. 0.78..1.28
@@ -4460,6 +4486,7 @@ export const ANIMAL_MARKET_KEYS: AnimalMarketKey[] = [
   'cow',
   'horse',
   'warhorse',
+  'ox',
 ];
 
 const MARKET_DOWN_REASONS = ['Harbor surplus', 'Bumper herd', 'Easy forage', 'Low demand'];
@@ -4494,7 +4521,7 @@ export function getAnimalMarketPriceSilver(
 export interface HorseSave {
   id: string;
   name: string;
-  tier?: 'work' | 'war';
+  tier?: 'work' | 'war' | 'ox';
   sex?: AnimalSex;
   stage?: 'foal' | 'adult';
   ageProgress?: number; // 0..1 foal -> adult
@@ -4543,7 +4570,7 @@ export const SHIP_TIERS: ShipTierDef[] = [
   {
     level: 1,
     name: 'Skiff',
-    cost: 4000,
+    cost: 3000,
     maxCrew: 5,
     maxCargo: 100,
     maxHp: 140,
@@ -5763,6 +5790,7 @@ export interface SaveState {
   hitchedHorseId: string | null;
   hitchedHorseIds?: string[];
   wagonTier: WagonTier;
+  ownedWagons?: (1 | 2)[];
   wagonAnimalIds: string[];
   leadingAnimalId: string | null;
   leadingAnimalIds?: string[];
@@ -5984,6 +6012,7 @@ export function createInitialSave(): SaveState {
     hitchedHorseId: null,
     hitchedHorseIds: [],
     wagonTier: 0,
+    ownedWagons: [],
     wagonAnimalIds: [],
     leadingAnimalId: null,
     leadingAnimalIds: [],
@@ -6669,6 +6698,7 @@ export interface ContextPrompt {
     | 'buy_egg_basket'
     | 'build_pond'
     | 'upgrade_pond'
+    | 'manage_pond'
     | 'stock_pond'
     | 'feed_pond'
     | 'harvest_pond'
@@ -6837,6 +6867,7 @@ export interface HudSnapshot {
   coopBarrelMax: number;
   coopEggs: number;
   wagonTier: WagonTier;
+  ownedWagons?: (1 | 2)[];
   wagonAnimalIds: string[];
   leadingAnimalId: string | null;
   leadingAnimalIds: string[];
@@ -6892,7 +6923,7 @@ export interface HudSnapshot {
   talkingNpcId: NpcId | null;
   maxCrew: number;
   inventory: InventoryState;
-  initialTab: 'market' | 'smith' | 'stash' | 'livestock' | 'butcher' | 'stable' | 'pen' | 'coop' | 'tavern' | 'house' | 'shipyard' | 'armory' | 'crew' | 'realm';
+  initialTab: 'market' | 'smith' | 'stash' | 'livestock' | 'butcher' | 'stable' | 'pen' | 'coop' | 'pond' | 'tavern' | 'house' | 'shipyard' | 'armory' | 'crew' | 'realm';
   armor: ArmorId;
   ownedArmors: ArmorId[];
   smithApprenticed: boolean;

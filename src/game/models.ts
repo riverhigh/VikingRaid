@@ -731,7 +731,13 @@ export function buildStickmanWarrior(
   };
 }
 
-export function buildHorse(textures: GameTextures, coatColor = 0x5f432c): HorseRig {
+export function buildHorse(
+  textures: GameTextures,
+  coatColor = 0x5f432c,
+  options?: { isOx?: boolean; isWar?: boolean },
+): HorseRig {
+  const isOx = Boolean(options?.isOx);
+  const isWar = Boolean(options?.isWar);
   const group = new THREE.Group();
 
   const shadow = new THREE.Mesh(
@@ -801,8 +807,8 @@ export function buildHorse(textures: GameTextures, coatColor = 0x5f432c): HorseR
   withers.scale.set(0.92, 0.85, 1.25);
   body.add(withers);
 
-  // Curved saddle cloth / blanket draped smoothly over top & both flanks
-  const blanketMat = makeMat(0xa83226, 0.84, 0.0, { side: THREE.DoubleSide });
+  // Curved saddle cloth / blanket draped smoothly over top & both flanks (hidden for draft Ox)
+  const blanketMat = makeMat(isWar ? 0x2a3342 : 0xa83226, 0.84, isWar ? 0.12 : 0.0, { side: THREE.DoubleSide });
   const blanket = new THREE.Mesh(
     new THREE.CylinderGeometry(0.422, 0.432, 0.88, 14, 1, true, -Math.PI * 0.56, Math.PI * 1.12),
     blanketMat,
@@ -811,7 +817,31 @@ export function buildHorse(textures: GameTextures, coatColor = 0x5f432c): HorseR
   blanket.rotation.x = -Math.PI / 2;
   blanket.position.set(0, 0.08, -0.04);
   blanket.scale.set(0.97, 1.0, 1.02);
+  blanket.visible = !isOx;
   body.add(blanket);
+
+  if (isOx) {
+    // Stockier ox frame & rustic timber/leather draft yoke collar
+    body.scale.set(1.22, 1.02, 1.04);
+    const yokeWoodMat = makeMat(0x5a3e24, 0.88, 0.04);
+    const yokeCollar = new THREE.Mesh(new THREE.TorusGeometry(0.44, 0.055, 7, 14), yokeWoodMat);
+    yokeCollar.position.set(0, 0.12, 0.56);
+    yokeCollar.rotation.y = Math.PI * 0.5;
+    yokeCollar.scale.set(0.92, 1.12, 1.0);
+    body.add(yokeCollar);
+    const yokeBeam = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.09, 0.12), yokeWoodMat);
+    yokeBeam.position.set(0, 0.46, 0.52);
+    body.add(yokeBeam);
+  } else if (isWar) {
+    // Commanding iron chest barding trim for Warhorse
+    const chestPlate = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.43, 0.44, 0.34, 12, 1, true, -Math.PI * 0.42, Math.PI * 0.84),
+      iron,
+    );
+    chestPlate.rotation.x = Math.PI / 2;
+    chestPlate.position.set(0, 0.10, 0.54);
+    body.add(chestPlate);
+  }
 
   // Trim gold bands along saddle cloth edges
   const trimFront = new THREE.Mesh(
@@ -823,9 +853,11 @@ export function buildHorse(textures: GameTextures, coatColor = 0x5f432c): HorseR
   trimFront.scale.set(0.97, 1.02, 1.0);
   const trimBack = trimFront.clone();
   trimBack.position.z = -0.48;
+  trimFront.visible = !isOx;
+  trimBack.visible = !isOx;
   body.add(trimFront, trimBack);
 
-  // Sculpted leather saddle seat with pommel & cantle
+  // Sculpted leather saddle seat with pommel & cantle (hidden on draft Ox)
   const saddleSeat = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.34, 6, 10), leatherMat);
   saddleSeat.rotation.x = Math.PI / 2;
   saddleSeat.scale.set(1.45, 1.0, 0.52);
@@ -836,6 +868,9 @@ export function buildHorse(textures: GameTextures, coatColor = 0x5f432c): HorseR
   const cantle = new THREE.Mesh(new THREE.SphereGeometry(0.15, 8, 6), leatherMat);
   cantle.scale.set(1.82, 1.05, 0.58);
   cantle.position.set(0, 0.53, -0.34);
+  saddleSeat.visible = !isOx;
+  pommel.visible = !isOx;
+  cantle.visible = !isOx;
   body.add(saddleSeat, pommel, cantle);
 
   // Leather girth strap wrapping around the barrel
@@ -951,11 +986,31 @@ export function buildHorse(textures: GameTextures, coatColor = 0x5f432c): HorseR
     headGroup.add(nostril, eye, earOuter, earTip);
   }
 
-  // Forelock tuft between ears
+  // Forelock tuft between ears (plus curved ivory horns for Ox or iron brow guard for Warhorse)
   const forelock = new THREE.Mesh(new THREE.ConeGeometry(0.078, 0.24, 8), mane);
   forelock.position.set(0, 0.19, 0.17);
   forelock.rotation.x = 0.88;
   headGroup.add(forelock);
+  if (isOx) {
+    const hornMat = makeMat(0xe6dcc8, 0.62, 0.05);
+    for (const s of [-1, 1]) {
+      const hornCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(s * 0.14, 0.18, 0.02),
+        new THREE.Vector3(s * 0.34, 0.24, 0.06),
+        new THREE.Vector3(s * 0.42, 0.38, 0.18),
+      ]);
+      const horn = new THREE.Mesh(new THREE.TubeGeometry(hornCurve, 8, 0.042, 6, false), hornMat);
+      const hornTip = new THREE.Mesh(new THREE.ConeGeometry(0.042, 0.12, 6), makeMat(0x3a3028, 0.55, 0.08));
+      hornTip.position.set(s * 0.43, 0.42, 0.21);
+      hornTip.rotation.set(0.75, 0, s * -0.45);
+      headGroup.add(horn, hornTip);
+    }
+  } else if (isWar) {
+    const chanfron = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.06, 0.42), iron);
+    chanfron.position.set(0, 0.10, 0.22);
+    chanfron.rotation.x = 0.16;
+    headGroup.add(chanfron);
+  }
 
   // Fitted leather bridle (widened noseband, browband, cheek straps, brass bit rings)
   const noseband = new THREE.Mesh(new THREE.TorusGeometry(0.165, 0.02, 6, 14), leatherMat);
@@ -4433,28 +4488,28 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
   torchTrail.position.set(-0.04, -0.04, -0.82);
   torchTrail.visible = false;
 
-  // Visible symmetric leather wagon reins (camera-space stubs kept hidden)
+  // Visible symmetric leather wagon reins matching natural single-mount riding posture
   const leatherReinMat = makeMat(0x4a2e19, 0.78, 0.08);
   const reinsGroup = new THREE.Group();
   const reinCurveL = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-0.24, -0.27, -0.52),
-    new THREE.Vector3(-0.20, -0.44, -1.25),
-    new THREE.Vector3(-0.15, -0.55, -2.05),
-    new THREE.Vector3(-0.11, -0.48, -2.65),
+    new THREE.Vector3(-0.22, -0.26, -0.50),
+    new THREE.Vector3(-0.18, -0.34, -0.92),
+    new THREE.Vector3(-0.14, -0.42, -1.55),
+    new THREE.Vector3(-0.10, -0.36, -2.35),
   ]);
   const reinCurveR = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0.24, -0.27, -0.52),
-    new THREE.Vector3(0.20, -0.44, -1.25),
-    new THREE.Vector3(0.15, -0.55, -2.05),
-    new THREE.Vector3(0.11, -0.48, -2.65),
+    new THREE.Vector3(0.22, -0.26, -0.50),
+    new THREE.Vector3(0.18, -0.34, -0.92),
+    new THREE.Vector3(0.14, -0.42, -1.55),
+    new THREE.Vector3(0.10, -0.36, -2.35),
   ]);
-  const reinL = new THREE.Mesh(new THREE.TubeGeometry(reinCurveL, 12, 0.017, 6, false), leatherReinMat);
-  const reinR = new THREE.Mesh(new THREE.TubeGeometry(reinCurveR, 12, 0.017, 6, false), leatherReinMat);
-  const brassCross = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.025, 0.025), gold);
-  brassCross.position.set(0, -0.50, -2.42);
-  reinL.visible = false;
-  reinR.visible = false;
-  brassCross.visible = false;
+  const reinL = new THREE.Mesh(new THREE.TubeGeometry(reinCurveL, 14, 0.014, 6, false), leatherReinMat);
+  const reinR = new THREE.Mesh(new THREE.TubeGeometry(reinCurveR, 14, 0.014, 6, false), leatherReinMat);
+  const brassCross = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.022, 0.022), gold);
+  brassCross.position.set(0, -0.38, -2.18);
+  reinL.visible = true;
+  reinR.visible = true;
+  brassCross.visible = true;
   reinsGroup.add(reinL, reinR, brassCross);
   reinsGroup.visible = false;
 

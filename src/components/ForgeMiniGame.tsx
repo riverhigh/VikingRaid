@@ -75,13 +75,14 @@ export function ForgeMiniGame({
   const [scoreSum, setScoreSum] = useState(0);
 
   const sparkIdRef = useRef(1);
+  const quenchSubmittedRef = useRef(false);
   const tempRef = useRef(temp);
   tempRef.current = temp;
 
-  // Blacksmith Skill directly improves heat retention & sweet-spot window!
+  // Blacksmith Skill directly improves heat retention & sweet-spot window! (5% slower anvil heat drop rate)
   const targetMin = 72;
   const targetMax = 94;
-  const heatDecayPerSec = Math.max(1.8, 5.8 - (smithLevel - 1) * 0.9);
+  const heatDecayPerSec = Math.max(1.8 * 0.95, (5.8 - (smithLevel - 1) * 0.9) * 0.95);
   const sweetHalfWidth = 9 + (smithLevel - 1) * 2.6; // wider golden ring as skill climbs!
   const sweetCenter = 78;
   const inTargetHeat = temp >= targetMin && temp <= targetMax;
@@ -94,7 +95,7 @@ export function ForgeMiniGame({
 
       // Ambient heat decay (slower at higher Smith Skill)
       if (step === 'fire' || step === 'heat' || step === 'hammer') {
-        const extra = step === 'fire' ? 0 : 0.45;
+        const extra = step === 'fire' ? 0 : 0.45 * 0.95;
         setTemp((t) => Math.max(18, t - (heatDecayPerSec + extra) * dt));
       }
 
@@ -222,7 +223,8 @@ export function ForgeMiniGame({
   });
 
   const handleQuench = () => {
-    if (steamActive || step !== 'quench') return;
+    if (steamActive || step !== 'quench' || quenchSubmittedRef.current) return;
+    quenchSubmittedRef.current = true;
     setSteamActive(true);
     onPlayQuench();
 
@@ -232,8 +234,13 @@ export function ForgeMiniGame({
 
     window.setTimeout(() => {
       const item = onComplete(quality, hammerScore);
-      setCrafted(item);
-      setForgeFailed(!item);
+      if (!item) {
+        setCrafted(null);
+        setForgeFailed(true);
+      } else {
+        setCrafted(item);
+        setForgeFailed(false);
+      }
       setStep('done');
     }, 680);
   };

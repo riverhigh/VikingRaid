@@ -249,6 +249,9 @@ import {
   HORSE_NAMES,
   HORSE_PRICE,
   HORSE_PRICE_SILVER,
+  OX_COATS,
+  OX_NAMES,
+  OX_PRICE_SILVER,
   HORSE_STABLE_BUILD_COST,
   WARHORSE_COATS,
   WARHORSE_NAMES,
@@ -350,7 +353,9 @@ import {
   POND_BUILD_COST,
   POND_UPGRADES,
   REPUTATION_GAIN_MULT,
+  getForgeTierChance,
   rollWeaponRarity,
+  SMITH_RARITY_ODDS,
   SAVE_STORAGE_KEY,
   SaveState,
   SETTINGS_STORAGE_KEY,
@@ -904,6 +909,7 @@ export class FjordfallEngine {
   private eggBasketPos = new THREE.Vector3(-68.6, 0, 40.2);
   private birdEntities: { id: string; species: BirdSpecies; mesh: THREE.Group; pos: THREE.Vector3; yaw: number; wanderTimer: number; wanderAngle: number; hitProxy?: THREE.Mesh }[] = [];
   private wagonRig!: WagonRig;
+  private parkedWagonRigs = new Map<1 | 2, WagonRig>();
   private wagonPos = new THREE.Vector3(-67, 0, 22);
   private wagonYaw = 0;
   private hitchedHorsePos = new THREE.Vector3(-67, 0, 26.05);
@@ -1653,6 +1659,14 @@ export class FjordfallEngine {
       if (typeof parsed.safeHouse.eggs !== 'number') parsed.safeHouse.eggs = 0;
       if (!parsed.selectedSeed) parsed.selectedSeed = 'wheat';
       if (typeof parsed.wagonTier !== 'number') parsed.wagonTier = 0;
+      if (!Array.isArray(parsed.ownedWagons)) {
+        parsed.ownedWagons = parsed.wagonTier === 1 || parsed.wagonTier === 2 ? [parsed.wagonTier] : [];
+      } else {
+        parsed.ownedWagons = Array.from(new Set(parsed.ownedWagons.filter((t: unknown) => t === 1 || t === 2)));
+        if ((parsed.wagonTier === 1 || parsed.wagonTier === 2) && !parsed.ownedWagons.includes(parsed.wagonTier)) {
+          parsed.ownedWagons.push(parsed.wagonTier);
+        }
+      }
       if (!Array.isArray(parsed.wagonAnimalIds)) parsed.wagonAnimalIds = [];
       if (typeof parsed.leadingAnimalId !== 'string') parsed.leadingAnimalId = null;
       if (!Array.isArray(parsed.leadingAnimalIds)) {
@@ -1723,7 +1737,7 @@ export class FjordfallEngine {
         }
         parsed.ageProgress = (Math.max(0, parsed.totalDaysPassed - 1) % DAYS_PER_YEAR) / DAYS_PER_YEAR;
       }
-      if (!parsed.animalMarket || !parsed.animalMarket.cow || !parsed.animalMarket.warhorse) {
+      if (!parsed.animalMarket || !parsed.animalMarket.cow || !parsed.animalMarket.warhorse || !parsed.animalMarket.ox) {
         const calInit = formatCalendarDate(parsed.totalDaysPassed);
         parsed.animalMarket = rollMonthlyAnimalMarket(calInit.month, calInit.month >= 10);
         parsed.animalMarketMonth = calInit.month;
@@ -2248,6 +2262,7 @@ export class FjordfallEngine {
     this.wagonRig.group.position.copy(this.wagonPos);
     this.wagonRig.setState(this.save.wagonTier ?? 0, 0, (this.save.wagonAnimalIds ?? []).length);
     this.scene.add(this.wagonRig.group);
+    this.syncParkedWagonMeshes();
     this.hitchedHorsePos.set(
       this.wagonPos.x + Math.sin(this.wagonYaw) * 4.05,
       this.wagonPos.y,
@@ -5779,6 +5794,8 @@ export class FjordfallEngine {
       this.fillFeedTrough();
     } else if (prompt.action === 'build_pond') {
       this.buildFishPondAction();
+    } else if (prompt.action === 'manage_pond') {
+      this.openVillage('skagen', 'pond');
     } else if (prompt.action === 'upgrade_pond') {
       this.upgradeFishPond();
     } else if (prompt.action === 'stock_pond') {
@@ -6165,21 +6182,68 @@ export class FjordfallEngine {
     return new THREE.Vector3(x, y, z);
   }
 
+  private getOwnedWagons(): (1 | 2)[] {
+    if (!Array.isArray(this.save.ownedWagons)) {
+      this.save.ownedWagons = this.save.wagonTier === 1 || this.save.wagonTier === 2 ? [this.save.wagonTier] : [];
+    }
+    return this.save.ownedWagons;
+  }
+
+  private syncParkedWagonMeshes(): void {
+    const skagen = this.islands[0]?.def;
+    const owned = this.getOwnedWagons();
+    const activeTier = this.save.wagonTier ?? 0;
+    const showLand = this.mode === 'land' && !this.insideHouse && !this.insideEarlHall && !this.insideTavern && !this.inCave;
+    // Remove any parked rigs for tiers no longer owned or currently used as active wagonRig
+    for (const [tier, rig] of this.parkedWagonRigs.entries()) {
+      if (!owned.includes(tier) || tier === activeTier) {
+        this.scene.remove(rig.group);
+        this.parkedWagonRigs.delete(tier);
+      }
+    }
+    // Keep every previously owned wagon visibly parked on the farm so buying a new wagon never deletes old ones
+    const parkSpots: Record<1 | 2, { x: number; z: number; yaw: number }> = {
+      1: { x: -61.2, z: 22.0, yaw: 0 },
+      2: { x: -55.4, z: 22.0, yaw: 0 },
+    };
+    for (const tier of owned) {
+      if (tier === activeTier) continue;
+      let rig = this.parkedWagonRigs.get(tier);
+      if (!rig) {
+        rig = buildWagonRig(this.textures);
+        rig.setState(tier, 0, 0);
+        this.scene.add(rig.group);
+        this.parkedWagonRigs.set(tier, rig);
+      }
+      const spot = parkSpots[tier];
+      const py = skagen ? walkSurfaceHeightAt(skagen, spot.x, spot.z) : 0;
+      rig.group.position.set(spot.x, py, spot.z);
+      rig.group.rotation.y = spot.yaw;
+      rig.group.visible = showLand && this.activeIslandId === 'skagen';
+    }
+  }
+
   private syncHorseMeshes(): void {
     const validIds = new Set((this.save.horses ?? []).map((h) => h.id));
+    const seenEntIds = new Set<string>();
     for (let i = this.horseEntities.length - 1; i >= 0; i--) {
       const ent = this.horseEntities[i];
-      if (!validIds.has(ent.id)) {
+      if (!validIds.has(ent.id) || seenEntIds.has(ent.id)) {
         this.scene.remove(ent.rig.group);
         this.scene.remove(ent.hitProxy);
         this.interactables = this.interactables.filter((o) => o !== ent.hitProxy);
         this.horseEntities.splice(i, 1);
+      } else {
+        seenEntIds.add(ent.id);
       }
     }
     const existing = new Set(this.horseEntities.map((h) => h.id));
     for (const h of this.save.horses ?? []) {
       if (existing.has(h.id)) continue;
-      const rig = buildHorse(this.textures, h.coatColor);
+      const rig = buildHorse(this.textures, h.coatColor, {
+        isOx: h.tier === 'ox',
+        isWar: h.tier === 'war',
+      });
       const stallPos = this.getHorseStallPosition(h.homeSlot);
       rig.group.position.copy(stallPos);
       rig.group.visible = true; // ALWAYS visible in world (never hidden in FPV!)
@@ -6191,8 +6255,8 @@ export class FjordfallEngine {
       hitProxy.position.set(stallPos.x, stallPos.y + 1.1, stallPos.z);
       hitProxy.userData.interact = {
         key: 'Tap',
-        label: `Mount ${h.name}`,
-        shortLabel: 'Mount',
+        label: h.tier === 'ox' ? `Draft Ox ${h.name}` : `Mount ${h.name}`,
+        shortLabel: h.tier === 'ox' ? 'Ox' : 'Mount',
         action: 'mount_horse',
         targetId: h.id,
         maxDist: 6.4,
@@ -8793,7 +8857,7 @@ export class FjordfallEngine {
     // Deprecated direct stat XP path kept only as a small helper; primary progression uses XP -> Level -> Stat Points
     const xpGained = Math.max(0, Math.round(rawAmount));
     if (xpGained <= 0) return { xpGained: 0, levelsGained: 0 };
-    if (this.save.stats[stat] >= MAX_STAT_LEVEL) return { xpGained: 0, levelsGained: 0 };
+    if (Number.isFinite(MAX_STAT_LEVEL) && this.save.stats[stat] >= MAX_STAT_LEVEL) return { xpGained: 0, levelsGained: 0 };
     this.save.statXp[stat] = (this.save.statXp[stat] ?? 0) + xpGained;
     return { xpGained, levelsGained: 0 };
   }
@@ -8835,7 +8899,7 @@ export class FjordfallEngine {
     if (!this.save.stats) this.save.stats = { ...INITIAL_COMBAT_STATS };
     const avail = Math.max(0, Math.floor(this.save.statPoints ?? 0));
     const cur = this.save.stats[stat] ?? 10;
-    const room = Math.max(0, MAX_STAT_LEVEL - cur);
+    const room = Number.isFinite(MAX_STAT_LEVEL) ? Math.max(0, MAX_STAT_LEVEL - cur) : Number.POSITIVE_INFINITY;
     const spend = Math.min(avail, room, Math.max(1, Math.floor(amount)));
     if (spend <= 0) return false;
     this.save.stats[stat] = cur + spend;
@@ -10650,17 +10714,24 @@ export class FjordfallEngine {
 
   // ---- HORSE, WAGON & PHYSICAL ANIMAL HAULING ----
   public buyWagon(tier: 1 | 2): boolean {
-    if (!this.save.hasHorse) {
-      this.showBanner('Buy a Horse first to pull a wagon!', 'danger', 2.4);
+    if (!this.save.hasHorse && (this.save.horses?.length ?? 0) <= 0) {
+      this.showBanner('Buy a Horse or Ox first to pull a wagon!', 'danger', 2.4);
       return false;
     }
     const def = WAGON_TIERS[tier];
-    if (this.save.wagonTier >= tier || this.save.gold < def.cost) return false;
+    const owned = this.getOwnedWagons();
+    if (owned.includes(tier) || this.save.gold < def.cost) return false;
     this.save.gold -= def.cost;
-    this.save.wagonTier = tier;
-    this.wagonRig?.setState(tier, 0, this.save.wagonAnimalIds.length);
+    owned.push(tier);
+    this.save.ownedWagons = Array.from(new Set(owned));
+    // Upgrade active wagon rig only if the new tier is higher, while keeping ALL previously owned wagons parked on the farm!
+    if ((this.save.wagonTier ?? 0) < tier) {
+      this.save.wagonTier = tier;
+      this.wagonRig?.setState(tier, 0, this.save.wagonAnimalIds.length);
+    }
+    this.syncParkedWagonMeshes();
     this.audio.playVictoryFanfare();
-    this.showBanner(`Purchased ${def.name}! +${def.cargoBonus} hauling & ${def.animalSlots} animal slots`, 'gold', 3.4);
+    this.showBanner(`Purchased ${def.name}! Kept all owned wagons parked on your farm`, 'gold', 3.4);
     this.persistSave();
     this.emitHud();
     return true;
@@ -12615,12 +12686,24 @@ export class FjordfallEngine {
       return null;
     }
     const smithRank = this.save.smithRank ?? getSmithRankFromXp(this.save.smithXp ?? 0);
+    const actualSmithTier = Math.max(1, Math.min(5, this.save.smithLevel ?? 1));
     const isMythicalBp = bp.blueprintTier === 'Mythical';
-    if (isMythicalBp && smithRank < (bp.minSmithRank ?? 96)) {
-      this.showBanner(`Requires Mythical Blacksmithing Rank ${bp.minSmithRank ?? 96}+ (Current: ${smithRank})`, 'danger', 3.0);
+    if (isMythicalBp && (smithRank < (bp.minSmithRank ?? 96) || getForgeTierChance(actualSmithTier, 'Mythical') <= 0)) {
+      this.showBanner(`Requires Mythical Blacksmithing Rank ${bp.minSmithRank ?? 96}+ (0% chance at current rank)`, 'danger', 3.0);
       return null;
     }
-    if (this.save.smithLevel < bp.minSkill) return null;
+    if (actualSmithTier < bp.minSkill) {
+      this.showBanner(`Requires Blacksmithing Tier ${bp.minSkill}+ (0% chance at current rank)`, 'danger', 3.0);
+      return null;
+    }
+    // Block crafting strictly if the current Blacksmithing rank has 0% chance for the blueprint's rarity tier
+    if (bp.blueprintTier && bp.blueprintTier !== 'Common' && bp.blueprintTier !== 'Uncommon') {
+      const bpTierOdds = getForgeTierChance(actualSmithTier, bp.blueprintTier);
+      if (bpTierOdds <= 0) {
+        this.showBanner(`Cannot forge ${bp.blueprintTier} items at your current Blacksmithing rank (0% chance).`, 'danger', 3.0);
+        return null;
+      }
+    }
     if (bp.requiresOwnership && !this.save.ownsBlacksmith) return null;
     if (!this.save.ownsBlacksmith && (this.save.forgeRentalTimeLeft <= 0 || this.save.forgeCraftsLeft <= 0)) {
       return null;
@@ -12699,14 +12782,21 @@ export class FjordfallEngine {
     const qMult = quality === 'Masterwork' ? 1.15 : quality === 'Standard' ? 1.0 : 0.9;
     const qSellMult = quality === 'Masterwork' ? 1.25 : quality === 'Standard' ? 1.0 : 0.8;
     const ownerBonus = this.save.ownsBlacksmith ? 1.08 : 1.0;
-    // Dynamic skill-based blueprint output (merchant blueprints NEVER lock to a fixed tier!)
-    const skillBoostTier = Math.min(5, Math.max(1, this.save.smithLevel + (effHammerScore >= 0.88 ? 1 : 0)));
-    const effectiveTier = smithRank >= 96 ? Math.max(5, skillBoostTier) : Math.min(4, skillBoostTier);
+    // Strictly lock forge rarity rolling to the player's ACTUAL Blacksmithing rank tier (never boost into 0% chance tiers!)
+    const oddsForRank = SMITH_RARITY_ODDS[actualSmithTier] ?? SMITH_RARITY_ODDS[1];
+    const canRollMythical = smithRank >= 96 && (oddsForRank[5] ?? 0) > 0;
     const rarity = isMythicalBp
       ? 'Mythical'
-      : smithRank >= 96 && effHammerScore >= 0.9 && Math.random() < (0.06 + Math.min(0.06, intPrecision * 0.4))
+      : canRollMythical && effHammerScore >= 0.9 && Math.random() < (0.06 + Math.min(0.06, intPrecision * 0.4))
         ? 'Mythical'
-        : rollWeaponRarity(effectiveTier, effHammerScore, usedSkyIron);
+        : rollWeaponRarity(actualSmithTier, effHammerScore, usedSkyIron);
+    if (getForgeTierChance(actualSmithTier, rarity) <= 0) {
+      this.audio.playHit(false);
+      this.showBanner(`Forging failed — ${rarity} tier has 0% chance at your current rank.`, 'danger', 3.6);
+      this.persistSave();
+      this.emitHud();
+      return null;
+    }
     const rDef = WEAPON_RARITY_DEFS[rarity];
 
     const craftedSellValue =
@@ -13074,31 +13164,34 @@ export class FjordfallEngine {
     return true;
   }
 
-  public buyHorse(tier: 'work' | 'war' = 'work', sex: AnimalSex = 'male'): boolean {
+  public buyHorse(tier: 'work' | 'war' | 'ox' = 'work', sex: AnimalSex = 'male'): boolean {
     if (!this.save.horseStableBuilt) {
-      this.showBanner('Build a Horse Stable on your farm before buying a horse!', 'danger', 3.0);
+      this.showBanner('Build a Horse Stable on your farm before buying a horse or ox!', 'danger', 3.0);
       return false;
     }
     if (this.save.horses.length >= MAX_STABLE_HORSES) {
-      this.showBanner(`Stable full (${MAX_STABLE_HORSES}/${MAX_STABLE_HORSES} horses)`, 'neutral', 2.4);
+      this.showBanner(`Stable full (${MAX_STABLE_HORSES}/${MAX_STABLE_HORSES} animals)`, 'neutral', 2.4);
       return false;
     }
     const isWar = tier === 'war';
-    const marketKey = isWar ? 'warhorse' : 'horse';
-    const baseSilver = isWar ? WARHORSE_PRICE_SILVER : HORSE_PRICE_SILVER;
+    const isOx = tier === 'ox';
+    const marketKey = isWar ? 'warhorse' : isOx ? 'ox' : 'horse';
+    const baseSilver = isWar ? WARHORSE_PRICE_SILVER : isOx ? OX_PRICE_SILVER : HORSE_PRICE_SILVER;
+    const labelName = isWar ? 'Warhorse' : isOx ? 'Draft Ox' : 'Working Horse';
     const costSilver = getAnimalMarketPriceSilver(baseSilver, marketKey, this.save.animalMarket);
     if (this.getTotalSilver() < costSilver) {
-      this.showBanner(`Need ${formatMoney(costSilver)} for a ${isWar ? "Warhorse" : 'Working Horse'}`, 'danger', 2.4);
+      this.showBanner(`Need ${formatMoney(costSilver)} for a ${labelName}`, 'danger', 2.4);
       return false;
     }
     this.spendSilver(costSilver);
     const usedSlots = new Set(this.save.horses.map((h) => h.homeSlot));
     let slot = 0;
-    while (usedSlots.has(slot) && slot < 3) slot++;
-    const namePool = isWar ? WARHORSE_NAMES : HORSE_NAMES;
-    const coatPool = isWar ? WARHORSE_COATS : HORSE_COATS;
+    while (usedSlots.has(slot) && slot < MAX_STABLE_HORSES - 1) slot++;
+    const namePool = isWar ? WARHORSE_NAMES : isOx ? OX_NAMES : HORSE_NAMES;
+    const coatPool = isWar ? WARHORSE_COATS : isOx ? OX_COATS : HORSE_COATS;
+    const newId = `horse_${Date.now()}_${this.save.horses.length}_${Math.floor(Math.random() * 9999)}`;
     const newHorse: HorseSave = {
-      id: `horse_${Date.now()}_${Math.floor(Math.random() * 999)}`,
+      id: newId,
       name: namePool[this.save.horses.length % namePool.length],
       tier,
       sex,
@@ -13114,12 +13207,17 @@ export class FjordfallEngine {
     };
     this.save.horses.push(newHorse);
     this.save.hasHorse = true;
-    this.save.activeHorseId = newHorse.id;
+    // Never hijack activeHorseId while mounted so buying a horse never spawns a duplicate under the player!
+    if (!this.save.activeHorseId && !isOx) {
+      this.save.activeHorseId = newHorse.id;
+    }
     this.syncHorseMeshes();
     this.audio.playCoin();
-    const sexLabel = sex === 'male' ? '♂ Stallion' : '♀ Mare';
+    const sexLabel = isOx
+      ? sex === 'male' ? '♂ Ox' : '♀ Ox'
+      : sex === 'male' ? '♂ Stallion' : '♀ Mare';
     this.showBanner(
-      `Bought ${isWar ? 'Warhorse ' : ''}${newHorse.name} (${sexLabel} · ${formatMoney(costSilver)})! Visit your Horse Stable`,
+      `Bought ${isWar ? 'Warhorse ' : isOx ? 'Draft Ox ' : ''}${newHorse.name} (${sexLabel} · ${formatMoney(costSilver)})! Visit your Horse Stable`,
       'gold',
       3.0,
     );
@@ -13627,7 +13725,7 @@ export class FjordfallEngine {
       if (!ent.hitProxy.visible) continue;
       if (ent.id === this.save.hitchedHorseId) continue;
       const hs = this.save.horses.find((x) => x.id === ent.id);
-      if (hs?.stage === 'foal') continue;
+      if (hs?.stage === 'foal' || hs?.tier === 'ox') continue;
       const dist = Math.hypot(ent.pos.x - this.playerPos.x, ent.pos.z - this.playerPos.z);
       if (dist <= maxDist && (!best || dist < best.dist)) {
         best = { id: ent.id, dist };
@@ -13710,6 +13808,10 @@ export class FjordfallEngine {
     if (!h || this.mode !== 'land') return;
     if (h.stage === 'foal') {
       this.showBanner(`${h.name} is still a foal — wait until it grows into an adult!`, 'neutral', 2.4);
+      return;
+    }
+    if (h.tier === 'ox') {
+      this.showBanner(`${h.name} is a draft Ox — hitch it to your wagon to haul loads!`, 'neutral', 2.6);
       return;
     }
     if (this.getHitchedHorseIds().includes(horseId)) {
@@ -13992,18 +14094,20 @@ export class FjordfallEngine {
 
   private getWagonTeamPower(teamIds: string[]): { power: number; speedMult: number; count: number } {
     if (teamIds.length === 0) return { power: 0, speedMult: 0, count: 0 };
-    const cares = teamIds
+    const entries = teamIds
       .map((id) => {
         const h = this.save.horses.find((x) => x.id === id);
-        return h ? THREE.MathUtils.clamp(Math.min(h.water, h.feed) / 100, 0, 1) : 0.7;
+        const care = h ? THREE.MathUtils.clamp(Math.min(h.water, h.feed) / 100, 0, 1) : 0.7;
+        const tierMult = h?.tier === 'war' ? 1.22 : h?.tier === 'ox' ? 1.12 : 1.0;
+        return { care, tierMult };
       })
-      .sort((a, b) => b - a);
-    // Healthiest horse leads (0.62..1.00); each additional hitched horse strictly adds hauling power (+0.28..+0.38)
-    let power = 0.62 + 0.38 * cares[0];
-    for (let i = 1; i < cares.length; i++) {
-      power += 0.28 + 0.1 * cares[i];
+      .sort((a, b) => b.care * b.tierMult - a.care * a.tierMult);
+    // Healthiest draft animal leads; Warhorses and Oxen haul harder than regular horses!
+    let power = (0.62 + 0.38 * entries[0].care) * entries[0].tierMult;
+    for (let i = 1; i < entries.length; i++) {
+      power += (0.28 + 0.1 * entries[i].care) * entries[i].tierMult;
     }
-    return { power, speedMult: power, count: cares.length };
+    return { power, speedMult: power, count: entries.length };
   }
 
   public unhitchHorseFromWagon(horseIdOverride?: string): void {
@@ -15895,6 +15999,7 @@ export class FjordfallEngine {
     } else if (this.wagonHitProxy) {
       this.wagonHitProxy.visible = false;
     }
+    this.syncParkedWagonMeshes();
 
     // Drain horse water & feed gradually when playing, grow foals, and breed Stallion + Mare pairs in stable
     const horses = this.save.horses ?? [];
@@ -15939,10 +16044,10 @@ export class FjordfallEngine {
         this.horseBreedCheckTimer = 6;
         if (this.save.horseStableBuilt && horses.length < MAX_STABLE_HORSES) {
           const stallion = horses.find(
-            (h) => h.sex === 'male' && h.stage !== 'foal' && h.water >= 35 && h.feed >= 35 && (h.breedCooldown ?? 0) <= 0,
+            (h) => h.tier !== 'ox' && h.sex === 'male' && h.stage !== 'foal' && h.water >= 35 && h.feed >= 35 && (h.breedCooldown ?? 0) <= 0,
           );
           const mare = horses.find(
-            (h) => h.sex === 'female' && h.stage !== 'foal' && h.water >= 35 && h.feed >= 35 && (h.breedCooldown ?? 0) <= 0,
+            (h) => h.tier !== 'ox' && h.sex === 'female' && h.stage !== 'foal' && h.water >= 35 && h.feed >= 35 && (h.breedCooldown ?? 0) <= 0,
           );
           if (stallion && mare) {
             const foalSex: AnimalSex = Math.random() < 0.5 ? 'male' : 'female';
@@ -16205,7 +16310,8 @@ export class FjordfallEngine {
         }
       }
 
-      const horseScale = saveH.stage === 'foal' ? 0.52 + (saveH.ageProgress ?? 0) * 0.48 : 1.0;
+      const adultScale = saveH.tier === 'war' ? 1.24 : saveH.tier === 'ox' ? 1.08 : 1.0;
+      const horseScale = saveH.stage === 'foal' ? (0.52 + (saveH.ageProgress ?? 0) * 0.48) * adultScale : adultScale;
       ent.rig.group.scale.setScalar(horseScale);
       ent.rig.group.position.copy(ent.pos);
       ent.rig.group.rotation.y = ent.yaw;
@@ -16213,10 +16319,12 @@ export class FjordfallEngine {
       ent.hitProxy.rotation.y = ent.yaw;
       if (ent.hitProxy.userData.interact) {
         ent.hitProxy.userData.interact.label =
-          saveH.stage === 'foal'
-            ? `${saveH.name} (Foal ${Math.round((saveH.ageProgress ?? 0) * 100)}%)`
-            : `Mount ${saveH.name}`;
-        ent.hitProxy.userData.interact.shortLabel = saveH.stage === 'foal' ? 'Foal' : 'Mount';
+          saveH.tier === 'ox'
+            ? `Draft Ox (${saveH.name})`
+            : saveH.stage === 'foal'
+              ? `${saveH.name} (Foal ${Math.round((saveH.ageProgress ?? 0) * 100)}%)`
+              : `${saveH.tier === 'war' ? 'Warhorse ' : 'Mount '}${saveH.name}`;
+        ent.hitProxy.userData.interact.shortLabel = saveH.tier === 'ox' ? 'Ox' : saveH.stage === 'foal' ? 'Foal' : 'Mount';
       }
 
       if (isMoving && animSpeed > 0) ent.walkPhase += dt * animSpeed;
@@ -18075,7 +18183,7 @@ export class FjordfallEngine {
       this.wagonSteerSmooth = THREE.MathUtils.damp(this.wagonSteerSmooth, 0, 8, dt);
       const activeHorse = this.mounted ? this.save.horses.find((h) => h.id === this.save.activeHorseId) : null;
       const horseFactor = activeHorse
-        ? (0.85 + 0.15 * (Math.min(activeHorse.water, activeHorse.feed) / 100)) * (activeHorse.tier === 'war' ? 1.15 : 1.0)
+        ? (0.85 + 0.15 * (Math.min(activeHorse.water, activeHorse.feed) / 100)) * (activeHorse.tier === 'war' ? 1.38 : 1.0)
         : 1;
 
       if (this.dodgeTimer > 0) {
@@ -18489,7 +18597,8 @@ export class FjordfallEngine {
 
       let moving = false;
       const chaseRange = a.kind === 'bear' ? 24 : 13;
-      const atkRange = a.kind === 'bear' ? 2.7 : 2.2;
+      const atkRange = a.kind === 'bear' ? 3.4 : a.kind === 'boar' ? 2.65 : 2.55;
+      const minAnimalSpace = a.kind === 'bear' ? 3.1 : 2.35;
       if (a.aggressive && distToPlayer < chaseRange && (a.kind !== 'bear' || distFromHome < 32)) {
         const dx = this.playerPos.x - a.pos.x;
         const dz = this.playerPos.z - a.pos.z;
@@ -18499,11 +18608,20 @@ export class FjordfallEngine {
           const chargeMult = a.kind === 'bear' ? 1.28 : 1.0;
           a.vel.x = THREE.MathUtils.damp(a.vel.x, (dx / distToPlayer) * a.speed * chargeMult, 6, dt);
           a.vel.z = THREE.MathUtils.damp(a.vel.z, (dz / distToPlayer) * a.speed * chargeMult, 6, dt);
-        } else if (a.attackTimer <= 0) {
-          a.attackTimer = a.kind === 'bear' ? 1.45 : 1.25;
-          const dmg = computeWildAnimalStats(a.kind, a.level).damage;
-          const src = a.kind === 'bear' ? `a Lv.${a.level} bear` : a.kind === 'wolf' ? `a Lv.${a.level} wolf` : `a Lv.${a.level} boar`;
-          this.damagePlayer(dmg, src);
+        } else {
+          a.vel.x = THREE.MathUtils.damp(a.vel.x, 0, 12, dt);
+          a.vel.z = THREE.MathUtils.damp(a.vel.z, 0, 12, dt);
+          if (distToPlayer < minAnimalSpace && distToPlayer > 0.01) {
+            const push = (minAnimalSpace - distToPlayer) * 8.5 * dt;
+            a.pos.x -= (dx / distToPlayer) * push;
+            a.pos.z -= (dz / distToPlayer) * push;
+          }
+          if (a.attackTimer <= 0) {
+            a.attackTimer = a.kind === 'bear' ? 1.45 : 1.25;
+            const dmg = computeWildAnimalStats(a.kind, a.level).damage;
+            const src = a.kind === 'bear' ? `a Lv.${a.level} bear` : a.kind === 'wolf' ? `a Lv.${a.level} wolf` : `a Lv.${a.level} boar`;
+            this.damagePlayer(dmg, src);
+          }
         }
       } else if (a.kind === 'deer' && distToPlayer < 9) {
         // Deer flees gently
@@ -18810,7 +18928,8 @@ export class FjordfallEngine {
         const dx = moveGoal.x - u.pos.x;
         const dz = moveGoal.z - u.pos.z;
         const d = Math.sqrt(dx * dx + dz * dz);
-        const stopDist = !isRouting && targetPos === moveGoal ? (u.type === 'archer' ? 16 : u.range * 0.78) : 0.75;
+        const minEnemyMeleeStop = targetingPlayer ? Math.max(u.range * 0.9, u.type === 'boss' ? 3.1 : 2.55) : u.range * 0.78;
+        const stopDist = !isRouting && targetPos === moveGoal ? (u.type === 'archer' ? 16 : minEnemyMeleeStop) : 0.75;
         u.yaw += angleDiff(u.yaw, Math.atan2(dx, dz)) * Math.min(1, dt * 8);
 
         if (d > stopDist) {
@@ -18874,6 +18993,18 @@ export class FjordfallEngine {
         const camDist = root.position.distanceTo(this.camera.position);
         root.visible = camDist > 1.65;
       } else {
+        // Keep enemy melee units at arm's reach in FPV so they never clip directly into the camera
+        if (this.mode === 'land' && u.type !== 'archer') {
+          const ex = u.pos.x - this.playerPos.x;
+          const ez = u.pos.z - this.playerPos.z;
+          const eDist = Math.hypot(ex, ez);
+          const minEnemySpace = u.type === 'boss' ? 2.95 : 2.45;
+          if (eDist < minEnemySpace && eDist > 0.001) {
+            const push = (minEnemySpace - eDist) * 8.5 * dt;
+            u.pos.x += (ex / eDist) * push;
+            u.pos.z += (ez / eDist) * push;
+          }
+        }
         root.visible = true;
       }
 
@@ -19542,11 +19673,17 @@ export class FjordfallEngine {
 
       const portraitRatio = THREE.MathUtils.clamp((1.0 - this.camera.aspect) / 0.54, 0, 1);
       const portraitFovBoost = portraitRatio * 18; // ~86° on foot, ~90° mounted on tall portrait phones
+      const inActiveCombat =
+        this.earlChallengeActive ||
+        this.units.some((u) => !u.dead && u.faction !== 'player' && u.islandId === this.activeIslandId && u.pos.distanceTo(this.playerPos) < 28) ||
+        (this.inCave && this.caveBeasts.some((b) => !b.dead && b.pos.distanceTo(this.playerPos) < 22)) ||
+        (this.activeIslandId === 'skagen' && this.animals.some((a) => !a.dead && a.aggressive && a.pos.distanceTo(this.playerPos) < 18));
+      const combatFovBoost = inActiveCombat && !this.drivingWagon ? 5 : 0; // subtle +5° combat FOV widen
       const minFov = 58 + portraitRatio * 14;
-      const maxFov = isRiding ? 92 : 90;
+      const maxFov = (isRiding ? 92 : 90) + combatFovBoost;
       const bowZoom = this.weapon === 'bow' && !this.drivingWagon ? this.bowDrawPct * 11 : 0;
       const spearZoom = this.weapon === 'spear' && !this.drivingWagon ? this.spearChargePct * 4.5 : 0;
-      const targetFov = THREE.MathUtils.clamp((isRiding ? 72 : 68) + portraitFovBoost - bowZoom - spearZoom, minFov, maxFov);
+      const targetFov = THREE.MathUtils.clamp((isRiding ? 72 : 68) + portraitFovBoost + combatFovBoost - bowZoom - spearZoom, minFov, maxFov);
       if (Math.abs(this.camera.fov - targetFov) > 0.05) {
         this.camera.fov = THREE.MathUtils.clamp(
           THREE.MathUtils.damp(this.camera.fov, targetFov, isRiding && bowZoom <= 0 && spearZoom <= 0 ? 12 : bowZoom > 0 ? 7.5 : 5.5, dt),
@@ -19596,9 +19733,9 @@ export class FjordfallEngine {
         const trotBob = Math.sin(this.playerWalkPhase * 2) * Math.min(1, moveSpeed / 8) * 0.028;
         const pullL = Math.max(0, -steer) * 0.12;
         const pullR = Math.max(0, steer) * 0.12;
-        this.fpvHands.leftHand.position.set(-0.26 - steer * 0.05, -0.27 + trotBob, -0.52 + pullL);
+        this.fpvHands.leftHand.position.set(-0.22 - steer * 0.05, -0.26 + trotBob, -0.50 + pullL);
         this.fpvHands.leftHand.rotation.set(0.18 + pullL * 0.6, steer * 0.12, 0.12);
-        this.fpvHands.rightHand.position.set(0.26 - steer * 0.05, -0.27 - trotBob * 0.6, -0.52 + pullR);
+        this.fpvHands.rightHand.position.set(0.22 - steer * 0.05, -0.26 - trotBob * 0.6, -0.50 + pullR);
         this.fpvHands.rightHand.rotation.set(0.18 + pullR * 0.6, steer * 0.12, -0.12);
         this.fpvHands.reinsGroup.position.set(-steer * 0.04, trotBob * 0.5, (pullL + pullR) * 0.45);
         this.fpvHands.reinsGroup.rotation.y = -steer * 0.14;
@@ -20383,19 +20520,10 @@ export class FjordfallEngine {
                 primary = {
                   key: 'Tap',
                   label: `Animal Pen · T${pTier} (${pCount}/${pMax})`,
-                  inspectDetail: 'Load animals into wagon or tie them on a rope caravan',
-                  shortLabel: 'Load / Lead',
+                  inspectDetail: 'Manage livestock, load wagon, or upgrade structure inside',
+                  shortLabel: 'Manage Pen',
                   action: 'manage_pen',
                 };
-                if (pTier < 4) {
-                  const next = PEN_UPGRADES[(pTier + 1) as 2 | 3 | 4];
-                  secondary = {
-                    key: 'U',
-                    label: `Upgrade Pen → T${next.tier} (${next.costGold}g)`,
-                    shortLabel: `Up T${next.tier} (${next.costGold}g)`,
-                    action: 'upgrade_pen',
-                  };
-                }
               }
               break;
             }
@@ -20484,19 +20612,11 @@ export class FjordfallEngine {
                   key: 'Tap',
                   label: `Chicken Coop · T${cTier} (${this.save.coopBirds.length}/${cMax} birds)`,
                   inspectDetail: next
-                    ? `Next: T${next.tier} ${next.name} (${next.capacity} birds) · ${next.costGold.toLocaleString()}g`
+                    ? `Manage birds or upgrade inside · Next: T${next.tier} ${next.name}`
                     : `${COOP_UPGRADES[4].name} (Max Tier)`,
-                  shortLabel: 'Coop',
+                  shortLabel: 'Manage Coop',
                   action: 'coop_manage',
                 };
-                if (next) {
-                  secondary = {
-                    key: 'U',
-                    label: `Upgrade Coop → T${next.tier} (${next.costGold}g)`,
-                    shortLabel: `Up T${next.tier} (${next.costGold}g)`,
-                    action: 'upgrade_coop',
-                  };
-                }
               }
             } else if (data.action === 'coop_eggs') {
               if (!this.save.coopBuilt || this.save.coopEggs <= 0) continue;
@@ -20674,27 +20794,22 @@ export class FjordfallEngine {
                   : `T4 Max · ${this.save.pondFish.length}/${pMax} fish (${pMult}x growth)`;
                 if (this.save.pondFish.some((f) => f.stage === 'grown')) {
                   primary = { key: 'Tap', label: 'Harvest Grown Fish', inspectDetail: pondDetail, shortLabel: 'Harvest Fish', action: 'harvest_pond' };
+                  secondary = { key: 'M', label: `Manage Pond · T${pTier}`, shortLabel: 'Manage Pond', action: 'manage_pond' };
                 } else if ((this.save.inventory.fingerlings ?? 0) > 0 && this.save.pondFish.length < pMax) {
                   primary = { key: 'Tap', label: 'Stock Fingerling Fish', inspectDetail: pondDetail, shortLabel: 'Stock Fish', action: 'stock_pond' };
+                  secondary = { key: 'M', label: `Manage Pond · T${pTier}`, shortLabel: 'Manage Pond', action: 'manage_pond' };
                 } else if ((this.save.inventory.feed ?? 0) > 0 && this.save.pondFeed < 90) {
                   primary = { key: 'Tap', label: `Feed Pond (${Math.round(this.save.pondFeed)}%)`, inspectDetail: pondDetail, shortLabel: 'Feed Pond', action: 'feed_pond' };
-                } else if (next) {
+                  secondary = { key: 'M', label: `Manage Pond · T${pTier}`, shortLabel: 'Manage Pond', action: 'manage_pond' };
+                } else {
                   primary = {
                     key: 'Tap',
                     label: `Fish Pond · T${pTier} (${this.save.pondFish.length}/${pMax})`,
-                    inspectDetail: `Next: T${next.tier} ${next.name} (${next.capacity} fish · ${next.bonus}x) · ${next.costGold.toLocaleString()}g`,
-                    shortLabel: `Up T${next.tier} (${next.costGold}g)`,
-                    action: 'upgrade_pond',
-                  };
-                } else {
-                  primary = { key: 'Inspect', label: `Fish Pond · T4 Max (${this.save.pondFish.length}/${pMax})`, inspectDetail: `${pMult}x growth yield`, shortLabel: 'Max Tier', action: 'inspect' };
-                }
-                if (next && primary.action !== 'upgrade_pond') {
-                  secondary = {
-                    key: 'U',
-                    label: `Upgrade Pond → T${next.tier} (${next.costGold}g)`,
-                    shortLabel: `Up T${next.tier} (${next.costGold}g)`,
-                    action: 'upgrade_pond',
+                    inspectDetail: next
+                      ? `Manage pond or upgrade inside · Next: T${next.tier} ${next.name}`
+                      : `${pMult}x growth yield (Max Tier)`,
+                    shortLabel: 'Manage Pond',
+                    action: 'manage_pond',
                   };
                 }
               }
@@ -21233,6 +21348,7 @@ export class FjordfallEngine {
       coopBarrelMax: getCoopBarrelMax(this.save),
       coopEggs: this.save.coopEggs ?? 0,
       wagonTier: this.save.wagonTier ?? 0,
+      ownedWagons: [...this.getOwnedWagons()],
       wagonAnimalIds: [...(this.save.wagonAnimalIds ?? [])],
       leadingAnimalId: this.getLeadingAnimalIds()[0] ?? null,
       leadingAnimalIds: [...this.getLeadingAnimalIds()],
@@ -22577,8 +22693,17 @@ export class FjordfallEngine {
         continue;
       }
       if (cb.attackTimer > 0) cb.attackTimer -= dt;
-      // Small Swarm Trolls rush energetically in flanking packs between stone throws
-      const desiredRange = cb.kind === 'troll' ? 6.5 : cb.ranged ? Math.max(8, cb.attackRange * 0.6) : cb.attackRange * 0.85;
+      // Enforce minimum melee stop distance in FPV so cave monsters stay at arm's reach
+      const minCaveStop =
+        cb.kind === 'dragon' || cb.kind === 'hydra'
+          ? 5.2
+          : cb.kind === 'giant_bear' || cb.kind === 'golem' || cb.kind === 'moonlight_golem'
+            ? 3.6
+            : 2.65;
+      const desiredRange = Math.max(
+        minCaveStop,
+        cb.kind === 'troll' ? 6.5 : cb.ranged ? Math.max(8, cb.attackRange * 0.6) : cb.attackRange * 0.85,
+      );
       if (dist > desiredRange) {
         let tx = nx;
         let tz = nz;
@@ -22597,7 +22722,12 @@ export class FjordfallEngine {
       } else {
         cb.vel.x = THREE.MathUtils.damp(cb.vel.x, 0, 8, dt);
         cb.vel.z = THREE.MathUtils.damp(cb.vel.z, 0, 8, dt);
-        if (cb.attackTimer <= 0 && dist <= cb.attackRange) {
+        if (dist < minCaveStop * 0.94 && dist > 0.01) {
+          const push = (minCaveStop * 0.94 - dist) * 8.5 * dt;
+          cb.pos.x -= nx * push;
+          cb.pos.z -= nz * push;
+        }
+        if (cb.attackTimer <= 0 && dist <= Math.max(cb.attackRange, minCaveStop + 0.5)) {
           cb.attackTimer = cb.attackCooldown * (0.88 + Math.random() * 0.24);
           cb.throwAnim = 1.0;
           if (cb.ranged) {

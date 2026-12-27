@@ -357,19 +357,7 @@ export default function App() {
             </div>
           )}
 
-          {/* Earl Hakon Post-Cave Summons Badge */}
-          {hud.earlCaveSummonsPending && (
-            <div
-              className="pointer-events-none fixed top-[max(0.75rem,calc(env(safe-area-inset-top)+0.5rem))] left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-amber-300/70 text-amber-100 text-[11px] font-bold shadow-lg whitespace-nowrap"
-              style={{
-                backgroundColor: 'rgba(42, 26, 8, 0.92)',
-                marginTop: hud.battleActive ? '46px' : undefined,
-              }}
-            >
-              <Crown className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-              <span>Earl Hakon Summons You · 1,000g Gift</span>
-            </div>
-          )}
+          {/* Earl Hakon summons badge is anchored underneath the top-right minimap so it never covers map or center view */}
 
           {/* Center FPV Crosshair Dot + Contextual Look-At Target Label */}
           {hud.mode === 'land' && (
@@ -452,10 +440,8 @@ export default function App() {
                       {hud.contextPrompt.inspectDetail}
                     </div>
                   )}
-                  {((hud.contextPrompt.action === 'drink_well' &&
-                    hud.secondaryPrompt?.action === 'fill_water') ||
-                    hud.secondaryPrompt?.action === 'upgrade_coop' ||
-                    hud.secondaryPrompt?.action === 'upgrade_pond') && (
+                  {hud.contextPrompt.action === 'drink_well' &&
+                    hud.secondaryPrompt?.action === 'fill_water' && (
                     <div className="mt-1 pt-1 border-t border-white/10 text-[10px] text-sky-200 leading-snug">
                       {hud.secondaryPrompt.label}
                     </div>
@@ -833,27 +819,32 @@ export default function App() {
                   </button>
                 </div>
                 {showMap && <Minimap data={hud.minimap} />}
+                {hud.earlCaveSummonsPending && (
+                  <div
+                    className="pointer-events-none flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-amber-300/70 text-amber-100 text-[10.5px] font-bold shadow-lg max-w-[66vw] sm:max-w-[260px]"
+                    style={{ backgroundColor: 'rgba(42, 26, 8, 0.94)' }}
+                  >
+                    <Crown className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                    <span className="leading-snug">Earl Hakon Summons You · 1,000g Gift</span>
+                  </div>
+                )}
+                {hud.banner && (
+                  <div
+                    key={hud.banner.id}
+                    className={`pointer-events-none px-3 py-1.5 rounded border text-[11px] font-semibold text-right max-w-[70vw] sm:max-w-[280px] shadow-lg ${
+                      hud.banner.tone === 'gold'
+                        ? 'border-amber-400/50 text-amber-200'
+                        : hud.banner.tone === 'danger'
+                          ? 'border-red-400/50 text-red-200'
+                          : 'border-white/20 text-stone-100'
+                    }`}
+                    style={{ backgroundColor: 'rgba(14, 18, 24, 0.9)' }}
+                  >
+                    {hud.banner.text}
+                  </div>
+                )}
               </div>
             </div>
-
-            {/* MISSION / EVENT TOAST — Positioned cleanly BELOW top header row so zero overlap! */}
-            {hud.banner && (
-              <div className="flex justify-center">
-                <div
-                  key={hud.banner.id}
-                  className={`px-3.5 py-1.5 rounded border text-xs font-semibold text-center max-w-[92vw] ${
-                    hud.banner.tone === 'gold'
-                      ? 'border-amber-400/50 text-amber-200'
-                      : hud.banner.tone === 'danger'
-                        ? 'border-red-400/50 text-red-200'
-                        : 'border-white/20 text-stone-100'
-                  }`}
-                  style={{ backgroundColor: 'rgba(14, 18, 24, 0.88)' }}
-                >
-                  {hud.banner.text}
-                </div>
-              </div>
-            )}
           </div>
 
           {/* CONTEXTUAL QUICK-ACTION PILLS (Only shown when relevant: fishing, chopping wood, battle, or hungry/hurt) */}

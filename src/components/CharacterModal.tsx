@@ -299,9 +299,12 @@ export function CharacterModal({
                 const meta = STAT_META[key];
                 const base = hud.stats[key] ?? 10;
                 const bonus = hud.statBonuses[key] ?? 0;
-                const canAdd1 = unspentPoints >= 1 && base < MAX_STAT_LEVEL;
-                const canAdd5 = unspentPoints >= 5 && base < MAX_STAT_LEVEL;
-                const fillPct = Math.max(0, Math.min(100, (base / MAX_STAT_LEVEL) * 100));
+                const canAdd1 = unspentPoints >= 1;
+                const canAdd5 = unspentPoints >= 5;
+                const milestone = Math.max(100, Math.ceil((base + 1) / 100) * 100);
+                const fillPct = Number.isFinite(MAX_STAT_LEVEL)
+                  ? Math.max(0, Math.min(100, (base / MAX_STAT_LEVEL) * 100))
+                  : Math.max(0, Math.min(100, (base / milestone) * 100));
                 return (
                   <div
                     key={key}

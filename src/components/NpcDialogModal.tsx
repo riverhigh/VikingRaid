@@ -219,11 +219,11 @@ export function NpcDialogModal({
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center p-4"
-      style={{ backgroundColor: 'rgba(8, 12, 16, 0.76)' }}
+      className="fixed inset-0 z-40 flex items-start justify-end pt-[max(10.5rem,calc(env(safe-area-inset-top)+9.5rem))] sm:pt-[max(12.25rem,calc(env(safe-area-inset-top)+11.25rem))] pr-[max(0.625rem,env(safe-area-inset-right))] pl-[max(0.625rem,env(safe-area-inset-left))] pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+      style={{ backgroundColor: 'rgba(8, 12, 16, 0.45)' }}
     >
       <div
-        className="w-full max-w-md rounded-lg border border-white/15 text-[#f2ede4] overflow-hidden shadow-2xl"
+        className="w-full max-w-md rounded-lg border border-white/15 text-[#f2ede4] overflow-hidden shadow-2xl max-h-[calc(100dvh-11.5rem)] sm:max-h-[calc(100dvh-13.25rem)] flex flex-col"
         style={{ backgroundColor: 'rgba(18, 23, 29, 0.98)' }}
       >
         <div className="flex items-start justify-between px-5 py-4 border-b border-white/10">
