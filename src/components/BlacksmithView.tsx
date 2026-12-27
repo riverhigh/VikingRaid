@@ -978,6 +978,7 @@ export function BlacksmithView({
           ) : (
             hud.craftedWeapons.map((item) => {
               const isEquipped = hud.equippedCraftedId === item.id;
+              const isThrown = (hud.thrownSpearIds ?? []).includes(item.id);
               const rarity = migrateWeaponRarity(item.rarity);
               const rDef = WEAPON_RARITY_DEFS[rarity];
               const maxDur = item.maxDurability ?? rDef.durability;
@@ -1018,6 +1019,7 @@ export function BlacksmithView({
                         </span>
                       )}
                       {broken && <span className="text-[10px] text-rose-400 font-bold">Broken</span>}
+                      {isThrown && <span className="text-[10px] text-amber-300 font-bold">Thrown</span>}
                       {isEquipped && <span className="text-[10px] text-emerald-300">Equipped</span>}
                     </div>
                     <div className="text-[11px] text-stone-400 tabular-nums mt-0.5">
@@ -1071,28 +1073,37 @@ export function BlacksmithView({
                     {!isEquipped && (
                       <button
                         onClick={() => onEquipCrafted(item.id)}
-                        disabled={broken}
+                        disabled={broken || isThrown}
                         className={`px-2.5 py-1.5 rounded text-xs font-semibold cursor-pointer ${
-                          broken
+                          broken || isThrown
                             ? 'bg-white/5 text-stone-500 cursor-not-allowed'
                             : 'bg-amber-400 hover:bg-amber-300 text-stone-950'
                         }`}
                       >
-                        {broken ? 'Broken' : 'Equip'}
+                        {broken ? 'Broken' : isThrown ? 'Thrown' : 'Equip'}
                       </button>
                     )}
                     <button
                       onClick={() => onGiveCraftedToCrew(item.id)}
-                      disabled={hud.crewForgedCount >= MAX_CREW_FORGED_GEAR || broken}
+                      disabled={hud.crewForgedCount >= MAX_CREW_FORGED_GEAR || broken || isThrown}
                       className={`px-2.5 py-1.5 rounded text-xs font-semibold cursor-pointer ${
-                        hud.crewForgedCount < MAX_CREW_FORGED_GEAR && !broken
+                        hud.crewForgedCount < MAX_CREW_FORGED_GEAR && !broken && !isThrown
                           ? 'bg-sky-400 hover:bg-sky-300 text-stone-950'
                           : 'bg-white/5 text-stone-500 cursor-not-allowed'
                       }`}
                     >
                       Crew
                     </button>
-                    {isEquipped ? (
+                    {isThrown ? (
+                      <button
+                        type="button"
+                        disabled
+                        title="Retrieve this thrown spear in the world first"
+                        className="px-2.5 py-1.5 rounded bg-white/5 border border-white/10 text-stone-500 text-xs font-semibold cursor-not-allowed whitespace-nowrap"
+                      >
+                        Retrieve First
+                      </button>
+                    ) : isEquipped ? (
                       <button
                         type="button"
                         disabled

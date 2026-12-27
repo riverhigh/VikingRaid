@@ -177,6 +177,7 @@ export function InventoryModal({
     // Crafted Weapons (leave the bag while equipped — shown on Equipment paper-doll)
     for (const cw of hud.craftedWeapons ?? []) {
       const isEq = hud.equippedCraftedId === cw.id;
+      const isThrown = (hud.thrownSpearIds ?? []).includes(cw.id);
       if (isEq) continue;
       const rarity = migrateWeaponRarity(cw.rarity);
       const rDef = WEAPON_RARITY_DEFS[rarity];
@@ -227,13 +228,15 @@ export function InventoryModal({
         qty: 1,
         weightEach: cw.weight,
         rarity,
-        subtitle: broken
-          ? repairable
-            ? 'Broken — Repair at Smith'
-            : 'Shattered'
-          : isSealed
-            ? `SEALED 1/1 Relic · ${cw.damage} DMG`
-            : `${cw.damage} DMG · ${cw.quality}${repairable ? '' : ' · Non-repairable'}`,
+        subtitle: isThrown
+          ? 'Thrown — Retrieve in world'
+          : broken
+            ? repairable
+              ? 'Broken — Repair at Smith'
+              : 'Shattered'
+            : isSealed
+              ? `SEALED 1/1 Relic · ${cw.damage} DMG`
+              : `${cw.damage} DMG · ${cw.quality}${repairable ? '' : ' · Non-repairable'}`,
         statsText: formatStatBonusSummary(WEAPON_STAT_BONUSES[cw.weaponType]),
         scalingText: scalingParts.length > 0 ? scalingParts.join(' · ') : undefined,
         perkId: cw.uniquePerk,
@@ -243,14 +246,16 @@ export function InventoryModal({
         equipped: isEq,
         unequipSlot: isEq ? 'weapon' : undefined,
         icon: cw.weaponType === 'axe' ? 'axe' : 'sword',
-        wieldNote: wieldCheck.req
-          ? wieldCheck.ok
-            ? isSealed
-              ? 'All Conditions Met — Ready to Unseal!'
-              : 'Wield Req Met'
-            : `Req: ${wieldCheck.missing.join(', ')}`
-          : undefined,
-        wieldLocked: !wieldCheck.ok,
+        wieldNote: isThrown
+          ? 'Retrieve manually in world'
+          : wieldCheck.req
+            ? wieldCheck.ok
+              ? isSealed
+                ? 'All Conditions Met — Ready to Unseal!'
+                : 'Wield Req Met'
+              : `Req: ${wieldCheck.missing.join(', ')}`
+            : undefined,
+        wieldLocked: isThrown || !wieldCheck.ok,
         isMjolnir: Boolean(cw.isMjolnir),
         isRelic,
         sealed: isSealed,

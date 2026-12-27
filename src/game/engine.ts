@@ -303,6 +303,7 @@ import {
   CaveHudState,
   checkWieldCondition,
   computePlayerBattleLevel,
+  computeWildAnimalStats,
   createMjolnirItem,
   createMythicRelicItem,
   EAGLE_EVENT_REP_REQ,
@@ -313,6 +314,8 @@ import {
   getThreatColorInfo,
   isMythicRelicItem,
   MAX_HITCHED_HORSES,
+  MIN_CAVE_MONSTER_LEVEL,
+  rollWildAnimalLevel,
   MERGE_RECIPES,
   MergeRecipeId,
   MJOLNIR_LIGHTNING_COOLDOWN,
@@ -626,6 +629,7 @@ interface Projectile {
   isEmberDart?: boolean;
   arrowType?: ArrowType;
   isThrownSpear?: boolean;
+  thrownSpearId?: string;
   thrownSpearRelicId?: string;
   thrownSpearCrit?: boolean;
 }
@@ -1119,7 +1123,8 @@ export class FjordfallEngine {
   private torchAttackTimer = 0;
   private torchSwingAnim = 0;
   private torchComboDir: 1 | -1 = 1;
-  private thrownSpear: {
+  private thrownSpears: {
+    id: string;
     inFlight: boolean;
     lodged: boolean;
     mesh: THREE.Group | null;
@@ -1128,9 +1133,15 @@ export class FjordfallEngine {
     zone: string;
     age: number;
     craftedId: string | null;
+    isShopSpear: boolean;
+    durability: number;
     relicId?: string;
     damage: number;
-  } | null = null;
+  }[] = [];
+  private isCraftedSpearThrown(craftedId: string | null | undefined): boolean {
+    if (!craftedId) return false;
+    return this.thrownSpears.some((s) => s.craftedId === craftedId);
+  }
   private playerHitFlash = 0;
   private dodgeTimer = 0;
   private dodgeDuration = 0.28;
@@ -4647,13 +4658,17 @@ export class FjordfallEngine {
       ['bear', -6, -172],
     ];
     this.animals = [];
+    const speciesSlotCounts: Partial<Record<AnimalKind, number>> = {};
     for (const [kind, ax, az] of spawns) {
       const ay = islandHeightAt(skagen, ax, az);
       const rig = buildAnimal(this.textures, kind);
       rig.group.position.set(ax, ay, az);
       this.scene.add(rig.group);
-      const maxHp = kind === 'bear' ? 165 : kind === 'deer' ? 42 : kind === 'boar' ? 62 : 74;
-      const animalLevel = kind === 'bear' ? 14 : kind === 'deer' ? 2 : kind === 'boar' ? 4 : 6;
+      const slotIdx = speciesSlotCounts[kind] ?? 0;
+      speciesSlotCounts[kind] = slotIdx + 1;
+      const animalLevel = rollWildAnimalLevel(kind, slotIdx);
+      const stats = computeWildAnimalStats(kind, animalLevel);
+      const maxHp = stats.maxHp;
       const animalLabel = kind === 'bear' ? 'Bear' : kind === 'deer' ? 'Deer' : kind === 'boar' ? 'Boar' : 'Wolf';
       const initPlayerLv = this.getPlayerBattleLevel();
       const tc = getThreatColorInfo(initPlayerLv, animalLevel);
@@ -5512,14 +5527,16 @@ export class FjordfallEngine {
   }
 
   public selectWeapon(w: WeaponId, opts?: { keepCrafted?: boolean }): void {
-    if (w === 'spear' && this.thrownSpear) {
-      this.showBanner('Your spear is stuck out there — retrieve it manually!', 'danger', 2.2);
+    if (w === 'spear' && opts?.keepCrafted && this.save.equippedCraftedId && this.isCraftedSpearThrown(this.save.equippedCraftedId)) {
+      this.showBanner('That spear is stuck out in the world — retrieve it manually!', 'danger', 2.2);
       return;
     }
     const allowedByCrafted = Boolean(opts?.keepCrafted && this.save.equippedCraftedId);
     const matchingCrafted =
       !opts?.keepCrafted && !this.save.unlockedWeapons.includes(w)
-        ? this.save.craftedWeapons.find((c) => c.weaponType === w && (c.durability ?? 1) > 0)
+        ? this.save.craftedWeapons.find(
+            (c) => c.weaponType === w && (c.durability ?? 1) > 0 && !this.isCraftedSpearThrown(c.id),
+          )
         : undefined;
     if (!this.save.unlockedWeapons.includes(w) && !allowedByCrafted && !matchingCrafted) return;
     if (matchingCrafted) {
@@ -5684,7 +5701,7 @@ export class FjordfallEngine {
     } else if (prompt.action === 'pickup_arrow' && prompt.targetId) {
       this.pickupStuckArrow(prompt.targetId);
     } else if (prompt.action === 'pickup_spear') {
-      this.retrieveThrownSpear();
+      this.retrieveThrownSpear(prompt.targetId);
     } else if (prompt.action === 'market') {
       this.openVillage(this.activeIslandId ?? 'skagen', 'market');
     } else if (prompt.action === 'livestock') {
@@ -9282,8 +9299,8 @@ export class FjordfallEngine {
       this.showBanner('Equip a spear to throw it!', 'neutral', 1.8);
       return;
     }
-    if (this.thrownSpear) {
-      this.showBanner('Your spear is already out there — retrieve it manually!', 'danger', 2.2);
+    if (this.save.equippedCraftedId && this.isCraftedSpearThrown(this.save.equippedCraftedId)) {
+      this.showBanner('That spear is already out there — retrieve it manually!', 'danger', 2.2);
       return;
     }
     if (this.playerStamina < 10) {
@@ -9321,8 +9338,9 @@ export class FjordfallEngine {
       this.showBanner('Equip a spear to throw it!', 'neutral', 1.8);
       return;
     }
-    if (this.thrownSpear) {
-      this.showBanner('Your spear is already out there — retrieve it manually!', 'danger', 2.2);
+    const preEquippedCraftedId = this.save.equippedCraftedId;
+    if (preEquippedCraftedId && this.isCraftedSpearThrown(preEquippedCraftedId)) {
+      this.showBanner('That spear is already out there — retrieve it manually!', 'danger', 2.2);
       return;
     }
     const pwr = THREE.MathUtils.clamp(chargePower, 0.25, 1.0);
@@ -9338,8 +9356,8 @@ export class FjordfallEngine {
     const { total } = this.getEffectiveStats();
     const strAbove = Math.max(0, total.str - 10);
     const dexAbove = Math.max(0, total.dex - 10);
-    const equippedCrafted = this.save.equippedCraftedId
-      ? this.save.craftedWeapons.find((c) => c.id === this.save.equippedCraftedId && c.weaponType === 'spear')
+    const equippedCrafted = preEquippedCraftedId
+      ? this.save.craftedWeapons.find((c) => c.id === preEquippedCraftedId && c.weaponType === 'spear')
       : undefined;
     const rDef = WEAPON_RARITY_DEFS[migrateWeaponRarity(equippedCrafted?.rarity)];
     const relicId = equippedCrafted && !equippedCrafted.sealed ? equippedCrafted.relicId : undefined;
@@ -9367,8 +9385,27 @@ export class FjordfallEngine {
 
     // Apply normal weapon wear before removing from hand
     this.applyEquippedWeaponWear(1);
+    if (this.weapon !== 'spear') {
+      // Spear shattered on throw
+      return;
+    }
 
+    const isShopSpear = !equippedCrafted;
     const savedCraftedId = equippedCrafted?.id ?? null;
+    const savedDurability = equippedCrafted
+      ? Math.max(1, equippedCrafted.durability ?? rDef.durability)
+      : Math.max(1, this.save.normalWeaponDurability?.spear ?? WEAPON_RARITY_DEFS.Common.durability);
+    const thrownId = savedCraftedId
+      ? `thrown_${savedCraftedId}_${this.nextEntityId++}`
+      : `spear_${Date.now()}_${this.nextEntityId++}`;
+
+    // If throwing a standard Blacksmith shop spear, release ownership of that instance so a new one can be bought immediately!
+    if (isShopSpear) {
+      this.save.unlockedWeapons = this.save.unlockedWeapons.filter((x) => x !== 'spear');
+      if (this.save.normalWeaponDurability) delete this.save.normalWeaponDurability.spear;
+      this.persistSave();
+    }
+
     this.camera.getWorldDirection(_vecA);
     const targetPt = this.camera.position.clone().addScaledVector(_vecA, 32);
     const origin = this.camera.position.clone().addScaledVector(_vecA, 1.15);
@@ -9388,7 +9425,8 @@ export class FjordfallEngine {
     spearMesh.lookAt(_vecA.copy(origin).add(vel));
     this.scene.add(spearMesh);
 
-    this.thrownSpear = {
+    this.thrownSpears.push({
+      id: thrownId,
       inFlight: true,
       lodged: false,
       mesh: null,
@@ -9397,11 +9435,13 @@ export class FjordfallEngine {
       zone: this.getTorchZoneKey(),
       age: 0,
       craftedId: savedCraftedId,
+      isShopSpear,
+      durability: savedDurability,
       relicId,
       damage: throwDmg,
-    };
+    });
 
-    // Empty the player's hand until manually retrieved
+    // Empty the player's hand until manually retrieved or another spear is equipped/bought
     this.save.equippedCraftedId = null;
     this.weapon = 'unarmed';
     this.playerRig.setWeapon('unarmed');
@@ -9423,26 +9463,30 @@ export class FjordfallEngine {
       isPlayerShot: true,
       drawPower: 1.0,
       isThrownSpear: true,
+      thrownSpearId: thrownId,
       thrownSpearRelicId: relicId,
       thrownSpearCrit: isCrit,
     });
 
     this.audio.playSwordSwing(true);
     const momPct = Math.round(pwr * 100);
-    this.showBanner(`Spear thrown! (${momPct}% power · ${throwDmg} DMG · STR+DEX) — Retrieve it manually!`, isCrit || pwr > 0.9 ? 'gold' : 'neutral', 2.4);
+    this.showBanner(`Spear thrown! (${momPct}% power · ${throwDmg} DMG · STR+DEX) — Retrieve it or buy a new one!`, isCrit || pwr > 0.9 ? 'gold' : 'neutral', 2.4);
     this.emitHud();
   }
 
-  private lodgeThrownSpearAt(pos: THREE.Vector3, vel: THREE.Vector3, keepHeight = false): void {
-    if (!this.thrownSpear) return;
-    if (this.thrownSpear.mesh) {
-      this.scene.remove(this.thrownSpear.mesh);
-      this.disposeObject3D(this.thrownSpear.mesh);
+  private lodgeThrownSpearAt(spearId: string | undefined, pos: THREE.Vector3, vel: THREE.Vector3, keepHeight = false): void {
+    const entry = spearId
+      ? this.thrownSpears.find((s) => s.id === spearId)
+      : this.thrownSpears.find((s) => s.inFlight);
+    if (!entry) return;
+    if (entry.mesh) {
+      this.scene.remove(entry.mesh);
+      this.disposeObject3D(entry.mesh);
     }
-    if (this.thrownSpear.glowRing) {
-      this.scene.remove(this.thrownSpear.glowRing);
-      this.thrownSpear.glowRing.geometry.dispose();
-      (this.thrownSpear.glowRing.material as THREE.Material).dispose();
+    if (entry.glowRing) {
+      this.scene.remove(entry.glowRing);
+      entry.glowRing.geometry.dispose();
+      (entry.glowRing.material as THREE.Material).dispose();
     }
 
     const lodgePos = pos.clone();
@@ -9457,7 +9501,7 @@ export class FjordfallEngine {
       lodgePos.y = keepHeight ? Math.max(lodgePos.y, surfaceY + 0.08) : surfaceY + 0.08;
     }
 
-    const mesh = this.buildThrownSpearMesh(this.thrownSpear.relicId);
+    const mesh = this.buildThrownSpearMesh(entry.relicId);
     mesh.position.copy(lodgePos);
     const dir = vel.lengthSq() > 0.01 ? vel.clone().normalize() : new THREE.Vector3(0, -1, 0.25).normalize();
     if (!keepHeight) {
@@ -9472,7 +9516,7 @@ export class FjordfallEngine {
 
     const ringGeo = new THREE.RingGeometry(0.32, 0.45, 24);
     const ringMat = new THREE.MeshBasicMaterial({
-      color: this.thrownSpear.relicId === 'gungnir' ? 0xfbbf24 : 0xf5c86b,
+      color: entry.relicId === 'gungnir' ? 0xfbbf24 : 0xf5c86b,
       side: THREE.DoubleSide,
       transparent: true,
       opacity: 0.72,
@@ -9483,53 +9527,122 @@ export class FjordfallEngine {
     glowRing.position.set(lodgePos.x, surfaceY + 0.06, lodgePos.z);
     this.scene.add(glowRing);
 
-    this.thrownSpear.inFlight = false;
-    this.thrownSpear.lodged = true;
-    this.thrownSpear.mesh = mesh;
-    this.thrownSpear.glowRing = glowRing;
-    this.thrownSpear.pos.copy(lodgePos);
-    this.thrownSpear.zone = this.getTorchZoneKey();
-    this.thrownSpear.age = 0;
+    entry.inFlight = false;
+    entry.lodged = true;
+    entry.mesh = mesh;
+    entry.glowRing = glowRing;
+    entry.pos.copy(lodgePos);
+    entry.zone = this.getTorchZoneKey();
+    entry.age = 0;
     this.audio.playArrowStick();
     this.emitHud();
   }
 
-  public retrieveThrownSpear(): void {
-    if (!this.thrownSpear || !this.thrownSpear.lodged) return;
-    if (this.thrownSpear.zone !== this.getTorchZoneKey()) return;
-    const savedCraftedId = this.thrownSpear.craftedId;
-    this.clearThrownSpear(false);
-    const ownedCrafted = savedCraftedId
-      ? this.save.craftedWeapons.find((c) => c.id === savedCraftedId && c.weaponType === 'spear' && (c.durability ?? 1) > 0)
+  public retrieveThrownSpear(spearId?: string): void {
+    const zone = this.getTorchZoneKey();
+    const idx = spearId
+      ? this.thrownSpears.findIndex((s) => s.id === spearId && s.lodged && s.zone === zone)
+      : this.thrownSpears.findIndex((s) => s.lodged && s.zone === zone);
+    if (idx === -1) return;
+    const entry = this.thrownSpears[idx];
+    if (entry.mesh) {
+      this.scene.remove(entry.mesh);
+      this.disposeObject3D(entry.mesh);
+    }
+    if (entry.glowRing) {
+      this.scene.remove(entry.glowRing);
+      entry.glowRing.geometry.dispose();
+      (entry.glowRing.material as THREE.Material).dispose();
+    }
+    this.thrownSpears.splice(idx, 1);
+
+    const ownedCrafted = entry.craftedId
+      ? this.save.craftedWeapons.find((c) => c.id === entry.craftedId && c.weaponType === 'spear' && (c.durability ?? 1) > 0)
       : undefined;
     if (ownedCrafted) {
       this.save.equippedCraftedId = ownedCrafted.id;
       this.selectWeapon('spear', { keepCrafted: true });
-    } else {
-      this.selectWeapon('spear');
+    } else if (entry.isShopSpear) {
+      if (!this.save.unlockedWeapons.includes('spear')) {
+        this.save.unlockedWeapons.push('spear');
+        if (!this.save.normalWeaponDurability) this.save.normalWeaponDurability = {};
+        this.save.normalWeaponDurability.spear = Math.max(1, entry.durability);
+        this.selectWeapon('spear');
+      } else {
+        // Player already bought a brand-new shop spear — store the retrieved spear as its own unique item!
+        const def = WEAPONS.spear;
+        const retrieved: CraftedWeaponItem = {
+          id: entry.id,
+          blueprintId: 'spear',
+          name: def.name,
+          weaponType: 'spear',
+          quality: 'Standard',
+          rarity: 'Common',
+          damage: def.damage,
+          sellValue: def.sellValue,
+          weight: def.weight,
+          durability: Math.max(1, entry.durability),
+          maxDurability: WEAPON_RARITY_DEFS.Common.durability,
+        };
+        this.save.craftedWeapons.unshift(retrieved);
+        this.showBanner('Retrieved extra Iron Spear into your bag!', 'gold', 2.2);
+        this.audio.playArrowStick();
+        this.audio.playCoin();
+        this.persistSave();
+        this.emitHud();
+        return;
+      }
     }
     this.audio.playArrowStick();
     this.audio.playCoin();
     this.showBanner('Retrieved your spear!', 'gold', 1.9);
+    this.persistSave();
     this.emitHud();
   }
 
   private clearThrownSpear(returnToHand: boolean): void {
-    if (!this.thrownSpear) return;
-    const savedCraftedId = this.thrownSpear.craftedId;
-    if (this.thrownSpear.mesh) {
-      this.scene.remove(this.thrownSpear.mesh);
-      this.disposeObject3D(this.thrownSpear.mesh);
+    if (this.thrownSpears.length === 0) return;
+    const savedEntries = [...this.thrownSpears];
+    for (const entry of savedEntries) {
+      if (entry.mesh) {
+        this.scene.remove(entry.mesh);
+        this.disposeObject3D(entry.mesh);
+      }
+      if (entry.glowRing) {
+        this.scene.remove(entry.glowRing);
+        entry.glowRing.geometry.dispose();
+        (entry.glowRing.material as THREE.Material).dispose();
+      }
     }
-    if (this.thrownSpear.glowRing) {
-      this.scene.remove(this.thrownSpear.glowRing);
-      this.thrownSpear.glowRing.geometry.dispose();
-      (this.thrownSpear.glowRing.material as THREE.Material).dispose();
-    }
-    this.thrownSpear = null;
+    this.thrownSpears = [];
     if (returnToHand) {
-      const ownedCrafted = savedCraftedId
-        ? this.save.craftedWeapons.find((c) => c.id === savedCraftedId && c.weaponType === 'spear' && (c.durability ?? 1) > 0)
+      for (const entry of savedEntries) {
+        if (entry.isShopSpear) {
+          if (!this.save.unlockedWeapons.includes('spear')) {
+            this.save.unlockedWeapons.push('spear');
+            if (!this.save.normalWeaponDurability) this.save.normalWeaponDurability = {};
+            this.save.normalWeaponDurability.spear = Math.max(1, entry.durability);
+          } else {
+            const def = WEAPONS.spear;
+            this.save.craftedWeapons.unshift({
+              id: entry.id,
+              blueprintId: 'spear',
+              name: def.name,
+              weaponType: 'spear',
+              quality: 'Standard',
+              rarity: 'Common',
+              damage: def.damage,
+              sellValue: def.sellValue,
+              weight: def.weight,
+              durability: Math.max(1, entry.durability),
+              maxDurability: WEAPON_RARITY_DEFS.Common.durability,
+            });
+          }
+        }
+      }
+      const last = savedEntries[savedEntries.length - 1];
+      const ownedCrafted = last?.craftedId
+        ? this.save.craftedWeapons.find((c) => c.id === last.craftedId && c.weaponType === 'spear' && (c.durability ?? 1) > 0)
         : undefined;
       if (ownedCrafted) {
         this.save.equippedCraftedId = ownedCrafted.id;
@@ -12689,6 +12802,10 @@ export class FjordfallEngine {
   public equipCraftedWeapon(id: string): boolean {
     const item = this.save.craftedWeapons.find((c) => c.id === id);
     if (!item) return false;
+    if (this.isCraftedSpearThrown(item.id)) {
+      this.showBanner(`${item.name} is thrown out in the world — retrieve it manually!`, 'danger', 2.4);
+      return false;
+    }
     const rarity = migrateWeaponRarity(item.rarity);
     const maxDur = item.maxDurability ?? WEAPON_RARITY_DEFS[rarity].durability;
     const curDur = item.durability ?? maxDur;
@@ -12811,6 +12928,10 @@ export class FjordfallEngine {
   public giveCraftedToCrew(id: string): boolean {
     const idx = this.save.craftedWeapons.findIndex((c) => c.id === id);
     if (idx === -1) return false;
+    if (this.isCraftedSpearThrown(id)) {
+      this.showBanner('Retrieve this thrown spear before giving it to your crew!', 'danger', 2.4);
+      return false;
+    }
     if (this.save.crewForgedCount >= MAX_CREW_FORGED_GEAR) {
       this.showBanner(`Crew already armed with max forged weapons (${MAX_CREW_FORGED_GEAR}/${MAX_CREW_FORGED_GEAR})`, 'neutral', 2.5);
       return false;
@@ -12830,6 +12951,10 @@ export class FjordfallEngine {
     const idx = this.save.craftedWeapons.findIndex((c) => c.id === id);
     if (idx === -1) return false;
     const item = this.save.craftedWeapons[idx];
+    if (this.isCraftedSpearThrown(id)) {
+      this.showBanner(`Retrieve ${item.name} before selling it`, 'danger', 2.2);
+      return false;
+    }
     if (isMythicRelicItem(item)) {
       this.showBanner('Bound Mythic Relic — Cannot be Sold (1/1)', 'danger', 3.2);
       return false;
@@ -14488,8 +14613,13 @@ export class FjordfallEngine {
   private damageAnimal(a: AnimalEntity, amount: number, knockDir: THREE.Vector3): void {
     if (a.dead) return;
     // White-label threat scaling: significantly stronger player defeats weak wildlife in 1 hit!
-    if (getThreatColorInfo(this.getPlayerBattleLevel(), a.level).tier === 'easy') {
+    const playerLv = this.getPlayerBattleLevel();
+    const tc = getThreatColorInfo(playerLv, a.level);
+    if (tc.tier === 'easy') {
       amount = Math.max(amount * 5, a.maxHp);
+    } else if (a.level > playerLv) {
+      const gap = a.level - playerLv;
+      amount = Math.max(1, Math.round(amount * (1 - Math.min(0.45, gap * 0.015))));
     }
     a.hp -= amount;
     a.hitFlash = 0.16;
@@ -14528,9 +14658,9 @@ export class FjordfallEngine {
         this.save.inventory.hides += hideDrop;
         gainedHide = hideDrop;
       }
-      this.save.renown += a.kind === 'bear' ? 28 : a.kind === 'wolf' ? 12 : 6;
-      const animalRating = a.kind === 'bear' ? 42 : a.kind === 'wolf' ? 18 : a.kind === 'boar' ? 14 : 9;
-      this.awardBattleXp(animalRating, `Hunted ${a.kind}`);
+      const killStats = computeWildAnimalStats(a.kind, a.level);
+      this.save.renown += killStats.renown;
+      this.awardBattleXp(killStats.xpRating, `Hunted Lv.${a.level} ${a.kind}`);
       if (a.kind === 'wolf' && this.save.activeRequest && this.save.activeRequest.kind === 'wolves') {
         this.save.activeRequest.progress = Math.min(
           this.save.activeRequest.target,
@@ -15017,7 +15147,7 @@ export class FjordfallEngine {
       if (this.holdingTorch !== 'none' && !this.torchPlanted) this.performTorchAttack();
     }
     else if (e.code === 'KeyV' && !e.repeat) {
-      if (this.weapon === 'spear' && !this.thrownSpear) this.startSpearThrowCharge();
+      if (this.weapon === 'spear' && !this.isCraftedSpearThrown(this.save.equippedCraftedId)) this.startSpearThrowCharge();
     }
     else if (e.code === 'KeyQ' && !e.repeat) {
       if (!this.shieldOnBack) this.blockPressTimestamp = this.elapsed;
@@ -17793,7 +17923,7 @@ export class FjordfallEngine {
       this.swordChargePct = Math.max(0, this.swordChargePct - dt * 6);
     }
     if (this.spearChargeActive) {
-      if (this.weapon !== 'spear' || this.thrownSpear || this.phase !== 'playing' || this.mode !== 'land' || this.drivingWagon) {
+      if (this.weapon !== 'spear' || this.isCraftedSpearThrown(this.save.equippedCraftedId) || this.phase !== 'playing' || this.mode !== 'land' || this.drivingWagon) {
         this.cancelSpearThrowCharge();
       } else {
         this.spearChargeTime += dt;
@@ -18291,12 +18421,20 @@ export class FjordfallEngine {
         a.respawnTimer -= dt;
         if (a.respawnTimer <= 0) {
           a.dead = false;
+          a.level = rollWildAnimalLevel(a.kind);
+          const stats = computeWildAnimalStats(a.kind, a.level);
+          a.maxHp = stats.maxHp;
           a.hp = a.maxHp;
           a.aggressive = a.kind === 'wolf';
           a.pos.copy(a.homePos);
           a.rig.hpBar.visible = false;
           a.rig.group.visible = true;
           a.rig.group.position.copy(a.pos);
+          if (a.levelSprite) {
+            const tc = getThreatColorInfo(this.getPlayerBattleLevel(), a.level);
+            const label = a.kind === 'bear' ? 'Bear' : a.kind === 'deer' ? 'Deer' : a.kind === 'boar' ? 'Boar' : 'Wolf';
+            updateLevelLabelSprite(a.levelSprite, a.level, tc.hex, label);
+          }
         }
         continue;
       }
@@ -18360,8 +18498,8 @@ export class FjordfallEngine {
           a.vel.z = THREE.MathUtils.damp(a.vel.z, (dz / distToPlayer) * a.speed * chargeMult, 6, dt);
         } else if (a.attackTimer <= 0) {
           a.attackTimer = a.kind === 'bear' ? 1.45 : 1.25;
-          const dmg = a.kind === 'bear' ? 24 : a.kind === 'wolf' ? 12 : 9;
-          const src = a.kind === 'bear' ? 'a forest bear' : a.kind === 'wolf' ? 'a wild wolf' : 'a charging boar';
+          const dmg = computeWildAnimalStats(a.kind, a.level).damage;
+          const src = a.kind === 'bear' ? `a Lv.${a.level} bear` : a.kind === 'wolf' ? `a Lv.${a.level} wolf` : `a Lv.${a.level} boar`;
           this.damagePlayer(dmg, src);
         }
       } else if (a.kind === 'deer' && distToPlayer < 9) {
@@ -18963,7 +19101,7 @@ export class FjordfallEngine {
                 this.audio.playArrowStick();
                 this.spawnParticles(_vecTmp, 0xd8b45c, p.isThrownSpear ? 10 : 6, 4.5, 0.55);
                 if (p.isThrownSpear) {
-                  this.lodgeThrownSpearAt(_vecTmp, p.vel, true);
+                  this.lodgeThrownSpearAt(p.thrownSpearId, _vecTmp, p.vel, true);
                   this.grantMasteryXp('sword', 10);
                   this.showBanner(`Spear impaled ${isDummy ? 'Dummy' : 'Target'}! Retrieve it manually.`, 'gold', 2.0);
                 } else {
@@ -19011,7 +19149,7 @@ export class FjordfallEngine {
                     'gold',
                     1.9,
                   );
-                  this.lodgeThrownSpearAt(p.pos, p.vel);
+                  this.lodgeThrownSpearAt(p.thrownSpearId, p.pos, p.vel);
                 } else {
                   if ((p.isFireArrow || p.isEmberDart) && !u.dead) {
                     u.burnTimer = 5.5;
@@ -19053,7 +19191,7 @@ export class FjordfallEngine {
                   this.spawnMeleeImpactSparks(p.pos.clone(), p.thrownSpearCrit ? 'heavy' : 'steel');
                   this.grantMasteryXp('sword', isHeadshot ? 10 : 5);
                   this.showBanner(`Spear Throw! ${dmg} DMG${p.thrownSpearCrit ? ' CRIT' : ''}`, 'gold', 1.8);
-                  this.lodgeThrownSpearAt(p.pos, p.vel);
+                  this.lodgeThrownSpearAt(p.thrownSpearId, p.pos, p.vel);
                 } else {
                   if ((p.isFireArrow || p.isEmberDart) && !a.dead) {
                     a.burnTimer = 5.5;
@@ -19089,7 +19227,7 @@ export class FjordfallEngine {
                   if (!cb.dead) {
                     this.showBanner(`Spear Throw! ${beastDmg} DMG${p.thrownSpearCrit ? ' CRIT' : ''}`, 'gold', 1.8);
                   }
-                  this.lodgeThrownSpearAt(p.pos, p.vel);
+                  this.lodgeThrownSpearAt(p.thrownSpearId, p.pos, p.vel);
                 } else {
                   if (p.arrowType === 'ice' && !cb.dead) {
                     cb.frozenTimer = 4.0;
@@ -19113,7 +19251,7 @@ export class FjordfallEngine {
                 this.audio.playHit(false);
                 this.spawnParticles(p.pos, 0xa87e4e, p.isThrownSpear ? 9 : 5, 6, 0.7);
                 if (es.hp <= 0) this.sinkEnemyShip(es);
-                if (p.isThrownSpear) this.lodgeThrownSpearAt(p.pos, p.vel);
+                if (p.isThrownSpear) this.lodgeThrownSpearAt(p.thrownSpearId, p.pos, p.vel);
                 remove = true;
                 break;
               }
@@ -19124,7 +19262,7 @@ export class FjordfallEngine {
             if (this.inCave || this.insideHouse || this.insideEarlHall || this.insideTavern) {
               if (p.pos.y <= this.playerPos.y + 0.14) {
                 p.pos.y = this.playerPos.y + 0.08;
-                this.lodgeThrownSpearAt(p.pos, p.vel);
+                this.lodgeThrownSpearAt(p.thrownSpearId, p.pos, p.vel);
                 remove = true;
               }
             } else {
@@ -19133,7 +19271,7 @@ export class FjordfallEngine {
                 const gy = walkSurfaceHeightAt(activeIslDef, p.pos.x, p.pos.z);
                 if (p.pos.y <= gy + 0.12 && gy > 0.05) {
                   p.pos.y = gy + 0.08;
-                  this.lodgeThrownSpearAt(p.pos, p.vel);
+                  this.lodgeThrownSpearAt(p.thrownSpearId, p.pos, p.vel);
                   remove = true;
                 }
               }
@@ -19191,8 +19329,13 @@ export class FjordfallEngine {
       }
 
       if (remove) {
-        if (p.isThrownSpear && this.thrownSpear?.inFlight) {
-          this.lodgeThrownSpearAt(p.pos, p.vel);
+        if (p.isThrownSpear) {
+          const entry = p.thrownSpearId
+            ? this.thrownSpears.find((s) => s.id === p.thrownSpearId && s.inFlight)
+            : this.thrownSpears.find((s) => s.inFlight);
+          if (entry) {
+            this.lodgeThrownSpearAt(entry.id, p.pos, p.vel);
+          }
         }
         if (p.trailMesh) {
           (p.trailMesh.material as THREE.Material).dispose();
@@ -20821,24 +20964,34 @@ export class FjordfallEngine {
       }
     }
 
-    // Manual retrieval prompt for lodged thrown spear (never auto-picked up)
-    if (!primary && this.mode === 'land' && this.thrownSpear?.lodged && this.thrownSpear.zone === this.getTorchZoneKey()) {
-      const spPos = this.thrownSpear.pos;
-      const d = Math.hypot(this.playerPos.x - spPos.x, this.playerPos.z - spPos.z);
-      let hitSpear = d < 4.4 && Math.abs(this.playerPos.y + 1.1 - spPos.y) < 3.4;
-      if (!hitSpear && this.thrownSpear.mesh) {
-        this.raycaster.setFromCamera(this.centerNdc, this.camera);
-        const shits = this.raycaster.intersectObject(this.thrownSpear.mesh, true);
-        if (shits.some((h) => h.distance <= 5.5)) {
-          hitSpear = true;
+    // Manual retrieval prompt for lodged thrown spears (never auto-picked up)
+    if (!primary && this.mode === 'land' && this.thrownSpears.length > 0) {
+      const zoneKey = this.getTorchZoneKey();
+      let bestSpear: (typeof this.thrownSpears)[number] | null = null;
+      let bestDist = Infinity;
+      for (const sp of this.thrownSpears) {
+        if (!sp.lodged || sp.zone !== zoneKey) continue;
+        const d = Math.hypot(this.playerPos.x - sp.pos.x, this.playerPos.z - sp.pos.z);
+        let hitSpear = d < 4.4 && Math.abs(this.playerPos.y + 1.1 - sp.pos.y) < 3.4;
+        if (!hitSpear && sp.mesh) {
+          this.raycaster.setFromCamera(this.centerNdc, this.camera);
+          const shits = this.raycaster.intersectObject(sp.mesh, true);
+          if (shits.some((h) => h.distance <= 5.5)) {
+            hitSpear = true;
+          }
+        }
+        if (hitSpear && d < bestDist) {
+          bestDist = d;
+          bestSpear = sp;
         }
       }
-      if (hitSpear) {
+      if (bestSpear) {
         primary = {
           key: 'E',
           label: 'Retrieve Spear',
           shortLabel: 'Take Spear',
           action: 'pickup_spear',
+          targetId: bestSpear.id,
         };
       }
     }
@@ -21269,11 +21422,18 @@ export class FjordfallEngine {
       mastery: { ...(this.save.mastery ?? INITIAL_MASTERY_LEVELS) },
       masteryXp: { ...(this.save.masteryXp ?? { sword: 0, archery: 0, shield: 0 }) },
       arrows: this.save.inventory.arrows ?? 0,
-      spearThrown: Boolean(this.thrownSpear),
-      spearThrownDist:
-        this.thrownSpear?.lodged && this.thrownSpear.zone === this.getTorchZoneKey()
-          ? Math.round(Math.hypot(this.playerPos.x - this.thrownSpear.pos.x, this.playerPos.z - this.thrownSpear.pos.z))
-          : 0,
+      spearThrown: this.thrownSpears.some((s) => s.lodged && s.zone === this.getTorchZoneKey()),
+      spearThrownDist: (() => {
+        const zone = this.getTorchZoneKey();
+        let best = 0;
+        for (const s of this.thrownSpears) {
+          if (!s.lodged || s.zone !== zone) continue;
+          const d = Math.round(Math.hypot(this.playerPos.x - s.pos.x, this.playerPos.z - s.pos.z));
+          if (best === 0 || d < best) best = d;
+        }
+        return best;
+      })(),
+      thrownSpearIds: this.thrownSpears.map((s) => s.craftedId ?? s.id),
       spearChargePct: this.spearChargePct,
       bowDrawPct: this.bowDrawPct,
       swordChargePct: this.swordChargePct,
@@ -21914,7 +22074,13 @@ export class FjordfallEngine {
       const def = CAVE_BEAST_DEFS[grp.kind];
       for (let i = 0; i < grp.count; i++) {
         total++;
-        const level = Math.max(1, Math.round(def.baseLevel * (this.caveIslandId === 'skagen' ? 1 : 1 + (tier - 1) * 0.22)));
+        const layerBonus = this.caveLayerIndex * 2;
+        const rawLevel =
+          Math.round(def.baseLevel * (this.caveIslandId === 'skagen' ? 1 : 1 + (tier - 1) * 0.22)) + layerBonus;
+        const level = Math.max(MIN_CAVE_MONSTER_LEVEL, rawLevel);
+        const levelDiff = Math.max(0, level - def.baseLevel);
+        const levelHpMult = 1 + levelDiff * 0.045;
+        const levelDmgMult = 1 + levelDiff * 0.025;
         const tc = getThreatColorInfo(pLv, level);
         const rig = buildCaveBeast(this.textures, grp.kind, level, tc.hex, def.name);
         // Fan out cleanly across northern half so swarms never stack inside each other
@@ -21926,7 +22092,7 @@ export class FjordfallEngine {
         spawnedIdx++;
         rig.group.position.set(bx, 0, bz);
         this.scene.add(rig.group);
-        const maxHp = Math.round(def.baseHp * scaleMult);
+        const maxHp = Math.round(def.baseHp * scaleMult * levelHpMult);
         this.caveBeasts.push({
           id: this.nextEntityId++,
           kind: grp.kind,
@@ -21938,7 +22104,7 @@ export class FjordfallEngine {
           yaw: 0,
           hp: maxHp,
           maxHp,
-          damage: Math.round(def.baseDamage * scaleMult),
+          damage: Math.round(def.baseDamage * scaleMult * levelDmgMult),
           speed: def.speed * (grp.kind === 'troll' ? 0.92 + Math.random() * 0.22 : 1),
           attackRange: def.attackRange,
           attackCooldown: def.attackCooldown,
@@ -22045,8 +22211,12 @@ export class FjordfallEngine {
   ): void {
     if (cb.dead) return;
     // White-label threat scaling: significantly stronger player defeats weak cave foes in 1 hit!
-    if (getThreatColorInfo(this.getPlayerBattleLevel(), cb.level).tier === 'easy') {
+    const playerLv = this.getPlayerBattleLevel();
+    if (getThreatColorInfo(playerLv, cb.level).tier === 'easy') {
       amount = Math.max(amount * 5, cb.maxHp);
+    } else if (cb.level > playerLv) {
+      const gap = cb.level - playerLv;
+      amount = Math.max(1, Math.round(amount * (1 - Math.min(0.45, gap * 0.015))));
     }
     cb.hp -= amount;
     cb.hitFlash = 0.14;
@@ -23278,11 +23448,15 @@ export class FjordfallEngine {
       }
     }
 
-    if (this.thrownSpear?.lodged) {
-      const sameZone = this.mode === 'land' && this.getTorchZoneKey() === this.thrownSpear.zone;
-      if (this.thrownSpear.mesh) this.thrownSpear.mesh.visible = sameZone;
-      if (this.thrownSpear.glowRing) this.thrownSpear.glowRing.visible = sameZone;
-      this.thrownSpear.age += dt;
+    if (this.thrownSpears.length > 0) {
+      const zoneKey = this.getTorchZoneKey();
+      for (const sp of this.thrownSpears) {
+        if (!sp.lodged) continue;
+        const sameZone = this.mode === 'land' && zoneKey === sp.zone;
+        if (sp.mesh) sp.mesh.visible = sameZone;
+        if (sp.glowRing) sp.glowRing.visible = sameZone;
+        sp.age += dt;
+      }
     }
 
     if (this.holdingTorch !== 'none' && this.torchMeshRig) {

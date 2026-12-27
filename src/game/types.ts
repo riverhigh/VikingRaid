@@ -1819,6 +1819,11 @@ export function playerLevelXpForNext(level: number): number {
     const over = lv - 200;
     return Math.round(300_000 + over * 18_500 + Math.pow(over, 1.55) * 420);
   }
+  if (lv >= 60) {
+    const over = lv - 60;
+    const t = over / 140; // 0 at Lv. 60 -> 1 at Lv. 200
+    return Math.round(21_500 + over * 1_150 + Math.pow(t, 1.95) * 117_500);
+  }
   return Math.round(80 + lv * 42 + Math.pow(lv - 1, 1.48) * 14);
 }
 
@@ -3832,13 +3837,71 @@ export interface CaveBeastDef {
   };
 }
 
+export const MAX_WILDLIFE_LEVEL = 50;
+export const MIN_CAVE_MONSTER_LEVEL = 60;
+
+export function rollWildAnimalLevel(
+  kind: 'deer' | 'boar' | 'wolf' | 'bear',
+  slotIndex?: number,
+): number {
+  const bands: Record<'deer' | 'boar' | 'wolf' | 'bear', [number, number][]> = {
+    deer: [
+      [2, 10],
+      [11, 20],
+      [21, 30],
+    ],
+    boar: [
+      [4, 15],
+      [16, 28],
+      [29, 42],
+    ],
+    wolf: [
+      [6, 18],
+      [19, 34],
+      [35, MAX_WILDLIFE_LEVEL],
+    ],
+    bear: [
+      [14, 24],
+      [25, 38],
+      [39, MAX_WILDLIFE_LEVEL],
+    ],
+  };
+  const speciesBands = bands[kind];
+  const [minLv, maxLv] =
+    typeof slotIndex === 'number'
+      ? speciesBands[Math.abs(slotIndex) % speciesBands.length]
+      : speciesBands[Math.floor(Math.random() * speciesBands.length)];
+  const lv = minLv + Math.floor(Math.random() * (maxLv - minLv + 1));
+  return Math.max(1, Math.min(MAX_WILDLIFE_LEVEL, lv));
+}
+
+export function computeWildAnimalStats(
+  kind: 'deer' | 'boar' | 'wolf' | 'bear',
+  level: number,
+): { maxHp: number; damage: number; xpRating: number; renown: number } {
+  const lv = Math.max(1, Math.min(MAX_WILDLIFE_LEVEL, Math.round(level)));
+  const baseHp = kind === 'bear' ? 165 : kind === 'wolf' ? 74 : kind === 'boar' ? 62 : 42;
+  const baseLv = kind === 'bear' ? 14 : kind === 'wolf' ? 6 : kind === 'boar' ? 4 : 2;
+  const baseDmg = kind === 'bear' ? 24 : kind === 'wolf' ? 12 : kind === 'boar' ? 9 : 0;
+  const lvDelta = Math.max(0, lv - baseLv);
+  const hpMult = 1 + lvDelta * 0.085 + Math.pow(lvDelta / 18, 1.55) * 0.45;
+  const dmgMult = 1 + lvDelta * 0.048;
+  const maxHp = Math.round(baseHp * hpMult);
+  const damage = baseDmg > 0 ? Math.round(baseDmg * dmgMult) : 0;
+  const baseRating = kind === 'bear' ? 42 : kind === 'wolf' ? 18 : kind === 'boar' ? 14 : 9;
+  const xpRating = Math.round(baseRating + lv * 2.1);
+  const baseRenown = kind === 'bear' ? 28 : kind === 'wolf' ? 12 : 6;
+  const renown = Math.round(baseRenown + lvDelta * 0.7);
+  return { maxHp, damage, xpRating, renown };
+}
+
 export const CAVE_BEAST_DEFS: Record<CaveBeastKind, CaveBeastDef> = {
   troll: {
     kind: 'troll',
     name: 'Swarm Troll',
-    baseLevel: 53,
-    baseHp: 58,
-    baseDamage: 10,
+    baseLevel: 60,
+    baseHp: 120,
+    baseDamage: 18,
     speed: 4.9,
     attackRange: 14.5,
     attackCooldown: 1.65,
@@ -3849,9 +3912,9 @@ export const CAVE_BEAST_DEFS: Record<CaveBeastKind, CaveBeastDef> = {
   golem: {
     kind: 'golem',
     name: 'Stone Golem',
-    baseLevel: 57,
-    baseHp: 175,
-    baseDamage: 20,
+    baseLevel: 64,
+    baseHp: 280,
+    baseDamage: 28,
     speed: 2.4,
     attackRange: 3.2,
     attackCooldown: 2.0,
@@ -3861,9 +3924,9 @@ export const CAVE_BEAST_DEFS: Record<CaveBeastKind, CaveBeastDef> = {
   iron_wolf: {
     kind: 'iron_wolf',
     name: 'Iron-Fang Wolf',
-    baseLevel: 59,
-    baseHp: 85,
-    baseDamage: 17,
+    baseLevel: 67,
+    baseHp: 165,
+    baseDamage: 26,
     speed: 6.9,
     attackRange: 2.4,
     attackCooldown: 1.15,
@@ -3873,9 +3936,9 @@ export const CAVE_BEAST_DEFS: Record<CaveBeastKind, CaveBeastDef> = {
   giant_bear: {
     kind: 'giant_bear',
     name: 'Giant Bear Beast',
-    baseLevel: 63,
-    baseHp: 340,
-    baseDamage: 30,
+    baseLevel: 71,
+    baseHp: 520,
+    baseDamage: 40,
     speed: 4.1,
     attackRange: 3.6,
     attackCooldown: 1.85,
@@ -3886,9 +3949,9 @@ export const CAVE_BEAST_DEFS: Record<CaveBeastKind, CaveBeastDef> = {
   hydra: {
     kind: 'hydra',
     name: 'Cave Hydra',
-    baseLevel: 67,
-    baseHp: 460,
-    baseDamage: 34,
+    baseLevel: 76,
+    baseHp: 680,
+    baseDamage: 46,
     speed: 3.0,
     attackRange: 14,
     attackCooldown: 1.9,
@@ -3900,9 +3963,9 @@ export const CAVE_BEAST_DEFS: Record<CaveBeastKind, CaveBeastDef> = {
   moonlight_golem: {
     kind: 'moonlight_golem',
     name: 'Moonlight Golem',
-    baseLevel: 71,
-    baseHp: 620,
-    baseDamage: 42,
+    baseLevel: 82,
+    baseHp: 880,
+    baseDamage: 56,
     speed: 2.8,
     attackRange: 4.0,
     attackCooldown: 1.75,
@@ -3914,9 +3977,9 @@ export const CAVE_BEAST_DEFS: Record<CaveBeastKind, CaveBeastDef> = {
   dragon: {
     kind: 'dragon',
     name: 'Elder Frost-Fire Dragon',
-    baseLevel: 78,
-    baseHp: 980,
-    baseDamage: 56,
+    baseLevel: 90,
+    baseHp: 1320,
+    baseDamage: 72,
     speed: 4.8,
     attackRange: 20,
     attackCooldown: 2.0,
@@ -6962,6 +7025,7 @@ export interface HudSnapshot {
   arrows: number;
   spearThrown: boolean;
   spearThrownDist: number;
+  thrownSpearIds?: string[];
   spearChargePct: number;
   bowDrawPct: number;
   swordChargePct: number;

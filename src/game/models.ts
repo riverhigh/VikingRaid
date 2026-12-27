@@ -3989,23 +3989,23 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
     gold,
   );
   sGuard.position.set(0, 0.135, -0.022);
-  // Extruded tapered diamond blade + recessed central fuller groove
+  // Extruded tapered diamond blade + recessed central fuller groove (balanced length in FPV)
   const bladeShape = new THREE.Shape();
   bladeShape.moveTo(-0.042, 0);
   bladeShape.lineTo(0.042, 0);
-  bladeShape.lineTo(0.028, 0.78);
-  bladeShape.lineTo(0, 0.96);
-  bladeShape.lineTo(-0.028, 0.78);
+  bladeShape.lineTo(0.028, 0.58);
+  bladeShape.lineTo(0, 0.72);
+  bladeShape.lineTo(-0.028, 0.58);
   bladeShape.closePath();
   const sBlade = new THREE.Mesh(
     new THREE.ExtrudeGeometry(bladeShape, { depth: 0.012, bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.008, bevelSegments: 1 }),
     iron,
   );
   sBlade.position.set(0, 0.155, -0.006);
-  const sFuller = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.58, 0.04), darkSteel);
-  sFuller.position.set(0, 0.46, 0);
-  const sEdgeGloss = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.72, 0.03), makeMat(0xf0f7ff, 0.12, 0.98, { emissive: 0x3b4858, emissiveIntensity: 0.28 }));
-  sEdgeGloss.position.set(-0.036, 0.53, 0);
+  const sFuller = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.43, 0.04), darkSteel);
+  sFuller.position.set(0, 0.39, 0);
+  const sEdgeGloss = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.54, 0.03), makeMat(0xf0f7ff, 0.12, 0.98, { emissive: 0x3b4858, emissiveIntensity: 0.28 }));
+  sEdgeGloss.position.set(-0.036, 0.44, 0);
   sword.add(sPommel, sPommelCap, sHilt, sGuard, sBlade, sFuller, sEdgeGloss);
   sword.rotation.set(-0.20, 0.15, 0.15);
   sword.position.set(0, 0.092, -0.035);
@@ -4051,26 +4051,30 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
   spear.position.set(-0.01, 0.01, 0.22);
   fpvWeapons.spear = spear;
 
-  // Dane Axe
+  // Dane Axe (trimmed scale, blade head rotated forward along -Z for FPV)
   const axe = new THREE.Group();
-  const aShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.036, 1.28, 7), wood);
-  aShaft.position.y = 0.34;
-  const aSocket = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.18, 0.08), darkSteel);
-  aSocket.position.y = 0.88;
+  const aShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.031, 1.08, 7), wood);
+  aShaft.position.y = 0.28;
+  const aHead = new THREE.Group();
+  aHead.position.set(0, 0.74, 0);
+  const aSocket = new THREE.Mesh(new THREE.BoxGeometry(0.082, 0.145, 0.068), darkSteel);
   const aBladeShape = new THREE.Shape();
-  aBladeShape.moveTo(0, -0.08);
-  aBladeShape.quadraticCurveTo(0.24, -0.14, 0.32, -0.26);
-  aBladeShape.quadraticCurveTo(0.4, 0.02, 0.3, 0.25);
-  aBladeShape.quadraticCurveTo(0.18, 0.12, 0, 0.09);
+  aBladeShape.moveTo(0, -0.07);
+  aBladeShape.quadraticCurveTo(0.20, -0.12, 0.27, -0.22);
+  aBladeShape.quadraticCurveTo(0.34, 0.02, 0.25, 0.21);
+  aBladeShape.quadraticCurveTo(0.15, 0.10, 0, 0.08);
   aBladeShape.closePath();
   const aBlade = new THREE.Mesh(
-    new THREE.ExtrudeGeometry(aBladeShape, { depth: 0.03, bevelEnabled: true, bevelThickness: 0.008, bevelSize: 0.008, bevelSegments: 1 }),
+    new THREE.ExtrudeGeometry(aBladeShape, { depth: 0.024, bevelEnabled: true, bevelThickness: 0.006, bevelSize: 0.006, bevelSegments: 1 }),
     iron,
   );
-  aBlade.position.set(0.02, 0.88, -0.015);
-  axe.add(aShaft, aSocket, aBlade);
-  axe.rotation.set(-0.32, -0.16, 0.2);
-  axe.position.set(0.02, 0.05, -0.06);
+  aBlade.position.set(0.016, 0, -0.012);
+  aHead.add(aSocket, aBlade);
+  aHead.rotation.y = Math.PI / 2; // Orient cutting edge straight forward (-Z) in FPV
+  axe.add(aShaft, aHead);
+  axe.scale.setScalar(0.86);
+  axe.rotation.set(-0.26, -0.08, 0.14);
+  axe.position.set(0.02, 0.04, -0.055);
   fpvWeapons.axe = axe;
 
   // Standalone sculpted Viking Recurve Bow Rig (framed cleanly in FPV on portrait & landscape)

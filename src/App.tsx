@@ -154,7 +154,13 @@ export default function App() {
   const crewTotal = hud ? hud.crew.shield + hud.crew.berserker + hud.crew.archer + hud.crew.horseman : 0;
 
   const craftedWeaponTypes = hud
-    ? Array.from(new Set((hud.craftedWeapons ?? []).filter((c) => (c.durability ?? 1) > 0).map((c) => c.weaponType)))
+    ? Array.from(
+        new Set(
+          (hud.craftedWeapons ?? [])
+            .filter((c) => (c.durability ?? 1) > 0 && !(hud.thrownSpearIds ?? []).includes(c.id))
+            .map((c) => c.weaponType),
+        ),
+      )
     : [];
   const canSwitchWeapons = hud
     ? hud.unlockedWeapons.filter((w) => w !== 'unarmed').length > 0 || craftedWeaponTypes.length > 0
@@ -1479,7 +1485,7 @@ export default function App() {
                       <span>{hud.shieldDurability < 95 ? `Block ${hud.shieldDurability}%` : 'Block'}</span>
                     </button>
                   )}
-                  {hud.weapon === 'spear' && !hud.spearThrown && !hud.drivingWagon && (
+                  {hud.weapon === 'spear' && !hud.drivingWagon && (
                     <button
                       type="button"
                       onPointerDown={(e) => {
