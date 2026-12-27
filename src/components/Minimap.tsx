@@ -442,9 +442,45 @@ export function Minimap({ data }: MinimapProps) {
       }
     }
 
-    // Player / ship directional arrow
+    // Golden tutorial navigation path & pulsing waypoint arrow
+    const target = data.tutorialTarget;
     const px = toX(data.mode === 'sail' ? data.shipX : data.playerX);
     const py = toY(data.mode === 'sail' ? data.shipZ : data.playerZ);
+    if (target && isIslandView) {
+      const tx = Math.max(10, Math.min(w - 10, toX(target.x)));
+      const ty = Math.max(10, Math.min(h - 10, toY(target.z)));
+      ctx.save();
+      ctx.strokeStyle = '#ffd54f';
+      ctx.lineWidth = 2.1;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.moveTo(Math.max(8, Math.min(w - 8, px)), Math.max(8, Math.min(h - 8, py)));
+      ctx.lineTo(tx, ty);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Directional golden arrow pointing along the path near the target
+      const ang = Math.atan2(ty - py, tx - px);
+      ctx.translate(tx, ty);
+      ctx.fillStyle = '#fbbf24';
+      ctx.strokeStyle = '#1c1508';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(0, 0, 5.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.rotate(ang);
+      ctx.fillStyle = '#fff8d6';
+      ctx.beginPath();
+      ctx.moveTo(8, 0);
+      ctx.lineTo(2.5, -3.5);
+      ctx.lineTo(2.5, 3.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Player / ship directional arrow
     const yaw = data.mode === 'sail' ? data.shipYaw : data.playerYaw;
     ctx.save();
     ctx.translate(Math.max(8, Math.min(w - 8, px)), Math.max(8, Math.min(h - 8, py)));

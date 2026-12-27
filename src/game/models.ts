@@ -12374,19 +12374,43 @@ export function buildShipyardYard(textures: GameTextures): ShipyardYardRig {
 /** Floating golden guidance arrow for the New Game tutorial sequence. */
 export function buildTutorialArrow(): THREE.Group {
   const g = new THREE.Group();
-  const goldGlow = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
-  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.9, 8), goldGlow);
-  shaft.position.y = 0.85;
-  const head = new THREE.Mesh(new THREE.ConeGeometry(0.45, 0.82, 8), goldGlow);
+  const goldGlow = new THREE.MeshBasicMaterial({
+    color: 0xffd54f,
+    depthTest: false,
+    transparent: true,
+    opacity: 0.96,
+  });
+  const beamMat = new THREE.MeshBasicMaterial({
+    color: 0xfbbf24,
+    depthTest: false,
+    transparent: true,
+    opacity: 0.22,
+    side: THREE.DoubleSide,
+  });
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 1.35, 10), goldGlow);
+  shaft.position.y = 1.25;
+  shaft.renderOrder = 999;
+  const head = new THREE.Mesh(new THREE.ConeGeometry(0.68, 1.22, 10), goldGlow);
   head.rotation.x = Math.PI;
-  head.position.y = 0.12;
+  head.position.y = 0.2;
+  head.renderOrder = 999;
+  const beacon = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.52, 10.5, 10, 1, true), beamMat);
+  beacon.position.y = 5.4;
+  beacon.renderOrder = 998;
   const halo = new THREE.Mesh(
-    new THREE.RingGeometry(0.48, 0.62, 18),
-    new THREE.MeshBasicMaterial({ color: 0xffe082, side: THREE.DoubleSide, transparent: true, opacity: 0.72 }),
+    new THREE.RingGeometry(0.62, 0.88, 22),
+    new THREE.MeshBasicMaterial({
+      color: 0xffe082,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.85,
+      depthTest: false,
+    }),
   );
   halo.rotation.x = -Math.PI * 0.5;
-  halo.position.y = -0.3;
-  g.add(shaft, head, halo);
+  halo.position.y = -0.35;
+  halo.renderOrder = 999;
+  g.add(beacon, shaft, head, halo);
   g.visible = false;
   return g;
 }

@@ -34,7 +34,6 @@ import {
   MAX_MERCHANT_BLUEPRINTS,
   MERCHANT_STAPLE_ITEMS,
   NpcId,
-  REPUTATION_GAIN_MULT,
   SILVER_PER_GOLD,
   VILLAGE_NPCS,
   WEAPON_RARITY_DEFS,
@@ -194,10 +193,6 @@ export function NpcDialogModal({
     hud.renown >= EARLSHIP_RENOWN_REQ &&
     hud.gold >= EARLSHIP_GOLD_COST;
 
-  const repPct = Math.max(
-    0,
-    Math.min(100, (hud.reputation / EARL_CHALLENGE_REPUTATION) * 100),
-  );
   const canChallengeEarl =
     !hud.ownsSkagenTitle &&
     hud.reputation >= EARL_CHALLENGE_REPUTATION &&
@@ -797,50 +792,6 @@ export function NpcDialogModal({
                     </button>
                   )}
                 </div>
-              </div>
-
-              {/* Reputation Progress & Source Log (1,000,000 Rep gates Earl Challenge) */}
-              <div
-                className="p-3 rounded border border-rose-400/35 space-y-2"
-                style={{ backgroundColor: 'rgba(130, 32, 36, 0.14)' }}
-              >
-                <div className="flex items-center justify-between gap-2 text-xs tabular-nums">
-                  <span className="font-semibold text-rose-200 flex items-center gap-1.5">
-                    <Swords className="w-3.5 h-3.5 text-rose-300" />
-                    <span>Reputation</span>
-                  </span>
-                  <span className="text-stone-200 font-semibold">
-                    {hud.reputation.toLocaleString()} / {EARL_CHALLENGE_REPUTATION.toLocaleString()}
-                  </span>
-                </div>
-                <div className="h-1.5 rounded-sm bg-black/55 overflow-hidden">
-                  <div
-                    className="h-full bg-rose-400 transition-all duration-150"
-                    style={{ width: `${repPct}%` }}
-                  />
-                </div>
-                <div className="flex items-center justify-between text-[10.5px] text-stone-400">
-                  <span>Earned from raids, defense, exotic trades &amp; requests</span>
-                  <span className="tabular-nums shrink-0 text-stone-300">×{REPUTATION_GAIN_MULT}</span>
-                </div>
-                {hud.reputationLog.length > 0 && (
-                  <div className="pt-1.5 border-t border-white/10 space-y-1">
-                    <div className="text-[10px] font-semibold text-stone-400 uppercase tracking-wide">
-                      Recent Reputation Log
-                    </div>
-                    {hud.reputationLog.slice(0, 5).map((entry, idx) => (
-                      <div
-                        key={`${entry.day}-${entry.source}-${idx}`}
-                        className="flex items-center justify-between gap-2 text-[10.5px] tabular-nums text-stone-300"
-                      >
-                        <span className="truncate">{entry.source}</span>
-                        <span className="shrink-0 text-emerald-300">
-                          +{entry.amount.toLocaleString()} <span className="text-stone-500">· D{entry.day}</span>
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
               </div>
 
               {!hud.ownsSkagenTitle ? (

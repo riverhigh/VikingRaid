@@ -4338,9 +4338,6 @@ export class FjordfallEngine {
     this.earlHallInterior.earlWifeHit.userData.interact = {
       key: 'Tap', label: 'Speak with Lady Freydis (Lv. 680)', shortLabel: 'Lady Freydis', action: 'talk_npc', targetId: 'earl_wife', maxDist: 7.5,
     };
-    this.earlHallInterior.ledgerHit.userData.interact = {
-      key: 'Tap', label: 'Tax Ledger & Standing', shortLabel: 'Tax Ledger', action: 'talk_npc', targetId: 'earl_hakon', maxDist: 6.5,
-    };
     this.earlHallInterior.feastHit.userData.interact = {
       key: 'Tap', label: 'Weekend Feast (6 Roast Pork & 6 Ale)', shortLabel: 'Claim Feast', action: 'claim_feast', maxDist: 6.2,
     };
@@ -4348,7 +4345,6 @@ export class FjordfallEngine {
       this.earlHallInterior.exitDoorHit,
       this.earlHallInterior.earlHit,
       this.earlHallInterior.earlWifeHit,
-      this.earlHallInterior.ledgerHit,
       this.earlHallInterior.feastHit,
     ];
     // Place indoor Earl Hakon + Earl's Wife (Lv. 680) on the recessed royal dais + 2 ARMED GUARDS!
@@ -4647,11 +4643,11 @@ export class FjordfallEngine {
     };
     this.interactables.push(this.playerHorseStableRig.waterHit, this.playerHorseStableRig.feedHit);
 
-    // Harbor Task Board raycast proxy
+    // Harbor Task Board raycast proxy (includes Check Reputation)
     addHitProxy(this.taskBoardPos.x, this.taskBoardPos.y, this.taskBoardPos.z, 3.2, 3.0, 1.8, {
       key: 'Tap',
-      label: 'Harbor Task Board',
-      shortLabel: 'Task Board',
+      label: 'Harbor Task Board & Check Reputation',
+      shortLabel: 'Board / Rep',
       action: 'task_board',
       maxDist: 7.5,
     });
@@ -5514,13 +5510,15 @@ export class FjordfallEngine {
       this.save.hunger = 50;
       this.save.thirst = 70;
       this.save.tutorialStage = 'dock_elder';
-      // Position Elder Halvor right ahead on the dock approach so he greets the player
+      // Position Elder Halvor right ahead on the torch-lit pier so he greets the player immediately
       const halvor = this.npcRigs.find((n) => n.id === 'halvor');
       if (halvor) {
-        const hy = walkSurfaceHeightAt(skagen.def, -2.5, 186);
-        halvor.pos.set(-2.5, hy, 186);
+        const hy = walkSurfaceHeightAt(skagen.def, -4, 187.5);
+        halvor.pos.set(-4, hy, 187.5);
         halvor.rig.group.position.copy(halvor.pos);
         halvor.rig.group.rotation.y = 0;
+        const hProxy = this.npcProxyById.get('halvor') ?? this.interactables.find((o) => o.userData.npcId === 'halvor');
+        if (hProxy) hProxy.position.set(-4, hy + 1.2, 187.5);
       }
       this.updateDayNightCycle(0);
     }
@@ -5642,7 +5640,9 @@ export class FjordfallEngine {
     this.lastPondTier = getPondTier(this.save);
     this.rebuildHouseFurniture();
     this.syncLivestockMeshes();
+    this.syncBirdMeshes();
     this.syncHorseMeshes();
+    this.syncEmployeeEntities();
   }
 
   public setMuted(m: boolean): void {
@@ -11472,7 +11472,7 @@ export class FjordfallEngine {
   private syncBirdMeshes(): void {
     const skagen = this.islands[0]?.def;
     if (!skagen) return;
-    const valid = new Set(this.save.coopBirds.map((b) => b.id));
+    const valid = this.save.coopBuilt ? new Set(this.save.coopBirds.map((b) => b.id)) : new Set<string>();
     for (let i = this.birdEntities.length - 1; i >= 0; i--) {
       if (!valid.has(this.birdEntities[i].id)) {
         const rem = this.birdEntities[i];
@@ -11484,6 +11484,7 @@ export class FjordfallEngine {
         this.birdEntities.splice(i, 1);
       }
     }
+    if (!this.save.coopBuilt) return;
     for (const b of this.save.coopBirds) {
       if (this.birdEntities.some((e) => e.id === b.id)) continue;
       const mesh = buildBirdMesh(b.species);
@@ -17978,8 +17979,18 @@ export class FjordfallEngine {
       npc.rig.group.visible = visible;
       if (!visible) continue;
       let moving = false;
-      // Subtle evening movement toward tavern or cottage porch (shop keepers & captain stay accessible)
-      if (skagen && !npc.isTraveling && npc.id !== 'astrid' && npc.id !== 'torvald' && npc.id !== 'bjorn' && npc.id !== 'gunnar' && npc.id !== 'earl_hakon' && npc.id !== 'captain_olaf') {
+      // Subtle evening movement toward tavern or cottage porch (shop keepers, captain & Halvor during dock intro stay accessible)
+      if (
+        skagen &&
+        !npc.isTraveling &&
+        npc.id !== 'astrid' &&
+        npc.id !== 'torvald' &&
+        npc.id !== 'bjorn' &&
+        npc.id !== 'gunnar' &&
+        npc.id !== 'earl_hakon' &&
+        npc.id !== 'captain_olaf' &&
+        !(npc.id === 'halvor' && this.save.tutorialStage === 'dock_elder')
+      ) {
         const dest = isEvening
           ? (npc.id === 'halvor' || npc.id === 'soren'
             ? _vecC.set(this.tavernPos.x + (npc.id === 'halvor' ? -2.8 : 2.8), this.tavernPos.y, this.tavernPos.z - 6.2)
@@ -20823,34 +20834,34 @@ export class FjordfallEngine {
           const breathR = Math.sin(this.elapsed * 1.9 + 0.55);
           const isHoldingLeadRope = Boolean(this.save.leadingHorseId) && !this.drivingWagon;
 
-          // Base relaxed posture (angled gently inward so fingers, knuckles & thumb show clearly)
-          const uBaseX = isPortraitView ? 0.175 : 0.305;
-          const uBaseY = isPortraitView ? -0.268 : -0.275;
-          const uBaseZ = isPortraitView ? -0.59 : -0.54;
+          // Natural relaxed resting posture (arms low at sides, palms turned inward — no floating zombie claws)
+          const uBaseX = isPortraitView ? 0.255 : 0.38;
+          const uBaseY = isPortraitView ? -0.44 : -0.43;
+          const uBaseZ = isPortraitView ? -0.45 : -0.44;
 
-          const swingAmpZ = (0.075 + runNorm * 0.095) * moveNorm;
-          const swingAmpY = (0.032 + runNorm * 0.048) * moveNorm;
-          const swingAmpX = (0.022 + runNorm * 0.028) * moveNorm;
-          const runLift = runNorm * 0.048;
+          const swingAmpZ = (0.06 + runNorm * 0.11) * moveNorm;
+          const swingAmpY = (0.03 + runNorm * 0.055) * moveNorm;
+          const swingAmpX = (0.016 + runNorm * 0.025) * moveNorm;
+          const runLift = runNorm * 0.13;
 
-          let lx = -uBaseX + Math.max(0, stride) * swingAmpX + breathL * 0.004;
-          let ly = uBaseY + runLift + stride * swingAmpY + Math.abs(stride) * 0.012 * moveNorm + breathL * 0.007;
-          let lz = uBaseZ - stride * swingAmpZ + runNorm * 0.045;
-          let lRotX = -0.20 + stride * (0.28 + runNorm * 0.24) * moveNorm + runNorm * 0.18;
-          let lRotY = -0.28 - stride * 0.14 * moveNorm;
-          let lRotZ = 0.28 + stride * 0.10 * moveNorm + runNorm * 0.14;
+          let lx = -uBaseX + Math.max(0, stride) * swingAmpX + breathL * 0.003;
+          let ly = uBaseY + runLift + stride * swingAmpY + Math.abs(stride) * 0.01 * moveNorm + breathL * 0.005;
+          let lz = uBaseZ - stride * swingAmpZ - runNorm * 0.03;
+          let lRotX = -0.52 + stride * (0.24 + runNorm * 0.26) * moveNorm + runNorm * 0.32;
+          let lRotY = -0.34 - stride * 0.1 * moveNorm;
+          let lRotZ = 1.06 - runNorm * 0.42 + stride * 0.06 * moveNorm;
 
-          let rux = uBaseX - Math.max(0, oppStride) * swingAmpX - breathR * 0.004;
-          let ruy = uBaseY + runLift + oppStride * swingAmpY + Math.abs(oppStride) * 0.012 * moveNorm + breathR * 0.007;
-          let ruz = uBaseZ - oppStride * swingAmpZ + runNorm * 0.045;
-          let rRotX = -0.20 + oppStride * (0.28 + runNorm * 0.24) * moveNorm + runNorm * 0.18;
-          let rRotY = 0.28 + oppStride * 0.14 * moveNorm;
-          let rRotZ = -0.28 - oppStride * 0.10 * moveNorm - runNorm * 0.14;
+          let rux = uBaseX - Math.max(0, oppStride) * swingAmpX - breathR * 0.003;
+          let ruy = uBaseY + runLift + oppStride * swingAmpY + Math.abs(oppStride) * 0.01 * moveNorm + breathR * 0.005;
+          let ruz = uBaseZ - oppStride * swingAmpZ - runNorm * 0.03;
+          let rRotX = -0.52 + oppStride * (0.24 + runNorm * 0.26) * moveNorm + runNorm * 0.32;
+          let rRotY = 0.34 + oppStride * 0.1 * moveNorm;
+          let rRotZ = -1.06 + runNorm * 0.42 - oppStride * 0.06 * moveNorm;
 
-          let leftCurl = THREE.MathUtils.lerp(0.36 + breathL * 0.04, 0.46 + Math.max(0, stride) * 0.12, moveNorm);
-          let rightCurl = THREE.MathUtils.lerp(0.36 + breathR * 0.04, 0.46 + Math.max(0, oppStride) * 0.12, moveNorm);
-          leftCurl = THREE.MathUtils.lerp(leftCurl, 0.78 + Math.max(0, stride) * 0.14, runNorm);
-          rightCurl = THREE.MathUtils.lerp(rightCurl, 0.78 + Math.max(0, oppStride) * 0.14, runNorm);
+          let leftCurl = THREE.MathUtils.lerp(0.62 + breathL * 0.03, 0.72 + Math.max(0, stride) * 0.1, moveNorm);
+          let rightCurl = THREE.MathUtils.lerp(0.62 + breathR * 0.03, 0.72 + Math.max(0, oppStride) * 0.1, moveNorm);
+          leftCurl = THREE.MathUtils.lerp(leftCurl, 0.9 + Math.max(0, stride) * 0.08, runNorm);
+          rightCurl = THREE.MathUtils.lerp(rightCurl, 0.9 + Math.max(0, oppStride) * 0.08, runNorm);
 
           // When leading a horse by rope on foot, keep RIGHT hand calmly gripping the halter lead rope beside you!
           if (isHoldingLeadRope) {
@@ -20894,7 +20905,7 @@ export class FjordfallEngine {
             }
           }
 
-          this.fpvHands.setHandCurl(leftCurl, rightCurl, (1 - moveNorm) * 0.18);
+          this.fpvHands.setHandCurl(leftCurl, rightCurl, (1 - moveNorm) * 0.02);
           this.fpvHands.leftHand.position.set(lx, ly, lz);
           this.fpvHands.leftHand.rotation.set(lRotX, lRotY, lRotZ);
           this.fpvHands.rightHand.position.set(rux, ruy, ruz);
@@ -22360,6 +22371,21 @@ export class FjordfallEngine {
         },
         enemyShips: this.enemyShips.filter((e) => !e.dead).map((e) => ({ x: e.pos.x, z: e.pos.z })),
         rocks: this.seaRocks.map((r) => ({ x: r.x, z: r.z, r: r.r })),
+        tutorialTarget: (() => {
+          const st = this.save.tutorialStage ?? 'done';
+          if (this.mode !== 'land' || st === 'done' || this.inCave) return null;
+          if (st === 'dock_elder') {
+            const halvor = this.npcRigs.find((n) => n.id === 'halvor');
+            return halvor ? { x: halvor.pos.x, z: halvor.pos.z, label: 'Elder Halvor' } : { x: -4, z: 187.5, label: 'Elder Halvor' };
+          }
+          if (st === 'go_farm' || st === 'sleep_bed' || st === 'open_chest') {
+            return { x: this.safeHousePos.x, z: this.safeHousePos.z, label: 'Farmhouse' };
+          }
+          if (st === 'earl_summon') {
+            return { x: this.earlHallPos.x, z: this.earlHallPos.z + 6.4, label: "Earl's Hall" };
+          }
+          return null;
+        })(),
       },
     });
   }

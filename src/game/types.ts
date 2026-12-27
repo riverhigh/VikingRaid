@@ -6900,6 +6900,7 @@ export interface MinimapSnapshot {
   hasShip: boolean;
   mode: ControlMode;
   windAngle: number;
+  tutorialTarget?: { x: number; z: number; label: string } | null;
   islands: {
     id: string;
     name: string;

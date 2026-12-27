@@ -1,6 +1,10 @@
-import { Award, CheckCircle2, Coins, Compass, Lock, ScrollText, X } from 'lucide-react';
+import { useState } from 'react';
+import { Award, CheckCircle2, Coins, Compass, Lock, ScrollText, Shield, X } from 'lucide-react';
 import {
+  EARL_TASKS,
+  FATHER_LETTER_SECRET_REVEAL_REP,
   HudSnapshot,
+  REPUTATION_GAIN_MULT,
   TASK_BOARD_POOL,
   TASK_BOARD_UNLOCK_REPUTATION,
   TASK_BOARD_WAVE_SIZE,
@@ -43,8 +47,13 @@ function getProgress(hud: HudSnapshot, task: TaskBoardEntry): number {
 }
 
 export function TaskBoardModal({ hud, onCompleteTask, onClose }: TaskBoardModalProps) {
-  const isLocked = (hud.reputation ?? 0) < TASK_BOARD_UNLOCK_REPUTATION;
-  const repPct = Math.max(0, Math.min(100, Math.round(((hud.reputation ?? 0) / TASK_BOARD_UNLOCK_REPUTATION) * 100)));
+  const [tab, setTab] = useState<'contracts' | 'reputation'>('contracts');
+  const curRep = Math.round(hud.reputation ?? 0);
+  const isLocked = curRep < TASK_BOARD_UNLOCK_REPUTATION;
+  const boardPct = Math.max(0, Math.min(100, Math.round((curRep / TASK_BOARD_UNLOCK_REPUTATION) * 100)));
+  const milestonePct = Math.max(0, Math.min(100, (curRep / FATHER_LETTER_SECRET_REVEAL_REP) * 100));
+  const nextEarlTask = EARL_TASKS.find((t) => (t.minRep ?? 0) > curRep) ?? null;
+
   const activeTasks = hud.activeBoardTaskIds
     .map((id) => TASK_BOARD_POOL.find((t) => t.id === id))
     .filter((t): t is TaskBoardEntry => Boolean(t));
@@ -62,18 +71,20 @@ export function TaskBoardModal({ hud, onCompleteTask, onClose }: TaskBoardModalP
         <div className="flex items-center justify-between px-4 py-3 border-b border-white/10 bg-amber-950/30">
           <div className="flex items-center gap-2.5">
             <div className="p-1.5 rounded-lg bg-amber-500/20 border border-amber-400/30 text-amber-300">
-              {isLocked ? <Lock size={18} /> : <ScrollText size={18} />}
+              {tab === 'reputation' ? <Shield size={18} /> : isLocked ? <Lock size={18} /> : <ScrollText size={18} />}
             </div>
             <div>
               <h2 className="text-sm sm:text-base font-bold tracking-wide text-amber-100">
                 Harbor Task Board
               </h2>
               <p className="text-[11px] text-stone-400">
-                {isLocked
-                  ? `Requires ${TASK_BOARD_UNLOCK_REPUTATION} Reputation`
-                  : activeTasks.length > 0
-                    ? `Batch ${currentBatch}/${totalBatches} · ${clearedInBatch}/${TASK_BOARD_WAVE_SIZE} cleared · ${completedCount}/${TASK_BOARD_POOL.length} total`
-                    : `All ${TASK_BOARD_POOL.length} contracts completed`}
+                {tab === 'reputation'
+                  ? `${curRep.toLocaleString()} Reputation · ${hud.rankInfo.title}`
+                  : isLocked
+                    ? `Requires ${TASK_BOARD_UNLOCK_REPUTATION} Reputation`
+                    : activeTasks.length > 0
+                      ? `Batch ${currentBatch}/${totalBatches} · ${clearedInBatch}/${TASK_BOARD_WAVE_SIZE} cleared · ${completedCount}/${TASK_BOARD_POOL.length} total`
+                      : `All ${TASK_BOARD_POOL.length} contracts completed`}
               </p>
             </div>
           </div>
@@ -87,8 +98,127 @@ export function TaskBoardModal({ hud, onCompleteTask, onClose }: TaskBoardModalP
           </button>
         </div>
 
+        {/* Mode Switcher: Contracts | Check Reputation */}
+        <div className="grid grid-cols-2 gap-1 p-2 border-b border-white/10 bg-black/25">
+          <button
+            type="button"
+            onClick={() => setTab('contracts')}
+            className={`flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-semibold cursor-pointer transition ${
+              tab === 'contracts'
+                ? 'bg-amber-400 text-stone-950'
+                : 'text-stone-300 hover:bg-white/10'
+            }`}
+          >
+            <ScrollText size={14} />
+            <span>Contracts</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('reputation')}
+            className={`flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-semibold cursor-pointer transition ${
+              tab === 'reputation'
+                ? 'bg-amber-400 text-stone-950'
+                : 'text-stone-300 hover:bg-white/10'
+            }`}
+          >
+            <Award size={14} />
+            <span>Check Reputation</span>
+          </button>
+        </div>
+
         <div className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-2.5">
-          {isLocked ? (
+          {tab === 'reputation' ? (
+            <div className="space-y-3">
+              <div className="rounded-lg border border-amber-400/35 bg-amber-950/20 p-4 text-center space-y-1.5">
+                <div className="text-[11px] font-semibold uppercase tracking-widest text-amber-300/90">
+                  Current Reputation
+                </div>
+                <div className="text-3xl font-bold text-amber-100 tabular-nums">
+                  {curRep.toLocaleString()}
+                </div>
+                <div className="text-xs text-stone-300">
+                  Standing: <strong className="text-stone-100">{hud.rankInfo.title}</strong> · Gain rate{' '}
+                  <span className="tabular-nums text-amber-200">×{REPUTATION_GAIN_MULT}</span>
+                </div>
+              </div>
+
+              {/* Next Earl Task Unlock */}
+              <div className="rounded-lg border border-white/12 bg-white/[0.03] p-3 space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-stone-200">Next Earl&apos;s Task Unlock</span>
+                  <span className="tabular-nums font-semibold text-sky-300">
+                    {nextEarlTask ? `${(nextEarlTask.minRep ?? 0).toLocaleString()} Rep` : 'All Unlocked'}
+                  </span>
+                </div>
+                {nextEarlTask ? (
+                  <>
+                    <div className="h-2 rounded-full bg-white/10 overflow-hidden">
+                      <div
+                        className="h-full bg-sky-400 transition-all"
+                        style={{
+                          width: `${Math.max(0, Math.min(100, (curRep / Math.max(1, nextEarlTask.minRep ?? 1)) * 100))}%`,
+                        }}
+                      />
+                    </div>
+                    <p className="text-[11px] text-stone-400">
+                      <strong className="text-stone-200">{nextEarlTask.title}</strong> —{' '}
+                      {Math.max(0, (nextEarlTask.minRep ?? 0) - curRep).toLocaleString()} more Rep needed
+                    </p>
+                  </>
+                ) : (
+                  <p className="text-[11px] text-emerald-300">Every commission threshold has been unlocked.</p>
+                )}
+              </div>
+
+              {/* 500,000 Reputation Milestone (neutral label — no spoiler) */}
+              <div className="rounded-lg border border-white/12 bg-white/[0.03] p-3 space-y-2">
+                <div className="flex items-center justify-between text-xs tabular-nums">
+                  <span className="font-semibold text-stone-200">High Renown Milestone</span>
+                  <span className="font-semibold text-amber-300">
+                    {curRep.toLocaleString()} / {FATHER_LETTER_SECRET_REVEAL_REP.toLocaleString()}
+                  </span>
+                </div>
+                <div className="h-2 rounded-full bg-white/10 overflow-hidden">
+                  <div
+                    className="h-full bg-amber-400 transition-all"
+                    style={{ width: `${milestonePct}%` }}
+                  />
+                </div>
+                <p className="text-[11px] text-stone-400">
+                  {curRep >= FATHER_LETTER_SECRET_REVEAL_REP
+                    ? 'Milestone reached! Check your Journal for new developments.'
+                    : `${(FATHER_LETTER_SECRET_REVEAL_REP - curRep).toLocaleString()} Reputation remaining to reach this tier.`}
+                </p>
+              </div>
+
+              {/* Recent Reputation Log */}
+              <div className="rounded-lg border border-white/12 bg-black/25 p-3 space-y-1.5">
+                <div className="text-[10.5px] font-semibold uppercase tracking-wide text-stone-400">
+                  Recent Reputation Log
+                </div>
+                {(hud.reputationLog ?? []).length === 0 ? (
+                  <p className="text-xs text-stone-500">
+                    Earn Reputation through raids, defense, contracts, exotic trades, and village requests.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-white/8">
+                    {hud.reputationLog.slice(0, 8).map((entry, idx) => (
+                      <div
+                        key={`${entry.day}-${entry.source}-${idx}`}
+                        className="flex items-center justify-between gap-2 py-1.5 text-[11px] tabular-nums text-stone-300"
+                      >
+                        <span className="truncate">{entry.source}</span>
+                        <span className="shrink-0 text-emerald-300 font-semibold">
+                          +{entry.amount.toLocaleString()}{' '}
+                          <span className="text-stone-500 font-normal">· D{entry.day}</span>
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : isLocked ? (
             <div className="rounded-lg border border-amber-500/35 bg-amber-950/20 p-6 text-center space-y-3">
               <div className="mx-auto w-12 h-12 rounded-full bg-amber-500/15 border border-amber-400/40 flex items-center justify-center text-amber-300">
                 <Lock size={22} />
@@ -103,16 +233,23 @@ export function TaskBoardModal({ hud, onCompleteTask, onClose }: TaskBoardModalP
                 <div className="flex justify-between text-[11px] text-stone-300 mb-1 tabular-nums">
                   <span>Current Reputation</span>
                   <strong className="text-amber-300">
-                    {Math.round(hud.reputation ?? 0)} / {TASK_BOARD_UNLOCK_REPUTATION}
+                    {curRep.toLocaleString()} / {TASK_BOARD_UNLOCK_REPUTATION}
                   </strong>
                 </div>
                 <div className="h-2 rounded-full bg-white/10 overflow-hidden">
                   <div
                     className="h-full bg-amber-400 transition-all"
-                    style={{ width: `${repPct}%` }}
+                    style={{ width: `${boardPct}%` }}
                   />
                 </div>
               </div>
+              <button
+                type="button"
+                onClick={() => setTab('reputation')}
+                className="px-4 py-2 rounded-lg bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/40 text-xs font-semibold text-amber-200 cursor-pointer"
+              >
+                View Full Reputation Details
+              </button>
             </div>
           ) : activeTasks.length === 0 ? (
             <div className="rounded-lg border border-emerald-500/30 bg-emerald-950/25 p-5 text-center space-y-1">
