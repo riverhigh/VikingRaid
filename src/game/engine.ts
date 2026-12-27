@@ -14440,9 +14440,23 @@ export class FjordfallEngine {
     }
     this.playerStamina = Math.max(0, this.playerStamina - stamCost);
 
-    this.swordComboStep = isHeavy ? 0 : (this.swordComboStep + 1) % 3;
-    this.swordComboResetTimer = 1.25;
-    this.playerAttackTimer = def.cooldown * spdRecovery * (isHeavy ? 1.28 : 0.9) * (perk === 'quick_draw' ? 0.85 : 1.0);
+    if (isHeavy) {
+      this.swordComboStep = 0;
+    } else if (this.weapon === 'sword' && this.swordComboResetTimer > 0) {
+      this.swordComboStep = (this.swordComboStep + 1) % 3;
+    } else if (this.weapon === 'sword') {
+      // Fresh combo always starts with Hit 1: Diagonal Slash (0) -> Backhand (1) -> Forward Stab (2)
+      this.swordComboStep = 0;
+    } else {
+      this.swordComboStep = (this.swordComboStep + 1) % 3;
+    }
+    this.swordComboResetTimer = 1.3;
+    const isSwordStab = this.weapon === 'sword' && !isHeavy && this.swordComboStep === 2;
+    this.playerAttackTimer =
+      def.cooldown *
+      spdRecovery *
+      (isHeavy ? 1.28 : isSwordStab ? 0.96 : 0.86) *
+      (perk === 'quick_draw' ? 0.85 : 1.0);
     this.playerSwingAnim = 1.0;
 
     const strDmgMult = 1 + Math.max(0, total.str - 10) * 0.022;
@@ -14450,14 +14464,14 @@ export class FjordfallEngine {
     const critChance = Math.min(0.55, 0.06 + rDef.critBonus + Math.max(0, total.dex - 10) * 0.008 + (masterySword - 1) * 0.002);
     const isCrit = Math.random() < critChance;
     const critMult = isCrit ? 1.45 : 1.0;
-    const heavyMult = isHeavy ? 1.72 : this.swordComboStep === 2 ? 1.18 : 1.0;
+    const heavyMult = isHeavy ? 1.72 : isSwordStab ? 1.22 : 1.0;
     const armorPen = Math.min(0.75, (masterySword - 1) * 0.0055 + rDef.armorPenBonus);
     const baseDmg = equippedCrafted ? equippedCrafted.damage : def.damage;
     const meleeDurMult = equippedCrafted
       ? getWeaponDurabilityDamageMult(equippedCrafted.durability ?? rDef.durability, equippedCrafted.maxDurability ?? rDef.durability)
       : 1.0;
 
-    this.audio.playSwordSwing(this.weapon === 'axe' || isHeavy);
+    this.audio.playSwordSwing(this.weapon === 'axe' || isHeavy || isSwordStab);
     const twoHandBonus = this.weapon === 'sword' && this.shieldOnBack ? 1.25 : 1.0;
     const dmgScale =
       meleeDurMult *
@@ -14477,15 +14491,17 @@ export class FjordfallEngine {
     const isGungnirHit = equippedRelicId === 'gungnir';
     const isLaevateinnHit = equippedRelicId === 'laevateinn';
     const effectiveArmorPen = isGungnirHit ? 1.0 : armorPen;
+    const effectiveRange = def.range + (isHeavy ? 1.05 : isSwordStab ? 1.25 : 0.7);
+    const effectiveArcCos = Math.cos(isSwordStab ? Math.min(def.arc, 0.56) : def.arc + (isHeavy ? 0.18 : 0));
     let hitAny = false;
     for (const u of this.units) {
       if (u.faction === 'player' || u.dead) continue;
       const dx = u.pos.x - this.playerPos.x;
       const dz = u.pos.z - this.playerPos.z;
       const dist = Math.sqrt(dx * dx + dz * dz);
-      if (dist > def.range + (isHeavy ? 1.05 : 0.7)) continue;
+      if (dist > effectiveRange) continue;
       const dot = (dx * fwdX + dz * fwdZ) / Math.max(0.001, dist);
-      if (dot < Math.cos(def.arc + (isHeavy ? 0.18 : 0))) continue;
+      if (dot < effectiveArcCos) continue;
       hitAny = true;
       this.combatMeleeHits++;
       this.damageUnit(
@@ -19872,14 +19888,14 @@ export class FjordfallEngine {
         const isPortraitView = this.camera.aspect < 1.0;
         const isSwordTwoHand = this.weapon === 'sword' && this.shieldOnBack;
 
-        // Left hand / Shield positioned further forward, lower & outward so it stays clear of crosshair and joystick
+        // Left hand / Shield angled slightly inward (~14°) & seated naturally on left forearm clear of joystick
         const recoilZ = this.fpvBlockRecoil * 0.12;
         const shieldRestX = isPortraitView ? -0.34 : -0.44;
-        const shieldBlockX = isPortraitView ? -0.12 : -0.17;
-        const shieldRestY = isPortraitView ? -0.31 : -0.27;
-        const shieldBlockY = isPortraitView ? -0.18 : -0.16;
-        const shieldRestZ = isPortraitView ? -0.96 : -0.70;
-        const shieldBlockZ = isPortraitView ? -0.74 : -0.54;
+        const shieldBlockX = isPortraitView ? -0.13 : -0.18;
+        const shieldRestY = isPortraitView ? -0.27 : -0.24;
+        const shieldBlockY = isPortraitView ? -0.16 : -0.14;
+        const shieldRestZ = isPortraitView ? -0.94 : -0.68;
+        const shieldBlockZ = isPortraitView ? -0.72 : -0.52;
         // Subtle shield counter-balance recoil during 1H sword swings
         const swingBalance =
           !isSwordTwoHand && this.weapon === 'sword' && this.playerSwingAnim > 0
@@ -19894,39 +19910,41 @@ export class FjordfallEngine {
           THREE.MathUtils.lerp(shieldRestZ, shieldBlockZ, this.fpvBlockLerp) + recoilZ + shieldCounterZ,
         );
         this.fpvHands.leftHand.rotation.set(
-          THREE.MathUtils.lerp(-0.08, -0.16, this.fpvBlockLerp),
-          THREE.MathUtils.lerp(0.36, 0.22, this.fpvBlockLerp) + shieldCounterRotY,
-          THREE.MathUtils.lerp(-0.10, -0.02, this.fpvBlockLerp) + this.fpvBlockRecoil * 0.14,
+          THREE.MathUtils.lerp(-0.10, -0.18, this.fpvBlockLerp),
+          THREE.MathUtils.lerp(0.24, 0.14, this.fpvBlockLerp) + shieldCounterRotY,
+          THREE.MathUtils.lerp(-0.14, -0.04, this.fpvBlockLerp) + this.fpvBlockRecoil * 0.14,
         );
 
-        // Right hand / Pushed further forward, lower & outward so sword sits cleanly in the lower-right corner
+        // Right hand raised slightly higher so the bottom of the hilt, pommel & wrist read clearly in FPV
         const baseRx =
           this.weapon === 'sword'
             ? isSwordTwoHand
-              ? isPortraitView ? 0.20 : 0.26
-              : isPortraitView ? 0.30 : 0.42
+              ? isPortraitView ? 0.16 : 0.22
+              : isPortraitView ? 0.28 : 0.38
             : isPortraitView ? 0.22 : 0.33;
         const baseRy =
           this.weapon === 'sword'
-            ? isPortraitView ? -0.29 : -0.22
+            ? isSwordTwoHand
+              ? isPortraitView ? -0.15 : -0.12
+              : isPortraitView ? -0.19 : -0.14
             : isPortraitView ? -0.31 : -0.28;
         const baseRz =
           this.weapon === 'sword'
             ? isSwordTwoHand
-              ? isPortraitView ? -0.84 : -0.62
-              : isPortraitView ? -0.88 : -0.66
+              ? isPortraitView ? -0.78 : -0.62
+              : isPortraitView ? -0.84 : -0.66
             : isPortraitView ? -0.86 : -0.66;
         const restRotX =
           this.weapon === 'sword'
-            ? isSwordTwoHand ? -0.16 : -0.10 + this.fpvBlockLerp * -0.16
+            ? isSwordTwoHand ? -0.18 : -0.12 + this.fpvBlockLerp * -0.16
             : 0;
         const restRotY =
           this.weapon === 'sword'
-            ? isSwordTwoHand ? 0.28 : 0.14 + this.fpvBlockLerp * 0.12
+            ? isSwordTwoHand ? 0.22 : 0.12 + this.fpvBlockLerp * 0.12
             : 0;
         const restRotZ =
           this.weapon === 'sword'
-            ? isSwordTwoHand ? 0.28 : 0.12 - this.fpvBlockLerp * 0.10
+            ? isSwordTwoHand ? 0.34 : 0.14 - this.fpvBlockLerp * 0.10
             : 0;
         let rx = baseRx + swayX + (this.weapon === 'sword' && !isSwordTwoHand ? this.fpvBlockLerp * 0.04 : 0);
         let ry = baseRy + swayY + idleBreath + (this.weapon === 'sword' && !isSwordTwoHand ? this.fpvBlockLerp * 0.035 : 0);
@@ -20443,10 +20461,14 @@ export class FjordfallEngine {
           this.fpvHands.rightHand.position.set(rx, ry, rz);
           this.fpvHands.rightHand.rotation.set(rotX, rotY, rotZ);
           if (isSwordTwoHand) {
-            // Physically lock left hand onto the lower leather hilt directly beneath right hand
-            _vecTmp.set(-0.012, -0.072, 0.022).applyEuler(this.fpvHands.rightHand.rotation);
-            this.fpvHands.leftHand.position.copy(this.fpvHands.rightHand.position).add(_vecTmp);
-            this.fpvHands.leftHand.rotation.set(rotX + 0.04, rotY + 0.06, rotZ + 0.14);
+            // Mathematically lock left support hand directly onto the sword's lower leather grip / pommel anchor
+            this.fpvHands.rightHand.updateMatrixWorld(true);
+            this.fpvHands.swordLowerGripAnchor.getWorldPosition(_vecTmp);
+            this.fpvHands.group.worldToLocal(_vecTmp);
+            // Offset slightly along the hand's local grip axis so the palm wraps around the hilt without clipping
+            this.fpvHands.leftHand.quaternion.copy(this.fpvHands.rightHand.quaternion);
+            this._ropeEnd.set(0.016, -0.008, 0.022).applyQuaternion(this.fpvHands.rightHand.quaternion);
+            this.fpvHands.leftHand.position.copy(_vecTmp).add(this._ropeEnd);
           }
         }
       }

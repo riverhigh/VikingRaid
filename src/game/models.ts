@@ -3633,6 +3633,8 @@ export interface FpvHandsRig {
   rightHand: THREE.Group;
   leftHand: THREE.Group;
   shield: THREE.Mesh;
+  swordGroup: THREE.Group;
+  swordLowerGripAnchor: THREE.Object3D;
   bowGroup: THREE.Group;
   bowUpperLimb: THREE.Group;
   bowLowerLimb: THREE.Group;
@@ -3999,6 +4001,7 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
   };
 
   // Build standard right/left weapon hands using the EXACT unified geometry
+  const weaponHandRoots: { left?: THREE.Group; right?: THREE.Group } = {};
   const makeUnifiedWeaponArm = (side: 1 | -1) => {
     const hand = new THREE.Group();
     const handPos = new THREE.Vector3(0, 0.012, -0.02);
@@ -4006,7 +4009,9 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
     const elbowPos = new THREE.Vector3(side * 0.068, -0.088, 0.225);
     const shoulderPos = new THREE.Vector3(side * 0.24, -0.30, 0.64);
 
-    attachUnifiedHandGear(hand, handPos, side, 1.0, side === 1 ? 'right' : 'left');
+    const hRoot = attachUnifiedHandGear(hand, handPos, side, 1.0, side === 1 ? 'right' : 'left');
+    if (side === 1) weaponHandRoots.right = hRoot;
+    else weaponHandRoots.left = hRoot;
     const wristJ = new THREE.Mesh(wristJointGeo, skinMat);
     wristJ.scale.set(1.06, 0.74, 1.0);
     wristJ.position.copy(wristPos);
@@ -4026,34 +4031,43 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
   const rightHand = makeUnifiedWeaponArm(1);
   const leftHand = makeUnifiedWeaponArm(-1);
 
-  // Shield on left hand (positioned naturally on outer left forearm, clear of sword & crosshair)
+  // Shield on left forearm (angled ~14° inward, tilted naturally, inner grip bar so hand sits cleanly behind face)
   const shield = new THREE.Mesh(
     new THREE.CylinderGeometry(0.24, 0.24, 0.04, 16),
     makeMat(0xffffff, 0.58, 0.16, { map: textures.shieldPlayer }),
   );
-  shield.rotation.set(Math.PI / 2, 0.08, -0.16);
-  shield.position.set(-0.035, 0.048, -0.135);
-  shield.scale.setScalar(0.8);
+  const shieldGripBar = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.022, 0.16), leatherMat);
+  shieldGripBar.rotation.x = Math.PI / 2;
+  shieldGripBar.position.set(0, 0.036, 0);
+  const shieldStrap = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.016, 0.036), leatherMat);
+  shieldStrap.position.set(0, 0.026, 0.055);
+  shield.add(shieldGripBar, shieldStrap);
+  shield.rotation.set(Math.PI / 2, 0.26, -0.18);
+  shield.position.set(-0.048, 0.044, -0.148);
+  shield.scale.setScalar(0.82);
   leftHand.add(shield);
 
   // Weapon meshes positioned cleanly pointing forward-up in FPV
   const fpvWeapons: Partial<Record<WeaponId, THREE.Group>> = {};
 
-  // Sculpted Viking Sword (extended leather grip for natural 1H & 2H holding, curved gold guard, beveled blade)
+  // Sculpted Viking Sword (extended bastard hilt cleanly seated in palm socket for both 1H & 2H grips)
   const sword = new THREE.Group();
   const sPommel = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.042, 0.042), gold);
-  sPommel.position.y = -0.175;
+  sPommel.position.y = -0.205;
   const sPommelCap = new THREE.Mesh(new THREE.SphereGeometry(0.026, 8, 6), gold);
   sPommelCap.scale.set(1.3, 0.72, 0.85);
-  sPommelCap.position.y = -0.198;
-  const sHilt = new THREE.Mesh(new THREE.CylinderGeometry(0.023, 0.027, 0.29, 8), leatherMat);
-  sHilt.position.y = -0.025;
-  for (const ry of [-0.105, -0.055, -0.005, 0.045, 0.088]) {
+  sPommelCap.position.y = -0.228;
+  const sHilt = new THREE.Mesh(new THREE.CylinderGeometry(0.023, 0.027, 0.34, 8), leatherMat);
+  sHilt.position.y = -0.032;
+  for (const ry of [-0.145, -0.095, -0.045, 0.005, 0.055, 0.098]) {
     const rib = new THREE.Mesh(new THREE.TorusGeometry(0.0255, 0.0045, 5, 10), wood);
     rib.rotation.x = Math.PI / 2;
     rib.position.y = ry;
     sword.add(rib);
   }
+  const swordLowerGripAnchor = new THREE.Object3D();
+  swordLowerGripAnchor.position.set(0, -0.135, 0);
+  sword.add(swordLowerGripAnchor);
   // Curved Viking crossguard
   const sGuardShape = new THREE.Shape();
   sGuardShape.moveTo(-0.135, 0.022);
@@ -4085,8 +4099,8 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
   sEdgeGloss.position.set(-0.036, 0.44, 0);
   sword.add(sPommel, sPommelCap, sHilt, sGuard, sBlade, sFuller, sEdgeGloss);
   sword.scale.setScalar(0.74);
-  sword.rotation.set(-0.20, 0.15, 0.15);
-  sword.position.set(0, 0.082, -0.04);
+  sword.rotation.set(-0.18, 0.08, 0.04);
+  sword.position.set(-0.018, -0.006, -0.040);
   fpvWeapons.sword = sword;
 
   // Sculpted Viking Leaf-Blade Spear (ash shaft, leather wrap, butt cap, gold-collared socket, ridged leaf blade)
@@ -4544,6 +4558,8 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
     rightHand,
     leftHand,
     shield,
+    swordGroup: sword,
+    swordLowerGripAnchor,
     bowGroup: bow,
     bowUpperLimb,
     bowLowerLimb,
@@ -4578,6 +4594,14 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
     setShieldOnBack(onBack: boolean) {
       shieldOnBackState = onBack;
       shield.visible = !onBack && !reinsGroup.visible && Boolean(fpvWeapons.sword?.visible);
+      // Rotate left hand sideways around the lower sword hilt in 2H stance; keep flat/behind strap for shield!
+      if (weaponHandRoots.left) {
+        if (onBack && fpvWeapons.sword?.visible) {
+          weaponHandRoots.left.rotation.set(-0.18, 0.08, 1.32);
+        } else {
+          weaponHandRoots.left.rotation.set(0, 0, 0);
+        }
+      }
     },
     setWeapon(w: WeaponId) {
       const isBow = w === 'bow';
@@ -4589,6 +4613,23 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
       leftHand.visible = w === 'sword' || w === 'unarmed';
       rightHand.visible = !isBow;
       shield.visible = w === 'sword' && !shieldOnBackState;
+      // Rotate right weapon hand sideways so fingers wrap cleanly around sword/axe/spear hilt
+      if (weaponHandRoots.right) {
+        if (w === 'sword') {
+          weaponHandRoots.right.rotation.set(-0.18, 0.08, -1.32);
+        } else if (w === 'axe') {
+          weaponHandRoots.right.rotation.set(-0.14, 0.06, -1.18);
+        } else {
+          weaponHandRoots.right.rotation.set(0, 0, 0);
+        }
+      }
+      if (weaponHandRoots.left) {
+        if (w === 'sword' && shieldOnBackState) {
+          weaponHandRoots.left.rotation.set(-0.18, 0.08, 1.32);
+        } else {
+          weaponHandRoots.left.rotation.set(0, 0, 0);
+        }
+      }
       if (w === 'unarmed') {
         handFingerRigs.left?.applyCurl(0.38);
         handFingerRigs.right?.applyCurl(0.38);
