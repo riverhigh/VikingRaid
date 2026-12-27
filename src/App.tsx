@@ -58,6 +58,7 @@ import {
   CROP_DEFS,
   CROP_TYPES_LIST,
   DEFAULT_GAME_SETTINGS,
+  EARL_TASKS,
   FISHING_ROD_MAX_USES,
   formatMoney,
   GameSettings,
@@ -482,12 +483,32 @@ export default function App() {
           )}
 
           {/* TOP HEADER ROW — Zero overlap between status, minimap, and mission toast */}
-          <div className="absolute top-0 left-0 right-0 z-20 pt-[max(0.75rem,calc(env(safe-area-inset-top)+0.5rem))] pl-[max(0.625rem,env(safe-area-inset-left))] pr-[max(0.625rem,env(safe-area-inset-right))] pb-2 sm:pt-[max(0.75rem,calc(env(safe-area-inset-top)+0.5rem))] sm:px-3 flex flex-col gap-2 pointer-events-none">
-            <div className="flex items-start justify-between gap-2">
+          {(() => {
+            const isIndoors = Boolean(hud.insideHouse || hud.insideEarlHall || hud.insideTavern || hud.inCave);
+            const activeEarlTask = hud.activeEarlTaskId
+              ? EARL_TASKS.find((t) => t.id === hud.activeEarlTaskId) ?? null
+              : null;
+            const missionText =
+              hud.tutorialStage === 'dock_elder'
+                ? 'Speak with Elder Halvor at the docks'
+                : hud.tutorialStage === 'go_farm'
+                  ? 'Follow the golden arrow to your Farmhouse'
+                  : hud.tutorialStage === 'sleep_bed'
+                    ? 'Sleep in the Farmhouse Bed until morning'
+                    : hud.tutorialStage === 'open_chest'
+                      ? "Open your Father's Chest inside the cabin"
+                      : hud.tutorialStage === 'earl_summon'
+                        ? "Report to Earl Hakon at the Great Hall"
+                        : activeEarlTask
+                          ? `Commission: ${activeEarlTask.title}`
+                          : null;
+            return (
+          <div className="absolute top-0 left-0 right-0 z-20 w-full max-w-[100vw] box-border overflow-x-hidden pt-[max(0.75rem,calc(env(safe-area-inset-top)+0.5rem))] pl-[max(0.625rem,env(safe-area-inset-left))] pr-[max(0.625rem,env(safe-area-inset-right))] pb-2 sm:pt-[max(0.75rem,calc(env(safe-area-inset-top)+0.5rem))] sm:px-3 flex flex-col gap-2 pointer-events-none">
+            <div className="flex items-start justify-between gap-2 w-full min-w-0">
               {/* Top-Left Collapsible Status / Compact Helm Card */}
               <div
-                className={`rounded-md border border-white/12 px-2.5 py-2 sm:px-3 sm:py-2.5 text-[#f2ede4] max-w-[54vw] pointer-events-auto shadow-lg ${
-                  statusCollapsed ? 'w-[162px] sm:w-[208px]' : 'w-[176px] sm:w-[228px]'
+                className={`rounded-md border border-white/12 px-2.5 py-2 sm:px-3 sm:py-2.5 text-[#f2ede4] min-w-0 max-w-[50vw] pointer-events-auto shadow-lg ${
+                  statusCollapsed ? 'w-[152px] sm:w-[208px]' : 'w-[168px] sm:w-[228px]'
                 }`}
                 style={{ backgroundColor: 'rgba(12, 16, 22, 0.9)' }}
               >
@@ -762,56 +783,22 @@ export default function App() {
                 )}
               </div>
 
-              {/* Top-Right Controls + Minimap (No 3rd/1st toggle, no generic Village shortcut!) */}
-              <div className="flex flex-col items-end gap-1.5 pointer-events-auto">
-                <div className="flex items-center gap-1.5">
-                  {hud.insideHouse ? (
-                    <>
-                      <button
-                        onClick={() => engineRef.current?.openVillage('skagen', 'house')}
-                        className="flex items-center gap-1 px-2.5 py-1.5 rounded border border-emerald-400/40 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/20 cursor-pointer whitespace-nowrap"
-                        style={{ backgroundColor: 'rgba(12, 16, 22, 0.9)' }}
-                      >
-                        <Home className="w-3.5 h-3.5" />
-                        <span>Cabin</span>
-                      </button>
-                      <button
-                        onClick={() => engineRef.current?.exitHouse()}
-                        className="px-2.5 py-1.5 rounded border border-white/20 text-xs font-semibold text-stone-100 hover:bg-white/15 cursor-pointer whitespace-nowrap"
-                        style={{ backgroundColor: 'rgba(12, 16, 22, 0.9)' }}
-                      >
-                        Exit
-                      </button>
-                    </>
-                  ) : hud.insideEarlHall ? (
+              {/* Top-Right Controls + Minimap (Interior pills sit in their own row below icons to prevent portrait overflow!) */}
+              <div className="flex flex-col items-end gap-1.5 min-w-0 shrink-0 pointer-events-auto">
+                <div className="flex items-center gap-1.5 flex-nowrap">
+                  {!isIndoors && (
                     <button
-                      onClick={() => engineRef.current?.exitEarlHall()}
-                      className="px-2.5 py-1.5 rounded border border-amber-400/40 text-xs font-semibold text-amber-200 hover:bg-amber-500/20 cursor-pointer whitespace-nowrap"
+                      onClick={() => setShowMap((s) => !s)}
+                      className="p-1.5 rounded border border-white/15 text-stone-200 hover:bg-white/15 cursor-pointer shrink-0"
                       style={{ backgroundColor: 'rgba(12, 16, 22, 0.9)' }}
+                      aria-label={showMap ? 'Hide minimap' : 'Show minimap'}
                     >
-                      Exit Hall
-                    </button>
-                  ) : hud.mode === 'sail' && (
-                    <button
-                      onClick={() => engineRef.current?.openVillage(undefined, 'shipyard')}
-                      className="flex items-center gap-1 px-2.5 py-1.5 rounded border border-white/15 text-xs font-medium text-stone-100 hover:bg-white/15 transition-colors cursor-pointer whitespace-nowrap"
-                      style={{ backgroundColor: 'rgba(12, 16, 22, 0.9)' }}
-                    >
-                      <Anchor className="w-3.5 h-3.5 text-amber-300" />
-                      <span>Ship</span>
+                      <MapIcon className="w-4 h-4" />
                     </button>
                   )}
                   <button
-                    onClick={() => setShowMap((s) => !s)}
-                    className="p-1.5 rounded border border-white/15 text-stone-200 hover:bg-white/15 cursor-pointer"
-                    style={{ backgroundColor: 'rgba(12, 16, 22, 0.9)' }}
-                    aria-label={showMap ? 'Hide minimap' : 'Show minimap'}
-                  >
-                    <MapIcon className="w-4 h-4" />
-                  </button>
-                  <button
                     onClick={() => handleUpdateSettings({ muted: !hud.muted })}
-                    className="p-1.5 rounded border border-white/15 text-stone-200 hover:bg-white/15 transition-colors cursor-pointer"
+                    className="p-1.5 rounded border border-white/15 text-stone-200 hover:bg-white/15 transition-colors cursor-pointer shrink-0"
                     style={{ backgroundColor: 'rgba(12, 16, 22, 0.9)' }}
                     aria-label={hud.muted ? 'Unmute audio' : 'Mute audio'}
                   >
@@ -821,7 +808,7 @@ export default function App() {
                     onClick={() => {
                       setInventoryOpen(true);
                     }}
-                    className="p-1.5 rounded border border-emerald-400/35 text-emerald-200 hover:bg-emerald-500/20 transition-colors cursor-pointer"
+                    className="p-1.5 rounded border border-emerald-400/35 text-emerald-200 hover:bg-emerald-500/20 transition-colors cursor-pointer shrink-0"
                     style={{ backgroundColor: 'rgba(12, 16, 22, 0.9)' }}
                     aria-label="Open inventory bag"
                     title="Pack & Equipment"
@@ -830,7 +817,7 @@ export default function App() {
                   </button>
                   <button
                     onClick={() => setCharacterOpen(true)}
-                    className={`relative p-1.5 rounded border transition-colors cursor-pointer ${
+                    className={`relative p-1.5 rounded border transition-colors cursor-pointer shrink-0 ${
                       (hud.statPoints ?? 0) > 0
                         ? 'border-amber-300 text-amber-200 bg-amber-500/15 hover:bg-amber-500/25'
                         : 'border-amber-400/35 text-amber-200 hover:bg-amber-500/20'
@@ -848,17 +835,81 @@ export default function App() {
                   </button>
                   <button
                     onClick={handleOpenSettings}
-                    className="p-1.5 rounded border border-white/15 text-stone-200 hover:bg-white/15 transition-colors cursor-pointer"
+                    className="p-1.5 rounded border border-white/15 text-stone-200 hover:bg-white/15 transition-colors cursor-pointer shrink-0"
                     style={{ backgroundColor: 'rgba(12, 16, 22, 0.9)' }}
                     aria-label="Open settings"
                   >
                     <Settings className="w-4 h-4" />
                   </button>
                 </div>
-                {showMap && <Minimap data={hud.minimap} />}
+
+                {/* Compact secondary row for Interior / Ship actions (never shifts top icon bar!) */}
+                {(hud.insideHouse || hud.insideEarlHall || hud.insideTavern || hud.mode === 'sail') && (
+                  <div className="flex items-center justify-end gap-1.5 flex-wrap max-w-[46vw] sm:max-w-none">
+                    {hud.insideHouse ? (
+                      <>
+                        <button
+                          onClick={() => engineRef.current?.openVillage('skagen', 'house')}
+                          className="flex items-center gap-1 px-2.5 py-1 rounded border border-emerald-400/40 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/20 cursor-pointer whitespace-nowrap"
+                          style={{ backgroundColor: 'rgba(12, 16, 22, 0.92)' }}
+                        >
+                          <Home className="w-3.5 h-3.5" />
+                          <span>Cabin</span>
+                        </button>
+                        <button
+                          onClick={() => engineRef.current?.exitHouse()}
+                          className="px-2.5 py-1 rounded border border-white/20 text-xs font-semibold text-stone-100 hover:bg-white/15 cursor-pointer whitespace-nowrap"
+                          style={{ backgroundColor: 'rgba(12, 16, 22, 0.92)' }}
+                        >
+                          Exit
+                        </button>
+                      </>
+                    ) : hud.insideEarlHall ? (
+                      <button
+                        onClick={() => engineRef.current?.exitEarlHall()}
+                        className="px-2.5 py-1 rounded border border-amber-400/40 text-xs font-semibold text-amber-200 hover:bg-amber-500/20 cursor-pointer whitespace-nowrap"
+                        style={{ backgroundColor: 'rgba(12, 16, 22, 0.92)' }}
+                      >
+                        Exit Hall
+                      </button>
+                    ) : hud.insideTavern ? (
+                      <button
+                        onClick={() => engineRef.current?.exitTavern()}
+                        className="px-2.5 py-1 rounded border border-amber-400/40 text-xs font-semibold text-amber-200 hover:bg-amber-500/20 cursor-pointer whitespace-nowrap"
+                        style={{ backgroundColor: 'rgba(12, 16, 22, 0.92)' }}
+                      >
+                        Exit Tavern
+                      </button>
+                    ) : hud.mode === 'sail' ? (
+                      <button
+                        onClick={() => engineRef.current?.openVillage(undefined, 'shipyard')}
+                        className="flex items-center gap-1 px-2.5 py-1 rounded border border-white/15 text-xs font-medium text-stone-100 hover:bg-white/15 transition-colors cursor-pointer whitespace-nowrap"
+                        style={{ backgroundColor: 'rgba(12, 16, 22, 0.92)' }}
+                      >
+                        <Anchor className="w-3.5 h-3.5 text-amber-300" />
+                        <span>Ship</span>
+                      </button>
+                    ) : null}
+                  </div>
+                )}
+
+                {/* Minimap strictly visible outdoors only */}
+                {showMap && !isIndoors && <Minimap data={hud.minimap} />}
+
+                {/* Persistent active mission prompt — stays until completed */}
+                {missionText && (
+                  <div
+                    className="pointer-events-none px-2.5 py-1.5 rounded border border-amber-400/60 text-amber-100 text-[10.5px] font-semibold text-right max-w-[46vw] sm:max-w-[260px] shadow-lg leading-snug"
+                    style={{ backgroundColor: 'rgba(32, 22, 8, 0.94)' }}
+                  >
+                    <span className="text-amber-300 font-bold uppercase tracking-wide text-[9px] block">Mission</span>
+                    <span>{missionText}</span>
+                  </div>
+                )}
+
                 {hud.earlCaveSummonsPending && (
                   <div
-                    className="pointer-events-none flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-amber-300/70 text-amber-100 text-[10.5px] font-bold shadow-lg max-w-[66vw] sm:max-w-[260px]"
+                    className="pointer-events-none flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-amber-300/70 text-amber-100 text-[10.5px] font-bold shadow-lg max-w-[46vw] sm:max-w-[260px]"
                     style={{ backgroundColor: 'rgba(42, 26, 8, 0.94)' }}
                   >
                     <Crown className="w-3.5 h-3.5 text-amber-300 shrink-0" />
@@ -868,7 +919,7 @@ export default function App() {
                 {hud.banner && (
                   <div
                     key={hud.banner.id}
-                    className={`pointer-events-none px-3 py-1.5 rounded border text-[11px] font-semibold text-right max-w-[70vw] sm:max-w-[280px] shadow-lg ${
+                    className={`pointer-events-none px-3 py-1.5 rounded border text-[11px] font-semibold text-right max-w-[46vw] sm:max-w-[280px] shadow-lg ${
                       hud.banner.tone === 'gold'
                         ? 'border-amber-400/50 text-amber-200'
                         : hud.banner.tone === 'danger'
@@ -883,6 +934,8 @@ export default function App() {
               </div>
             </div>
           </div>
+            );
+          })()}
 
           {/* CONTEXTUAL QUICK-ACTION PILLS (Only shown when relevant: fishing, chopping wood, battle, or hungry/hurt) */}
           {hud.mode === 'land' && !hud.placingFurniture && (() => {
