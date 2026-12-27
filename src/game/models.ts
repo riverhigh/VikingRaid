@@ -41,6 +41,9 @@ export interface HorseRig {
   tail: THREE.Mesh;
   riderAnchor: THREE.Object3D;
   staticReins?: THREE.Mesh[];
+  saddleFpvHidden?: THREE.Object3D[];
+  pommel?: THREE.Object3D;
+  pommelAnchor?: THREE.Object3D;
 }
 
 export function animateHorseGait(
@@ -857,20 +860,35 @@ export function buildHorse(
   trimBack.visible = !isOx;
   body.add(trimFront, trimBack);
 
-  // Sculpted leather saddle seat with pommel & cantle (hidden on draft Ox)
+  // Sculpted leather saddle seat with refined raised pommel horn & cantle (hidden on draft Ox)
   const saddleSeat = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.34, 6, 10), leatherMat);
   saddleSeat.rotation.x = Math.PI / 2;
   saddleSeat.scale.set(1.45, 1.0, 0.52);
   saddleSeat.position.set(0, 0.43, -0.05);
-  const pommel = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 6), leatherMat);
-  pommel.scale.set(1.75, 0.95, 0.62);
-  pommel.position.set(0, 0.5, 0.25);
+  const pommel = new THREE.Group();
+  pommel.position.set(0, 0.46, 0.25);
+  const pommelArch = new THREE.Mesh(new THREE.TorusGeometry(0.115, 0.042, 7, 12, Math.PI), leatherMat);
+  pommelArch.position.set(0, -0.02, 0);
+  pommelArch.scale.set(1.18, 0.92, 0.82);
+  const pommelCap = new THREE.Mesh(new THREE.SphereGeometry(0.052, 8, 6), leatherMat);
+  pommelCap.position.set(0, 0.095, 0.01);
+  pommelCap.scale.set(1.22, 0.9, 0.85);
+  const pommelTrim = new THREE.Mesh(new THREE.TorusGeometry(0.046, 0.01, 6, 10), gold);
+  pommelTrim.rotation.x = Math.PI / 2;
+  pommelTrim.position.set(0, 0.088, 0.01);
+  pommel.add(pommelArch, pommelCap, pommelTrim);
   const cantle = new THREE.Mesh(new THREE.SphereGeometry(0.15, 8, 6), leatherMat);
   cantle.scale.set(1.82, 1.05, 0.58);
   cantle.position.set(0, 0.53, -0.34);
   saddleSeat.visible = !isOx;
   pommel.visible = !isOx;
   cantle.visible = !isOx;
+  const pommelAnchor = new THREE.Object3D();
+  pommelAnchor.position.set(0, 0.09, 0.02);
+  pommel.add(pommelAnchor);
+  const saddleFpvHidden: THREE.Object3D[] = isOx
+    ? []
+    : [saddleSeat, cantle, blanket, trimBack];
   body.add(saddleSeat, pommel, cantle);
 
   // Leather girth strap wrapping around the barrel
@@ -1127,6 +1145,9 @@ export function buildHorse(
     tail: tailGroup,
     riderAnchor,
     staticReins,
+    saddleFpvHidden,
+    pommel,
+    pommelAnchor,
   };
 }
 
@@ -4108,13 +4129,14 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
   spear.position.set(-0.01, 0.01, 0.22);
   fpvWeapons.spear = spear;
 
-  // Dane Axe (trimmed scale, blade head rotated forward along -Z for FPV)
+  // Dane Axe (shortened handle, scaled-down head, edge angled naturally forward-outward in FPV)
   const axe = new THREE.Group();
-  const aShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.031, 1.08, 7), wood);
-  aShaft.position.y = 0.28;
+  const aShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.028, 0.78, 7), wood);
+  aShaft.position.y = 0.16;
   const aHead = new THREE.Group();
-  aHead.position.set(0, 0.74, 0);
-  const aSocket = new THREE.Mesh(new THREE.BoxGeometry(0.082, 0.145, 0.068), darkSteel);
+  aHead.position.set(0, 0.49, 0);
+  aHead.scale.setScalar(0.82);
+  const aSocket = new THREE.Mesh(new THREE.BoxGeometry(0.078, 0.135, 0.064), darkSteel);
   const aBladeShape = new THREE.Shape();
   aBladeShape.moveTo(0, -0.07);
   aBladeShape.quadraticCurveTo(0.20, -0.12, 0.27, -0.22);
@@ -4122,16 +4144,16 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
   aBladeShape.quadraticCurveTo(0.15, 0.10, 0, 0.08);
   aBladeShape.closePath();
   const aBlade = new THREE.Mesh(
-    new THREE.ExtrudeGeometry(aBladeShape, { depth: 0.024, bevelEnabled: true, bevelThickness: 0.006, bevelSize: 0.006, bevelSegments: 1 }),
+    new THREE.ExtrudeGeometry(aBladeShape, { depth: 0.022, bevelEnabled: true, bevelThickness: 0.005, bevelSize: 0.005, bevelSegments: 1 }),
     iron,
   );
-  aBlade.position.set(0.016, 0, -0.012);
+  aBlade.position.set(0.014, 0, -0.011);
   aHead.add(aSocket, aBlade);
-  aHead.rotation.y = Math.PI / 2; // Orient cutting edge straight forward (-Z) in FPV
+  aHead.rotation.y = Math.PI * 0.40; // Cutting edge angled forward (-Z) and slightly outward (+X)
   axe.add(aShaft, aHead);
-  axe.scale.setScalar(0.86);
-  axe.rotation.set(-0.26, -0.08, 0.14);
-  axe.position.set(0.02, 0.04, -0.055);
+  axe.scale.setScalar(0.80);
+  axe.rotation.set(-0.22, 0.10, -0.08);
+  axe.position.set(0.01, -0.02, -0.04);
   fpvWeapons.axe = axe;
 
   // Standalone sculpted Viking Recurve Bow Rig (framed cleanly in FPV on portrait & landscape)

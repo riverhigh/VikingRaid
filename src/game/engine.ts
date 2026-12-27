@@ -287,7 +287,9 @@ import {
   SADDLEBAG_COST,
   TASK_BOARD_POOL,
   TASK_BOARD_UNLOCK_REPUTATION,
+  TASK_BOARD_WAVE_SIZE,
   TaskBoardEntry,
+  getNextTaskBoardWave,
   EarlVoyageState,
   generateRotatingMerchantStock,
   getWeaponDurabilityDamageMult,
@@ -1911,10 +1913,23 @@ export class FjordfallEngine {
       else parsed.extraLeatherBags = Math.min(MAX_EXTRA_LEATHER_BAGS, Math.max(0, parsed.extraLeatherBags));
       if (typeof parsed.horseSaddlebags !== 'number') parsed.horseSaddlebags = 0;
       else parsed.horseSaddlebags = Math.min(MAX_HORSE_SADDLEBAGS, Math.max(0, parsed.horseSaddlebags));
-      if (!Array.isArray(parsed.activeBoardTaskIds) || parsed.activeBoardTaskIds.length === 0) {
-        parsed.activeBoardTaskIds = ['tb_timber_pier', 'tb_ore_smith', 'tb_exotic_spice', 'tb_hide_tanner'];
-      }
       if (!Array.isArray(parsed.completedBoardTasks)) parsed.completedBoardTasks = [];
+      if (!Array.isArray(parsed.activeBoardTaskIds)) parsed.activeBoardTaskIds = [];
+      {
+        const completedSet = new Set(parsed.completedBoardTasks);
+        const validPoolIds = new Set(TASK_BOARD_POOL.map((t) => t.id));
+        const cleanedActive = parsed.activeBoardTaskIds.filter(
+          (id: string) => validPoolIds.has(id) && !completedSet.has(id),
+        );
+        if (cleanedActive.length === 0) {
+          parsed.activeBoardTaskIds = getNextTaskBoardWave(parsed.completedBoardTasks);
+        } else if (cleanedActive.length < TASK_BOARD_WAVE_SIZE && parsed.completedBoardTasks.length % TASK_BOARD_WAVE_SIZE === 0) {
+          // Upgrade legacy 4-task saves cleanly to a full 10-task wave
+          parsed.activeBoardTaskIds = getNextTaskBoardWave(parsed.completedBoardTasks);
+        } else {
+          parsed.activeBoardTaskIds = cleanedActive;
+        }
+      }
       if (typeof parsed.taskBoardDay !== 'number') parsed.taskBoardDay = parsed.totalDaysPassed ?? 1;
       if (typeof parsed.activeEarlTaskId !== 'string') parsed.activeEarlTaskId = null;
       if (!Array.isArray(parsed.completedEarlTaskIds)) parsed.completedEarlTaskIds = [];
@@ -7194,19 +7209,27 @@ export class FjordfallEngine {
     this.save.renown += Math.round(task.rewardRep * 0.4);
     this.save.reputation = (this.save.reputation ?? 0) + task.rewardRep;
     this.save.completedBoardTasks = [...(this.save.completedBoardTasks ?? []), taskId];
-    // Rotate in a fresh uncompleted task so the board stays lively
+    // Clear tasks 10 by 10: only post a fresh batch of 10 once all 10 in the current batch are cleared
     const active = (this.save.activeBoardTaskIds ?? []).filter((id) => id !== taskId);
-    const replacement = TASK_BOARD_POOL.find(
-      (t) => !active.includes(t.id) && !this.save.completedBoardTasks.includes(t.id),
-    );
-    if (replacement) active.push(replacement.id);
+    let newBatchPosted = false;
+    if (active.length === 0) {
+      const nextWave = getNextTaskBoardWave(this.save.completedBoardTasks);
+      if (nextWave.length > 0) {
+        active.push(...nextWave);
+        newBatchPosted = true;
+      }
+    }
     this.save.activeBoardTaskIds = active;
     const xpRes = this.grantPlayerXp(Math.round(55 + task.rewardRep * 0.12), `Task: ${task.title}`);
     this.audio.playCoin();
+    const totalBatches = Math.ceil(TASK_BOARD_POOL.length / TASK_BOARD_WAVE_SIZE);
+    const nextBatchNum = Math.min(totalBatches, Math.floor(this.save.completedBoardTasks.length / TASK_BOARD_WAVE_SIZE) + 1);
     this.showBanner(
-      `Completed "${task.title}"! +${task.rewardGold}g · +${task.rewardRep} Rep · +${xpRes.xpGained} XP${xpRes.levelsGained > 0 ? ` · LEVEL UP (+${xpRes.pointsGained} Stat Pts)!` : ''}`,
+      newBatchPosted
+        ? `Batch cleared! 10 new contracts posted (Batch ${nextBatchNum}/${totalBatches}) · +${task.rewardGold}g · +${task.rewardRep} Rep · +${xpRes.xpGained} XP`
+        : `Completed "${task.title}"! +${task.rewardGold}g · +${task.rewardRep} Rep · +${xpRes.xpGained} XP${xpRes.levelsGained > 0 ? ` · LEVEL UP (+${xpRes.pointsGained} Stat Pts)!` : ''}`,
       'gold',
-      4.0,
+      4.2,
     );
     this.persistSave();
     this.emitHud();
@@ -16310,7 +16333,7 @@ export class FjordfallEngine {
         }
       }
 
-      const adultScale = saveH.tier === 'war' ? 1.24 : saveH.tier === 'ox' ? 1.08 : 1.0;
+      const adultScale = saveH.tier === 'war' ? 1.12 : saveH.tier === 'ox' ? 1.08 : 1.0;
       const horseScale = saveH.stage === 'foal' ? (0.52 + (saveH.ageProgress ?? 0) * 0.48) * adultScale : adultScale;
       ent.rig.group.scale.setScalar(horseScale);
       ent.rig.group.position.copy(ent.pos);
@@ -16512,21 +16535,32 @@ export class FjordfallEngine {
       !this.insideEarlHall &&
       !this.insideTavern;
 
-    // Hide duplicate baked-in neck reins on the ridden horse; keep them visible on unmounted horses
+    // Hide duplicate baked-in neck reins AND rear/side saddle slab on the ridden horse in FPV;
+    // keep the sculpted front pommel visible on the ridden horse and full saddle/blanket on unmounted horses.
     for (const ent of this.horseEntities) {
-      if (!ent.rig.staticReins) continue;
-      const hideStatic = showRidingReins && ent.rig === riddenRig;
-      for (const sr of ent.rig.staticReins) sr.visible = !hideStatic;
+      const isRiddenRig = showRidingReins && ent.rig === riddenRig;
+      if (ent.rig.staticReins) {
+        for (const sr of ent.rig.staticReins) sr.visible = !isRiddenRig;
+      }
+      if (ent.rig.saddleFpvHidden) {
+        for (const sm of ent.rig.saddleFpvHidden) sm.visible = !isRiddenRig;
+      }
     }
-    if (this.playerHorseRig.staticReins) {
-      const hideStatic = showRidingReins && this.playerHorseRig === riddenRig;
-      for (const sr of this.playerHorseRig.staticReins) sr.visible = !hideStatic;
+    {
+      const isFallbackRidden = showRidingReins && this.playerHorseRig === riddenRig;
+      if (this.playerHorseRig.staticReins) {
+        for (const sr of this.playerHorseRig.staticReins) sr.visible = !isFallbackRidden;
+      }
+      if (this.playerHorseRig.saddleFpvHidden) {
+        for (const sm of this.playerHorseRig.saddleFpvHidden) sm.visible = !isFallbackRidden;
+      }
     }
 
     if (this.ridingReinMeshes.length >= 2) {
       if (showRidingReins && riddenRig) {
         this.camera.updateMatrixWorld(true);
         riddenRig.group.updateMatrixWorld(true);
+        const riddenScale = riddenRig.group.scale.y || 1.0;
         // Horse local +X = rider's left, local -X = rider's right (facing along +Z)
         const rHead = riddenRig.head;
         const rfx = Math.sin(this.playerYaw);
@@ -16535,10 +16569,18 @@ export class FjordfallEngine {
         const rRightZ = Math.sin(this.playerYaw);
         const bitL = rHead
           ? rHead.localToWorld(_vecA.set(0.17, -0.05, 0.48))
-          : _vecA.set(this.playerPos.x + rfx * 1.14 - rRightX * 0.20, this.playerPos.y + 1.66, this.playerPos.z + rfz * 1.14 - rRightZ * 0.20);
+          : _vecA.set(
+              this.playerPos.x + (rfx * 1.14 - rRightX * 0.20) * riddenScale,
+              this.playerPos.y + 1.66 * riddenScale,
+              this.playerPos.z + (rfz * 1.14 - rRightZ * 0.20) * riddenScale,
+            );
         const bitR = rHead
           ? rHead.localToWorld(_vecB.set(-0.17, -0.05, 0.48))
-          : _vecB.set(this.playerPos.x + rfx * 1.14 + rRightX * 0.20, this.playerPos.y + 1.66, this.playerPos.z + rfz * 1.14 + rRightZ * 0.20);
+          : _vecB.set(
+              this.playerPos.x + (rfx * 1.14 + rRightX * 0.20) * riddenScale,
+              this.playerPos.y + 1.66 * riddenScale,
+              this.playerPos.z + (rfz * 1.14 + rRightZ * 0.20) * riddenScale,
+            );
         const holdingReinsInHands = this.weapon === 'unarmed' && this.fpvHands?.group?.visible;
         let handL: THREE.Vector3;
         let handR: THREE.Vector3;
@@ -16546,35 +16588,39 @@ export class FjordfallEngine {
           this.fpvHands.group.updateMatrixWorld(true);
           handL = this.fpvHands.leftHand.localToWorld(this._ropeStart.set(0, 0.002, -0.042));
           handR = this.fpvHands.rightHand.localToWorld(this._ropeEnd.set(0, 0.002, -0.042));
+        } else if (riddenRig.pommelAnchor) {
+          // Drape reins cleanly from the mount's scaled front saddle pommel horn to the bit rings
+          const pomPos = riddenRig.pommelAnchor.getWorldPosition(_vecTmp);
+          handL = this._ropeStart.set(pomPos.x - rRightX * 0.06 * riddenScale, pomPos.y, pomPos.z - rRightZ * 0.06 * riddenScale);
+          handR = this._ropeEnd.set(pomPos.x + rRightX * 0.06 * riddenScale, pomPos.y, pomPos.z + rRightZ * 0.06 * riddenScale);
         } else {
-          // While holding a weapon on horseback, drape reins cleanly from saddle pommel to bit rings
-          const saddleY = this.playerPos.y + 1.80;
+          const saddleY = this.playerPos.y + 1.79 * riddenScale;
           handL = this._ropeStart.set(
-            this.playerPos.x + rfx * 0.36 - rRightX * 0.14,
+            this.playerPos.x + (rfx * 0.27 - rRightX * 0.08) * riddenScale,
             saddleY,
-            this.playerPos.z + rfz * 0.36 - rRightZ * 0.14,
+            this.playerPos.z + (rfz * 0.27 - rRightZ * 0.08) * riddenScale,
           );
           handR = this._ropeEnd.set(
-            this.playerPos.x + rfx * 0.36 + rRightX * 0.14,
+            this.playerPos.x + (rfx * 0.27 + rRightX * 0.08) * riddenScale,
             saddleY,
-            this.playerPos.z + rfz * 0.36 + rRightZ * 0.14,
+            this.playerPos.z + (rfz * 0.27 + rRightZ * 0.08) * riddenScale,
           );
         }
         // Bow midpoints slightly outward & gently downward so leather reins hug both neck flanks cleanly without clipping
-        const reinDip = playerSpeed > 2.0 ? 0.07 : 0.12;
-        const neckClearOut = 0.18;
+        const reinDip = (playerSpeed > 2.0 ? 0.065 : 0.105) * riddenScale;
+        const neckClearOut = 0.18 * riddenScale;
         const ctrlL = _vecC.set(
           (handL.x + bitL.x) * 0.5 - rRightX * neckClearOut,
           (handL.y + bitL.y) * 0.5 - reinDip,
           (handL.z + bitL.z) * 0.5 - rRightZ * neckClearOut,
         );
-        this.updateCurvedReinMesh(this.ridingReinMeshes[0], handL, ctrlL, bitL, 0.019);
+        this.updateCurvedReinMesh(this.ridingReinMeshes[0], handL, ctrlL, bitL, 0.019 * riddenScale);
         const ctrlR = _vecC.set(
           (handR.x + bitR.x) * 0.5 + rRightX * neckClearOut,
           (handR.y + bitR.y) * 0.5 - reinDip,
           (handR.z + bitR.z) * 0.5 + rRightZ * neckClearOut,
         );
-        this.updateCurvedReinMesh(this.ridingReinMeshes[1], handR, ctrlR, bitR, 0.019);
+        this.updateCurvedReinMesh(this.ridingReinMeshes[1], handR, ctrlR, bitR, 0.019 * riddenScale);
         // Curved leather rein bight resting gently over the horse's withers between both clenched hands
         if (this.ridingReinMeshes[2]) {
           if (holdingReinsInHands) {
@@ -19647,10 +19693,18 @@ export class FjordfallEngine {
         : Math.sin(this.playerWalkPhase * 2) * bobAmp - (this.dodgeTimer > 0 ? 0.14 : 0);
       const lateralSway = 0;
 
-      // Fixed natural horseback sightline behind the saddle showing horse shoulders/withers -> neck/mane -> head/ears
-      const ridingBasePitch = -0.175;
-      const eyeH = (this.drivingWagon ? 3.72 : isRiding ? 2.52 : 2.22) + bobY;
-      const backOff = this.drivingWagon ? 1.55 : isRiding ? 0.74 : 0;
+      // Unified mount-scaled FPV seat/pommel camera anchor so Regular Horse and War Horse
+      // both frame the front saddle pommel, gloved hands gripping reins, withers, neck & ears identically.
+      const activeRiddenEnt =
+        isRiding && this.save.activeHorseId
+          ? this.horseEntities.find((e) => e.id === this.save.activeHorseId)
+          : undefined;
+      const riddenMountScale = isRiding
+        ? activeRiddenEnt?.rig.group.scale.y || 1.0
+        : 1.0;
+      const ridingBasePitch = -0.20;
+      const eyeH = (this.drivingWagon ? 3.72 : isRiding ? 2.48 * riddenMountScale : 2.22) + bobY;
+      const backOff = this.drivingWagon ? 1.55 : isRiding ? 0.50 * riddenMountScale : 0;
       const ridePunchZ = isRiding && this.weapon === 'unarmed' ? 0 : this.fpvPunchZ;
       const rightX = Math.cos(this.playerYaw);
       const rightZ = -Math.sin(this.playerYaw);

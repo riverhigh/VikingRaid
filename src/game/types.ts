@@ -5128,7 +5128,140 @@ export const TASK_BOARD_POOL: TaskBoardEntry[] = [
     crossTown: true,
     description: 'Deliver 4 cuts of meat for departing coastal merchant crews.',
   },
+  ...buildExtendedBoardTasks(),
 ];
+
+export const TASK_BOARD_WAVE_SIZE = 10;
+
+export function getNextTaskBoardWave(completedIds: string[]): string[] {
+  const completed = new Set(completedIds);
+  const remaining = TASK_BOARD_POOL.filter((t) => !completed.has(t.id));
+  return remaining.slice(0, TASK_BOARD_WAVE_SIZE).map((t) => t.id);
+}
+
+function buildExtendedBoardTasks(): TaskBoardEntry[] {
+  const posters = [
+    { poster: 'Sigrid · Harbor Master', origin: 'Skagen Harbor', crossTown: false },
+    { poster: 'Torvald · Blacksmith', origin: 'Skagen Forge', crossTown: false },
+    { poster: 'Bjorn · Butcher', origin: 'Skagen Market', crossTown: false },
+    { poster: 'Astrid · Grocer', origin: 'Skagen Market', crossTown: false },
+    { poster: 'Captain Olaf', origin: 'Skagen Barracks', crossTown: false },
+    { poster: 'Birka Traders Guild', origin: 'Birka Cove (Cross-Town)', crossTown: true },
+    { poster: 'Noble Hall of Linden', origin: 'Linden Holm (Cross-Town)', crossTown: true },
+    { poster: 'Master Smith of Ironfjord', origin: 'Ironfjord (Cross-Town)', crossTown: true },
+    { poster: 'Jarl Court Steward', origin: 'Ravenrock (Cross-Town)', crossTown: true },
+    { poster: 'Valgard Outpost Agent', origin: 'Valgard Sea Route (Cross-Town)', crossTown: true },
+  ];
+
+  const templates: {
+    kind: TaskBoardKind;
+    titles: string[];
+    baseTarget: number;
+    targetStep: number;
+    baseGold: number;
+    goldStep: number;
+    baseRep: number;
+    repStep: number;
+    desc: (n: number, origin: string) => string;
+  }[] = [
+    {
+      kind: 'wood',
+      titles: ['Slipway Plank', 'Watchtower Fuel', 'Longhouse Beam', 'Oar Shaft', 'Dock Piling', 'Shipyard Oak', 'Palisade Stake', 'Beacon Timber', 'Wagon Axle', 'Jetty Support'],
+      baseTarget: 7, targetStep: 2, baseGold: 115, goldStep: 22, baseRep: 20, repStep: 4,
+      desc: (n, o) => `Deliver ${n} timber logs for construction and repairs at ${o}.`,
+    },
+    {
+      kind: 'ore',
+      titles: ['Spearhead Ore', 'Nail Forge', 'Chainmail Iron', 'Anchor Iron', 'Rivet Smelt', 'Shield Boss Ore', 'Helm Ingot', 'Quarry Vein', 'Foundry Load', 'War-Axe Ore'],
+      baseTarget: 5, targetStep: 2, baseGold: 155, goldStep: 28, baseRep: 26, repStep: 5,
+      desc: (n, o) => `Supply ${n} iron ore chunks for the smiths serving ${o}.`,
+    },
+    {
+      kind: 'fish',
+      titles: ['Smokehouse Catch', 'Salt-Barrel Fish', 'Dockside Haul', 'Harbor Kettle', 'Crew Mess Fish', 'Tidewater Catch', 'Market Fillet', 'Winter Brine', 'Pier Supper', 'Galley Supply'],
+      baseTarget: 5, targetStep: 2, baseGold: 165, goldStep: 26, baseRep: 24, repStep: 4,
+      desc: (n, o) => `Deliver ${n} fresh fish caught from piers, ponds, or coastal waters to ${o}.`,
+    },
+    {
+      kind: 'crops',
+      titles: ['Granary Sack', 'Voyage Grain', 'Harvest Levy', 'Provision Crate', 'Bakery Flour', 'Barracks Produce', 'Trading Wheat', 'Winter Pantry', 'Tavern Harvest', 'Storehouse Crop'],
+      baseTarget: 6, targetStep: 2, baseGold: 180, goldStep: 28, baseRep: 28, repStep: 5,
+      desc: (n, o) => `Bring ${n} harvested crops to keep storehouses stocked at ${o}.`,
+    },
+    {
+      kind: 'hunts',
+      titles: ['Forest Stalker', 'Pack Thinning', 'Road Patrol', 'Boar Clearing', 'Hunter Tribute', 'Timberline Cull', 'Border Sweep', 'Fang Bounty', 'Predator Watch', 'Wilds Purge'],
+      baseTarget: 3, targetStep: 2, baseGold: 245, goldStep: 42, baseRep: 44, repStep: 8,
+      desc: (n) => `Hunt ${n} wild beasts beyond the settlements to safeguard trade routes.`,
+    },
+    {
+      kind: 'hides',
+      titles: ['Winter Fur', 'Tanner Bale', 'Cloak Pelt', 'Boots Leather', 'Saddle Hide', 'Caravan Fleece', 'Shield Backing', 'Tent Pelt', 'Noble Mantle', 'Frost-Guard Hide'],
+      baseTarget: 4, targetStep: 1, baseGold: 255, goldStep: 38, baseRep: 48, repStep: 7,
+      desc: (n, o) => `Deliver ${n} cured animal hides requested by leatherworkers at ${o}.`,
+    },
+    {
+      kind: 'exotic_spice',
+      titles: ['Saffron Charter', 'Silk Dye Lot', 'Amber Spice', 'Feast Seasoning', 'Gilded Incense', 'Royal Saffron', 'Merchant Crate', 'Crimson Dye', 'Eastern Trade', 'Banquet Spice'],
+      baseTarget: 1, targetStep: 0, baseGold: 380, goldStep: 34, baseRep: 72, repStep: 6,
+      desc: (n, o) => `Source ${n} Saffron & Silk Dye from Orik the Exotic Trader or distant voyages for ${o}.`,
+    },
+    {
+      kind: 'sky_ingot',
+      titles: ['Star-Metal Lot', 'Meteorite Order', 'Runic Bar', 'Sky-Iron Tithe', 'High-Forge Bar', 'Sovereign Ingot', 'Vault Alloy', 'Legend Smelt', 'Astrolabe Iron', 'Jarl Blade Bar'],
+      baseTarget: 1, targetStep: 0, baseGold: 480, goldStep: 44, baseRep: 96, repStep: 9,
+      desc: (n, o) => `Deliver ${n} Sky-Iron Ingot bought from Orik or won on northern raids to ${o}.`,
+    },
+    {
+      kind: 'rare_fish',
+      titles: ['Oceanic Trophy', 'Sturgeon Bounty', 'Moonfin Request', 'Ice-Char Order', 'Silver Pike', 'Court Banquet', 'Deep-Water Prize', 'Captain Catch', 'Rare Haul', 'Fjord Delicacy'],
+      baseTarget: 1, targetStep: 0, baseGold: 435, goldStep: 38, baseRep: 86, repStep: 8,
+      desc: (n, o) => `Sail into open ocean and land ${n} rare fish (Char, Pike, Sturgeon, or Moonfin) for ${o}.`,
+    },
+    {
+      kind: 'meat',
+      titles: ['Salted Rations', 'Hearth Roast', 'Guardhouse Meat', 'Longship Jerky', 'Smoked Haunch', 'Caravan Cuts', 'Feast Platter', 'Outpost Beef', 'Winter Brisket', 'Sea-Crew Meat'],
+      baseTarget: 5, targetStep: 2, baseGold: 225, goldStep: 32, baseRep: 40, repStep: 6,
+      desc: (n, o) => `Deliver ${n} cuts of meat for crews and garrisons supplied through ${o}.`,
+    },
+  ];
+
+  const batchLabels = [
+    'Batch II', 'Batch III', 'Batch IV', 'Batch V', 'Batch VI',
+    'Batch VII', 'Batch VIII', 'Batch IX', 'Batch X', 'Batch XI',
+  ];
+
+  const extra: TaskBoardEntry[] = [];
+  for (let wave = 0; wave < 10; wave++) {
+    const waveNum = wave + 2;
+    const waveLabel = batchLabels[wave];
+    const scaled = wave + 1;
+    for (let i = 0; i < 10; i++) {
+      const tpl = templates[i];
+      const pIdx = (i + wave * 3) % posters.length;
+      const p = posters[pIdx];
+      const target = tpl.baseTarget + Math.floor(scaled * tpl.targetStep * (tpl.kind === 'rare_fish' || tpl.kind === 'exotic_spice' || tpl.kind === 'sky_ingot' ? 1 : 0.65));
+      const finalTarget =
+        tpl.kind === 'rare_fish' || tpl.kind === 'exotic_spice' || tpl.kind === 'sky_ingot'
+          ? 1 + (wave >= 5 ? 1 : 0) + (wave >= 9 ? 1 : 0)
+          : target;
+      const title = `${tpl.titles[(i + wave) % tpl.titles.length]} (${waveLabel})`;
+      extra.push({
+        id: `tb_w${waveNum}_${String(i + 1).padStart(2, '0')}`,
+        title,
+        poster: p.poster,
+        origin: p.origin,
+        kind: tpl.kind,
+        target: finalTarget,
+        rewardGold: tpl.baseGold + wave * tpl.goldStep,
+        rewardRep: tpl.baseRep + wave * tpl.repStep,
+        crossTown: p.crossTown || undefined,
+        description: tpl.desc(finalTarget, p.origin.replace(' (Cross-Town)', '')),
+      });
+    }
+  }
+  return extra;
+}
 
 export type EarlTaskKind =
   | 'wood'
@@ -6204,7 +6337,7 @@ export function createInitialSave(): SaveState {
     earlRaidsCompleted: 0,
     extraLeatherBags: 0,
     horseSaddlebags: 0,
-    activeBoardTaskIds: ['tb_timber_pier', 'tb_ore_smith', 'tb_exotic_spice', 'tb_hide_tanner'],
+    activeBoardTaskIds: getNextTaskBoardWave([]),
     mjolnirClaimed: false,
     oilCount: 2,
     clothCount: 2,

@@ -1,5 +1,11 @@
 import { Award, CheckCircle2, Coins, Compass, Lock, ScrollText, X } from 'lucide-react';
-import { HudSnapshot, TASK_BOARD_POOL, TASK_BOARD_UNLOCK_REPUTATION, TaskBoardEntry } from '../game/types';
+import {
+  HudSnapshot,
+  TASK_BOARD_POOL,
+  TASK_BOARD_UNLOCK_REPUTATION,
+  TASK_BOARD_WAVE_SIZE,
+  TaskBoardEntry,
+} from '../game/types';
 import { CoinDisplay } from './CoinDisplay';
 
 interface TaskBoardModalProps {
@@ -43,6 +49,9 @@ export function TaskBoardModal({ hud, onCompleteTask, onClose }: TaskBoardModalP
     .map((id) => TASK_BOARD_POOL.find((t) => t.id === id))
     .filter((t): t is TaskBoardEntry => Boolean(t));
   const completedCount = hud.completedBoardTasks?.length ?? 0;
+  const totalBatches = Math.ceil(TASK_BOARD_POOL.length / TASK_BOARD_WAVE_SIZE);
+  const currentBatch = Math.min(totalBatches, Math.floor(completedCount / TASK_BOARD_WAVE_SIZE) + 1);
+  const clearedInBatch = Math.max(0, TASK_BOARD_WAVE_SIZE - activeTasks.length);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3 sm:p-5">
@@ -62,7 +71,9 @@ export function TaskBoardModal({ hud, onCompleteTask, onClose }: TaskBoardModalP
               <p className="text-[11px] text-stone-400">
                 {isLocked
                   ? `Requires ${TASK_BOARD_UNLOCK_REPUTATION} Reputation`
-                  : `Local deliveries & cross-town contracts · ${completedCount}/${TASK_BOARD_POOL.length} completed`}
+                  : activeTasks.length > 0
+                    ? `Batch ${currentBatch}/${totalBatches} · ${clearedInBatch}/${TASK_BOARD_WAVE_SIZE} cleared · ${completedCount}/${TASK_BOARD_POOL.length} total`
+                    : `All ${TASK_BOARD_POOL.length} contracts completed`}
               </p>
             </div>
           </div>
