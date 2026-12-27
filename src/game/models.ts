@@ -1827,6 +1827,24 @@ export function buildFarmPlot(): FarmPlotRig {
     group.add(readyGroups[key]);
   }
 
+  const godSeedGroup = new THREE.Group();
+  const godTrunkMat = makeMat(0x6e4f28, 0.78, 0.08);
+  const godLeafMat = makeMat(0x34d399, 0.55, 0.15, { emissive: 0x0f766e, emissiveIntensity: 0.45 });
+  const godFruitMat = makeMat(0xfbbf24, 0.25, 0.65, { emissive: 0xd97706, emissiveIntensity: 0.55 });
+  const gStem = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.18, 1.35, 7), godTrunkMat);
+  gStem.position.y = 0.85;
+  const gCrown = new THREE.Mesh(new THREE.IcosahedronGeometry(0.62, 1), godLeafMat);
+  gCrown.position.y = 1.65;
+  gCrown.scale.set(1.15, 0.92, 1.15);
+  godSeedGroup.add(gStem, gCrown);
+  for (const [fx, fy, fz] of [[0.42, 1.55, 0.32], [-0.4, 1.72, 0.28], [0.1, 1.92, -0.35], [-0.28, 1.48, -0.36]]) {
+    const gf = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 8), godFruitMat);
+    gf.position.set(fx, fy, fz);
+    godSeedGroup.add(gf);
+  }
+  godSeedGroup.visible = false;
+  group.add(godSeedGroup);
+
   const ring = new THREE.Mesh(
     new THREE.RingGeometry(1.75, 2.02, 20),
     new THREE.MeshBasicMaterial({ color: 0xf4c44e, side: THREE.DoubleSide, transparent: true, opacity: 0.65 }),
@@ -1843,7 +1861,27 @@ export function buildFarmPlot(): FarmPlotRig {
     readyGroups,
     ring,
     setStage(stage: CropStage, progress: number, cropType: CropType = 'wheat') {
-      soilMat.color.setHex(stage === 'watered' ? 0x382414 : stage === 'ready' ? 0x4b331c : 0x624227);
+      const isGod = (group.userData as { isGodSeed?: boolean }).isGodSeed === true;
+      soilMat.color.setHex(
+        isGod ? 0x2d4a3a : stage === 'watered' ? 0x382414 : stage === 'ready' ? 0x4b331c : 0x624227,
+      );
+      if (isGod) {
+        sproutGroup.visible = stage !== 'ready';
+        if (sproutGroup.visible) {
+          const sc = 0.8 + progress * 1.1;
+          sproutGroup.scale.set(1.1, sc, 1.1);
+        }
+        godSeedGroup.visible = stage === 'ready' || progress >= 0.45;
+        godSeedGroup.scale.setScalar(stage === 'ready' ? 1.0 : 0.6 + progress * 0.4);
+        for (const key of Object.keys(readyGroups) as CropType[]) {
+          readyGroups[key].visible = false;
+        }
+        (ring.material as THREE.MeshBasicMaterial).color.setHex(0x34d399);
+        ring.visible = stage === 'ready';
+        return;
+      }
+      godSeedGroup.visible = false;
+      (ring.material as THREE.MeshBasicMaterial).color.setHex(0xf4c44e);
       sproutGroup.visible = stage === 'planted' || stage === 'watered';
       if (sproutGroup.visible) {
         const sc = stage === 'planted' ? 0.55 : 0.65 + progress * 0.95;
@@ -8830,7 +8868,12 @@ export interface EarlHallInteriorRig {
   group: THREE.Group;
   exitDoorHit: THREE.Mesh;
   earlHit: THREE.Mesh;
+  earlWifeHit: THREE.Mesh;
   ledgerHit: THREE.Mesh;
+  feastGroup: THREE.Group;
+  feastHit: THREE.Mesh;
+  roastPigPivot: THREE.Group;
+  feastFlame: THREE.Group;
 }
 
 export function buildEarlHallInterior(textures: GameTextures): EarlHallInteriorRig {
@@ -8840,83 +8883,298 @@ export function buildEarlHallInterior(textures: GameTextures): EarlHallInteriorR
   const stoneMat = makeMat(0x63676a, 0.94, 0.02, { map: textures.stone });
   const bannerMat = makeMat(0x7a1c1c, 0.86, 0.05);
   const goldMat = makeMat(0xd4a442, 0.35, 0.8);
+  const darkWoodMat = makeMat(0x3a2414, 0.85, 0.08);
+  const plumMat = makeMat(0x4b1d47, 0.82, 0.08);
+  const ironMat = makeMat(0x2e3136, 0.48, 0.78);
 
-  const floor = new THREE.Mesh(new THREE.BoxGeometry(16, 0.4, 14), floorMat);
+  // Extended hall length (16 x 22 instead of 16 x 14)
+  const floor = new THREE.Mesh(new THREE.BoxGeometry(16, 0.4, 22), floorMat);
   floor.position.y = -0.2;
   floor.receiveShadow = true;
   group.add(floor);
 
-  const ceiling = new THREE.Mesh(new THREE.BoxGeometry(16.4, 0.4, 14.4), wallMat);
-  ceiling.position.y = 6.2;
+  const ceiling = new THREE.Mesh(new THREE.BoxGeometry(16.4, 0.4, 22.4), wallMat);
+  ceiling.position.y = 6.4;
   group.add(ceiling);
 
   // Walls
   for (const [wx, wz, sx, sz] of [
-    [0, -7, 16.4, 0.4], [0, 7, 16.4, 0.4], [-8, 0, 0.4, 14.4], [8, 0, 0.4, 14.4],
+    [0, -11, 16.4, 0.4], [0, 11, 16.4, 0.4], [-8, 0, 0.4, 22.4], [8, 0, 0.4, 22.4],
   ]) {
-    const w = new THREE.Mesh(new THREE.BoxGeometry(sx, 6.4, sz), wallMat);
-    w.position.set(wx, 3.0, wz);
+    const w = new THREE.Mesh(new THREE.BoxGeometry(sx, 6.6, sz), wallMat);
+    w.position.set(wx, 3.1, wz);
     group.add(w);
   }
 
-  // Long red woven runner down center
-  const carpet = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.06, 10.5), bannerMat);
-  carpet.position.set(0, 0.03, 0.5);
+  // Timber ceiling rafters running across the longer hall
+  for (const rz of [-8, -4, 0, 4, 8]) {
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(15.8, 0.35, 0.35), darkWoodMat);
+    beam.position.set(0, 6.0, rz);
+    group.add(beam);
+  }
+
+  // Long red woven runner down center leading to the recessed royal dais
+  const carpet = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.06, 17.8), bannerMat);
+  carpet.position.set(0, 0.03, 0.6);
   group.add(carpet);
 
-  // Raised royal dais & carved High Seat Throne at back (-Z)
-  const dais = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.52, 3.4), stoneMat);
-  dais.position.set(0, 0.26, -4.8);
-  const throneSeat = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.95, 1.3), makeMat(0x3a2414, 0.85, 0.08));
-  throneSeat.position.set(0, 0.95, -5.2);
-  const throneBack = new THREE.Mesh(new THREE.BoxGeometry(1.75, 2.75, 0.3), makeMat(0x3a2414, 0.85, 0.08));
-  throneBack.position.set(0, 2.15, -5.7);
-  const crest = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.35, 0.14), goldMat);
-  crest.position.set(0, 3.2, -5.52);
-  group.add(dais, throneSeat, throneBack, crest);
+  // Raised royal dais shifted back from center (-Z)
+  const dais = new THREE.Mesh(new THREE.BoxGeometry(8.8, 0.52, 4.0), stoneMat);
+  dais.position.set(0, 0.26, -8.3);
+  group.add(dais);
 
-  // Central stone hearth fire pit
-  const hearth = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.4, 2.0), stoneMat);
-  hearth.position.set(0, 0.2, 0.4);
-  const fire = new THREE.Mesh(new THREE.ConeGeometry(0.6, 1.15, 7), new THREE.MeshBasicMaterial({ color: 0xff9a2e }));
-  fire.position.set(0, 0.92, 0.4);
-  const fireLight = new THREE.PointLight(0xffb347, 36, 18, 1.2);
-  fireLight.position.set(0, 2.4, 0.4);
-  group.add(hearth, fire, fireLight);
+  // Earl's High Seat Throne (slightly left of center on dais)
+  const earlThrone = new THREE.Group();
+  earlThrone.position.set(-1.35, 0, -8.7);
+  const throneSeat = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.95, 1.35), darkWoodMat);
+  throneSeat.position.set(0, 0.95, 0);
+  const throneCushion = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.14, 1.05), bannerMat);
+  throneCushion.position.set(0, 1.44, 0.04);
+  const throneBack = new THREE.Mesh(new THREE.BoxGeometry(1.8, 2.85, 0.32), darkWoodMat);
+  throneBack.position.set(0, 2.2, -0.52);
+  const crest = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.38, 0.14), goldMat);
+  crest.position.set(0, 3.3, -0.34);
+  const armL = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.42, 1.25), darkWoodMat);
+  armL.position.set(-0.78, 1.56, 0);
+  const armR = armL.clone();
+  armR.position.x = 0.78;
+  earlThrone.add(throneSeat, throneCushion, throneBack, crest, armL, armR);
+  group.add(earlThrone);
+
+  // Slightly smaller second throne beside it for Earl's Wife (Lady Freydis, Lv. 680)
+  const wifeThrone = new THREE.Group();
+  wifeThrone.position.set(1.55, 0, -8.7);
+  wifeThrone.scale.set(0.86, 0.88, 0.88);
+  const wSeat = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.95, 1.28), darkWoodMat);
+  wSeat.position.set(0, 0.95, 0);
+  const wCushion = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.14, 0.98), plumMat);
+  wCushion.position.set(0, 1.44, 0.04);
+  const wBack = new THREE.Mesh(new THREE.BoxGeometry(1.68, 2.65, 0.3), darkWoodMat);
+  wBack.position.set(0, 2.1, -0.5);
+  const wCrest = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.32, 0.14), goldMat);
+  wCrest.position.set(0, 3.1, -0.33);
+  const wArmL = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.4, 1.18), darkWoodMat);
+  wArmL.position.set(-0.74, 1.52, 0);
+  const wArmR = wArmL.clone();
+  wArmR.position.x = 0.74;
+  wifeThrone.add(wSeat, wCushion, wBack, wCrest, wArmL, wArmR);
+  group.add(wifeThrone);
+
+  // Permanent low hearth stones at center of hall (gentle warmth always present)
+  const pitBase = new THREE.Group();
+  pitBase.position.set(0, 0, -0.4);
+  const emberBed = new THREE.Mesh(new THREE.CylinderGeometry(1.25, 1.35, 0.12, 12), makeMat(0x2a1810, 0.95, 0));
+  emberBed.position.y = 0.06;
+  pitBase.add(emberBed);
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    const stone = new THREE.Mesh(new THREE.DodecahedronGeometry(0.28 + (i % 2) * 0.05, 0), stoneMat);
+    stone.position.set(Math.cos(a) * 1.28, 0.18, Math.sin(a) * 1.15);
+    stone.scale.set(1.15, 0.72, 1.0);
+    pitBase.add(stone);
+  }
+  const emberGlow = new THREE.Mesh(new THREE.CylinderGeometry(0.92, 1.02, 0.08, 10), new THREE.MeshBasicMaterial({ color: 0x993311 }));
+  emberGlow.position.y = 0.12;
+  pitBase.add(emberGlow);
+  group.add(pitBase);
+
+  // ---- WEEKEND FEAST GROUP (Saturday Morning → Sunday Evening) ----
+  const feastGroup = new THREE.Group();
+  feastGroup.position.set(0, 0, -0.4);
+
+  // 2 wooden/iron A-frame support bars holding the spit over the low fire pit
+  for (const sx of [-1.72, 1.72]) {
+    const legA = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 1.75, 6), darkWoodMat);
+    legA.position.set(sx, 0.82, -0.34);
+    legA.rotation.x = 0.24;
+    const legB = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 1.75, 6), darkWoodMat);
+    legB.position.set(sx, 0.82, 0.34);
+    legB.rotation.x = -0.24;
+    const fork = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.025, 6, 8, Math.PI), ironMat);
+    fork.position.set(sx, 1.56, 0);
+    fork.rotation.z = Math.PI;
+    feastGroup.add(legA, legB, fork);
+  }
+
+  // Horizontal iron spit rod + sculpted Roast Pig (NOT a box!)
+  const roastPigPivot = new THREE.Group();
+  roastPigPivot.position.set(0, 1.55, 0);
+
+  const spitRod = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 4.1, 8), ironMat);
+  spitRod.rotation.z = Math.PI * 0.5;
+  roastPigPivot.add(spitRod);
+  // Hand crank handle on right end
+  const crankArm = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.38, 6), ironMat);
+  crankArm.position.set(2.05, -0.18, 0);
+  const crankGrip = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.22, 6), darkWoodMat);
+  crankGrip.rotation.z = Math.PI * 0.5;
+  crankGrip.position.set(2.16, -0.35, 0);
+  roastPigPivot.add(crankArm, crankGrip);
+
+  // Crisp roasted pork glaze materials
+  const pigSkinMat = makeMat(0xb55d28, 0.34, 0.14, { emissive: 0x3b1806, emissiveIntensity: 0.18 });
+  const pigBellyMat = makeMat(0xc97b3e, 0.38, 0.1);
+  const hoofMat = makeMat(0x4a2915, 0.65, 0.05);
+  const greenAppleMat = makeMat(0x6bbf3b, 0.28, 0.08);
+  const appleStemMat = makeMat(0x4a3319, 0.85, 0.0);
+
+  // Sculpted barrel torso using rounded lathe profile + overlapping haunches/shoulders
+  const torsoPts = [
+    new THREE.Vector2(0.02, -0.82),
+    new THREE.Vector2(0.28, -0.74),
+    new THREE.Vector2(0.46, -0.45),
+    new THREE.Vector2(0.50, -0.05),
+    new THREE.Vector2(0.48, 0.38),
+    new THREE.Vector2(0.36, 0.68),
+    new THREE.Vector2(0.16, 0.82),
+    new THREE.Vector2(0.02, 0.84),
+  ];
+  const torsoGeo = new THREE.LatheGeometry(torsoPts, 14);
+  torsoGeo.rotateZ(Math.PI * 0.5);
+  const torso = new THREE.Mesh(torsoGeo, pigSkinMat);
+  torso.scale.set(1.0, 0.88, 0.94);
+  roastPigPivot.add(torso);
+
+  // Rounded front shoulders & rear hams
+  const rearHam = new THREE.Mesh(new THREE.SphereGeometry(0.42, 12, 10), pigBellyMat);
+  rearHam.position.set(0.48, 0.04, 0);
+  rearHam.scale.set(1.15, 0.92, 0.98);
+  const frontShoulder = new THREE.Mesh(new THREE.SphereGeometry(0.39, 12, 10), pigBellyMat);
+  frontShoulder.position.set(-0.46, 0.02, 0);
+  frontShoulder.scale.set(1.05, 0.9, 0.96);
+  roastPigPivot.add(rearHam, frontShoulder);
+
+  // Sculpted pig head pointing left (-X) with open mouth holding a green apple
+  const pigHead = new THREE.Group();
+  pigHead.position.set(-0.92, 0.04, 0);
+  const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.30, 12, 10), pigSkinMat);
+  cranium.scale.set(1.18, 0.92, 0.92);
+  const snoutUpper = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.17, 0.32, 10), pigBellyMat);
+  snoutUpper.rotation.z = Math.PI * 0.5;
+  snoutUpper.position.set(-0.34, 0.06, 0);
+  const jawLower = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.13, 0.28, 10), pigBellyMat);
+  jawLower.rotation.z = Math.PI * 0.5 + 0.38;
+  jawLower.position.set(-0.28, -0.14, 0);
+  // Crisp green apple inside mouth!
+  const apple = new THREE.Mesh(new THREE.SphereGeometry(0.115, 12, 10), greenAppleMat);
+  apple.scale.set(1.02, 0.94, 1.02);
+  apple.position.set(-0.38, -0.05, 0);
+  const appleStem = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.015, 0.07, 5), appleStemMat);
+  appleStem.position.set(-0.38, 0.06, 0);
+  appleStem.rotation.z = -0.35;
+  // Flopped ears
+  for (const ez of [-0.21, 0.21]) {
+    const ear = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.24, 6), pigSkinMat);
+    ear.position.set(0.06, 0.24, ez);
+    ear.rotation.set(ez < 0 ? -0.65 : 0.65, 0, -0.35);
+    ear.scale.set(0.6, 1, 1);
+    pigHead.add(ear);
+  }
+  pigHead.add(cranium, snoutUpper, jawLower, apple, appleStem);
+  roastPigPivot.add(pigHead);
+
+  // Tucked legs & hooves
+  for (const [lx, lz] of [[-0.5, -0.26], [-0.5, 0.26], [0.5, -0.26], [0.5, 0.26]]) {
+    const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.26, 4, 8), pigSkinMat);
+    leg.position.set(lx, -0.38, lz);
+    leg.rotation.z = lx < 0 ? 0.55 : -0.55;
+    const hoof = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.055, 0.1, 7), hoofMat);
+    hoof.position.set(lx + (lx < 0 ? -0.08 : 0.08), -0.52, lz);
+    roastPigPivot.add(leg, hoof);
+  }
+  // Curly tail
+  const tail = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.025, 6, 10, Math.PI * 1.4), pigSkinMat);
+  tail.position.set(0.86, 0.1, 0);
+  tail.rotation.y = Math.PI * 0.5;
+  roastPigPivot.add(tail);
+
+  feastGroup.add(roastPigPivot);
+
+  // Low, gentle fire flames under the pig
+  const feastFlame = new THREE.Group();
+  const flameOuterMat = new THREE.MeshBasicMaterial({ color: 0xff7a1a, transparent: true, opacity: 0.82 });
+  const flameInnerMat = new THREE.MeshBasicMaterial({ color: 0xffcf56, transparent: true, opacity: 0.9 });
+  for (const [fx, fz, h] of [[-0.45, 0.12, 0.44], [0, -0.08, 0.56], [0.42, 0.1, 0.42], [-0.18, 0.22, 0.34], [0.22, -0.22, 0.32]]) {
+    const f = new THREE.Mesh(new THREE.ConeGeometry(0.16, h, 7), flameOuterMat);
+    f.position.set(fx, 0.16 + h * 0.5, fz);
+    feastFlame.add(f);
+    const fi = new THREE.Mesh(new THREE.ConeGeometry(0.08, h * 0.65, 6), flameInnerMat);
+    fi.position.set(fx, 0.16 + h * 0.34, fz);
+    feastFlame.add(fi);
+  }
+  feastGroup.add(feastFlame);
+
+  // Small serving trestle with 6 ale bottles & carved wooden platter
+  const sideTable = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.82, 0.95), makeMat(0x5c3c22, 0.86, 0.04));
+  sideTable.position.set(0, 0.41, 2.35);
+  const platter = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.4, 0.06, 12), makeMat(0x8c6239, 0.8, 0.05));
+  platter.position.set(-0.62, 0.85, 2.35);
+  feastGroup.add(sideTable, platter);
+  const bottleMat = makeMat(0x593a18, 0.22, 0.12);
+  for (let i = 0; i < 6; i++) {
+    const bx = 0.08 + (i % 3) * 0.26;
+    const bz = 2.18 + Math.floor(i / 3) * 0.26;
+    const bBody = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.065, 0.28, 8), bottleMat);
+    bBody.position.set(bx, 0.96, bz);
+    const bNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.045, 0.12, 8), bottleMat);
+    bNeck.position.set(bx, 1.15, bz);
+    feastGroup.add(bBody, bNeck);
+  }
+
+  feastGroup.visible = false;
+  group.add(feastGroup);
+
+  // Small hearth light
+  const fireLight = new THREE.PointLight(0xffb347, 36, 22, 1.2);
+  fireLight.position.set(0, 2.5, -0.4);
+  group.add(fireLight);
 
   // Tax Ledger table on east side
   const table = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.95, 1.3), makeMat(0x5b3b20, 0.88, 0.05));
-  table.position.set(4.8, 0.48, -1.8);
+  table.position.set(4.9, 0.48, -4.4);
   const scroll = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.06, 0.6), makeMat(0xe8d9b5, 0.88, 0));
-  scroll.position.set(4.8, 0.98, -1.8);
+  scroll.position.set(4.9, 0.98, -4.4);
   group.add(table, scroll);
 
-  // Hanging royal wall tapestries
-  for (const bx of [-4.6, 4.6]) {
-    const tap = new THREE.Mesh(new THREE.BoxGeometry(1.5, 3.6, 0.08), bannerMat);
-    tap.position.set(bx, 3.4, -6.72);
+  // Hanging royal wall tapestries (back + along side walls)
+  for (const bx of [-5.2, 5.2]) {
+    const tap = new THREE.Mesh(new THREE.BoxGeometry(1.6, 3.8, 0.08), bannerMat);
+    tap.position.set(bx, 3.4, -10.72);
     group.add(tap);
   }
+  for (const bz of [-4.5, 3.2]) {
+    const tL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 3.4, 1.4), bannerMat);
+    tL.position.set(-7.72, 3.5, bz);
+    const tR = new THREE.Mesh(new THREE.BoxGeometry(0.08, 3.4, 1.4), bannerMat);
+    tR.position.set(7.72, 3.5, bz);
+    group.add(tL, tR);
+  }
 
-  // Exit door at +Z
-  const door = new THREE.Mesh(new THREE.BoxGeometry(2.6, 3.2, 0.25), makeMat(0x3a2414, 0.9, 0.02));
-  door.position.set(0, 1.6, 6.72);
+  // Exit door at +Z (extended hall back edge)
+  const door = new THREE.Mesh(new THREE.BoxGeometry(2.6, 3.2, 0.25), darkWoodMat);
+  door.position.set(0, 1.6, 10.72);
   group.add(door);
 
-  const exitDoorHit = new THREE.Mesh(new THREE.BoxGeometry(3.2, 3.6, 1.4), new THREE.MeshBasicMaterial({ visible: false }));
-  exitDoorHit.position.set(0, 1.8, 6.2);
+  const exitDoorHit = new THREE.Mesh(new THREE.BoxGeometry(3.4, 3.6, 1.5), new THREE.MeshBasicMaterial({ visible: false }));
+  exitDoorHit.position.set(0, 1.8, 10.2);
   const earlHit = new THREE.Mesh(new THREE.BoxGeometry(2.2, 3.0, 2.2), new THREE.MeshBasicMaterial({ visible: false }));
-  earlHit.position.set(0, 1.6, -4.4);
+  earlHit.position.set(-1.35, 1.6, -7.8);
+  const earlWifeHit = new THREE.Mesh(new THREE.BoxGeometry(2.0, 3.0, 2.0), new THREE.MeshBasicMaterial({ visible: false }));
+  earlWifeHit.position.set(1.55, 1.5, -7.8);
   const ledgerHit = new THREE.Mesh(new THREE.BoxGeometry(3.0, 2.2, 1.8), new THREE.MeshBasicMaterial({ visible: false }));
-  ledgerHit.position.set(4.8, 1.2, -1.8);
-  group.add(exitDoorHit, earlHit, ledgerHit);
+  ledgerHit.position.set(4.9, 1.2, -4.4);
+  const feastHit = new THREE.Mesh(new THREE.BoxGeometry(4.4, 2.4, 4.4), new THREE.MeshBasicMaterial({ visible: false }));
+  feastHit.position.set(0, 1.1, 0.5);
+  group.add(exitDoorHit, earlHit, earlWifeHit, ledgerHit, feastHit);
 
-  // Soft warm ambient light inside hall
-  const amb = new THREE.PointLight(0xffe1b0, 18, 22, 1.2);
-  amb.position.set(0, 4.8, -3.5);
-  group.add(amb);
+  // Soft warm ambient lights spanning extended hall
+  const amb = new THREE.PointLight(0xffe1b0, 22, 28, 1.15);
+  amb.position.set(0, 5.0, -6.5);
+  const amb2 = new THREE.PointLight(0xffd7a0, 12, 22, 1.2);
+  amb2.position.set(0, 4.6, 6.2);
+  group.add(amb, amb2);
 
-  return { group, exitDoorHit, earlHit, ledgerHit };
+  return { group, exitDoorHit, earlHit, earlWifeHit, ledgerHit, feastGroup, feastHit, roastPigPivot, feastFlame };
 }
 
 // ---- LUNAR PHASE TEXTURE (Half -> Full -> Waning -> New -> Half across 28 days) ----
@@ -11913,6 +12171,226 @@ export function buildEaglePostMesh(): THREE.Group {
   g.add(plinth, pole, rope1, rope2, cross, pad, flag);
   return g;
 }
+
+/** Astrid's Shop outdoor produce floor props (pumpkins & tomatoes right outside the stall). */
+export function buildAstridShopProps(): THREE.Group {
+  const group = new THREE.Group();
+  const pumpkinMat = makeMat(0xe06b1b, 0.62, 0.02);
+  const pumpkinDarkMat = makeMat(0xc45614, 0.68, 0.02);
+  const stemMat = makeMat(0x4d5928, 0.9, 0);
+  const tomatoMat = makeMat(0xd63b2f, 0.36, 0.06);
+  const leafMat = makeMat(0x3b6e29, 0.85, 0);
+  const crateMat = makeMat(0x7c5733, 0.9, 0.02);
+
+  // Sculpted pumpkins on the ground
+  const pumpkinSpots: [number, number, number][] = [
+    [-1.4, 0.8, 1.1],
+    [-0.7, 1.35, 0.9],
+    [-1.9, 1.5, 0.8],
+    [1.1, 1.5, 1.0],
+    [1.8, 1.0, 0.85],
+    [0.2, 1.75, 0.72],
+  ];
+  pumpkinSpots.forEach(([px, pz, sc], idx) => {
+    const gourd = new THREE.Mesh(
+      new THREE.SphereGeometry(0.32 * sc, 10, 8),
+      idx % 2 === 0 ? pumpkinMat : pumpkinDarkMat,
+    );
+    gourd.scale.set(1.24, 0.8, 1.18);
+    gourd.position.set(px, 0.25 * sc, pz);
+    gourd.castShadow = true;
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.055, 0.18 * sc, 5), stemMat);
+    stem.position.set(px, 0.50 * sc, pz);
+    stem.rotation.z = idx % 2 === 0 ? 0.28 : -0.22;
+    group.add(gourd, stem);
+  });
+
+  // Wooden crates heaped with bright red tomatoes
+  for (const [cx, cz] of [[0.15, 0.9], [-1.05, 0.25]]) {
+    const crate = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.34, 0.68), crateMat);
+    crate.position.set(cx, 0.17, cz);
+    crate.castShadow = true;
+    crate.receiveShadow = true;
+    group.add(crate);
+    for (let i = 0; i < 8; i++) {
+      const tx = cx + ((i % 4) - 1.5) * 0.2;
+      const tz = cz + (Math.floor(i / 4) - 0.5) * 0.24;
+      const tom = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 7), tomatoMat);
+      tom.position.set(tx, 0.36 + (i % 2) * 0.05, tz);
+      const calyx = new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.04, 4), leafMat);
+      calyx.position.set(tx, 0.45 + (i % 2) * 0.05, tz);
+      group.add(tom, calyx);
+    }
+  }
+  // Scattered loose tomatoes on a cloth beside the crate
+  for (const [tx, tz] of [[0.85, 0.85], [0.98, 1.0], [0.75, 1.08], [1.12, 0.78]]) {
+    const tom = new THREE.Mesh(new THREE.SphereGeometry(0.105, 8, 7), tomatoMat);
+    tom.position.set(tx, 0.1, tz);
+    group.add(tom);
+  }
+  return group;
+}
+
+export interface ShipyardYardRig {
+  group: THREE.Group;
+  workerHammerArms: THREE.Object3D[];
+}
+
+/** Shipbuilder & Carpenter stall near the docks with an unfinished ship skeleton on scaffolding & hammering workers. */
+export function buildShipyardYard(textures: GameTextures): ShipyardYardRig {
+  const group = new THREE.Group();
+  const woodMat = makeMat(0x7c5330, 0.88, 0.03, { map: textures.wood });
+  const darkWoodMat = makeMat(0x4b321d, 0.9, 0.04);
+  const rawTimberMat = makeMat(0xb68952, 0.84, 0.02);
+  const roofMat = makeMat(0x3a4d5c, 0.86, 0.05);
+  const ironMat = makeMat(0x474c52, 0.45, 0.75);
+  const clothMat = makeMat(0xc4b59b, 0.92, 0.0);
+
+  // 1. Carpenter Stall (front-right facing docks)
+  const stall = new THREE.Group();
+  stall.position.set(-4.2, 0, 2.2);
+  const counter = new THREE.Mesh(new THREE.BoxGeometry(3.8, 1.05, 1.25), woodMat);
+  counter.position.y = 0.52;
+  counter.castShadow = true;
+  stall.add(counter);
+  for (const [px, pz, h] of [[-1.75, -0.55, 2.6], [1.75, -0.55, 2.6], [-1.75, 0.55, 2.3], [1.75, 0.55, 2.3]]) {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.16, h, 0.16), darkWoodMat);
+    post.position.set(px, h * 0.5, pz);
+    stall.add(post);
+  }
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.18, 2.4), roofMat);
+  roof.position.set(0, 2.58, 0);
+  roof.rotation.x = 0.16;
+  roof.castShadow = true;
+  stall.add(roof);
+  // Coiled rope & stacked repair planks beside stall
+  const plankStack = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.36, 0.85), rawTimberMat);
+  plankStack.position.set(-0.6, 0.18, 1.65);
+  const ropeCoil = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.09, 6, 12), clothMat);
+  ropeCoil.rotation.x = Math.PI * 0.5;
+  ropeCoil.position.set(1.2, 0.09, 1.35);
+  stall.add(plankStack, ropeCoil);
+  group.add(stall);
+
+  // 2. Unfinished Ship Skeleton on wooden scaffolding
+  const hull = new THREE.Group();
+  hull.position.set(2.8, 0, -0.6);
+
+  // Keel timber resting on cradle blocks
+  const keel = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.36, 9.6), darkWoodMat);
+  keel.position.set(0, 0.72, 0);
+  keel.castShadow = true;
+  hull.add(keel);
+  for (const bz of [-3.4, -1.2, 1.2, 3.4]) {
+    const block = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.54, 0.52), woodMat);
+    block.position.set(0, 0.27, bz);
+    hull.add(block);
+  }
+
+  // Curved bow stem & stern post
+  for (const [sz, dir] of [[-4.8, -1], [4.8, 1]]) {
+    const stem = new THREE.Mesh(new THREE.BoxGeometry(0.28, 2.6, 0.34), darkWoodMat);
+    stem.position.set(0, 1.75, sz + dir * 0.35);
+    stem.rotation.x = dir * 0.32;
+    hull.add(stem);
+  }
+
+  // Exposed rib frames spaced down the keel
+  for (let i = -4; i <= 4; i++) {
+    const rz = i * 0.98;
+    const widthScale = Math.max(0.45, 1 - Math.pow(i / 5.0, 2) * 0.65);
+    const rib = new THREE.Mesh(
+      new THREE.TorusGeometry(1.55 * widthScale, 0.085, 6, 12, Math.PI),
+      rawTimberMat,
+    );
+    rib.position.set(0, 2.1, rz);
+    rib.rotation.z = Math.PI;
+    rib.scale.set(1.05, 0.85, 1);
+    rib.castShadow = true;
+    hull.add(rib);
+  }
+
+  // Partial lower hull planking strakes on one side to show active construction
+  for (const [sx, ry, rotZ] of [[-1.32, 1.2, -0.58], [1.32, 1.15, 0.58]]) {
+    const strake = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.55, 6.8), woodMat);
+    strake.position.set(sx, ry, 0.2);
+    strake.rotation.z = rotZ;
+    hull.add(strake);
+  }
+
+  // Wooden scaffolding platforms on both sides of the ship skeleton
+  for (const scX of [-2.45, 2.45]) {
+    for (const scZ of [-2.6, 2.6]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.4, 0.16), darkWoodMat);
+      leg.position.set(scX, 1.2, scZ);
+      hull.add(leg);
+    }
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.14, 6.2), rawTimberMat);
+    deck.position.set(scX, 1.45, 0);
+    deck.castShadow = true;
+    hull.add(deck);
+  }
+  group.add(hull);
+
+  // 3. Two animated shipwright workers actively nailing & hammering
+  const workerHammerArms: THREE.Object3D[] = [];
+  const workerConfigs: [number, number, number, number, number][] = [
+    [0.35, 1.52, -0.9, Math.PI * 0.5, 0x4e677a],
+    [5.25, 1.52, 0.8, -Math.PI * 0.5, 0x7c5138],
+  ];
+  for (const [wx, wy, wz, rotY, tunicColor] of workerConfigs) {
+    const worker = new THREE.Group();
+    worker.position.set(wx, wy, wz);
+    worker.rotation.y = rotY;
+    const tunicMat = makeMat(tunicColor, 0.86, 0.04);
+    const skinMat = makeMat(0xe2c39d, 0.72, 0.02);
+    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 0.85, 7), tunicMat);
+    torso.position.y = 0.82;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.19, 8, 8), skinMat);
+    head.position.y = 1.45;
+    const legL = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.07, 0.52, 6), darkWoodMat);
+    legL.position.set(-0.11, 0.26, 0);
+    const legR = legL.clone();
+    legR.position.x = 0.11;
+    // Hammer arm pivot
+    const armPivot = new THREE.Group();
+    armPivot.position.set(0.24, 1.15, 0);
+    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.055, 0.5, 6), tunicMat);
+    arm.position.set(0, -0.18, 0.18);
+    arm.rotation.x = Math.PI * 0.35;
+    const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.42, 6), darkWoodMat);
+    handle.position.set(0, -0.05, 0.42);
+    const hammerHead = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.1, 0.1), ironMat);
+    hammerHead.position.set(0, 0.14, 0.42);
+    armPivot.add(arm, handle, hammerHead);
+    worker.add(torso, head, legL, legR, armPivot);
+    group.add(worker);
+    workerHammerArms.push(armPivot);
+  }
+
+  return { group, workerHammerArms };
+}
+
+/** Floating golden guidance arrow for the New Game tutorial sequence. */
+export function buildTutorialArrow(): THREE.Group {
+  const g = new THREE.Group();
+  const goldGlow = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.9, 8), goldGlow);
+  shaft.position.y = 0.85;
+  const head = new THREE.Mesh(new THREE.ConeGeometry(0.45, 0.82, 8), goldGlow);
+  head.rotation.x = Math.PI;
+  head.position.y = 0.12;
+  const halo = new THREE.Mesh(
+    new THREE.RingGeometry(0.48, 0.62, 18),
+    new THREE.MeshBasicMaterial({ color: 0xffe082, side: THREE.DoubleSide, transparent: true, opacity: 0.72 }),
+  );
+  halo.rotation.x = -Math.PI * 0.5;
+  halo.position.y = -0.3;
+  g.add(shaft, head, halo);
+  g.visible = false;
+  return g;
+}
+
 
 
 

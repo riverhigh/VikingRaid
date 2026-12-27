@@ -27,6 +27,7 @@ import {
   formatMoney,
   getBlueprintMerchantPrice,
   getThreatColorInfo,
+  GOD_SEED_ORIK_SELL_GOLD,
   HudSnapshot,
   MARKET_PRICES,
   MAX_DAILY_TRAINING_TOTAL,
@@ -101,6 +102,7 @@ interface NpcDialogModalProps {
   onRentHunterStorage?: () => void;
   onDepositHunterStorage?: (kind: 'meat' | 'hides', qty: number) => void;
   onWithdrawHunterStorage?: (kind: 'meat' | 'hides', qty: number) => void;
+  onSellGodSeed?: () => void;
 }
 
 export function NpcDialogModal({
@@ -134,6 +136,7 @@ export function NpcDialogModal({
   onRentHunterStorage,
   onDepositHunterStorage,
   onWithdrawHunterStorage,
+  onSellGodSeed,
 }: NpcDialogModalProps) {
   const [selectedKit, setSelectedKit] = useState<EnlistKitId>('sword');
   const [bakeryMsg, setBakeryMsg] = useState<{ text: string; ok: boolean } | null>(null);
@@ -215,7 +218,16 @@ export function NpcDialogModal({
                 ? { label: 'Open Mead Hall Tavern', tab: 'tavern' }
                 : npcId === 'sigrid'
                   ? { label: 'Open Shipyard', tab: 'shipyard' }
-                  : null;
+                  : npcId === 'soren'
+                    ? { label: 'Open Shipbuilder & Carpenter', tab: 'shipyard' }
+                    : null;
+
+  const dialogGreeting =
+    npcId === 'halvor' && hud.tutorialStage === 'dock_elder'
+      ? 'My deepest condolences on your father’s passing. He was loved by every soul in Skagen. Follow the lit torch path west to your family farm, step inside the cabin, and get some rest.'
+      : isEarl && hud.homeChestClaimed && !hud.earlIntroCompleted
+        ? 'Welcome to Skagen’s hall. Your father stood by this town through bitter winters and was respected by all. Accept 50g 50s as my welcome gift — prove your worth in my commissions as your reputation grows.'
+        : npc.greeting;
 
   return (
     <div
@@ -261,7 +273,15 @@ export function NpcDialogModal({
         </div>
 
         <div className="p-5 space-y-4 max-h-[75vh] overflow-y-auto viking-scroll">
-          <p className="text-sm text-stone-200 leading-relaxed">&ldquo;{npc.greeting}&rdquo;</p>
+          <p className="text-sm text-stone-200 leading-relaxed">&ldquo;{dialogGreeting}&rdquo;</p>
+          {isEarl && hud.weekendFeastActive && (
+            <div className="p-2.5 rounded border border-amber-400/40 bg-amber-950/25 text-[11px] text-amber-100">
+              <strong className="text-amber-300">Weekend Feast Active!</strong>{' '}
+              {hud.feastClaimedToday
+                ? 'You already claimed today’s feast. Return tomorrow morning!'
+                : 'Walk to the roast pig spit in the center of the hall to claim 6 Roasted Pork & 6 Bottles of Ale (+25% DMG for 24h).'}
+            </div>
+          )}
 
           {req && (
             <div className="pt-3 border-t border-white/10 space-y-2.5">
@@ -669,10 +689,11 @@ export function NpcDialogModal({
                       {EARL_TASKS.map((t) => {
                         const done = completedSet.has(t.id);
                         const isActive = hud.activeEarlTaskId === t.id;
+                        const lockedRep = hud.reputation < (t.minRep ?? 0);
                         const lockedBoat = t.requiresBoat && !hud.hasShip;
-                        const canAccept = !done && !isActive && !lockedBoat;
+                        const canAccept = !done && !isActive && !lockedRep && !lockedBoat;
                         return (
-                          <div key={t.id} className="flex items-center justify-between gap-2 px-2.5 py-2 text-[11px]">
+                          <div key={t.id} className={`flex items-center justify-between gap-2 px-2.5 py-2 text-[11px] ${lockedRep ? 'opacity-65' : ''}`}>
                             <div className="min-w-0">
                               <div className="flex items-center gap-1.5 flex-wrap">
                                 <span className={`font-semibold truncate ${done ? 'text-emerald-300 line-through' : 'text-stone-100'}`}>
@@ -689,6 +710,11 @@ export function NpcDialogModal({
                                 >
                                   {t.requiresBoat ? 'Boat' : t.difficulty}
                                 </span>
+                                {lockedRep && (
+                                  <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-stone-700/70 text-stone-300 border border-white/10 tabular-nums">
+                                    Req {(t.minRep ?? 0).toLocaleString()} Rep
+                                  </span>
+                                )}
                               </div>
                               <div className="text-[10px] text-stone-400 truncate mt-0.5">
                                 {t.description}
@@ -716,7 +742,7 @@ export function NpcDialogModal({
                                       : 'bg-white/5 text-stone-500 cursor-not-allowed'
                                   }`}
                                 >
-                                  {lockedBoat ? 'Need Boat' : 'Accept'}
+                                  {lockedRep ? `${(t.minRep ?? 0).toLocaleString()} Rep` : lockedBoat ? 'Need Boat' : 'Accept'}
                                 </button>
                               )}
                             </div>
@@ -1133,6 +1159,25 @@ export function NpcDialogModal({
               <div className="space-y-1">
                 <div className="text-[11px] font-semibold text-stone-400">Sell Exotic Cargo to Orik</div>
                 <div className="divide-y divide-white/8">
+                  <div className="flex items-center justify-between py-2">
+                    <div className="text-xs">
+                      <span className="font-medium text-amber-200">God-Given Seed</span>
+                      <span className="text-stone-400 ml-2 tabular-nums">({hud.godSeeds ?? 0})</span>
+                      <div className="text-[9.5px] text-stone-400">Orik is the only merchant who buys this sacred seed.</div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onSellGodSeed?.()}
+                      disabled={(hud.godSeeds ?? 0) <= 0}
+                      className={`px-3 py-1.5 rounded text-xs font-semibold tabular-nums shrink-0 cursor-pointer ${
+                        (hud.godSeeds ?? 0) > 0
+                          ? 'bg-amber-400 text-stone-950 hover:bg-amber-300'
+                          : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                      }`}
+                    >
+                      Sell · {GOD_SEED_ORIK_SELL_GOLD}g
+                    </button>
+                  </div>
                   <div className="flex items-center justify-between py-2">
                     <div className="text-xs">
                       <span className="font-medium text-stone-100">Saffron &amp; Silk Dyes</span>

@@ -500,7 +500,7 @@ export default function App() {
                       <span className="text-stone-400 tabular-nums whitespace-nowrap text-[10px]">
                         {hud.mode === 'sail'
                           ? `Age ${hud.age} · M${hud.calendarMonth}`
-                          : `D${hud.calendarDay} · M${hud.calendarMonth} · Y${hud.calendarYear}`}
+                          : `${(hud.weekdayName ?? '').slice(0, 3)} · D${hud.calendarDay} · M${hud.calendarMonth} · Y${hud.calendarYear}`}
                       </span>
                     )}
                   </div>
@@ -667,6 +667,43 @@ export default function App() {
                             <div className="mt-1 flex items-center gap-1 text-[9.5px] font-semibold text-emerald-300 tabular-nums">
                               <Flame className="w-2.5 h-2.5" /> Vigor {hud.vigorTimer}s
                             </div>
+                          )}
+                          {(hud.xpBoostDaysLeft ?? 0) > 0 && (
+                            <div className="mt-1 flex items-center gap-1 text-[9.5px] font-semibold text-emerald-200 tabular-nums">
+                              <Sparkles className="w-2.5 h-2.5 text-emerald-300" /> +15% XP ({hud.xpBoostDaysLeft}d)
+                            </div>
+                          )}
+                          {(hud.aleBoostHoursLeft ?? 0) > 0 && (
+                            <div className="mt-1 flex items-center gap-1 text-[9.5px] font-semibold text-amber-300 tabular-nums">
+                              <Flame className="w-2.5 h-2.5 text-amber-300" /> +25% DMG ({hud.aleBoostHoursLeft}h)
+                            </div>
+                          )}
+                          {(hud.feastAles ?? 0) > 0 && (hud.aleBoostHoursLeft ?? 0) <= 0 && (
+                            <button
+                              type="button"
+                              onClick={() => engineRef.current?.drinkFeastAle()}
+                              className="mt-1 px-1.5 py-0.5 rounded bg-amber-400/20 hover:bg-amber-400/35 border border-amber-400/40 text-[9.5px] font-semibold text-amber-200 cursor-pointer"
+                            >
+                              Drink Feast Ale (×{hud.feastAles})
+                            </button>
+                          )}
+                          {(hud.shipRepairParts ?? 0) > 0 && hud.hasShip && hud.shipHp < hud.shipMaxHp && (
+                            <button
+                              type="button"
+                              onClick={() => engineRef.current?.useShipRepairPart()}
+                              className="mt-1 px-1.5 py-0.5 rounded bg-sky-400/20 hover:bg-sky-400/35 border border-sky-400/40 text-[9.5px] font-semibold text-sky-200 cursor-pointer"
+                            >
+                              Repair Hull (×{hud.shipRepairParts})
+                            </button>
+                          )}
+                          {hud.fatherNoteRevealPending && !hud.fatherNoteDecoded && (
+                            <button
+                              type="button"
+                              onClick={() => setCharacterOpen(true)}
+                              className="mt-1 px-1.5 py-0.5 rounded bg-amber-400 text-stone-950 hover:bg-amber-300 text-[9.5px] font-bold cursor-pointer"
+                            >
+                              Re-read Father&apos;s Letter
+                            </button>
                           )}
                         </>
                       )}
@@ -1766,6 +1803,8 @@ export default function App() {
           onExitHouse={() => engineRef.current?.exitHouse()}
           onBuyArrows={() => engineRef.current?.buyArrows()}
           onBuyFishingRod={() => engineRef.current?.buyFishingRod()}
+          onBuyShipRepairPart={() => engineRef.current?.buyShipRepairPart()}
+          onUseShipRepairPart={() => engineRef.current?.useShipRepairPart()}
         />
       )}
 
@@ -1908,6 +1947,7 @@ export default function App() {
           onRentHunterStorage={() => engineRef.current?.rentHunterStorage()}
           onDepositHunterStorage={(kind, qty) => engineRef.current?.depositHunterStorage(kind, qty)}
           onWithdrawHunterStorage={(kind, qty) => engineRef.current?.withdrawHunterStorage(kind, qty)}
+          onSellGodSeed={() => engineRef.current?.sellGodSeedToOrik()}
         />
       )}
 
@@ -2113,6 +2153,7 @@ export default function App() {
           onBuyOrEquipGear={(slot, id) => engineRef.current?.buyOrEquipGear(slot, id)}
           onAllocateStat={(stat, amount) => engineRef.current?.allocateStatPoint(stat, amount)}
           onCastRitual={(ritualId) => engineRef.current?.castNorseRitual(ritualId)}
+          onDecodeFatherNote={() => engineRef.current?.decodeFatherNote()}
           onClose={() => setCharacterOpen(false)}
         />
       )}

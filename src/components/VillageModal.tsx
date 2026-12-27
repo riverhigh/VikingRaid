@@ -60,6 +60,8 @@ import {
   HOUSE_FURNITURE_DEFS,
   HouseFurnitureType,
   HudSnapshot,
+  SHIP_REPAIR_PART_COST_GOLD,
+  SHIP_REPAIR_PART_HP,
   ISLAND_DEFS,
   LIVESTOCK_DEFS,
   LivestockSpecies,
@@ -119,6 +121,8 @@ interface VillageModalProps {
   onBuyOrUpgradeShip: () => void;
   onBuyShipUpgrade?: (key: ShipUpgradeKey) => void;
   onRepairShip: () => void;
+  onBuyShipRepairPart?: () => void;
+  onUseShipRepairPart?: () => void;
   onBuyHorse: (tier?: 'work' | 'war' | 'ox', sex?: 'male' | 'female') => void;
   onBuildHorseStable: () => void;
   onFeedHorse: (id: string) => void;
@@ -2869,6 +2873,73 @@ export function VillageModal(props: VillageModalProps) {
                     </button>
                   </div>
                 )}
+                <div className="flex flex-wrap items-center justify-between py-3 gap-3">
+                  <div>
+                    <div className="text-sm font-medium text-stone-100">
+                      Ship Repair Parts{' '}
+                      <span className="text-xs text-stone-400 tabular-nums">(Owned: {hud.shipRepairParts ?? 0})</span>
+                    </div>
+                    <p className="text-xs text-stone-400">
+                      Spare timber &amp; iron nails to patch pirate battle damage at sea (+{SHIP_REPAIR_PART_HP} Hull HP each).
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {hud.hasShip && missingHp > 0 && (hud.shipRepairParts ?? 0) > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => props.onUseShipRepairPart?.()}
+                        className="px-3 py-2 rounded text-xs font-semibold bg-emerald-400 text-stone-950 hover:bg-emerald-300 cursor-pointer"
+                      >
+                        Use Part
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => props.onBuyShipRepairPart?.()}
+                      disabled={hud.gold < SHIP_REPAIR_PART_COST_GOLD}
+                      className={`px-3.5 py-2 rounded text-xs font-semibold tabular-nums cursor-pointer ${
+                        hud.gold >= SHIP_REPAIR_PART_COST_GOLD ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                      }`}
+                    >
+                      Buy · {SHIP_REPAIR_PART_COST_GOLD}g
+                    </button>
+                  </div>
+                </div>
+                <div className="py-3 space-y-2">
+                  <div className="text-sm font-medium text-amber-200 flex items-center gap-1.5">
+                    <Hammer className="w-3.5 h-3.5" />
+                    <span>Carpenter&apos;s Home Furniture</span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {(Object.keys(HOUSE_FURNITURE_DEFS) as HouseFurnitureType[])
+                      .filter((type) => type !== 'amber_brazier')
+                      .map((type) => {
+                        const def = HOUSE_FURNITURE_DEFS[type];
+                        const count = (hud.ownedHouseFurniture ?? []).filter((f) => f === type).length;
+                        const canBuy = hud.gold >= def.cost;
+                        return (
+                          <div key={type} className="flex items-center justify-between gap-2 px-2.5 py-2 rounded border border-white/10 bg-white/[0.03] text-xs">
+                            <div className="min-w-0">
+                              <div className="font-semibold text-stone-100 truncate">
+                                {def.name} {count > 0 && <span className="text-[10px] text-stone-400">({count})</span>}
+                              </div>
+                              <div className="text-[10px] text-stone-400 truncate">{def.description}</div>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={!canBuy}
+                              onClick={() => props.onBuyFurniture(type)}
+                              className={`px-2.5 py-1 rounded text-[11px] font-semibold tabular-nums shrink-0 cursor-pointer ${
+                                canBuy ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                              }`}
+                            >
+                              {def.cost}g
+                            </button>
+                          </div>
+                        );
+                      })}
+                  </div>
+                </div>
                 {(() => {
                   const horseTrend = hud.animalMarket?.horse;
                   const workHorseSilver = getAnimalMarketPriceSilver(HORSE_PRICE_SILVER, 'horse', hud.animalMarket);

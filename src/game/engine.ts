@@ -69,10 +69,14 @@ import {
   buildNpcHarborShip,
   buildWagonRig,
   buildWatchtower,
+  buildAstridShopProps,
+  buildShipyardYard,
+  buildTutorialArrow,
   buildWell,
   buildWoodpile,
   CampfireRig,
   ChickenCoopRig,
+  ShipyardYardRig,
   createMoonPhaseTexture,
   drawMoonPhaseCanvas,
   EarlHallInteriorRig,
@@ -288,6 +292,20 @@ import {
   TASK_BOARD_POOL,
   TASK_BOARD_UNLOCK_REPUTATION,
   TASK_BOARD_WAVE_SIZE,
+  FATHER_LETTER_SECRET_REVEAL_REP,
+  FEAST_ALE_BOOST_HOURS,
+  FEAST_ALE_DAMAGE_BOOST_MULT,
+  getWeekdayName,
+  GOD_SEED_HARVEST_INTERVAL_DAYS,
+  GOD_SEED_LIFESPAN_MONTHS,
+  GOD_SEED_ORIK_SELL_GOLD,
+  GOD_SEED_REDROP_CHANCE,
+  GOD_SEED_XP_BOOST_DAYS,
+  GOD_SEED_XP_BOOST_MULT,
+  hasActiveGodSeed,
+  isWeekendFeastActive,
+  SHIP_REPAIR_PART_COST_GOLD,
+  SHIP_REPAIR_PART_HP,
   TaskBoardEntry,
   getNextTaskBoardWave,
   EarlVoyageState,
@@ -902,6 +920,9 @@ export class FjordfallEngine {
   private playerFocus = 100;
   private runicWardTimer = 0;
   private earlIndoorRig: NpcRig | null = null;
+  private earlWifeIndoorRig: NpcRig | null = null;
+  private shipyardRig: ShipyardYardRig | null = null;
+  private tutorialArrow: THREE.Group | null = null;
   private playerHorseStableRig!: PlayerHorseStableRig;
   private smithRig: BlacksmithCompoundRig | null = null;
   private coopRig!: ChickenCoopRig;
@@ -1040,7 +1061,7 @@ export class FjordfallEngine {
     intensity: number;
   }[] = [];
   private lightPoolLastUpdate = -1;
-  private readonly skyColNight = new THREE.Color(0x14223b);
+  private readonly skyColNight = new THREE.Color(0x050912);
   private readonly skyColDawn = new THREE.Color(0xc98b63);
   private readonly skyColDay = new THREE.Color(0x6fa8d1);
   private readonly skyColGolden = new THREE.Color(0xc9a074);
@@ -1653,6 +1674,19 @@ export class FjordfallEngine {
       if (!Array.isArray(parsed.houseItems) || parsed.houseItems.length === 0) {
         parsed.houseItems = [{ id: 'starter_chest', type: 'chest', x: -3.2, z: -2.4, rotY: 0 }];
       }
+      if (!parsed.tutorialStage) parsed.tutorialStage = 'done';
+      if (typeof parsed.homeChestClaimed !== 'boolean') parsed.homeChestClaimed = true;
+      if (typeof parsed.earlIntroCompleted !== 'boolean') parsed.earlIntroCompleted = true;
+      if (typeof parsed.fatherNoteOwned !== 'boolean') parsed.fatherNoteOwned = false;
+      if (typeof parsed.fatherNoteDecoded !== 'boolean') parsed.fatherNoteDecoded = false;
+      if (typeof parsed.fatherNoteRevealPending !== 'boolean') parsed.fatherNoteRevealPending = false;
+      if (typeof parsed.godSeeds !== 'number') parsed.godSeeds = 0;
+      if (typeof parsed.godSeedEverExpired !== 'boolean') parsed.godSeedEverExpired = false;
+      if (typeof parsed.xpBoostUntilDay !== 'number') parsed.xpBoostUntilDay = 0;
+      if (typeof parsed.lastFeastClaimDay !== 'number') parsed.lastFeastClaimDay = 0;
+      if (typeof parsed.feastAles !== 'number') parsed.feastAles = 0;
+      if (typeof parsed.aleBoostHoursLeft !== 'number') parsed.aleBoostHoursLeft = 0;
+      if (typeof parsed.shipRepairParts !== 'number') parsed.shipRepairParts = 0;
       if (!Array.isArray(parsed.ownedHouseFurniture)) parsed.ownedHouseFurniture = [];
       if (!parsed.inventory.seedsByCrop) {
         parsed.inventory.seedsByCrop = { wheat: parsed.inventory.seeds ?? 0, carrot: 0, barley: 0, tomato: 0, pumpkin: 0 };
@@ -3059,7 +3093,20 @@ export class FjordfallEngine {
     stall2.position.set(43, islandHeightAt(skagen, 43, 154) - 0.08, 154);
     stall2.rotation.y = -0.35;
     this.skagenTownGroup.add(stall2);
+    // Astrid's Shop floor props (pumpkins & tomatoes right outside her stall)
+    const astridProps = buildAstridShopProps();
+    astridProps.position.set(this.marketPos.x - 2.6, my - 0.05, this.marketPos.z + 1.2);
+    this.skagenTownGroup.add(astridProps);
     this.marketPos.y = my;
+
+    // Shipbuilder & Carpenter Stall + unfinished ship skeleton on scaffolding near the docks (-44, 166)
+    const shipYardX = -44;
+    const shipYardZ = 166;
+    const syY = islandHeightAt(skagen, shipYardX, shipYardZ);
+    this.shipyardRig = buildShipyardYard(this.textures);
+    this.shipyardRig.group.position.set(shipYardX, syY - 0.06, shipYardZ);
+    this.shipyardRig.group.rotation.y = 0.25;
+    this.skagenTownGroup.add(this.shipyardRig.group);
 
     // Livestock Market Stall (-30, 152) + Visual Display Pen (-42, 152) right by Harbor!
     const ly = islandHeightAt(skagen, this.livestockMarketPos.x, this.livestockMarketPos.z);
@@ -4166,12 +4213,15 @@ export class FjordfallEngine {
       this.homesteadObstacles.push({ x: rc.x, z: rc.z, r: rc.r, kind: 'rock' });
     }
 
-    // KINGSROAD TORCHES & HARBOR DOCK LANTERNS (lining east side at x = 12.8 & expanded west edge at x = -33.2)
+    // KINGSROAD TORCHES & HARBOR DOCK LANTERNS (lining docks, piers & village paths for dark night navigation)
     const torchCoords: [number, number][] = [
-      [-12.8, 188], [12.8, 188], [-12.8, 158], [12.8, 158], [-12.8, 128], [12.8, 128],
+      [-10.5, 208], [10.5, 208], [-10.5, 198], [10.5, 198],
+      [-12.8, 188], [12.8, 188], [-12.8, 174], [12.8, 174],
+      [-12.8, 158], [12.8, 158], [-12.8, 128], [12.8, 128],
       [-12.8, 106], [12.8, 92], [-33.2, 82], [-33.2, 52], [12.8, 52],
       [-33.2, 28], [-33.2, 12], [12.8, 10], [-33.2, -18],
-      [-12.8, -20], [12.8, -20], [-85, 20], [27, 146], [63, 78], [-53, -12],
+      [-12.8, -20], [12.8, -20], [-56, 18], [-72, 18], [-85, 20],
+      [-40, 168], [-50, 162], [27, 146], [63, 78], [-53, -12],
     ];
     this.streetTorches = [];
     this.streetTorchPositions = [];
@@ -4274,7 +4324,7 @@ export class FjordfallEngine {
       maxDist: 5.5,
     };
 
-    // ENTERABLE EARL'S TOWN HOUSE INTERIOR (isolated grand hall at y: 120 — HIDDEN when outside!)
+    // ENTERABLE EARL'S TOWN HOUSE INTERIOR (extended grand hall at y: 120 — HIDDEN when outside!)
     this.earlHallInterior = buildEarlHallInterior(this.textures);
     this.earlHallInterior.group.position.set(0, this.earlHallOriginY, 0);
     this.earlHallInterior.group.visible = false;
@@ -4283,33 +4333,53 @@ export class FjordfallEngine {
       key: 'Tap', label: 'Exit Earl’s Hall', shortLabel: 'Exit Hall', action: 'exit_earl_hall', maxDist: 6.0,
     };
     this.earlHallInterior.earlHit.userData.interact = {
-      key: 'Tap', label: 'Speak with Earl Hakon', shortLabel: 'Earl Hakon', action: 'talk_npc', targetId: 'earl_hakon', maxDist: 7.0,
+      key: 'Tap', label: 'Speak with Earl Hakon', shortLabel: 'Earl Hakon', action: 'talk_npc', targetId: 'earl_hakon', maxDist: 7.5,
+    };
+    this.earlHallInterior.earlWifeHit.userData.interact = {
+      key: 'Tap', label: 'Speak with Lady Freydis (Lv. 680)', shortLabel: 'Lady Freydis', action: 'talk_npc', targetId: 'earl_wife', maxDist: 7.5,
     };
     this.earlHallInterior.ledgerHit.userData.interact = {
-      key: 'Tap', label: 'Tax Ledger & Standing', shortLabel: 'Tax Ledger', action: 'talk_npc', targetId: 'earl_hakon', maxDist: 6.2,
+      key: 'Tap', label: 'Tax Ledger & Standing', shortLabel: 'Tax Ledger', action: 'talk_npc', targetId: 'earl_hakon', maxDist: 6.5,
+    };
+    this.earlHallInterior.feastHit.userData.interact = {
+      key: 'Tap', label: 'Weekend Feast (6 Roast Pork & 6 Ale)', shortLabel: 'Claim Feast', action: 'claim_feast', maxDist: 6.2,
     };
     this.earlHallInteractables = [
       this.earlHallInterior.exitDoorHit,
       this.earlHallInterior.earlHit,
+      this.earlHallInterior.earlWifeHit,
       this.earlHallInterior.ledgerHit,
+      this.earlHallInterior.feastHit,
     ];
-    // Place indoor Earl Hakon + 2 ARMED GUARD SOLDIERS flanking him INSIDE earlHallInterior.group!
+    // Place indoor Earl Hakon + Earl's Wife (Lv. 680) on the recessed royal dais + 2 ARMED GUARDS!
     const earlIndoorDef = VILLAGE_NPCS.find((n) => n.id === 'earl_hakon');
     if (earlIndoorDef) {
       const earlIndoorRig = buildNpcCharacter(earlIndoorDef);
-      earlIndoorRig.group.position.set(0, 0.52, -4.4);
+      earlIndoorRig.group.position.set(-1.35, 0.52, -7.8);
       earlIndoorRig.group.rotation.y = 0;
       this.earlHallInterior.group.add(earlIndoorRig.group);
       this.earlIndoorRig = earlIndoorRig;
     }
+    const earlWifeDef = VILLAGE_NPCS.find((n) => n.id === 'earl_wife');
+    if (earlWifeDef) {
+      const earlWifeRig = buildNpcCharacter(earlWifeDef);
+      earlWifeRig.group.position.set(1.55, 0.52, -7.8);
+      earlWifeRig.group.rotation.y = 0;
+      this.earlHallInterior.group.add(earlWifeRig.group);
+      this.earlWifeIndoorRig = earlWifeRig;
+    }
     const innerGuardL = buildStickmanWarrior(this.textures, { ...SKAGEN_GUARD_UNIFORM });
-    innerGuardL.group.position.set(-3.1, 0.52, -3.9);
-    innerGuardL.group.rotation.y = 0.15;
+    innerGuardL.group.position.set(-4.0, 0.52, -7.2);
+    innerGuardL.group.rotation.y = 0.18;
     this.earlHallInterior.group.add(innerGuardL.group);
     const innerGuardR = buildStickmanWarrior(this.textures, { ...SKAGEN_GUARD_UNIFORM });
-    innerGuardR.group.position.set(3.1, 0.52, -3.9);
-    innerGuardR.group.rotation.y = -0.15;
+    innerGuardR.group.position.set(4.0, 0.52, -7.2);
+    innerGuardR.group.rotation.y = -0.18;
     this.earlHallInterior.group.add(innerGuardR.group);
+
+    // Floating golden guidance arrow for the New Game tutorial sequence
+    this.tutorialArrow = buildTutorialArrow();
+    this.scene.add(this.tutorialArrow);
 
     // ENTERABLE 2-STORY TAVERN & UPSTAIRS INN INTERIOR (isolated at y: 160 — HIDDEN when outside!)
     this.tavernInterior = buildTavernInterior(this.textures);
@@ -5432,15 +5502,32 @@ export class FjordfallEngine {
     this.rebuildPlayerRig();
     this.placePlayerAtSkagenFarm();
     if (!continueSave) {
-      // Spawn New Game right inside the cozy starter cabin facing hearth, chest & straw sleeping mat
-      this.enterHouse();
-      this.playerPos.set(0, this.houseOriginY, 2.2);
-      this.playerYaw = Math.PI;
+      // Spawn brand-new player at Skagen Docks at 10:00 PM (22:00) with 50% Food & 70% Water
+      const skagen = this.islands[0];
+      const dockX = -4;
+      const dockZ = 196;
+      const dockY = walkSurfaceHeightAt(skagen.def, dockX, dockZ);
+      this.playerPos.set(dockX, dockY, dockZ);
+      this.playerYaw = Math.PI; // facing north up the torch-lit pier toward Halvor & Skagen
+      this.fpvPitch = -0.02;
+      this.save.timeOfDay = 22 / 24;
+      this.save.hunger = 50;
+      this.save.thirst = 70;
+      this.save.tutorialStage = 'dock_elder';
+      // Position Elder Halvor right ahead on the dock approach so he greets the player
+      const halvor = this.npcRigs.find((n) => n.id === 'halvor');
+      if (halvor) {
+        const hy = walkSurfaceHeightAt(skagen.def, -2.5, 186);
+        halvor.pos.set(-2.5, hy, 186);
+        halvor.rig.group.position.copy(halvor.pos);
+        halvor.rig.group.rotation.y = 0;
+      }
+      this.updateDayNightCycle(0);
     }
     this.audio.playWarHorn();
     if (!this.save.hasShip) {
       if (!continueSave) {
-        this.showBanner('Welcome home! Use your Sleeping Mat, Chest & check the Harbor Task Board', 'gold', 5.2);
+        this.showBanner('10:00 PM · Skagen Docks — Elder Halvor approaches through the torchlight', 'gold', 5.2);
       } else {
         this.showBanner('Welcome back! Visit the Harbor Task Board for extra coin', 'neutral', 4.0);
       }
@@ -5474,7 +5561,8 @@ export class FjordfallEngine {
     this.clearThrownSpear(false);
     this.farmPlots.forEach((fp, idx) => {
       const s = this.save.farmPlots[idx] ?? { stage: 'empty', progress: 0 };
-      fp.rig.setStage(s.stage, s.progress);
+      (fp.rig.group.userData as { isGodSeed?: boolean }).isGodSeed = Boolean(s.isGodSeed);
+      fp.rig.setStage(s.stage, s.progress, s.cropType ?? 'wheat');
     });
     for (const isl of this.islands) {
       const s = this.save.islands[isl.def.id];
@@ -5653,9 +5741,14 @@ export class FjordfallEngine {
 
     if (prompt.action === 'plant' && prompt.plotIndex !== undefined) {
       const plot = this.save.farmPlots[prompt.plotIndex];
+      // If the player holds an unplanted God-Given Seed, offer/plant it automatically when no normal seed is selected or via plant_god_seed
       const seedType: CropType = this.getActiveSeed();
       const haveSeed = this.save.inventory.seedsByCrop?.[seedType] ?? 0;
       if (haveSeed <= 0) {
+        if ((this.save.godSeeds ?? 0) > 0) {
+          this.plantGodSeed(prompt.plotIndex);
+          return;
+        }
         this.showBanner(`No seeds! Buy seeds at Astrid's Market by the harbor`, 'danger', 2.4);
         return;
       }
@@ -5664,12 +5757,16 @@ export class FjordfallEngine {
       plot.stage = 'planted';
       plot.progress = 0;
       plot.cropType = seedType;
+      plot.isGodSeed = false;
+      (this.farmPlots[prompt.plotIndex].rig.group.userData as { isGodSeed?: boolean }).isGodSeed = false;
       this.farmPlots[prompt.plotIndex].rig.setStage('planted', 0, seedType);
       this.spawnParticles(this.farmPlots[prompt.plotIndex].pos.clone().add(new THREE.Vector3(0, 0.4, 0)), 0x6ba644, 5, 4, 0.65);
       this.audio.playHit(false);
       this.showBanner(`Planted ${CROP_DEFS[seedType].name}! Water it to grow`, 'neutral', 2.0);
       this.persistSave();
       this.emitHud();
+    } else if (prompt.action === 'plant_god_seed' && prompt.plotIndex !== undefined) {
+      this.plantGodSeed(prompt.plotIndex);
     } else if (prompt.action === 'water' && prompt.plotIndex !== undefined) {
       if (this.save.inventory.waterCharges <= 0) {
         this.showBanner('Bucket empty! Refill at the stone Well', 'danger', 2.4);
@@ -5678,14 +5775,18 @@ export class FjordfallEngine {
       this.save.inventory.waterCharges--;
       const plot = this.save.farmPlots[prompt.plotIndex];
       plot.stage = 'watered';
-      plot.progress = 0.05;
-      this.farmPlots[prompt.plotIndex].rig.setStage('watered', 0.05, plot.cropType ?? 'wheat');
+      plot.progress = Math.max(plot.progress, 0.05);
+      this.farmPlots[prompt.plotIndex].rig.setStage('watered', plot.progress, plot.cropType ?? 'wheat');
       this.spawnParticles(this.farmPlots[prompt.plotIndex].pos.clone().add(new THREE.Vector3(0, 0.6, 0)), 0x52b6e6, 8, 5, 0.7);
       this.audio.playSplash();
       this.persistSave();
       this.emitHud();
     } else if (prompt.action === 'harvest' && prompt.plotIndex !== undefined) {
       const plot = this.save.farmPlots[prompt.plotIndex];
+      if (plot.isGodSeed) {
+        this.harvestGodSeed(prompt.plotIndex);
+        return;
+      }
       const cropType: CropType = plot.cropType ?? 'wheat';
       const cropDef = CROP_DEFS[cropType];
       if (!this.hasSlotForNewItem(this.save.inventory.cropsByType[cropType] ?? 0)) {
@@ -5702,6 +5803,7 @@ export class FjordfallEngine {
       this.save.renown += 2;
       this.spawnParticles(this.farmPlots[prompt.plotIndex].pos.clone().add(new THREE.Vector3(0, 0.8, 0)), cropDef.color, 10, 6, 0.8);
       this.audio.playCoin();
+      this.tryDropReplacementGodSeed('crop harvest');
       this.showBanner(`Harvested ${harvestQty} ${cropDef.name}${blessing?.kind === 'harvest' ? ' (Harvest Blessing!)' : ''}!`, 'gold', 2.6);
       this.persistSave();
       this.emitHud();
@@ -5838,6 +5940,10 @@ export class FjordfallEngine {
       this.enterEarlHall();
     } else if (prompt.action === 'exit_earl_hall') {
       this.exitEarlHall();
+    } else if (prompt.action === 'claim_feast') {
+      this.claimWeekendFeast();
+    } else if (prompt.action === 'open_tutorial_chest') {
+      this.claimTutorialHomeChest();
     } else if (prompt.action === 'enter_tavern') {
       this.enterTavern();
     } else if (prompt.action === 'exit_tavern') {
@@ -7278,6 +7384,10 @@ export class FjordfallEngine {
       this.showBanner('You already completed this royal commission.', 'neutral', 2.2);
       return false;
     }
+    if ((this.save.reputation ?? 0) < (task.minRep ?? 0)) {
+      this.showBanner(`Locked! Requires ${(task.minRep ?? 0).toLocaleString()} Reputation.`, 'danger', 2.8);
+      return false;
+    }
     if (task.requiresBoat && !this.save.hasShip) {
       this.showBanner('Requires a boat! Buy a ship at the harbor first.', 'danger', 2.8);
       return false;
@@ -8060,6 +8170,201 @@ export class FjordfallEngine {
     return true;
   }
 
+  public sellGodSeedToOrik(): boolean {
+    if (!this.merchantHere) {
+      this.showBanner('Only Orik the Merchant buys the God-Given Seed!', 'danger', 2.6);
+      return false;
+    }
+    if ((this.save.godSeeds ?? 0) <= 0) {
+      this.showBanner('You do not have an unplanted God-Given Seed.', 'neutral', 2.2);
+      return false;
+    }
+    this.save.godSeeds = Math.max(0, (this.save.godSeeds ?? 0) - 1);
+    this.save.gold += GOD_SEED_ORIK_SELL_GOLD;
+    this.audio.playVictoryFanfare();
+    this.showBanner(`Sold the God-Given Seed to Orik for ${GOD_SEED_ORIK_SELL_GOLD}g!`, 'gold', 3.6);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public buyShipRepairPart(qty = 1): boolean {
+    const count = Math.max(1, Math.floor(qty));
+    const cost = count * SHIP_REPAIR_PART_COST_GOLD;
+    if (this.save.gold < cost) {
+      this.showBanner(`Need ${cost}g for ${count} Ship Repair Part${count > 1 ? 's' : ''}.`, 'danger', 2.4);
+      return false;
+    }
+    this.save.gold -= cost;
+    this.save.shipRepairParts = (this.save.shipRepairParts ?? 0) + count;
+    this.audio.playCoin();
+    this.showBanner(`Bought ${count} Ship Repair Part${count > 1 ? 's' : ''} (${SHIP_REPAIR_PART_HP} Hull HP each)!`, 'gold', 2.6);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public useShipRepairPart(): boolean {
+    if (!this.save.hasShip) return false;
+    if ((this.save.shipRepairParts ?? 0) <= 0) {
+      this.showBanner('No Ship Repair Parts! Buy some at the Shipbuilder stall near the docks.', 'danger', 2.6);
+      return false;
+    }
+    if (this.playerShipHp >= this.playerShipMaxHp) {
+      this.showBanner('Your ship hull is already at full strength.', 'neutral', 2.0);
+      return false;
+    }
+    this.save.shipRepairParts = Math.max(0, (this.save.shipRepairParts ?? 0) - 1);
+    this.playerShipHp = Math.min(this.playerShipMaxHp, this.playerShipHp + SHIP_REPAIR_PART_HP);
+    this.audio.playAnvilHit(true);
+    this.showBanner(`Patched hull (+${SHIP_REPAIR_PART_HP} HP)! ${this.save.shipRepairParts} part${this.save.shipRepairParts === 1 ? '' : 's'} left.`, 'gold', 2.6);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public claimWeekendFeast(): boolean {
+    const day = this.save.totalDaysPassed ?? 1;
+    const tod = this.save.timeOfDay ?? 0.34;
+    if (!isWeekendFeastActive(day, tod)) {
+      this.showBanner('The Earl’s feast is only served Saturday morning through Sunday evening.', 'neutral', 3.0);
+      return false;
+    }
+    if ((this.save.lastFeastClaimDay ?? 0) === day) {
+      this.showBanner('You already claimed today’s feast share. Return tomorrow!', 'neutral', 2.6);
+      return false;
+    }
+    this.save.lastFeastClaimDay = day;
+    this.save.cookedFoods.roasted_meat = (this.save.cookedFoods.roasted_meat ?? 0) + 6;
+    this.save.feastAles = (this.save.feastAles ?? 0) + 6;
+    this.audio.playVictoryFanfare();
+    this.showBanner('Weekend Feast claimed! +6 Roasted Pork & +6 Bottles of Ale (24h DMG boost)!', 'gold', 4.4);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public drinkFeastAle(): boolean {
+    if ((this.save.feastAles ?? 0) <= 0) {
+      this.showBanner('No Bottles of Ale left! Visit Earl’s Hall on Sat–Sun.', 'neutral', 2.4);
+      return false;
+    }
+    this.save.feastAles = Math.max(0, (this.save.feastAles ?? 0) - 1);
+    this.save.aleBoostHoursLeft = FEAST_ALE_BOOST_HOURS;
+    this.save.thirst = Math.min(100, (this.save.thirst ?? 70) + 28);
+    this.audio.playSplash();
+    this.showBanner(`Drank Feast Ale! +25% Damage Boost for ${FEAST_ALE_BOOST_HOURS} in-game hours!`, 'gold', 3.4);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public plantGodSeed(plotIndex: number): boolean {
+    const plot = this.save.farmPlots[plotIndex];
+    if (!plot || plot.stage !== 'empty') return false;
+    if ((this.save.godSeeds ?? 0) <= 0) {
+      this.showBanner('You do not have a God-Given Seed to plant.', 'danger', 2.4);
+      return false;
+    }
+    this.save.godSeeds = Math.max(0, (this.save.godSeeds ?? 0) - 1);
+    plot.stage = 'watered';
+    plot.progress = 0.05;
+    plot.isGodSeed = true;
+    plot.godSeedMonthsHarvested = 0;
+    plot.godSeedDaysIntoCycle = 0;
+    (this.farmPlots[plotIndex].rig.group.userData as { isGodSeed?: boolean }).isGodSeed = true;
+    this.farmPlots[plotIndex].rig.setStage('watered', 0.05, 'wheat');
+    this.spawnParticles(this.farmPlots[plotIndex].pos.clone().add(new THREE.Vector3(0, 0.8, 0)), 0x34d399, 14, 6, 0.9);
+    this.audio.playVictoryFanfare();
+    this.showBanner('Planted the God-Given Seed! Yields monthly for 1 full year (13 months).', 'gold', 4.0);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  private harvestGodSeed(plotIndex: number): void {
+    const plot = this.save.farmPlots[plotIndex];
+    if (!plot || !plot.isGodSeed) return;
+    const monthsDone = (plot.godSeedMonthsHarvested ?? 0) + 1;
+    const curDay = this.save.totalDaysPassed ?? 1;
+    this.save.xpBoostUntilDay = Math.max(this.save.xpBoostUntilDay ?? 0, curDay + GOD_SEED_XP_BOOST_DAYS);
+    this.save.renown += 15;
+    this.grantPlayerXp(45, 'God-Given Harvest');
+    this.spawnParticles(this.farmPlots[plotIndex].pos.clone().add(new THREE.Vector3(0, 1.0, 0)), 0xfbbf24, 18, 7.5, 1.0);
+    this.audio.playVictoryFanfare();
+
+    if (monthsDone >= GOD_SEED_LIFESPAN_MONTHS) {
+      // Cleanly expire after 1 full in-game year (13 monthly harvests) & free soil plot
+      plot.stage = 'empty';
+      plot.progress = 0;
+      plot.isGodSeed = false;
+      plot.godSeedMonthsHarvested = 0;
+      plot.godSeedDaysIntoCycle = 0;
+      this.save.godSeedEverExpired = true;
+      (this.farmPlots[plotIndex].rig.group.userData as { isGodSeed?: boolean }).isGodSeed = false;
+      this.farmPlots[plotIndex].rig.setStage('empty', 0, 'wheat');
+      this.showBanner(
+        `Final God-Given Harvest (${monthsDone}/${GOD_SEED_LIFESPAN_MONTHS})! +15% XP for 3d. The sacred plant withered, freeing the soil.`,
+        'gold',
+        5.0,
+      );
+    } else {
+      plot.stage = 'watered';
+      plot.progress = 0.04;
+      plot.godSeedMonthsHarvested = monthsDone;
+      plot.godSeedDaysIntoCycle = 0;
+      this.farmPlots[plotIndex].rig.setStage('watered', 0.04, 'wheat');
+      this.showBanner(
+        `God-Given Harvest (${monthsDone}/${GOD_SEED_LIFESPAN_MONTHS})! +15% XP boost for 3 in-game days!`,
+        'gold',
+        4.2,
+      );
+    }
+    this.persistSave();
+    this.emitHud();
+  }
+
+  private tryDropReplacementGodSeed(sourceLabel: string): void {
+    if (!this.save.godSeedEverExpired) return;
+    if (hasActiveGodSeed(this.save)) return;
+    if (Math.random() < GOD_SEED_REDROP_CHANCE) {
+      this.save.godSeeds = (this.save.godSeeds ?? 0) + 1;
+      this.audio.playVictoryFanfare();
+      this.showBanner(`Extraordinary find (${sourceLabel})! You discovered a rare God-Given Seed (0.80% drop)!`, 'gold', 5.2);
+    }
+  }
+
+  public claimTutorialHomeChest(): void {
+    if (this.save.homeChestClaimed) return;
+    this.save.homeChestClaimed = true;
+    this.save.gold += 100;
+    this.save.fatherNoteOwned = true;
+    this.save.godSeeds = (this.save.godSeeds ?? 0) + 1;
+    if (this.save.tutorialStage === 'open_chest' || this.save.tutorialStage === 'sleep_bed' || this.save.tutorialStage === 'go_farm') {
+      this.save.tutorialStage = 'earl_summon';
+    }
+    this.rebuildHouseFurniture();
+    this.audio.playVictoryFanfare();
+    this.showBanner(
+      "Inside your father's chest: +100 Gold, a letter kept in your Journal, and 1 God-Given Seed! Earl Hakon now summons you.",
+      'gold',
+      6.0,
+    );
+    this.persistSave();
+    this.emitHud();
+  }
+
+  public decodeFatherNote(): void {
+    if (!this.save.fatherNoteOwned) return;
+    if ((this.save.reputation ?? 0) < FATHER_LETTER_SECRET_REVEAL_REP) return;
+    this.save.fatherNoteDecoded = true;
+    this.save.fatherNoteRevealPending = false;
+    this.audio.playWarHorn();
+    this.showBanner("Your father's letter reveals a hidden warning... Check your Journal!", 'gold', 5.0);
+    this.persistSave();
+    this.emitHud();
+  }
+
   public fillWaterTrough(): void {
     if (this.save.inventory.waterCharges <= 0) {
       this.showBanner('Bucket empty! Refill at the stone Well first', 'danger', 2.6);
@@ -8270,6 +8575,21 @@ export class FjordfallEngine {
   public talkToNpc(npcId: NpcId): void {
     this.talkingNpcId = npcId;
     this.audio.unlock();
+    if (npcId === 'halvor' && this.save.tutorialStage === 'dock_elder') {
+      this.save.tutorialStage = 'go_farm';
+      this.showBanner('Follow the golden arrow west to your family Farmhouse and rest inside.', 'gold', 4.6);
+      this.persistSave();
+    }
+    if (npcId === 'earl_hakon' && this.save.homeChestClaimed && !this.save.earlIntroCompleted) {
+      this.save.earlIntroCompleted = true;
+      this.save.gold += 50;
+      this.save.silver = (this.save.silver ?? 0) + 50;
+      normalizeWallet(this.save);
+      this.save.tutorialStage = 'done';
+      this.audio.playVictoryFanfare();
+      this.showBanner("Earl Hakon honors your father and gifts you 50g 50s to start anew!", 'gold', 5.2);
+      this.persistSave();
+    }
     if (npcId === 'earl_hakon' && this.save.earlCaveSummonsPending) {
       this.save.earlCaveSummonsPending = false;
       const islandId = this.save.earlCavePendingIslandId;
@@ -8328,6 +8648,19 @@ export class FjordfallEngine {
   public addReputation(baseAmount: number, source: string): void {
     const gained = Math.max(1, Math.round(baseAmount * REPUTATION_GAIN_MULT));
     this.save.reputation = (this.save.reputation ?? 0) + gained;
+    if (
+      this.save.fatherNoteOwned &&
+      !this.save.fatherNoteDecoded &&
+      !this.save.fatherNoteRevealPending &&
+      this.save.reputation >= FATHER_LETTER_SECRET_REVEAL_REP
+    ) {
+      this.save.fatherNoteRevealPending = true;
+      this.showBanner(
+        "At 500,000 Reputation, a sudden memory strikes—re-examine your father's letter in your Journal!",
+        'gold',
+        6.0,
+      );
+    }
     if (!Array.isArray(this.save.reputationLog)) this.save.reputationLog = [];
     this.save.reputationLog.unshift({
       id: `rep_${Date.now()}_${Math.floor(Math.random() * 9999)}`,
@@ -8402,6 +8735,11 @@ export class FjordfallEngine {
     this.playerYaw = Math.PI; // face into room toward hearth & chest!
     this.fpvPitch = -0.05;
     this.audio.playHit(false);
+    if (this.save.tutorialStage === 'go_farm') {
+      this.save.tutorialStage = 'sleep_bed';
+      this.showBanner("Inside your father's farmhouse. Follow the arrow to the Bed to rest until morning.", 'gold', 4.6);
+      this.persistSave();
+    }
     this.rebuildHouseFurniture();
     this.emitHud();
   }
@@ -8432,11 +8770,17 @@ export class FjordfallEngine {
     this.mounted = false;
     this.drivingWagon = false;
     this.cameraMode = 'first';
-    this.playerPos.set(0, this.earlHallOriginY, 5.0);
+    this.playerPos.set(0, this.earlHallOriginY, 9.0);
     this.playerYaw = Math.PI;
     this.fpvPitch = -0.04;
+    if (this.earlHallInterior) {
+      this.earlHallInterior.feastGroup.visible = isWeekendFeastActive(
+        this.save.totalDaysPassed ?? 1,
+        this.save.timeOfDay ?? 0.34,
+      );
+    }
     this.audio.playHit(false);
-    this.showBanner("Entered Earl Hakon's Town House", 'neutral', 2.2);
+    this.showBanner("Entered Earl Hakon's Great Hall", 'neutral', 2.2);
     this.emitHud();
   }
 
@@ -8760,11 +9104,20 @@ export class FjordfallEngine {
     this.sleepFadeHold = 0.36;
     this.audio.playVictoryFanfare();
     this.updateDayNightCycle(0);
-    this.showBanner(
-      `Morning (06:00) · Slept ${roundedHours}h · -${hungerDrain} Hunger, -${thirstDrain} Thirst · Full HP, Stamina & Training!`,
-      'gold',
-      4.4,
-    );
+    if (this.save.tutorialStage === 'sleep_bed' || (this.save.tutorialStage === 'go_farm' && !this.save.homeChestClaimed)) {
+      this.save.tutorialStage = 'open_chest';
+      this.showBanner(
+        'Morning (06:00) · Follow the golden arrow to open your Father’s Home Chest.',
+        'gold',
+        5.0,
+      );
+    } else {
+      this.showBanner(
+        `Morning (06:00) · Slept ${roundedHours}h · -${hungerDrain} Hunger, -${thirstDrain} Thirst · Full HP, Stamina & Training!`,
+        'gold',
+        4.4,
+      );
+    }
     this.persistSave();
     this.emitHud();
   }
@@ -8892,7 +9245,8 @@ export class FjordfallEngine {
     rawAmount: number,
     _reason?: string,
   ): { xpGained: number; levelsGained: number; pointsGained: number } {
-    const xpGained = Math.max(0, Math.round(rawAmount));
+    const xpBoostActive = (this.save.totalDaysPassed ?? 1) <= (this.save.xpBoostUntilDay ?? 0);
+    const xpGained = Math.max(0, Math.round(rawAmount * (xpBoostActive ? 1 + GOD_SEED_XP_BOOST_MULT : 1)));
     if (xpGained <= 0) return { xpGained: 0, levelsGained: 0, pointsGained: 0 };
     this.save.playerLevel = Math.max(1, this.save.playerLevel ?? 1);
     this.save.playerXp = (this.save.playerXp ?? 0) + xpGained;
@@ -9464,12 +9818,14 @@ export class FjordfallEngine {
     const momentumMult = 0.55 + pwr * 0.75;
     const critChance = Math.min(0.6, 0.08 + rDef.critBonus + dexAbove * 0.014 + (pwr > 0.9 ? 0.1 : 0));
     const isCrit = Math.random() < critChance;
+    const aleThrowMult = (this.save.aleBoostHoursLeft ?? 0) > 0 ? FEAST_ALE_DAMAGE_BOOST_MULT : 1.0;
     const throwDmg = Math.round(
       baseDmg *
         durMult *
         (1 + (this.save.weaponLevel - 1) * 0.24 + this.save.damageBonus) *
         statMult *
         momentumMult *
+        aleThrowMult *
         (this.mounted ? def.horseBonus : 1) *
         (isCrit ? 1.5 : 1.0),
     );
@@ -10482,7 +10838,11 @@ export class FjordfallEngine {
       );
       hit.position.set(item.x, item.type === 'shield_wall' ? 1.9 : 0.85, item.z);
       if (item.type === 'chest') {
-        hit.userData.interact = { key: 'Tap', label: 'Open Storage Chest', shortLabel: 'Chest', action: 'stash', targetId: item.id, maxDist: 5.5 };
+        if (!this.save.homeChestClaimed) {
+          hit.userData.interact = { key: 'Tap', label: "Open Father's Chest", shortLabel: "Father's Chest", action: 'open_tutorial_chest', targetId: item.id, maxDist: 5.5 };
+        } else {
+          hit.userData.interact = { key: 'Tap', label: 'Open Storage Chest', shortLabel: 'Chest', action: 'stash', targetId: item.id, maxDist: 5.5 };
+        }
       } else if (item.type === 'bed') {
         hit.userData.interact = { key: 'Tap', label: 'Sleep Until Morning', shortLabel: 'Sleep', action: 'sleep_bed', targetId: item.id, maxDist: 5.5 };
       } else if (item.type === 'hearth_pot') {
@@ -11976,8 +12336,29 @@ export class FjordfallEngine {
       this.save.earlRaidCooldownDays = Math.max(0, this.save.earlRaidCooldownDays - 1);
     }
 
-    // 13-month calendar crop growth (14 days wheat -> 84 days pumpkin)
+    // Decrement Weekend Feast Ale 24-hour damage boost on day rollover
+    if ((this.save.aleBoostHoursLeft ?? 0) > 0) {
+      this.save.aleBoostHoursLeft = Math.max(0, (this.save.aleBoostHoursLeft ?? 0) - 24);
+    }
+
+    // 13-month calendar crop growth (14 days wheat -> 84 days pumpkin) & God-Given Seed (28-day monthly yield)
     this.save.farmPlots.forEach((plot, idx) => {
+      if (plot.isGodSeed) {
+        (this.farmPlots[idx]?.rig.group.userData as { isGodSeed?: boolean } | undefined) &&
+          ((this.farmPlots[idx].rig.group.userData as { isGodSeed?: boolean }).isGodSeed = true);
+        if (plot.stage !== 'ready') {
+          plot.godSeedDaysIntoCycle = Math.min(GOD_SEED_HARVEST_INTERVAL_DAYS, (plot.godSeedDaysIntoCycle ?? 0) + 1);
+          plot.progress = Math.min(1, plot.godSeedDaysIntoCycle / GOD_SEED_HARVEST_INTERVAL_DAYS);
+          if (plot.godSeedDaysIntoCycle >= GOD_SEED_HARVEST_INTERVAL_DAYS) {
+            plot.stage = 'ready';
+            if (!silent) {
+              this.showBanner('Your God-Given Seed is ready to harvest on the farm!', 'gold', 3.6);
+            }
+          }
+          this.farmPlots[idx]?.rig.setStage(plot.stage, plot.progress, plot.cropType ?? 'wheat');
+        }
+        return;
+      }
       if (plot.stage === 'watered') {
         const ct = plot.cropType ?? 'wheat';
         plot.progress = Math.min(1, plot.progress + 1 / Math.max(1, CROP_DEFS[ct].growDays));
@@ -14384,8 +14765,9 @@ export class FjordfallEngine {
       const bowDurMult = equippedCrafted
         ? getWeaponDurabilityDamageMult(equippedCrafted.durability ?? rDef.durability, equippedCrafted.maxDurability ?? rDef.durability)
         : 1.0;
+      const aleBowMult = (this.save.aleBoostHoursLeft ?? 0) > 0 ? FEAST_ALE_DAMAGE_BOOST_MULT : 1.0;
       const finalDmg = Math.round(
-        baseDmg * bowDurMult * (1 + (this.save.weaponLevel - 1) * 0.22 + this.save.damageBonus) * dexDmgMult * archMult * powerMult * critMult,
+        baseDmg * bowDurMult * (1 + (this.save.weaponLevel - 1) * 0.22 + this.save.damageBonus) * dexDmgMult * archMult * powerMult * critMult * aleBowMult,
       );
       const activeArrow: ArrowType = (() => {
         const sel = this.save.selectedArrowType ?? 'standard';
@@ -14473,6 +14855,7 @@ export class FjordfallEngine {
 
     this.audio.playSwordSwing(this.weapon === 'axe' || isHeavy || isSwordStab);
     const twoHandBonus = this.weapon === 'sword' && this.shieldOnBack ? 1.25 : 1.0;
+    const aleMeleeMult = (this.save.aleBoostHoursLeft ?? 0) > 0 ? FEAST_ALE_DAMAGE_BOOST_MULT : 1.0;
     const dmgScale =
       meleeDurMult *
       (1 + (this.save.weaponLevel - 1) * 0.24 + this.save.damageBonus) *
@@ -14481,6 +14864,7 @@ export class FjordfallEngine {
       critMult *
       heavyMult *
       twoHandBonus *
+      aleMeleeMult *
       (this.mounted ? def.horseBonus : 1);
     const dmg = Math.round(baseDmg * dmgScale);
     const attackYaw = this.playerYaw + (this.mounted && !this.drivingWagon ? this.riderYawOffset : 0);
@@ -14662,8 +15046,9 @@ export class FjordfallEngine {
     const masterySword = this.save.mastery?.sword ?? 1;
     const strMult = 1 + Math.max(0, total.str - 10) * 0.022;
     const baseDmg = isLit ? 22 : 11;
+    const aleTorchMult = (this.save.aleBoostHoursLeft ?? 0) > 0 ? FEAST_ALE_DAMAGE_BOOST_MULT : 1.0;
     const dmg = Math.round(
-      baseDmg * (1 + (this.save.weaponLevel - 1) * 0.16 + this.save.damageBonus) * strMult * (1 + (masterySword - 1) * 0.01),
+      baseDmg * (1 + (this.save.weaponLevel - 1) * 0.16 + this.save.damageBonus) * strMult * (1 + (masterySword - 1) * 0.01) * aleTorchMult,
     );
     const range = 3.65;
     const arcCos = Math.cos(1.15);
@@ -15735,24 +16120,24 @@ export class FjordfallEngine {
       if (this.scene.fog) (this.scene.fog as THREE.FogExp2).color.copy(skyCol);
     }
 
-    // Lighting — balanced so terrain stays rich and night remains readable
+    // Lighting — day stays bright and crisp; night is genuinely dark, illuminated strictly by torches
     if (this.keyLight) {
       if (sunY >= -0.05) {
         this.keyLight.position.set(sunX * 72 + this.playerPos.x * 0.2, Math.max(22, sunY * 95), 42);
         this.keyLight.color.setHex(nightFactor > 0.22 ? 0xffb370 : 0xffe7bd);
-        this.keyLight.intensity = THREE.MathUtils.lerp(1.65, 0.72, nightFactor);
+        this.keyLight.intensity = THREE.MathUtils.lerp(1.65, 0.28, nightFactor);
       } else {
         this.keyLight.position.set(-sunX * 68, Math.max(28, -sunY * 78), 32);
-        this.keyLight.color.setHex(0x8cb4e6);
-        this.keyLight.intensity = 0.62; // comfortable cool moonlight for mobiles
+        this.keyLight.color.setHex(0x637fa8);
+        this.keyLight.intensity = 0.16;
       }
     }
     if (this.hemiLight) {
-      this.hemiLight.intensity = THREE.MathUtils.lerp(0.62, 0.38, nightFactor);
-      this.hemiLight.color.setHex(nightFactor > 0.5 ? 0x5c7ca8 : 0xd2e7ff);
+      this.hemiLight.intensity = THREE.MathUtils.lerp(0.62, 0.12, nightFactor);
+      this.hemiLight.color.setHex(nightFactor > 0.5 ? 0x263754 : 0xd2e7ff);
     }
     if (this.rimLight) {
-      this.rimLight.intensity = THREE.MathUtils.lerp(0.38, 0.26, nightFactor);
+      this.rimLight.intensity = THREE.MathUtils.lerp(0.38, 0.08, nightFactor);
     }
 
     // Twinkling starfield fades in at dusk/night
@@ -17637,6 +18022,67 @@ export class FjordfallEngine {
       const tc = getThreatColorInfo(this.getPlayerBattleLevel(), earlLv);
       updateLevelLabelSprite(this.earlIndoorRig.levelSprite, earlLv, tc.hex, 'Earl Hakon');
     }
+    if (this.earlWifeIndoorRig?.levelSprite && this.insideEarlHall) {
+      const wifeLv = getNpcLevel('earl_wife');
+      const tc = getThreatColorInfo(this.getPlayerBattleLevel(), wifeLv);
+      updateLevelLabelSprite(this.earlWifeIndoorRig.levelSprite, wifeLv, tc.hex, 'Lady Freydis');
+    }
+    if (this.insideEarlHall && this.earlHallInterior) {
+      const feastOn = isWeekendFeastActive(this.save.totalDaysPassed ?? 1, this.save.timeOfDay ?? 0.34);
+      this.earlHallInterior.feastGroup.visible = feastOn;
+      if (feastOn) {
+        this.earlHallInterior.roastPigPivot.rotation.z = Math.sin(this.elapsed * 0.55) * 0.14;
+        const flick = 0.88 + Math.sin(this.elapsed * 9.5) * 0.1 + Math.cos(this.elapsed * 15.2) * 0.08;
+        this.earlHallInterior.feastFlame.scale.set(0.95, flick, 0.95);
+      }
+    }
+    if (this.shipyardRig && this.skagenTownGroup.visible && !this.insideHouse && !this.insideEarlHall && !this.insideTavern) {
+      for (let wi = 0; wi < this.shipyardRig.workerHammerArms.length; wi++) {
+        const arm = this.shipyardRig.workerHammerArms[wi];
+        const wave = Math.sin(this.elapsed * 4.4 + wi * 2.1);
+        arm.rotation.x = -0.85 - Math.max(0, wave) * 0.95;
+      }
+    }
+    // Floating golden tutorial arrow guiding new players through Docks -> Farm -> Bed -> Chest -> Earl
+    if (this.tutorialArrow) {
+      const stage = this.save.tutorialStage ?? 'done';
+      let showArrow = false;
+      const bob = Math.sin(this.elapsed * 3.8) * 0.35;
+      if (this.phase === 'playing' && stage !== 'done' && !this.inCave) {
+        if (stage === 'dock_elder' && !this.insideHouse && !this.insideEarlHall) {
+          const halvor = this.npcRigs.find((n) => n.id === 'halvor');
+          if (halvor) {
+            this.tutorialArrow.position.set(halvor.pos.x, halvor.pos.y + 3.4 + bob, halvor.pos.z);
+            showArrow = true;
+          }
+        } else if (stage === 'go_farm' && !this.insideHouse && !this.insideEarlHall) {
+          this.tutorialArrow.position.set(this.safeHousePos.x, this.safeHousePos.y + 4.8 + bob, this.safeHousePos.z + 1.2);
+          showArrow = true;
+        } else if (stage === 'sleep_bed' && this.insideHouse && this.houseInterior) {
+          this.houseInterior.sleepMatHit.getWorldPosition(_vecTmp);
+          this.tutorialArrow.position.set(_vecTmp.x, _vecTmp.y + 2.0 + bob, _vecTmp.z);
+          showArrow = true;
+        } else if (stage === 'open_chest' && this.insideHouse) {
+          const chest = (this.save.houseItems ?? []).find((h) => h.type === 'chest');
+          if (chest) {
+            this.tutorialArrow.position.set(chest.x, this.houseOriginY + 2.4 + bob, chest.z);
+            showArrow = true;
+          }
+        } else if (stage === 'earl_summon') {
+          if (this.insideEarlHall && this.earlIndoorRig) {
+            this.tutorialArrow.position.set(this.earlIndoorRig.group.position.x, this.earlHallOriginY + 3.4 + bob, this.earlIndoorRig.group.position.z);
+            showArrow = true;
+          } else if (!this.insideHouse) {
+            this.tutorialArrow.position.set(this.earlHallPos.x, this.earlHallPos.y + 5.2 + bob, this.earlHallPos.z + 6.4);
+            showArrow = true;
+          }
+        }
+      }
+      this.tutorialArrow.visible = showArrow;
+      if (showArrow) {
+        this.tutorialArrow.rotation.y = this.elapsed * 2.1;
+      }
+    }
 
     // Animate Skagen's 5 family households (men, women in gowns, and kids playing in front yards)
     if (skagen && this.skagenTownGroup.visible) {
@@ -18375,7 +18821,7 @@ export class FjordfallEngine {
         }
       } else if (this.insideEarlHall) {
         this.playerPos.x = THREE.MathUtils.clamp(this.playerPos.x, -7.2, 7.2);
-        this.playerPos.z = THREE.MathUtils.clamp(this.playerPos.z, -5.8, 6.2);
+        this.playerPos.z = THREE.MathUtils.clamp(this.playerPos.z, -9.2, 10.2);
         this.playerPos.y = this.earlHallOriginY;
         this.playerVel.y = 0;
         this.playerGrounded = true;
@@ -18612,6 +19058,7 @@ export class FjordfallEngine {
         if (Math.random() < 0.35 + isl.def.tier * 0.06) {
           this.tryGrantUniqueWorldFind('Raid Chest');
         }
+        this.tryDropReplacementGodSeed('raid chest');
         this.persistSave();
       }
     }
@@ -20695,38 +21142,70 @@ export class FjordfallEngine {
             if (data.plotIndex !== undefined) {
               const plot = this.save.farmPlots[data.plotIndex];
               const st = plot.stage;
-              const cropDef = CROP_DEFS[plot.cropType ?? 'wheat'];
-              const cropName = cropDef.name;
-              const activeSeed = this.getActiveSeed();
-              const seedDef = CROP_DEFS[activeSeed];
-              const pct = Math.round(Math.max(0, Math.min(1, plot.progress ?? 0)) * 100);
-              const daysLeft = Math.max(1, Math.ceil((1 - Math.max(0, Math.min(1, plot.progress ?? 0))) * cropDef.growDays));
-              if (st === 'empty') {
-                primary = { key: 'Tap', label: `Plant ${seedDef.seedName}`, shortLabel: `Plant ${seedDef.name}`, action: 'plant', plotIndex: data.plotIndex };
-              } else if (st === 'planted') {
-                primary = {
-                  key: 'Tap',
-                  label: `Water ${cropName} — ${pct}% · ${daysLeft}d left`,
-                  shortLabel: 'Water',
-                  action: 'water',
-                  plotIndex: data.plotIndex,
-                };
-              } else if (st === 'watered') {
-                primary = {
-                  key: 'Inspect',
-                  label: `${cropName} — ${pct}% · ${daysLeft} day${daysLeft === 1 ? '' : 's'} left`,
-                  shortLabel: `${pct}%`,
-                  action: 'inspect',
-                  plotIndex: data.plotIndex,
-                };
-              } else if (st === 'ready') {
-                primary = {
-                  key: 'Tap',
-                  label: `${cropName} — Ready to Harvest`,
-                  shortLabel: 'Harvest',
-                  action: 'harvest',
-                  plotIndex: data.plotIndex,
-                };
+              if (plot.isGodSeed) {
+                const moDone = plot.godSeedMonthsHarvested ?? 0;
+                const dIn = plot.godSeedDaysIntoCycle ?? 0;
+                const daysLeftGod = Math.max(1, GOD_SEED_HARVEST_INTERVAL_DAYS - dIn);
+                if (st === 'ready') {
+                  primary = {
+                    key: 'Tap',
+                    label: `God-Given Seed (${moDone + 1}/${GOD_SEED_LIFESPAN_MONTHS}) — Harvest`,
+                    shortLabel: 'Harvest Seed',
+                    action: 'harvest',
+                    plotIndex: data.plotIndex,
+                  };
+                } else {
+                  primary = {
+                    key: 'Inspect',
+                    label: `God-Given Seed (${moDone}/${GOD_SEED_LIFESPAN_MONTHS} mo) · ${daysLeftGod}d to next harvest`,
+                    shortLabel: `${daysLeftGod}d left`,
+                    action: 'inspect',
+                    plotIndex: data.plotIndex,
+                  };
+                }
+              } else {
+                const cropDef = CROP_DEFS[plot.cropType ?? 'wheat'];
+                const cropName = cropDef.name;
+                const activeSeed = this.getActiveSeed();
+                const seedDef = CROP_DEFS[activeSeed];
+                const pct = Math.round(Math.max(0, Math.min(1, plot.progress ?? 0)) * 100);
+                const daysLeft = Math.max(1, Math.ceil((1 - Math.max(0, Math.min(1, plot.progress ?? 0))) * cropDef.growDays));
+                if (st === 'empty') {
+                  primary = { key: 'Tap', label: `Plant ${seedDef.seedName}`, shortLabel: `Plant ${seedDef.name}`, action: 'plant', plotIndex: data.plotIndex };
+                  if ((this.save.godSeeds ?? 0) > 0) {
+                    secondary = {
+                      key: 'F',
+                      label: 'Plant God-Given Seed (1-Year Sacred Crop)',
+                      shortLabel: 'God Seed',
+                      action: 'plant_god_seed',
+                      plotIndex: data.plotIndex,
+                    };
+                  }
+                } else if (st === 'planted') {
+                  primary = {
+                    key: 'Tap',
+                    label: `Water ${cropName} — ${pct}% · ${daysLeft}d left`,
+                    shortLabel: 'Water',
+                    action: 'water',
+                    plotIndex: data.plotIndex,
+                  };
+                } else if (st === 'watered') {
+                  primary = {
+                    key: 'Inspect',
+                    label: `${cropName} — ${pct}% · ${daysLeft} day${daysLeft === 1 ? '' : 's'} left`,
+                    shortLabel: `${pct}%`,
+                    action: 'inspect',
+                    plotIndex: data.plotIndex,
+                  };
+                } else if (st === 'ready') {
+                  primary = {
+                    key: 'Tap',
+                    label: `${cropName} — Ready to Harvest`,
+                    shortLabel: 'Harvest',
+                    action: 'harvest',
+                    plotIndex: data.plotIndex,
+                  };
+                }
               }
             } else if (data.action === 'drink_well') {
               const water = this.save.inventory.waterCharges ?? 0;
@@ -21821,6 +22300,22 @@ export class FjordfallEngine {
       wagonStorageUsed: getCargoUsed(this.save.wagonStorage ?? { crops: 0, meat: 0, hides: 0, eggs: 0, feed: 0, fish: 0, ore: 0, wood: 0, plunder: 0 }),
       wagonStorageMax: getWagonStorageMax(this.save),
       hotbarSlots: (this.save.hotbarSlots ?? DEFAULT_HOTBAR_SLOTS).map((s) => ({ ...s })),
+      tutorialStage: this.save.tutorialStage ?? 'done',
+      homeChestClaimed: Boolean(this.save.homeChestClaimed),
+      earlIntroCompleted: Boolean(this.save.earlIntroCompleted),
+      fatherNoteOwned: Boolean(this.save.fatherNoteOwned),
+      fatherNoteDecoded: Boolean(this.save.fatherNoteDecoded),
+      fatherNoteRevealPending: Boolean(this.save.fatherNoteRevealPending),
+      godSeeds: this.save.godSeeds ?? 0,
+      godSeedActivePlanted: this.save.farmPlots.some((p) => Boolean(p.isGodSeed)),
+      godSeedEverExpired: Boolean(this.save.godSeedEverExpired),
+      xpBoostDaysLeft: Math.max(0, (this.save.xpBoostUntilDay ?? 0) - (this.save.totalDaysPassed ?? 1) + ((this.save.xpBoostUntilDay ?? 0) >= (this.save.totalDaysPassed ?? 1) ? 1 : 0)),
+      weekdayName: getWeekdayName(this.save.totalDaysPassed ?? 1),
+      weekendFeastActive: isWeekendFeastActive(this.save.totalDaysPassed ?? 1, tod),
+      feastClaimedToday: (this.save.lastFeastClaimDay ?? -1) === (this.save.totalDaysPassed ?? 1),
+      feastAles: this.save.feastAles ?? 0,
+      aleBoostHoursLeft: Math.max(0, Math.round(this.save.aleBoostHoursLeft ?? 0)),
+      shipRepairParts: this.save.shipRepairParts ?? 0,
       minimap: {
         playerX: this.playerPos.x,
         playerZ: this.playerPos.z,

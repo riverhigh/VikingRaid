@@ -1,4 +1,4 @@
-import { Check, Coins, Crown, Shield, Sparkles, Swords, X } from 'lucide-react';
+import { BookOpen, Check, Coins, Crown, Flame, Shield, Sparkles, Swords, X } from 'lucide-react';
 import { CoinDisplay } from './CoinDisplay';
 import {
   ARMOR_DEFS,
@@ -9,10 +9,13 @@ import {
   computeRitualBackfireChance,
   EARL_RAID_MIN_AGE,
   EARL_RAID_REQ_STATS,
+  FATHER_LETTER_DECODED_MESSAGE,
+  FATHER_LETTER_LINES,
   formatStatBonusSummary,
   formationXpForNext,
   GAUNTLETS_DEFS,
   GauntletsId,
+  GOD_SEED_ORIK_SELL_GOLD,
   HELMET_DEFS,
   HelmetId,
   HudSnapshot,
@@ -37,6 +40,7 @@ interface CharacterModalProps {
   onBuyOrEquipGear: (slot: 'helmet' | 'boots' | 'gauntlets', id: string) => void;
   onAllocateStat: (stat: CombatStatKey, amount?: number) => void;
   onCastRitual: (ritualId: NorseRitualId) => void;
+  onDecodeFatherNote?: () => void;
   onClose: () => void;
 }
 
@@ -45,6 +49,7 @@ export function CharacterModal({
   onBuyOrEquipGear,
   onAllocateStat,
   onCastRitual,
+  onDecodeFatherNote,
   onClose,
 }: CharacterModalProps) {
   const totalStats = {
@@ -597,6 +602,85 @@ export function CharacterModal({
                 </div>
               </div>
             ))}
+          </div>
+
+          {/* Journal & Key Items (permanently stored, cannot discard or sell) */}
+          <div className="pt-4 mt-2 border-t border-white/10 space-y-3">
+            <div className="flex items-center gap-2">
+              <BookOpen className="w-4 h-4 text-amber-300" />
+              <h3 className="font-display text-sm font-bold text-amber-200 tracking-wide">Journal &amp; Key Items</h3>
+            </div>
+
+            {((hud.xpBoostDaysLeft ?? 0) > 0 || (hud.aleBoostHoursLeft ?? 0) > 0) && (
+              <div className="flex flex-wrap gap-2">
+                {(hud.xpBoostDaysLeft ?? 0) > 0 && (
+                  <div className="px-2.5 py-1 rounded border border-emerald-400/35 bg-emerald-950/30 text-[11px] text-emerald-200 flex items-center gap-1.5 tabular-nums">
+                    <Sparkles className="w-3.5 h-3.5 text-emerald-300" />
+                    <span>God-Given XP Boost (+15%) · {hud.xpBoostDaysLeft}d left</span>
+                  </div>
+                )}
+                {(hud.aleBoostHoursLeft ?? 0) > 0 && (
+                  <div className="px-2.5 py-1 rounded border border-amber-400/35 bg-amber-950/30 text-[11px] text-amber-200 flex items-center gap-1.5 tabular-nums">
+                    <Flame className="w-3.5 h-3.5 text-amber-300" />
+                    <span>Feast Ale Damage Boost (+25%) · {hud.aleBoostHoursLeft}h left</span>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {((hud.godSeeds ?? 0) > 0 || hud.godSeedActivePlanted) && (
+              <div className="p-3 rounded border border-emerald-400/30 bg-emerald-950/15 text-xs space-y-1">
+                <div className="font-semibold text-emerald-200">
+                  God-Given Seed {(hud.godSeeds ?? 0) > 0 ? `(×${hud.godSeeds})` : '(Planted)'}
+                </div>
+                <p className="text-[11px] text-stone-300 leading-relaxed">
+                  Yields once every 28-day month for 1 full year (13 months), granting +15% XP for 3 days per harvest. Cannot be sold to normal town shops — only Orik the Merchant buys it for {GOD_SEED_ORIK_SELL_GOLD} Gold.
+                </p>
+              </div>
+            )}
+
+            {hud.fatherNoteOwned ? (
+              <div className="p-3.5 rounded border border-white/15 bg-black/30 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-display text-xs font-bold text-stone-100">Father&apos;s Letter</span>
+                  <span className="text-[10px] text-stone-400">Key Item</span>
+                </div>
+                {!hud.fatherNoteDecoded ? (
+                  <>
+                    <p className="text-xs text-stone-200 leading-relaxed font-serif">
+                      {FATHER_LETTER_LINES.join(' ')}
+                    </p>
+                    {hud.fatherNoteRevealPending && (
+                      <button
+                        type="button"
+                        onClick={() => onDecodeFatherNote?.()}
+                        className="w-full py-2 rounded bg-amber-400 hover:bg-amber-300 text-stone-950 text-xs font-bold cursor-pointer"
+                      >
+                        Re-examine Father&apos;s Letter
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <div className="space-y-2">
+                    <div className="space-y-0.5 text-xs text-stone-200 font-serif leading-snug">
+                      {FATHER_LETTER_LINES.map((line, i) => (
+                        <div key={i}>
+                          <span className="text-amber-300 font-bold text-sm">{line.charAt(0)}</span>
+                          <span>{line.slice(1)}</span>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="pt-2 border-t border-amber-400/30 text-center">
+                      <span className="font-display text-sm font-bold tracking-widest text-amber-300">
+                        {FATHER_LETTER_DECODED_MESSAGE}
+                      </span>
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <p className="text-[11px] text-stone-400">No key letters or notes recorded yet.</p>
+            )}
           </div>
         </div>
 

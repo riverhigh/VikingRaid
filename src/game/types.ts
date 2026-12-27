@@ -180,6 +180,7 @@ export type NpcId =
   | 'soren'
   | 'eira'
   | 'earl_hakon'
+  | 'earl_wife'
   | 'captain_olaf'
   | 'tove'
   | 'ingrid'
@@ -247,6 +248,24 @@ export const VILLAGE_NPCS: NpcDef[] = [
     greeting: 'Every hearth under my banner owes monthly tribute. Pay promptly, earn true Reputation across the fjord, and challenge me only when worthy.',
     isWealthy: true,
     wealthLabel: 'Richest in Skagen (#1)',
+  },
+  {
+    id: 'earl_wife',
+    name: 'Lady Freydis',
+    role: 'Wife of Earl Hakon',
+    level: 680,
+    x: 2.6,
+    z: -56,
+    homeX: 2.6,
+    homeZ: -56,
+    rotY: 0.0,
+    tunicColor: 0x4b1d47,
+    cloakColor: 0xd9a83c,
+    greeting: 'Welcome to our hall. Mind your manners before my husband—and when the weekend feast is laid, eat and drink your fill.',
+    gender: 'female',
+    hairColor: 0xc9a055,
+    isWealthy: true,
+    wealthLabel: 'Lady of Skagen',
   },
   {
     id: 'halvor',
@@ -361,7 +380,7 @@ export const VILLAGE_NPCS: NpcDef[] = [
     rotY: 1.4,
     tunicColor: 0x4b6375,
     cloakColor: 0x705136,
-    greeting: 'The Earl widened the Kingsroad leading north to his walled compound and barracks. Watch the pier watchtower!',
+    greeting: 'Need a sturdy Skiff, home furniture, or repair parts for pirate damage? My dockyard crew hammers day and night right beside the piers.',
   },
   {
     id: 'eira',
@@ -3495,6 +3514,74 @@ export function formatCalendarDate(totalDaysPassed: number): { day: number; mont
   return { day, month, year, label: `Day ${day} · Mo ${month} · Yr ${year}` };
 }
 
+export const WEEKDAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'] as const;
+
+export function getWeekdayIndex(totalDaysPassed: number): number {
+  const idx = Math.max(0, Math.floor(totalDaysPassed) - 1);
+  return idx % 7; // 0=Mon .. 5=Sat, 6=Sun
+}
+
+export function getWeekdayName(totalDaysPassed: number): string {
+  return WEEKDAY_NAMES[getWeekdayIndex(totalDaysPassed)];
+}
+
+/** Saturday morning (06:00+) through Sunday evening (up to 21:00). */
+export function isWeekendFeastActive(totalDaysPassed: number, timeOfDay: number): boolean {
+  const wd = getWeekdayIndex(totalDaysPassed);
+  if (wd === 5) return timeOfDay >= 0.25; // Saturday morning onwards
+  if (wd === 6) return timeOfDay <= 0.875; // Sunday through evening (21:00)
+  return false;
+}
+
+// ---- SPECIAL GOD-GIVEN SEED ----
+export const GOD_SEED_LIFESPAN_MONTHS = 13; // 1 full in-game year (13 months × 28 days)
+export const GOD_SEED_HARVEST_INTERVAL_DAYS = DAYS_PER_MONTH; // Yields once every 28 days
+export const GOD_SEED_XP_BOOST_DAYS = 3;
+export const GOD_SEED_XP_BOOST_MULT = 0.15; // +15% XP boost for 3 in-game days
+export const GOD_SEED_ORIK_SELL_GOLD = 400; // Exclusive sale to Orik the Merchant
+export const GOD_SEED_REDROP_CHANCE = 0.008; // 0.80% chance after expiry
+
+export function hasActiveGodSeed(save: Pick<SaveState, 'godSeeds' | 'farmPlots'>): boolean {
+  if ((save.godSeeds ?? 0) > 0) return true;
+  return (save.farmPlots ?? []).some((p) => Boolean(p.isGodSeed));
+}
+
+// ---- SHIP REPAIR PARTS & WEEKEND FEAST ----
+export const SHIP_REPAIR_PART_COST_GOLD = 25;
+export const SHIP_REPAIR_PART_HP = 65;
+export const FEAST_ALE_DAMAGE_BOOST_MULT = 1.25;
+export const FEAST_ALE_BOOST_HOURS = 24;
+
+// ---- TUTORIAL & FATHER'S CIPHERED LETTER (Acrostic hidden until 500,000 Reputation) ----
+export type TutorialStage =
+  | 'dock_elder'
+  | 'go_farm'
+  | 'sleep_bed'
+  | 'open_chest'
+  | 'earl_summon'
+  | 'done';
+
+export const FATHER_LETTER_SECRET_REVEAL_REP = 500_000;
+export const FATHER_LETTER_DECODED_MESSAGE = "DON'T TRUST HARKON";
+// First letters spell: D-O-N-T-T-R-U-S-T-H-A-R-K-O-N
+export const FATHER_LETTER_LINES: string[] = [
+  'Dear son, by the time you read these pages my voyage will have carried me beyond the fjord.',
+  'Old memories of our mornings together by the hearth still bring me peace.',
+  'Never forget to tend the soil with patience, for honest work keeps the winter away.',
+  'Take care of the two little piglets I left behind so they grow strong for the farm.',
+  'Trust in the kindness of the neighbors who helped raise our roof and mend our fences.',
+  'Remember to rest well each night and keep fresh water close beside the door.',
+  'Under the floorboards and inside this chest I set aside a small sum for your start.',
+  'Seed and silver will carry you far if you spend them with a steady heart.',
+  'The harbor tides turn gently at dawn when you are ready to see the wider world.',
+  'Hold onto hope whenever the northern winds blow cold across the ridge.',
+  'Always speak plainly with the village folk and lend a hand where it is needed.',
+  'Raise your chin when the road grows steep, just as your mother used to say.',
+  'Keep the hearth fire lit on quiet evenings so this house always feels like home.',
+  'Our family name is built on patience, courage, and quiet duty to Skagen.',
+  'Now go forward in peace, knowing I was proud of you every single day.',
+];
+
 export function formatAnimalAge(ageDays = 0): string {
   const d = Math.max(0, Math.floor(ageDays));
   if (d < DAYS_PER_MONTH) return `${d}d`;
@@ -5288,13 +5375,14 @@ export interface EarlTaskDef {
   target: number;
   difficulty: EarlTaskDifficulty;
   requiresBoat: boolean;
+  minRep: number;
   rewardGold: number;
   rewardRep: number;
   description: string;
 }
 
 export const EARL_TASKS: EarlTaskDef[] = [
-  // 12 Hard / Very Hard Land Tasks (150g - 360g)
+  // 12 Hard / Very Hard Land Tasks (150g - 360g) — Reputation-locked so only 1 task is available at the start
   {
     id: 'earl_t01',
     title: 'Watch-Road Timber Fuel',
@@ -5302,6 +5390,7 @@ export const EARL_TASKS: EarlTaskDef[] = [
     target: 14,
     difficulty: 'Hard',
     requiresBoat: false,
+    minRep: 0,
     rewardGold: 150,
     rewardRep: 30,
     description: 'Deliver 14 timber logs to keep Skagen watchtower braziers burning all month.',
@@ -5313,6 +5402,7 @@ export const EARL_TASKS: EarlTaskDef[] = [
     target: 24,
     difficulty: 'Hard',
     requiresBoat: false,
+    minRep: 150,
     rewardGold: 170,
     rewardRep: 35,
     description: 'Supply 24 fresh farm eggs for Earl Hakon’s morning garrison mess.',
@@ -5324,6 +5414,7 @@ export const EARL_TASKS: EarlTaskDef[] = [
     target: 20,
     difficulty: 'Very Hard',
     requiresBoat: false,
+    minRep: 400,
     rewardGold: 190,
     rewardRep: 40,
     description: 'Haul 20 heavy timber logs to reinforce the north compound palisade.',
@@ -5335,6 +5426,7 @@ export const EARL_TASKS: EarlTaskDef[] = [
     target: 25,
     difficulty: 'Very Hard',
     requiresBoat: false,
+    minRep: 800,
     rewardGold: 210,
     rewardRep: 45,
     description: 'Deliver 25 harvested crops to fill the Earl’s stone granary vaults.',
@@ -5346,6 +5438,7 @@ export const EARL_TASKS: EarlTaskDef[] = [
     target: 18,
     difficulty: 'Very Hard',
     requiresBoat: false,
+    minRep: 1500,
     rewardGold: 230,
     rewardRep: 50,
     description: 'Catch and deliver 18 fresh fish to salt for the winter longhouse.',
@@ -5357,6 +5450,7 @@ export const EARL_TASKS: EarlTaskDef[] = [
     target: 16,
     difficulty: 'Very Hard',
     requiresBoat: false,
+    minRep: 2500,
     rewardGold: 250,
     rewardRep: 55,
     description: 'Turn in 16 cuts of raw meat for the garrison butcher block.',
@@ -5368,6 +5462,7 @@ export const EARL_TASKS: EarlTaskDef[] = [
     target: 15,
     difficulty: 'Very Hard',
     requiresBoat: false,
+    minRep: 4000,
     rewardGold: 265,
     rewardRep: 55,
     description: 'Mine and haul 15 iron ore chunks from beyond the north palisade.',
@@ -5379,6 +5474,7 @@ export const EARL_TASKS: EarlTaskDef[] = [
     target: 8,
     difficulty: 'Very Hard',
     requiresBoat: false,
+    minRep: 6000,
     rewardGold: 280,
     rewardRep: 60,
     description: 'Cook and deliver 8 hearty meals to fuel the Earl’s evening feast.',
@@ -5390,6 +5486,7 @@ export const EARL_TASKS: EarlTaskDef[] = [
     target: 14,
     difficulty: 'Very Hard',
     requiresBoat: false,
+    minRep: 9000,
     rewardGold: 295,
     rewardRep: 65,
     description: 'Deliver 14 cured animal hides to line the guard captain’s winter cloaks.',
@@ -5401,6 +5498,7 @@ export const EARL_TASKS: EarlTaskDef[] = [
     target: 5,
     difficulty: 'Very Hard',
     requiresBoat: false,
+    minRep: 13000,
     rewardGold: 315,
     rewardRep: 75,
     description: 'Track and slay 5 wild beasts threatening Skagen’s outlying roads.',
@@ -5412,6 +5510,7 @@ export const EARL_TASKS: EarlTaskDef[] = [
     target: 22,
     difficulty: 'Very Hard',
     requiresBoat: false,
+    minRep: 18000,
     rewardGold: 340,
     rewardRep: 80,
     description: 'Deliver 22 iron ore chunks to forge new mail for the royal houseguard.',
@@ -5423,6 +5522,7 @@ export const EARL_TASKS: EarlTaskDef[] = [
     target: 8,
     difficulty: 'Very Hard',
     requiresBoat: false,
+    minRep: 25000,
     rewardGold: 360,
     rewardRep: 95,
     description: 'Eliminate 8 dangerous wild beasts in a single Earl’s commission.',
@@ -5436,6 +5536,7 @@ export const EARL_TASKS: EarlTaskDef[] = [
     target: 2,
     difficulty: 'Sea Expedition',
     requiresBoat: true,
+    minRep: 35000,
     rewardGold: 420,
     rewardRep: 110,
     description: 'Sail into open ocean and land 2 rare fish (Char, Pike, Sturgeon, or Moonfin).',
@@ -5447,6 +5548,7 @@ export const EARL_TASKS: EarlTaskDef[] = [
     target: 5,
     difficulty: 'Sea Expedition',
     requiresBoat: true,
+    minRep: 50000,
     rewardGold: 460,
     rewardRep: 125,
     description: 'Sail across the fjord, raid enemy shores, and deliver 5 plunder crates.',
@@ -5458,6 +5560,7 @@ export const EARL_TASKS: EarlTaskDef[] = [
     target: 2,
     difficulty: 'Sea Expedition',
     requiresBoat: true,
+    minRep: 70000,
     rewardGold: 500,
     rewardRep: 140,
     description: 'Acquire 2 crates of Saffron & Silk Dyes via sea raids or Orik’s exotic trade.',
@@ -5469,6 +5572,7 @@ export const EARL_TASKS: EarlTaskDef[] = [
     target: 4,
     difficulty: 'Sea Expedition',
     requiresBoat: true,
+    minRep: 95000,
     rewardGold: 540,
     rewardRep: 155,
     description: 'Voyage far beyond the breakwater and bring back 4 rare ocean fish.',
@@ -5480,6 +5584,7 @@ export const EARL_TASKS: EarlTaskDef[] = [
     target: 2,
     difficulty: 'Sea Expedition',
     requiresBoat: true,
+    minRep: 130000,
     rewardGold: 580,
     rewardRep: 160,
     description: 'Deliver 2 Sky-Iron Ingots won on distant voyages or exotic merchant deals.',
@@ -5491,6 +5596,7 @@ export const EARL_TASKS: EarlTaskDef[] = [
     target: 10,
     difficulty: 'Sea Expedition',
     requiresBoat: true,
+    minRep: 175000,
     rewardGold: 630,
     rewardRep: 190,
     description: 'Bring back 10 plunder crates seized from fortified coastal strongholds.',
@@ -5502,6 +5608,7 @@ export const EARL_TASKS: EarlTaskDef[] = [
     target: 2,
     difficulty: 'Sea Expedition',
     requiresBoat: true,
+    minRep: 240000,
     rewardGold: 665,
     rewardRep: 220,
     description: 'Launch your boat and complete 2 successful raids for the Earl’s banner.',
@@ -5513,6 +5620,7 @@ export const EARL_TASKS: EarlTaskDef[] = [
     target: 3,
     difficulty: 'Sea Expedition',
     requiresBoat: true,
+    minRep: 320000,
     rewardGold: 700,
     rewardRep: 260,
     description: 'Command your ship across the archipelago and win 3 victorious raids.',
@@ -5677,6 +5785,9 @@ export interface FarmPlotSave {
   stage: CropStage;
   progress: number; // 0..1 when watered
   cropType?: CropType;
+  isGodSeed?: boolean;
+  godSeedMonthsHarvested?: number; // 0..13
+  godSeedDaysIntoCycle?: number; // 0..28
 }
 
 export interface IslandDef {
@@ -6103,6 +6214,20 @@ export interface SaveState {
   soloCaveClears?: number;
   claimedRelicIds?: MythicRelicId[];
   awakenedRelicIds?: MythicRelicId[];
+  // Opening tutorial, Father's secret note, God-Given Seed, Weekend Feast & Ship Repair Parts
+  tutorialStage?: TutorialStage;
+  homeChestClaimed?: boolean;
+  earlIntroCompleted?: boolean;
+  fatherNoteOwned?: boolean;
+  fatherNoteDecoded?: boolean;
+  fatherNoteRevealPending?: boolean;
+  godSeeds?: number;
+  godSeedEverExpired?: boolean;
+  xpBoostUntilDay?: number;
+  lastFeastClaimDay?: number;
+  feastAles?: number;
+  aleBoostHoursLeft?: number;
+  shipRepairParts?: number;
 }
 
 export const SAVE_STORAGE_KEY = 'fjordfall_save_v4';
@@ -6226,11 +6351,21 @@ export function createInitialSave(): SaveState {
     penTier: 1,
     livestock: [
       {
-        id: 'father_pig_1',
+        id: 'father_pig_male',
+        species: 'pig',
+        sex: 'male',
+        stage: 'baby',
+        ageProgress: 0,
+        ageDays: 0,
+        breedCooldown: 0,
+      },
+      {
+        id: 'father_pig_female',
         species: 'pig',
         sex: 'female',
         stage: 'baby',
         ageProgress: 0,
+        ageDays: 0,
         breedCooldown: 0,
       },
     ],
@@ -6272,7 +6407,7 @@ export function createInitialSave(): SaveState {
     ],
     ownedHouseFurniture: [],
     dayProgress: 0,
-    timeOfDay: 0.34, // crisp morning start (~08:10)
+    timeOfDay: 22 / 24, // New game spawns at 10:00 PM (22:00) on the Skagen docks
     totalDaysPassed: 1,
     lastSleptDay: 0,
     animalMarket: rollMonthlyAnimalMarket(1, false),
@@ -6282,8 +6417,8 @@ export function createInitialSave(): SaveState {
     damageBonus: 0,
     speedBonus: 0,
     kingAchieved: false,
-    hunger: 100,
-    thirst: 100,
+    hunger: 50,
+    thirst: 70,
     cookedFoods: {
       roasted_meat: 0,
       grilled_fish: 0,
@@ -6372,6 +6507,19 @@ export function createInitialSave(): SaveState {
     mastery: { ...INITIAL_MASTERY_LEVELS },
     masteryXp: { sword: 0, archery: 0, shield: 0 },
     trainedMasteriesToday: [],
+    tutorialStage: 'dock_elder',
+    homeChestClaimed: false,
+    earlIntroCompleted: false,
+    fatherNoteOwned: false,
+    fatherNoteDecoded: false,
+    fatherNoteRevealPending: false,
+    godSeeds: 0,
+    godSeedEverExpired: false,
+    xpBoostUntilDay: 0,
+    lastFeastClaimDay: 0,
+    feastAles: 0,
+    aleBoostHoursLeft: 0,
+    shipRepairParts: 0,
   };
 }
 
@@ -6856,6 +7004,9 @@ export interface ContextPrompt {
     | 'exit_house'
     | 'enter_earl_hall'
     | 'exit_earl_hall'
+    | 'claim_feast'
+    | 'open_tutorial_chest'
+    | 'plant_god_seed'
     | 'sleep_bed'
     | 'rest_chair'
     | 'cook_hearth'
@@ -7268,6 +7419,22 @@ export interface HudSnapshot {
     secondaryLabel: string | null;
   };
   eagleState: EagleHudState;
+  tutorialStage: TutorialStage;
+  homeChestClaimed: boolean;
+  earlIntroCompleted: boolean;
+  fatherNoteOwned: boolean;
+  fatherNoteDecoded: boolean;
+  fatherNoteRevealPending: boolean;
+  godSeeds: number;
+  godSeedActivePlanted: boolean;
+  godSeedEverExpired: boolean;
+  xpBoostDaysLeft: number;
+  weekdayName: string;
+  weekendFeastActive: boolean;
+  feastClaimedToday: boolean;
+  feastAles: number;
+  aleBoostHoursLeft: number;
+  shipRepairParts: number;
 }
 
 export type EagleEventState = 'locked' | 'spawned' | 'saved' | 'returned';
