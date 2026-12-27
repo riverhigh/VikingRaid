@@ -1333,6 +1333,9 @@ export class FjordfallEngine {
   private mouseDownLeft = false;
   private mouseDownRight = false;
   private camYawOffset = 0;
+  private riderYawOffset = 0;
+  private riderPitchOffset = 0;
+  private riderLookIdleTime = 0;
   private draggingCam = false;
   private fpvLookPointerId: number | null = null;
   private lastPointerX = 0;
@@ -13863,6 +13866,9 @@ export class FjordfallEngine {
     this.fpvHands?.setWeapon(this.weapon);
     this.playerPos.copy(ent.pos);
     this.playerYaw = ent.yaw;
+    this.riderYawOffset = 0;
+    this.riderPitchOffset = 0;
+    this.riderLookIdleTime = 0;
     this.fpvPitch = 0;
     this.fpvTilt = 0;
     this.showBanner(`Mounted ${h.name}`, 'neutral', 1.8);
@@ -14463,8 +14469,9 @@ export class FjordfallEngine {
       twoHandBonus *
       (this.mounted ? def.horseBonus : 1);
     const dmg = Math.round(baseDmg * dmgScale);
-    const fwdX = Math.sin(this.playerYaw);
-    const fwdZ = Math.cos(this.playerYaw);
+    const attackYaw = this.playerYaw + (this.mounted && !this.drivingWagon ? this.riderYawOffset : 0);
+    const fwdX = Math.sin(attackYaw);
+    const fwdZ = Math.cos(attackYaw);
 
     const equippedRelicId = equippedCrafted && !equippedCrafted.sealed ? equippedCrafted.relicId : undefined;
     const isGungnirHit = equippedRelicId === 'gungnir';
@@ -14644,8 +14651,9 @@ export class FjordfallEngine {
     );
     const range = 3.65;
     const arcCos = Math.cos(1.15);
-    const fwdX = Math.sin(this.playerYaw);
-    const fwdZ = Math.cos(this.playerYaw);
+    const torchYaw = this.playerYaw + (this.mounted && !this.drivingWagon ? this.riderYawOffset : 0);
+    const fwdX = Math.sin(torchYaw);
+    const fwdZ = Math.cos(torchYaw);
 
     // Spray bright embers forward along the swing arc even on a whiff
     if (isLit && this.torchMeshRig) {
@@ -15349,9 +15357,25 @@ export class FjordfallEngine {
     const dy = THREE.MathUtils.clamp(rawDy, -44, 44);
     const sens = this.settings.touchSensitivity ?? 1.0;
     if (this.cameraMode === 'first' && this.mode === 'land') {
-      this.playerYaw -= dx * 0.0068 * sens;
-      if (!this.mounted || this.drivingWagon || this.weapon === 'bow' || this.weapon === 'spear') {
-        this.fpvPitch = THREE.MathUtils.clamp(this.fpvPitch - dy * 0.0045 * sens, -0.45, 0.55);
+      if (this.mounted && !this.drivingWagon) {
+        // Decoupled mounted free-look: right-side drag turns ONLY the rider's head/aim (±130° yaw)
+        const maxRiderYaw = THREE.MathUtils.degToRad(130);
+        this.riderYawOffset = THREE.MathUtils.clamp(
+          this.riderYawOffset - dx * 0.0068 * sens,
+          -maxRiderYaw,
+          maxRiderYaw,
+        );
+        this.riderPitchOffset = THREE.MathUtils.clamp(
+          this.riderPitchOffset - dy * 0.0045 * sens,
+          -0.34,
+          0.52,
+        );
+        this.riderLookIdleTime = 0;
+      } else {
+        this.playerYaw -= dx * 0.0068 * sens;
+        if (!this.drivingWagon || this.weapon === 'bow' || this.weapon === 'spear') {
+          this.fpvPitch = THREE.MathUtils.clamp(this.fpvPitch - dy * 0.0045 * sens, -0.45, 0.55);
+        }
       }
     } else if (this.mode === 'sail' && this.walkingOnShip) {
       this.camYawOffset -= dx * 0.0068 * sens;
@@ -16557,7 +16581,8 @@ export class FjordfallEngine {
     }
 
     if (this.ridingReinMeshes.length >= 2) {
-      if (showRidingReins && riddenRig) {
+      const showReinStraps = showRidingReins && Boolean(riddenRig) && this.weapon !== 'bow';
+      if (showReinStraps && riddenRig) {
         this.camera.updateMatrixWorld(true);
         riddenRig.group.updateMatrixWorld(true);
         const riddenScale = riddenRig.group.scale.y || 1.0;
@@ -18100,8 +18125,40 @@ export class FjordfallEngine {
     const moveR = THREE.MathUtils.clamp(keyR + this.joyX, -1, 1);
     const sprinting = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.sprintHeld;
 
-    if (this.cameraMode === 'first') {
-      // Smooth forward/strafe relative to facing yaw in FPV
+    const isMountedFpv = this.cameraMode === 'first' && this.mounted && !this.drivingWagon;
+    if (isMountedFpv) {
+      // Left joystick / A-D turns the HORSE BODY independently of the rider's head look!
+      if (Math.abs(moveR) > 0.08) {
+        const steerDir = moveF < -0.15 ? -0.75 : 1.0;
+        const horseTurnRate = Math.abs(moveF) > 0.12 ? 1.95 : 1.55;
+        this.playerYaw -= moveR * horseTurnRate * steerDir * dt;
+      }
+      // Keep rider head completely steady while dragging or wielding/drawing a bow;
+      // gently recenter after a brief idle delay only when riding straight ahead unarmed/non-bow.
+      if (
+        !this.draggingCam &&
+        this.weapon !== 'bow' &&
+        this.bowDrawPct <= 0.01 &&
+        Math.abs(moveF) > 0.15 &&
+        Math.abs(moveR) < 0.12
+      ) {
+        this.riderLookIdleTime += dt;
+        if (this.riderLookIdleTime > 1.8 && Math.abs(this.riderYawOffset) > 0.002) {
+          this.riderYawOffset = THREE.MathUtils.damp(this.riderYawOffset, 0, 1.4, dt);
+        }
+      } else {
+        this.riderLookIdleTime = 0;
+      }
+      // Horse moves strictly forward/backward along its own facing nose (never strafing sideways)
+      _vecA.set(Math.sin(this.playerYaw), 0, Math.cos(this.playerYaw));
+      _vecB.set(0, 0, 0);
+    } else if (this.cameraMode === 'first') {
+      if (this.riderYawOffset !== 0 || this.riderPitchOffset !== 0) {
+        this.riderYawOffset = 0;
+        this.riderPitchOffset = 0;
+        this.riderLookIdleTime = 0;
+      }
+      // Smooth forward/strafe relative to facing yaw on foot in FPV
       _vecA.set(Math.sin(this.playerYaw), 0, Math.cos(this.playerYaw));
       _vecB.set(-Math.cos(this.playerYaw), 0, Math.sin(this.playerYaw));
     } else {
@@ -18113,7 +18170,7 @@ export class FjordfallEngine {
 
     _vecC.set(0, 0, 0);
     _vecC.addScaledVector(_vecA, moveF);
-    _vecC.addScaledVector(_vecB, moveR);
+    if (!isMountedFpv) _vecC.addScaledVector(_vecB, moveR);
     const mag = Math.min(1, _vecC.length());
     const moving = mag > 0.08;
     if (moving) _vecC.normalize();
@@ -19703,8 +19760,13 @@ export class FjordfallEngine {
         ? activeRiddenEnt?.rig.group.scale.y || 1.0
         : 1.0;
       const ridingBasePitch = -0.20;
+      const sideLookFactor = isRiding ? Math.min(1, Math.abs(this.riderYawOffset) / 1.4) : 0;
       const eyeH = (this.drivingWagon ? 3.72 : isRiding ? 2.48 * riddenMountScale : 2.22) + bobY;
-      const backOff = this.drivingWagon ? 1.55 : isRiding ? 0.50 * riddenMountScale : 0;
+      const backOff = this.drivingWagon
+        ? 1.55
+        : isRiding
+          ? THREE.MathUtils.lerp(0.50, 0.16, sideLookFactor) * riddenMountScale
+          : 0;
       const ridePunchZ = isRiding && this.weapon === 'unarmed' ? 0 : this.fpvPunchZ;
       const rightX = Math.cos(this.playerYaw);
       const rightZ = -Math.sin(this.playerYaw);
@@ -19761,14 +19823,17 @@ export class FjordfallEngine {
       }
 
       this.camera.rotation.order = 'YXZ';
-      this.camera.rotation.y = this.playerYaw + Math.PI + (isRiding && this.weapon === 'unarmed' ? 0 : this.fpvPunchYaw);
+      this.camera.rotation.y =
+        this.playerYaw +
+        (isRiding ? this.riderYawOffset : 0) +
+        Math.PI +
+        (isRiding && this.weapon === 'unarmed' ? 0 : this.fpvPunchYaw);
       this.camera.rotation.x = this.drivingWagon
         ? -0.20 + this.fpvPitch * 0.45
         : isRiding
           ? ridingBasePitch +
-            (this.weapon === 'bow' || this.weapon === 'spear'
-              ? THREE.MathUtils.clamp(this.fpvPitch, -0.22, 0.32)
-              : 0)
+            this.riderPitchOffset +
+            (this.weapon !== 'unarmed' ? this.fpvPunchPitch : 0)
           : this.fpvPitch + this.fpvPunchPitch;
       this.camera.rotation.z = this.drivingWagon
         ? -this.wagonSteerSmooth * 0.022
