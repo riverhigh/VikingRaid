@@ -3536,6 +3536,7 @@ export function isWeekendFeastActive(totalDaysPassed: number, timeOfDay: number)
 // ---- SPECIAL GOD-GIVEN SEED ----
 export const GOD_SEED_LIFESPAN_MONTHS = 13; // 1 full in-game year (13 months × 28 days)
 export const GOD_SEED_HARVEST_INTERVAL_DAYS = DAYS_PER_MONTH; // Yields once every 28 days
+export const GOD_SEED_WATERINGS_REQUIRED = 6; // Must be watered 6 times before taking root and growing
 export const GOD_SEED_XP_BOOST_DAYS = 3;
 export const GOD_SEED_XP_BOOST_MULT = 0.15; // +15% XP boost for 3 in-game days
 export const GOD_SEED_ORIK_SELL_GOLD = 400; // Exclusive sale to Orik the Merchant
@@ -3581,6 +3582,8 @@ export const FATHER_LETTER_LINES: string[] = [
   'Our family name is built on patience, courage, and quiet duty to Skagen.',
   'Now go forward in peace, knowing I was proud of you every single day.',
 ];
+export const FATHER_LETTER_POSTSCRIPT =
+  'P.S. Before I left, I tucked a rare God-Given Seed into the chest alongside the gold. To plant it, walk to any empty soil plot on our farm and press it into the earth, then water it 6 times with your bucket so the roots take hold and begin to grow. Once it takes root, it will yield once every 28-day month for one full year (13 months), granting +15% XP for 3 days after each harvest. Do not sell it to ordinary town shops — only Orik the traveling merchant knows its true worth (400 Gold).';
 
 export function formatAnimalAge(ageDays = 0): string {
   const d = Math.max(0, Math.floor(ageDays));
@@ -5788,6 +5791,7 @@ export interface FarmPlotSave {
   isGodSeed?: boolean;
   godSeedMonthsHarvested?: number; // 0..13
   godSeedDaysIntoCycle?: number; // 0..28
+  godSeedWaterings?: number; // 0..6 required before growing
 }
 
 export interface IslandDef {

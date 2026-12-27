@@ -11,11 +11,13 @@ import {
   EARL_RAID_REQ_STATS,
   FATHER_LETTER_DECODED_MESSAGE,
   FATHER_LETTER_LINES,
+  FATHER_LETTER_POSTSCRIPT,
   formatStatBonusSummary,
   formationXpForNext,
   GAUNTLETS_DEFS,
   GauntletsId,
   GOD_SEED_ORIK_SELL_GOLD,
+  GOD_SEED_WATERINGS_REQUIRED,
   HELMET_DEFS,
   HelmetId,
   HudSnapshot,
@@ -634,7 +636,7 @@ export function CharacterModal({
                   God-Given Seed {(hud.godSeeds ?? 0) > 0 ? `(×${hud.godSeeds})` : '(Planted)'}
                 </div>
                 <p className="text-[11px] text-stone-300 leading-relaxed">
-                  Yields once every 28-day month for 1 full year (13 months), granting +15% XP for 3 days per harvest. Cannot be sold to normal town shops — only Orik the Merchant buys it for {GOD_SEED_ORIK_SELL_GOLD} Gold.
+                  Plant in any empty farm plot and water it {GOD_SEED_WATERINGS_REQUIRED} times to take root and grow. Yields once every 28-day month for 1 full year (13 months), granting +15% XP for 3 days per harvest. Cannot be sold to normal town shops — only Orik the Merchant buys it for {GOD_SEED_ORIK_SELL_GOLD} Gold.
                 </p>
               </div>
             )}
@@ -649,6 +651,9 @@ export function CharacterModal({
                   <>
                     <p className="text-xs text-stone-200 leading-relaxed font-serif">
                       {FATHER_LETTER_LINES.join(' ')}
+                    </p>
+                    <p className="text-xs text-stone-200 leading-relaxed font-serif pt-1">
+                      {FATHER_LETTER_POSTSCRIPT}
                     </p>
                     {hud.fatherNoteRevealPending && (
                       <button
@@ -670,6 +675,9 @@ export function CharacterModal({
                         </div>
                       ))}
                     </div>
+                    <p className="text-xs text-stone-200 leading-relaxed font-serif pt-1">
+                      {FATHER_LETTER_POSTSCRIPT}
+                    </p>
                     <div className="pt-2 border-t border-amber-400/30 text-center">
                       <span className="font-display text-sm font-bold tracking-widest text-amber-300">
                         {FATHER_LETTER_DECODED_MESSAGE}

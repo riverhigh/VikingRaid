@@ -300,6 +300,7 @@ import {
   GOD_SEED_LIFESPAN_MONTHS,
   GOD_SEED_ORIK_SELL_GOLD,
   GOD_SEED_REDROP_CHANCE,
+  GOD_SEED_WATERINGS_REQUIRED,
   GOD_SEED_XP_BOOST_DAYS,
   GOD_SEED_XP_BOOST_MULT,
   hasActiveGodSeed,
@@ -5758,6 +5759,7 @@ export class FjordfallEngine {
       plot.progress = 0;
       plot.cropType = seedType;
       plot.isGodSeed = false;
+      plot.godSeedWaterings = 0;
       (this.farmPlots[prompt.plotIndex].rig.group.userData as { isGodSeed?: boolean }).isGodSeed = false;
       this.farmPlots[prompt.plotIndex].rig.setStage('planted', 0, seedType);
       this.spawnParticles(this.farmPlots[prompt.plotIndex].pos.clone().add(new THREE.Vector3(0, 0.4, 0)), 0x6ba644, 5, 4, 0.65);
@@ -5772,8 +5774,42 @@ export class FjordfallEngine {
         this.showBanner('Bucket empty! Refill at the stone Well', 'danger', 2.4);
         return;
       }
-      this.save.inventory.waterCharges--;
       const plot = this.save.farmPlots[prompt.plotIndex];
+      if (plot.isGodSeed) {
+        if (plot.stage !== 'planted') return;
+        this.save.inventory.waterCharges--;
+        const w = Math.min(GOD_SEED_WATERINGS_REQUIRED, (plot.godSeedWaterings ?? 0) + 1);
+        plot.godSeedWaterings = w;
+        if (w < GOD_SEED_WATERINGS_REQUIRED) {
+          plot.stage = 'planted';
+          plot.progress = w / GOD_SEED_WATERINGS_REQUIRED;
+          this.farmPlots[prompt.plotIndex].rig.setStage('planted', plot.progress, 'wheat');
+          this.spawnParticles(this.farmPlots[prompt.plotIndex].pos.clone().add(new THREE.Vector3(0, 0.6, 0)), 0x52b6e6, 9, 5, 0.75);
+          this.audio.playSplash();
+          const left = GOD_SEED_WATERINGS_REQUIRED - w;
+          this.showBanner(
+            `Watered God-Given Seed (${w}/${GOD_SEED_WATERINGS_REQUIRED}) — ${left} more watering${left === 1 ? '' : 's'} needed to grow!`,
+            'neutral',
+            2.8,
+          );
+        } else {
+          plot.stage = 'watered';
+          plot.godSeedDaysIntoCycle = 0;
+          plot.progress = 0.04;
+          this.farmPlots[prompt.plotIndex].rig.setStage('watered', 0.04, 'wheat');
+          this.spawnParticles(this.farmPlots[prompt.plotIndex].pos.clone().add(new THREE.Vector3(0, 0.85, 0)), 0x34d399, 16, 6.5, 0.95);
+          this.audio.playVictoryFanfare();
+          this.showBanner(
+            `The God-Given Seed took root (${w}/${GOD_SEED_WATERINGS_REQUIRED})! It will yield once every 28-day month for 1 full year.`,
+            'gold',
+            4.2,
+          );
+        }
+        this.persistSave();
+        this.emitHud();
+        return;
+      }
+      this.save.inventory.waterCharges--;
       plot.stage = 'watered';
       plot.progress = Math.max(plot.progress, 0.05);
       this.farmPlots[prompt.plotIndex].rig.setStage('watered', plot.progress, plot.cropType ?? 'wheat');
@@ -8267,16 +8303,21 @@ export class FjordfallEngine {
       return false;
     }
     this.save.godSeeds = Math.max(0, (this.save.godSeeds ?? 0) - 1);
-    plot.stage = 'watered';
-    plot.progress = 0.05;
+    plot.stage = 'planted';
+    plot.progress = 0;
     plot.isGodSeed = true;
+    plot.godSeedWaterings = 0;
     plot.godSeedMonthsHarvested = 0;
     plot.godSeedDaysIntoCycle = 0;
     (this.farmPlots[plotIndex].rig.group.userData as { isGodSeed?: boolean }).isGodSeed = true;
-    this.farmPlots[plotIndex].rig.setStage('watered', 0.05, 'wheat');
+    this.farmPlots[plotIndex].rig.setStage('planted', 0, 'wheat');
     this.spawnParticles(this.farmPlots[plotIndex].pos.clone().add(new THREE.Vector3(0, 0.8, 0)), 0x34d399, 14, 6, 0.9);
     this.audio.playVictoryFanfare();
-    this.showBanner('Planted the God-Given Seed! Yields monthly for 1 full year (13 months).', 'gold', 4.0);
+    this.showBanner(
+      `Planted the God-Given Seed! Water it ${GOD_SEED_WATERINGS_REQUIRED} times so it can grow (0/${GOD_SEED_WATERINGS_REQUIRED}).`,
+      'gold',
+      4.2,
+    );
     this.persistSave();
     this.emitHud();
     return true;
@@ -8298,6 +8339,7 @@ export class FjordfallEngine {
       plot.stage = 'empty';
       plot.progress = 0;
       plot.isGodSeed = false;
+      plot.godSeedWaterings = 0;
       plot.godSeedMonthsHarvested = 0;
       plot.godSeedDaysIntoCycle = 0;
       this.save.godSeedEverExpired = true;
@@ -8345,13 +8387,11 @@ export class FjordfallEngine {
     }
     this.rebuildHouseFurniture();
     this.audio.playVictoryFanfare();
-    this.showBanner(
-      "Inside your father's chest: +100 Gold, a letter kept in your Journal, and 1 God-Given Seed! Earl Hakon now summons you.",
-      'gold',
-      6.0,
-    );
     this.persistSave();
     this.emitHud();
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('fjordfall:open-father-chest'));
+    }
   }
 
   public decodeFatherNote(): void {
@@ -12347,7 +12387,7 @@ export class FjordfallEngine {
       if (plot.isGodSeed) {
         (this.farmPlots[idx]?.rig.group.userData as { isGodSeed?: boolean } | undefined) &&
           ((this.farmPlots[idx].rig.group.userData as { isGodSeed?: boolean }).isGodSeed = true);
-        if (plot.stage !== 'ready') {
+        if (plot.stage === 'watered') {
           plot.godSeedDaysIntoCycle = Math.min(GOD_SEED_HARVEST_INTERVAL_DAYS, (plot.godSeedDaysIntoCycle ?? 0) + 1);
           plot.progress = Math.min(1, plot.godSeedDaysIntoCycle / GOD_SEED_HARVEST_INTERVAL_DAYS);
           if (plot.godSeedDaysIntoCycle >= GOD_SEED_HARVEST_INTERVAL_DAYS) {
@@ -21157,7 +21197,17 @@ export class FjordfallEngine {
                 const moDone = plot.godSeedMonthsHarvested ?? 0;
                 const dIn = plot.godSeedDaysIntoCycle ?? 0;
                 const daysLeftGod = Math.max(1, GOD_SEED_HARVEST_INTERVAL_DAYS - dIn);
-                if (st === 'ready') {
+                if (st === 'planted') {
+                  const w = plot.godSeedWaterings ?? 0;
+                  const rem = Math.max(0, GOD_SEED_WATERINGS_REQUIRED - w);
+                  primary = {
+                    key: 'Tap',
+                    label: `Water God-Given Seed (${w}/${GOD_SEED_WATERINGS_REQUIRED}) — ${rem} more needed`,
+                    shortLabel: `Water ${w}/${GOD_SEED_WATERINGS_REQUIRED}`,
+                    action: 'water',
+                    plotIndex: data.plotIndex,
+                  };
+                } else if (st === 'ready') {
                   primary = {
                     key: 'Tap',
                     label: `God-Given Seed (${moDone + 1}/${GOD_SEED_LIFESPAN_MONTHS}) — Harvest`,

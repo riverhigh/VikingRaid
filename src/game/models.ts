@@ -1863,15 +1863,15 @@ export function buildFarmPlot(): FarmPlotRig {
     setStage(stage: CropStage, progress: number, cropType: CropType = 'wheat') {
       const isGod = (group.userData as { isGodSeed?: boolean }).isGodSeed === true;
       soilMat.color.setHex(
-        isGod ? 0x2d4a3a : stage === 'watered' ? 0x382414 : stage === 'ready' ? 0x4b331c : 0x624227,
+        isGod ? (stage === 'planted' ? 0x4b422d : 0x2d4a3a) : stage === 'watered' ? 0x382414 : stage === 'ready' ? 0x4b331c : 0x624227,
       );
       if (isGod) {
         sproutGroup.visible = stage !== 'ready';
         if (sproutGroup.visible) {
-          const sc = 0.8 + progress * 1.1;
+          const sc = 0.65 + progress * 1.15;
           sproutGroup.scale.set(1.1, sc, 1.1);
         }
-        godSeedGroup.visible = stage === 'ready' || progress >= 0.45;
+        godSeedGroup.visible = stage === 'ready' || (stage === 'watered' && progress >= 0.45);
         godSeedGroup.scale.setScalar(stage === 'ready' ? 1.0 : 0.6 + progress * 0.4);
         for (const key of Object.keys(readyGroups) as CropType[]) {
           readyGroups[key].visible = false;

@@ -38,6 +38,7 @@ import { CoinDisplay } from './components/CoinDisplay';
 import { CookingModal } from './components/CookingModal';
 import { CraftMergeModal } from './components/CraftMergeModal';
 import { DeathModal } from './components/DeathModal';
+import { FatherChestModal } from './components/FatherChestModal';
 import { InventoryModal } from './components/InventoryModal';
 import { Minimap } from './components/Minimap';
 import { NpcDialogModal } from './components/NpcDialogModal';
@@ -89,6 +90,7 @@ export default function App() {
   const [craftOpen, setCraftOpen] = useState(false);
   const [transferTarget, setTransferTarget] = useState<'chest' | 'wagon' | null>(null);
   const [taskBoardOpen, setTaskBoardOpen] = useState(false);
+  const [fatherChestOpen, setFatherChestOpen] = useState(false);
   const [hunterStorageOpen, setHunterStorageOpen] = useState(false);
   const [confirmNewGame, setConfirmNewGame] = useState(false);
   const [settings, setSettings] = useState<GameSettings>(DEFAULT_GAME_SETTINGS);
@@ -112,13 +114,16 @@ export default function App() {
       if (detail === 'chest' || detail === 'wagon') setTransferTarget(detail);
     };
     const onOpenTaskBoard = () => setTaskBoardOpen(true);
+    const onOpenFatherChest = () => setFatherChestOpen(true);
     const onOpenHunterStorage = () => setHunterStorageOpen(true);
     window.addEventListener('fjordfall:open-transfer', onOpenTransfer);
     window.addEventListener('fjordfall:open-task-board', onOpenTaskBoard);
+    window.addEventListener('fjordfall:open-father-chest', onOpenFatherChest);
     window.addEventListener('fjordfall:open-hunter-storage', onOpenHunterStorage);
     return () => {
       window.removeEventListener('fjordfall:open-transfer', onOpenTransfer);
       window.removeEventListener('fjordfall:open-task-board', onOpenTaskBoard);
+      window.removeEventListener('fjordfall:open-father-chest', onOpenFatherChest);
       window.removeEventListener('fjordfall:open-hunter-storage', onOpenHunterStorage);
       engine?.dispose();
       engineRef.current = null;
@@ -2114,6 +2119,11 @@ export default function App() {
           onCompleteTask={(taskId) => engineRef.current?.completeBoardTask(taskId)}
           onClose={() => setTaskBoardOpen(false)}
         />
+      )}
+
+      {/* FATHER'S CHEST INHERITANCE MODAL (stays open until dismissed) */}
+      {hud && hud.phase === 'playing' && fatherChestOpen && (
+        <FatherChestModal onClose={() => setFatherChestOpen(false)} />
       )}
 
       {/* DEATH / AGING / HEIR MODAL */}
