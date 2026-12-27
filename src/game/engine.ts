@@ -2089,7 +2089,10 @@ export class FjordfallEngine {
 
     const w = this.container.clientWidth || window.innerWidth;
     const h = this.container.clientHeight || window.innerHeight;
-    this.camera = new THREE.PerspectiveCamera(58, w / h, 0.12, 2400);
+    const initAspect = w / Math.max(1, h);
+    const initPortraitRatio = THREE.MathUtils.clamp((1.0 - initAspect) / 0.54, 0, 1);
+    const initFov = 68 + initPortraitRatio * 18;
+    this.camera = new THREE.PerspectiveCamera(initFov, initAspect, 0.12, 2400);
     this.camera.position.set(-48, 22, 68);
     this.scene.add(this.camera);
 
@@ -19407,8 +19410,10 @@ export class FjordfallEngine {
           this.camera.rotation.y = flagship.yaw + this.camYawOffset + Math.PI;
           this.camera.rotation.x = this.fpvPitch;
           this.camera.rotation.z = flagship.rig.hullGroup.rotation.z * 0.45;
-          if (Math.abs(this.camera.fov - 72) > 0.05) {
-            this.camera.fov = THREE.MathUtils.damp(this.camera.fov, 72, 6, dt);
+          const sailPortraitBoost = THREE.MathUtils.clamp((1.0 - this.camera.aspect) / 0.54, 0, 1) * 16;
+          const earlDeckFov = 72 + sailPortraitBoost;
+          if (Math.abs(this.camera.fov - earlDeckFov) > 0.05) {
+            this.camera.fov = THREE.MathUtils.damp(this.camera.fov, earlDeckFov, 6, dt);
             this.camera.updateProjectionMatrix();
           }
           this.keyLight.position.set(flagship.pos.x + 42, 72, flagship.pos.z + 36);
@@ -19425,8 +19430,10 @@ export class FjordfallEngine {
           if (sailMat && 'opacity' in sailMat) {
             sailMat.opacity = THREE.MathUtils.damp(sailMat.opacity, 0.96, 8, dt);
           }
-          if (Math.abs(this.camera.fov - 70) > 0.05) {
-            this.camera.fov = THREE.MathUtils.damp(this.camera.fov, 70, 6, dt);
+          const sailPortraitBoost = THREE.MathUtils.clamp((1.0 - this.camera.aspect) / 0.54, 0, 1) * 16;
+          const deckFov = 70 + sailPortraitBoost;
+          if (Math.abs(this.camera.fov - deckFov) > 0.05) {
+            this.camera.fov = THREE.MathUtils.damp(this.camera.fov, deckFov, 6, dt);
             this.camera.updateProjectionMatrix();
           }
           this.keyLight.position.set(this.playerShipPos.x + 42, 72, this.playerShipPos.z + 36);
@@ -19533,14 +19540,18 @@ export class FjordfallEngine {
       this.horseRollLean = THREE.MathUtils.damp(this.horseRollLean, targetHorseRoll, 8, dt);
       this.horsePitchBob = 0;
 
+      const portraitRatio = THREE.MathUtils.clamp((1.0 - this.camera.aspect) / 0.54, 0, 1);
+      const portraitFovBoost = portraitRatio * 18; // ~86° on foot, ~90° mounted on tall portrait phones
+      const minFov = 58 + portraitRatio * 14;
+      const maxFov = isRiding ? 92 : 90;
       const bowZoom = this.weapon === 'bow' && !this.drivingWagon ? this.bowDrawPct * 11 : 0;
       const spearZoom = this.weapon === 'spear' && !this.drivingWagon ? this.spearChargePct * 4.5 : 0;
-      const targetFov = THREE.MathUtils.clamp((isRiding ? 72 : 68) - bowZoom - spearZoom, 58, 76);
+      const targetFov = THREE.MathUtils.clamp((isRiding ? 72 : 68) + portraitFovBoost - bowZoom - spearZoom, minFov, maxFov);
       if (Math.abs(this.camera.fov - targetFov) > 0.05) {
         this.camera.fov = THREE.MathUtils.clamp(
           THREE.MathUtils.damp(this.camera.fov, targetFov, isRiding && bowZoom <= 0 && spearZoom <= 0 ? 12 : bowZoom > 0 ? 7.5 : 5.5, dt),
-          58,
-          76,
+          minFov,
+          maxFov,
         );
         this.camera.updateProjectionMatrix();
       }
@@ -19605,14 +19616,14 @@ export class FjordfallEngine {
         const isPortraitView = this.camera.aspect < 1.0;
         const isSwordTwoHand = this.weapon === 'sword' && this.shieldOnBack;
 
-        // Left hand / Shield positioned naturally on outer left (well separated from sword)
+        // Left hand / Shield positioned further forward, lower & outward so it stays clear of crosshair and joystick
         const recoilZ = this.fpvBlockRecoil * 0.12;
-        const shieldRestX = isPortraitView ? -0.235 : -0.41;
-        const shieldBlockX = isPortraitView ? -0.085 : -0.16;
-        const shieldRestY = isPortraitView ? -0.215 : -0.235;
-        const shieldBlockY = isPortraitView ? -0.145 : -0.155;
-        const shieldRestZ = isPortraitView ? -0.66 : -0.58;
-        const shieldBlockZ = isPortraitView ? -0.54 : -0.46;
+        const shieldRestX = isPortraitView ? -0.34 : -0.44;
+        const shieldBlockX = isPortraitView ? -0.12 : -0.17;
+        const shieldRestY = isPortraitView ? -0.31 : -0.27;
+        const shieldBlockY = isPortraitView ? -0.18 : -0.16;
+        const shieldRestZ = isPortraitView ? -0.96 : -0.70;
+        const shieldBlockZ = isPortraitView ? -0.74 : -0.54;
         // Subtle shield counter-balance recoil during 1H sword swings
         const swingBalance =
           !isSwordTwoHand && this.weapon === 'sword' && this.playerSwingAnim > 0
@@ -19632,23 +19643,23 @@ export class FjordfallEngine {
           THREE.MathUtils.lerp(-0.10, -0.02, this.fpvBlockLerp) + this.fpvBlockRecoil * 0.14,
         );
 
-        // Right hand / Raised natural combat guard posture (clearly spaced from shield on left)
+        // Right hand / Pushed further forward, lower & outward so sword sits cleanly in the lower-right corner
         const baseRx =
           this.weapon === 'sword'
             ? isSwordTwoHand
-              ? isPortraitView ? 0.125 : 0.24
-              : isPortraitView ? 0.21 : 0.39
-            : isPortraitView ? 0.135 : 0.31;
+              ? isPortraitView ? 0.20 : 0.26
+              : isPortraitView ? 0.30 : 0.42
+            : isPortraitView ? 0.22 : 0.33;
         const baseRy =
           this.weapon === 'sword'
-            ? isPortraitView ? -0.18 : -0.19
-            : isPortraitView ? -0.255 : -0.265;
+            ? isPortraitView ? -0.29 : -0.22
+            : isPortraitView ? -0.31 : -0.28;
         const baseRz =
           this.weapon === 'sword'
             ? isSwordTwoHand
-              ? isPortraitView ? -0.58 : -0.52
-              : isPortraitView ? -0.62 : -0.55
-            : isPortraitView ? -0.66 : -0.58;
+              ? isPortraitView ? -0.84 : -0.62
+              : isPortraitView ? -0.88 : -0.66
+            : isPortraitView ? -0.86 : -0.66;
         const restRotX =
           this.weapon === 'sword'
             ? isSwordTwoHand ? -0.16 : -0.10 + this.fpvBlockLerp * -0.16

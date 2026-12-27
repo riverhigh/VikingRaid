@@ -3957,6 +3957,7 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
   );
   shield.rotation.set(Math.PI / 2, 0.08, -0.16);
   shield.position.set(-0.035, 0.048, -0.135);
+  shield.scale.setScalar(0.8);
   leftHand.add(shield);
 
   // Weapon meshes positioned cleanly pointing forward-up in FPV
@@ -4007,8 +4008,9 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
   const sEdgeGloss = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.54, 0.03), makeMat(0xf0f7ff, 0.12, 0.98, { emissive: 0x3b4858, emissiveIntensity: 0.28 }));
   sEdgeGloss.position.set(-0.036, 0.44, 0);
   sword.add(sPommel, sPommelCap, sHilt, sGuard, sBlade, sFuller, sEdgeGloss);
+  sword.scale.setScalar(0.74);
   sword.rotation.set(-0.20, 0.15, 0.15);
-  sword.position.set(0, 0.092, -0.035);
+  sword.position.set(0, 0.082, -0.04);
   fpvWeapons.sword = sword;
 
   // Sculpted Viking Leaf-Blade Spear (ash shaft, leather wrap, butt cap, gold-collared socket, ridged leaf blade)

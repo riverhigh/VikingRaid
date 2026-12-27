@@ -877,7 +877,7 @@ export default function App() {
             const showFood = hasCookedFood && (hud.hunger < 65 || hud.hp < hud.maxHp * 0.7);
             if (!showAxe && !showRod && !showWeapon && !showFood) return null;
             return (
-              <div className="absolute left-1/2 -translate-x-1/2 bottom-[max(13rem,calc(env(safe-area-inset-bottom)+12rem))] md:bottom-4 z-15 flex items-center gap-1.5 pointer-events-auto">
+              <div className="absolute left-1/2 -translate-x-1/2 bottom-[max(0.85rem,calc(env(safe-area-inset-bottom)+0.5rem))] md:bottom-4 z-15 flex items-center gap-1.5 pointer-events-auto">
                 {showAxe && (
                   <button
                     type="button"
@@ -1518,7 +1518,7 @@ export default function App() {
                       </span>
                     </button>
                   )}
-                  {hud.spearThrown && (
+                  {hud.spearThrown && (hud.weapon === 'spear' || hud.weapon === 'unarmed') && (
                     <div
                       className="flex items-center gap-1 px-2.5 py-2 rounded-full border border-amber-400/55 text-amber-200 font-semibold text-[11px] whitespace-nowrap tabular-nums"
                       style={{ backgroundColor: 'rgba(14, 18, 24, 0.86)' }}
