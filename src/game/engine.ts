@@ -544,7 +544,15 @@ interface AnimalEntity {
   burnTimer?: number;
   burnTickTimer?: number;
   burnFlame?: EntityFlameRig;
+  bleedTimer?: number;
+  bleedTickTimer?: number;
+  bleedDmg?: number;
   frozenTimer?: number;
+  elemEffectKind?: 'ice' | 'mithril' | 'adamant' | 'lunar';
+  elemEffectTimer?: number;
+  elemEffectTick?: number;
+  elemAura?: EntityFlameRig;
+  elemAuraKind?: string;
   rearTimer?: number;
   rearCooldown?: number;
 }
@@ -631,6 +639,11 @@ interface UnitEntity {
   burnTickTimer?: number;
   burnFlame?: EntityFlameRig;
   frozenTimer?: number;
+  elemEffectKind?: 'ice' | 'mithril' | 'adamant' | 'lunar';
+  elemEffectTimer?: number;
+  elemEffectTick?: number;
+  elemAura?: EntityFlameRig;
+  elemAuraKind?: string;
   isSkagenRaidGuard?: boolean;
   isSkagenRaidBandit?: boolean;
   isOffshoreRaidDefender?: boolean;
@@ -1110,7 +1123,15 @@ export class FjordfallEngine {
     burnTimer: number;
     burnTickTimer: number;
     burnFlame?: EntityFlameRig;
+    bleedTimer?: number;
+    bleedTickTimer?: number;
+    bleedDmg?: number;
     frozenTimer?: number;
+    elemEffectKind?: 'ice' | 'mithril' | 'adamant' | 'lunar';
+    elemEffectTimer?: number;
+    elemEffectTick?: number;
+    elemAura?: EntityFlameRig;
+    elemAuraKind?: string;
     phase: number;
     throwAnim: number;
     strafeSign: number;
@@ -14957,6 +14978,7 @@ export class FjordfallEngine {
     blueprintId: BlueprintId,
     quality: CraftedQuality,
     hammerScore = 0.65,
+    perfectHits?: number,
   ): CraftedWeaponItem | null {
     if (!this.save.smithApprenticed) {
       this.showBanner(`Pay the ${SMITH_APPRENTICESHIP_COST.toLocaleString()}g apprenticeship fee first!`, 'danger', 2.6);
@@ -15043,28 +15065,78 @@ export class FjordfallEngine {
       this.save.forgeCraftsLeft = Math.max(0, this.save.forgeCraftsLeft - 1);
     }
 
-    // Real anvil forging fail chance — higher Intelligence sharpens blacksmithing precision!
-    const { total: forgeStats } = this.getEffectiveStats();
-    const intPrecision = Math.max(0, forgeStats.int - 10) * 0.0028;
-    const effHammerScore = Math.min(1, hammerScore + intPrecision * 0.8);
-    const failChance =
-      effHammerScore >= 0.65
-        ? 0
-        : THREE.MathUtils.clamp((0.65 - effHammerScore) * 1.15 - smithRank * 0.0028 - intPrecision, 0.04, 0.62);
-    if (failChance > 0 && Math.random() < failChance) {
+    // Strict Anvil Rule: Require at least 2 Perfect hits or the weapon BREAKS on the anvil!
+    if (perfectHits !== undefined && perfectHits < 2) {
       this.audio.playHit(false);
       this.showBanner(
-        `Forging failed! The metal cracked on the anvil — materials & stamina lost (0 XP).`,
+        `Blade broke on the anvil! Only ${perfectHits}/5 Perfect hits (need at least 2). Materials lost (0 XP).`,
         'danger',
-        4.2,
+        4.4,
       );
       this.persistSave();
       this.emitHud();
       return null;
     }
 
-    const qMult = quality === 'Masterwork' ? 1.15 : quality === 'Standard' ? 1.0 : 0.9;
-    const qSellMult = quality === 'Masterwork' ? 1.25 : quality === 'Standard' ? 1.0 : 0.8;
+    // Real anvil forging fail chance — higher Intelligence sharpens blacksmithing precision!
+    const { total: forgeStats } = this.getEffectiveStats();
+    const intPrecision = Math.max(0, forgeStats.int - 10) * 0.0028;
+    const effHammerScore = Math.min(1, hammerScore + intPrecision * 0.8);
+    if (perfectHits === undefined) {
+      const failChance =
+        effHammerScore >= 0.65
+          ? 0
+          : THREE.MathUtils.clamp((0.65 - effHammerScore) * 1.15 - smithRank * 0.0028 - intPrecision, 0.04, 0.62);
+      if (failChance > 0 && Math.random() < failChance) {
+        this.audio.playHit(false);
+        this.showBanner(
+          `Forging failed! The metal cracked on the anvil — materials & stamina lost (0 XP).`,
+          'danger',
+          4.2,
+        );
+        this.persistSave();
+        this.emitHud();
+        return null;
+      }
+    }
+
+    // Damage & Price strictly reward ALL 5 Perfect hits over partial perfect runs!
+    const resolvedQuality: CraftedQuality =
+      perfectHits !== undefined
+        ? perfectHits >= 5
+          ? 'Masterwork'
+          : perfectHits >= 3
+            ? 'Standard'
+            : 'Crude'
+        : quality;
+    const qMult =
+      perfectHits !== undefined
+        ? perfectHits >= 5
+          ? 1.2
+          : perfectHits === 4
+            ? 1.0
+            : perfectHits === 3
+              ? 0.88
+              : 0.76
+        : quality === 'Masterwork'
+          ? 1.15
+          : quality === 'Standard'
+            ? 1.0
+            : 0.9;
+    const qSellMult =
+      perfectHits !== undefined
+        ? perfectHits >= 5
+          ? 1.25
+          : perfectHits === 4
+            ? 1.0
+            : perfectHits === 3
+              ? 0.84
+              : 0.68
+        : quality === 'Masterwork'
+          ? 1.25
+          : quality === 'Standard'
+            ? 1.0
+            : 0.8;
     const ownerBonus = this.save.ownsBlacksmith ? 1.08 : 1.0;
     // Strictly lock forge rarity rolling to the player's ACTUAL Blacksmithing rank tier (never boost into 0% chance tiers!)
     const oddsForRank = SMITH_RARITY_ODDS[actualSmithTier] ?? SMITH_RARITY_ODDS[1];
@@ -15085,15 +15157,15 @@ export class FjordfallEngine {
 
     const craftedSellValue =
       rarity === 'Mythical'
-        ? computeMysticalSellValue(bp.id, quality)
+        ? Math.round(computeMysticalSellValue(bp.id, resolvedQuality) * (perfectHits !== undefined ? (perfectHits >= 5 ? 1.0 : qSellMult / 1.25) : 1))
         : Math.round(bp.baseSell * qSellMult * rDef.sellMult);
 
     const crafted: CraftedWeaponItem = {
       id: `craft_${Date.now()}_${Math.floor(Math.random() * 999)}`,
       blueprintId: bp.id,
-      name: isMythicalBp ? bp.name : `${rarity === 'Common' ? quality : rarity} ${bp.name}`,
+      name: isMythicalBp ? bp.name : `${rarity === 'Common' ? resolvedQuality : rarity} ${bp.name}`,
       weaponType: bp.weaponType,
-      quality,
+      quality: resolvedQuality,
       rarity,
       damage: Math.round(bp.baseDamage * qMult * (isMythicalBp ? 1.05 : rDef.dmgMult) * ownerBonus),
       sellValue: craftedSellValue,
@@ -17612,6 +17684,10 @@ export class FjordfallEngine {
     // Bonus damage against staggered enemy (post-parry or post-heavy)
     if ((target.staggerTimer ?? 0) > 0 && target.faction !== 'player') {
       amount = Math.round(amount * 1.35);
+    }
+    // Bonus damage against Spirit-Burned enemy (Mithril arrow armor-shred vulnerability)
+    if (target.elemEffectKind === 'mithril' && (target.elemEffectTimer ?? 0) > 0 && target.faction !== 'player') {
+      amount = Math.round(amount * 1.25);
     }
 
     const inShieldWall =
@@ -21979,6 +22055,38 @@ export class FjordfallEngine {
       } else if (a.burnFlame?.group.visible) {
         a.burnFlame.setVisible(false);
       }
+      if ((a.bleedTimer ?? 0) > 0 && !a.dead) {
+        a.bleedTimer = Math.max(0, (a.bleedTimer ?? 0) - dt);
+        a.bleedTickTimer = (a.bleedTickTimer ?? 0.7) - dt;
+        if (a.bleedTickTimer <= 0) {
+          a.bleedTickTimer = 0.7;
+          this.spawnParticles(a.pos.clone().add(new THREE.Vector3(0, 0.95, 0)), 0xb91c1c, 5, 2.8, 0.5);
+          this.damageAnimal(a, Math.max(3, a.bleedDmg ?? 6), new THREE.Vector3(0, 0.1, 0));
+          if (a.dead) continue;
+        }
+      }
+      if ((a.elemEffectTimer ?? 0) > 0 && a.elemEffectKind && !a.dead) {
+        a.elemEffectTimer = Math.max(0, (a.elemEffectTimer ?? 0) - dt);
+        const ek = a.elemEffectKind;
+        const eRig = this.ensureEntityElemAura(a, a.rig.group, ek, a.kind === 'bear' ? 0.95 : 0.65, a.kind === 'bear' ? 1.7 : 1.18);
+        eRig.setVisible(true);
+        eRig.animate(this.elapsed + a.pos.x * 0.6);
+        const pCol = ek === 'ice' ? 0x7dd3fc : ek === 'mithril' ? 0x34d399 : ek === 'adamant' ? 0xa855f7 : 0x60a5fa;
+        if (Math.random() < dt * 9) {
+          this.spawnParticles(a.pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.55, 0.9, (Math.random() - 0.5) * 0.55)), pCol, 1, 2.2, 0.45);
+        }
+        a.elemEffectTick = (a.elemEffectTick ?? 0.6) - dt;
+        if (a.elemEffectTick <= 0) {
+          a.elemEffectTick = ek === 'lunar' ? 0.55 : ek === 'ice' ? 0.7 : 0.6;
+          const eDmg = ek === 'lunar' ? 24 : ek === 'adamant' ? 18 : ek === 'mithril' ? 12 : 6;
+          this.spawnParticles(a.pos.clone().add(new THREE.Vector3(0, 1.0, 0)), pCol, 5, 3.2, 0.5);
+          this.damageAnimal(a, eDmg, new THREE.Vector3(0, 0.1, 0));
+          if (a.dead) continue;
+        }
+      } else if (a.elemAura?.group.visible) {
+        a.elemAura.setVisible(false);
+        a.elemEffectKind = undefined;
+      }
 
       const onSkagen = this.phase === 'playing' && this.mode === 'land' && this.activeIslandId === 'skagen';
       const distToPlayer = onSkagen ? a.pos.distanceTo(this.playerPos) : 999;
@@ -22064,7 +22172,18 @@ export class FjordfallEngine {
 
       if ((a.frozenTimer ?? 0) > 0) {
         a.frozenTimer = Math.max(0, (a.frozenTimer ?? 0) - dt);
-        a.vel.multiplyScalar(Math.max(0, 1 - dt * 5));
+        a.vel.set(0, 0, 0);
+        a.attackTimer = Math.max(a.attackTimer, 0.25);
+        if (Math.random() < dt * 8) {
+          this.spawnParticles(a.pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.6, 0.9, (Math.random() - 0.5) * 0.6)), 0xbae6fd, 1, 1.8, 0.42);
+        }
+        a.rig.group.position.copy(a.pos);
+        a.rig.group.rotation.y = a.yaw;
+        continue;
+      }
+      if (a.elemEffectKind === 'lunar' && (a.elemEffectTimer ?? 0) > 0) {
+        a.vel.x *= 0.65;
+        a.vel.z *= 0.65;
       }
       // Forest Bear rearing animation: occasionally stands up on 2 hind legs before roaring/lunging!
       let rearAmt = 0;
@@ -22204,6 +22323,28 @@ export class FjordfallEngine {
       } else if (u.burnFlame?.group.visible) {
         u.burnFlame.setVisible(false);
       }
+      if ((u.elemEffectTimer ?? 0) > 0 && u.elemEffectKind && !u.dead) {
+        u.elemEffectTimer = Math.max(0, (u.elemEffectTimer ?? 0) - dt);
+        const ek = u.elemEffectKind;
+        const eRig = this.ensureEntityElemAura(u, u.rig.group, ek, 0.88, 1.38);
+        eRig.setVisible(true);
+        eRig.animate(this.elapsed + u.pos.z * 0.6);
+        const pCol = ek === 'ice' ? 0x7dd3fc : ek === 'mithril' ? 0x34d399 : ek === 'adamant' ? 0xa855f7 : 0x60a5fa;
+        if (Math.random() < dt * 9) {
+          this.spawnParticles(u.pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.45, 1.25, (Math.random() - 0.5) * 0.45)), pCol, 1, 2.3, 0.48);
+        }
+        u.elemEffectTick = (u.elemEffectTick ?? 0.6) - dt;
+        if (u.elemEffectTick <= 0) {
+          u.elemEffectTick = ek === 'lunar' ? 0.55 : ek === 'ice' ? 0.7 : 0.6;
+          const eDmg = ek === 'lunar' ? 24 : ek === 'adamant' ? 18 : ek === 'mithril' ? 12 : 6;
+          this.spawnParticles(u.pos.clone().add(new THREE.Vector3(0, 1.4, 0)), pCol, 5, 3.3, 0.52);
+          this.damageUnit(u, eDmg, new THREE.Vector3(0, 0.15, 0), 0.35, false, { armorPen: 1.0 });
+          if (u.dead) continue;
+        }
+      } else if (u.elemAura?.group.visible) {
+        u.elemAura.setVisible(false);
+        u.elemEffectKind = undefined;
+      }
       if (u.attackTimer > 0) u.attackTimer -= dt;
       if (u.swingAnim > 0) u.swingAnim = Math.max(0, u.swingAnim - dt * 4.5);
       if (u.hpBar) u.hpBar.lookAt(this.camera.position);
@@ -22213,9 +22354,16 @@ export class FjordfallEngine {
       }
       if ((u.frozenTimer ?? 0) > 0) {
         u.frozenTimer = Math.max(0, (u.frozenTimer ?? 0) - dt);
-        u.vel.multiplyScalar(Math.max(0, 1 - dt * 6));
+        u.vel.set(0, 0, 0);
+        if (Math.random() < dt * 8) {
+          this.spawnParticles(u.pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.5, 1.25, (Math.random() - 0.5) * 0.5)), 0xbae6fd, 1, 1.9, 0.42);
+        }
         root.position.copy(u.pos);
         continue;
+      }
+      if (u.elemEffectKind === 'lunar' && (u.elemEffectTimer ?? 0) > 0) {
+        u.vel.x *= 0.65;
+        u.vel.z *= 0.65;
       }
       if ((u.staggerTimer ?? 0) > 0) {
         u.staggerTimer = Math.max(0, (u.staggerTimer ?? 0) - dt);
@@ -22705,11 +22853,12 @@ export class FjordfallEngine {
                 const isHeadshot = p.pos.y >= u.pos.y + 1.82;
                 const dmg = isHeadshot ? Math.round(p.damage * (p.isThrownSpear ? 1.55 : 1.85)) : p.damage;
                 const isGungnir = p.thrownSpearRelicId === 'gungnir';
+                const arrowArmorPen = p.arrowType === 'lunar' ? 1.0 : p.arrowType === 'adamant' ? 0.85 : p.arrowType === 'mithril' ? 0.65 : p.arrowType === 'iron' ? 0.25 : 0;
                 this.damageUnit(u, dmg, _vecB.copy(p.vel).normalize(), p.isThrownSpear ? 10 : isHeadshot ? 8 : 5, Boolean(p.isThrownSpear && (isGungnir || p.thrownSpearCrit)), {
                   isHeadshot,
                   sourceWeapon: p.isThrownSpear ? 'spear' : 'bow',
-                  bleed: p.bleed,
-                  armorPen: isGungnir ? 1.0 : p.isThrownSpear ? 0.35 : 0,
+                  bleed: p.bleed || p.arrowType === 'iron',
+                  armorPen: isGungnir ? 1.0 : p.isThrownSpear ? 0.35 : arrowArmorPen,
                 });
                 if (p.isThrownSpear) {
                   this.spawnMeleeImpactSparks(p.pos.clone(), p.thrownSpearCrit ? 'heavy' : 'steel');
@@ -22729,9 +22878,41 @@ export class FjordfallEngine {
                     this.spawnParticles(u.pos.clone().add(new THREE.Vector3(0, 1.4, 0)), p.isEmberDart ? 0xff2e00 : 0xff6a00, 14, 5.2, 0.72);
                   }
                   if (p.arrowType === 'ice' && !u.dead) {
-                    u.frozenTimer = 4.0;
-                    this.spawnParticles(u.pos.clone().add(new THREE.Vector3(0, 1.4, 0)), 0x7dd3fc, 10, 4.0, 0.7);
-                    this.showBanner('FROZEN! Smash in melee to Shatter!', 'gold', 1.8);
+                    u.frozenTimer = 4.5;
+                    u.elemEffectKind = 'ice';
+                    u.elemEffectTimer = 4.5;
+                    u.elemEffectTick = 0.7;
+                    this.ensureEntityElemAura(u, u.rig.group, 'ice', 0.88, 1.38).setVisible(true);
+                    this.spawnParticles(u.pos.clone().add(new THREE.Vector3(0, 1.4, 0)), 0x7dd3fc, 16, 4.8, 0.78);
+                    this.showBanner('FROZEN & FROSTBITTEN! Smash in melee to Shatter!', 'gold', 1.9);
+                  } else if (p.arrowType === 'iron' && !u.dead) {
+                    u.bleedTimer = 5.0;
+                    u.bleedTickTimer = 0.7;
+                    u.bleedDmg = 6;
+                    this.spawnParticles(u.pos.clone().add(new THREE.Vector3(0, 1.35, 0)), 0xb91c1c, 10, 4.2, 0.65);
+                    this.showBanner('BLEEDING! Iron Arrow pierced deep!', 'neutral', 1.5);
+                  } else if (p.arrowType === 'mithril' && !u.dead) {
+                    u.elemEffectKind = 'mithril';
+                    u.elemEffectTimer = 5.0;
+                    u.elemEffectTick = 0.6;
+                    this.ensureEntityElemAura(u, u.rig.group, 'mithril', 0.88, 1.38).setVisible(true);
+                    this.spawnParticles(u.pos.clone().add(new THREE.Vector3(0, 1.4, 0)), 0x34d399, 15, 5.0, 0.72);
+                    this.showBanner('SPIRIT-BURN! Armor pierced (+25% dmg taken)!', 'gold', 1.8);
+                  } else if (p.arrowType === 'adamant' && !u.dead) {
+                    u.elemEffectKind = 'adamant';
+                    u.elemEffectTimer = 5.5;
+                    u.elemEffectTick = 0.6;
+                    u.staggerTimer = Math.max(u.staggerTimer ?? 0, 1.6);
+                    this.ensureEntityElemAura(u, u.rig.group, 'adamant', 0.88, 1.45).setVisible(true);
+                    this.spawnParticles(u.pos.clone().add(new THREE.Vector3(0, 1.4, 0)), 0xa855f7, 16, 5.4, 0.76);
+                    this.showBanner('VOID-SUNDER! Staggered & burning!', 'gold', 1.8);
+                  } else if (p.arrowType === 'lunar' && !u.dead) {
+                    u.elemEffectKind = 'lunar';
+                    u.elemEffectTimer = 6.0;
+                    u.elemEffectTick = 0.55;
+                    this.ensureEntityElemAura(u, u.rig.group, 'lunar', 0.88, 1.55).setVisible(true);
+                    this.spawnParticles(u.pos.clone().add(new THREE.Vector3(0, 1.4, 0)), 0x60a5fa, 18, 5.8, 0.82);
+                    this.showBanner('MOONBURN! True Pierce & Slowed!', 'gold', 1.9);
                   }
                   if (p.isPlayerShot) {
                     this.grantMasteryXp('archery', isHeadshot ? 12 : 5);
@@ -22751,7 +22932,8 @@ export class FjordfallEngine {
               if (p.pos.distanceToSquared(_vecTmp) < (p.isThrownSpear ? 3.1 : 2.4)) {
                 const isHeadshot = p.pos.y >= a.pos.y + 1.38;
                 const beastMult = p.isUllrShot ? 1.45 : 1.0;
-                const dmg = Math.round((isHeadshot ? p.damage * (p.isThrownSpear ? 1.55 : 1.7) : p.damage) * beastMult);
+                const vulnMult = a.elemEffectKind === 'mithril' && (a.elemEffectTimer ?? 0) > 0 ? 1.25 : 1.0;
+                const dmg = Math.round((isHeadshot ? p.damage * (p.isThrownSpear ? 1.55 : 1.7) : p.damage) * beastMult * vulnMult);
                 if (isHeadshot) {
                   this.audio.playHeadshot();
                   this.headshotFlash = 1.0;
@@ -22771,9 +22953,40 @@ export class FjordfallEngine {
                     this.spawnParticles(a.pos.clone().add(new THREE.Vector3(0, 1.0, 0)), 0xff6a00, 14, 5.0, 0.72);
                   }
                   if (p.arrowType === 'ice' && !a.dead) {
-                    a.frozenTimer = 4.0;
-                    this.spawnParticles(a.pos.clone().add(new THREE.Vector3(0, 1.0, 0)), 0x7dd3fc, 10, 4.0, 0.7);
-                    this.showBanner('FROZEN! Smash in melee to Shatter!', 'gold', 1.8);
+                    a.frozenTimer = 4.5;
+                    a.elemEffectKind = 'ice';
+                    a.elemEffectTimer = 4.5;
+                    a.elemEffectTick = 0.7;
+                    this.ensureEntityElemAura(a, a.rig.group, 'ice', a.kind === 'bear' ? 0.95 : 0.65, a.kind === 'bear' ? 1.7 : 1.18).setVisible(true);
+                    this.spawnParticles(a.pos.clone().add(new THREE.Vector3(0, 1.0, 0)), 0x7dd3fc, 15, 4.6, 0.76);
+                    this.showBanner('FROZEN & FROSTBITTEN! Smash in melee to Shatter!', 'gold', 1.9);
+                  } else if (p.arrowType === 'iron' && !a.dead) {
+                    a.bleedTimer = 5.0;
+                    a.bleedTickTimer = 0.7;
+                    a.bleedDmg = 6;
+                    this.spawnParticles(a.pos.clone().add(new THREE.Vector3(0, 0.95, 0)), 0xb91c1c, 10, 4.0, 0.65);
+                  } else if (p.arrowType === 'mithril' && !a.dead) {
+                    a.elemEffectKind = 'mithril';
+                    a.elemEffectTimer = 5.0;
+                    a.elemEffectTick = 0.6;
+                    this.ensureEntityElemAura(a, a.rig.group, 'mithril', a.kind === 'bear' ? 0.95 : 0.65, a.kind === 'bear' ? 1.7 : 1.18).setVisible(true);
+                    this.spawnParticles(a.pos.clone().add(new THREE.Vector3(0, 1.0, 0)), 0x34d399, 14, 4.8, 0.72);
+                    this.showBanner('SPIRIT-BURN! (+25% dmg taken)', 'gold', 1.6);
+                  } else if (p.arrowType === 'adamant' && !a.dead) {
+                    a.elemEffectKind = 'adamant';
+                    a.elemEffectTimer = 5.5;
+                    a.elemEffectTick = 0.6;
+                    a.attackTimer = Math.max(a.attackTimer, 1.2);
+                    this.ensureEntityElemAura(a, a.rig.group, 'adamant', a.kind === 'bear' ? 0.95 : 0.65, a.kind === 'bear' ? 1.75 : 1.25).setVisible(true);
+                    this.spawnParticles(a.pos.clone().add(new THREE.Vector3(0, 1.0, 0)), 0xa855f7, 16, 5.2, 0.75);
+                    this.showBanner('VOID-SUNDER! Burning & staggered!', 'gold', 1.6);
+                  } else if (p.arrowType === 'lunar' && !a.dead) {
+                    a.elemEffectKind = 'lunar';
+                    a.elemEffectTimer = 6.0;
+                    a.elemEffectTick = 0.55;
+                    this.ensureEntityElemAura(a, a.rig.group, 'lunar', a.kind === 'bear' ? 0.95 : 0.65, a.kind === 'bear' ? 1.85 : 1.3).setVisible(true);
+                    this.spawnParticles(a.pos.clone().add(new THREE.Vector3(0, 1.0, 0)), 0x60a5fa, 18, 5.6, 0.8);
+                    this.showBanner('MOONBURN! Slowed & searing!', 'gold', 1.7);
                   }
                   if (p.isPlayerShot) this.grantMasteryXp('archery', isHeadshot ? 8 : 4);
                 }
@@ -22789,7 +23002,8 @@ export class FjordfallEngine {
               _vecTmp.y += cb.isBoss ? 2.2 : 1.4;
               const hitRad = (cb.isBoss ? 2.8 : 1.7) + (p.isThrownSpear ? 0.35 : 0);
               if (p.pos.distanceTo(_vecTmp) < hitRad) {
-                const beastDmg = p.isUllrShot ? Math.round(p.damage * 1.45) : p.damage;
+                const vulnMult = cb.elemEffectKind === 'mithril' && (cb.elemEffectTimer ?? 0) > 0 ? 1.25 : 1.0;
+                const beastDmg = Math.round((p.isUllrShot ? p.damage * 1.45 : p.damage) * vulnMult);
                 this.damageCaveBeast(cb, beastDmg, _vecB.copy(p.vel).normalize(), Boolean(p.isFireArrow || p.isEmberDart));
                 if (p.isThrownSpear) {
                   this.spawnMeleeImpactSparks(p.pos.clone(), p.thrownSpearCrit ? 'heavy' : 'steel');
@@ -22800,9 +23014,40 @@ export class FjordfallEngine {
                   this.lodgeThrownSpearAt(p.thrownSpearId, p.pos, p.vel);
                 } else {
                   if (p.arrowType === 'ice' && !cb.dead) {
-                    cb.frozenTimer = 4.0;
-                    this.spawnParticles(cb.pos.clone().add(new THREE.Vector3(0, 1.8, 0)), 0x7dd3fc, 12, 4.8, 0.75);
-                    this.showBanner('FROZEN! Smash in melee to Shatter!', 'gold', 1.8);
+                    cb.frozenTimer = 4.5;
+                    cb.elemEffectKind = 'ice';
+                    cb.elemEffectTimer = 4.5;
+                    cb.elemEffectTick = 0.7;
+                    this.ensureEntityElemAura(cb, cb.rig.group, 'ice', cb.isBoss ? 1.9 : 1.15, cb.isBoss ? 2.3 : 1.65).setVisible(true);
+                    this.spawnParticles(cb.pos.clone().add(new THREE.Vector3(0, 1.8, 0)), 0x7dd3fc, 16, 4.8, 0.78);
+                    this.showBanner('FROZEN & FROSTBITTEN! Smash in melee to Shatter!', 'gold', 1.9);
+                  } else if (p.arrowType === 'iron' && !cb.dead) {
+                    cb.bleedTimer = 5.0;
+                    cb.bleedTickTimer = 0.7;
+                    cb.bleedDmg = 8;
+                    this.spawnParticles(cb.pos.clone().add(new THREE.Vector3(0, 1.5, 0)), 0xb91c1c, 12, 4.4, 0.68);
+                  } else if (p.arrowType === 'mithril' && !cb.dead) {
+                    cb.elemEffectKind = 'mithril';
+                    cb.elemEffectTimer = 5.0;
+                    cb.elemEffectTick = 0.6;
+                    this.ensureEntityElemAura(cb, cb.rig.group, 'mithril', cb.isBoss ? 1.9 : 1.15, cb.isBoss ? 2.3 : 1.65).setVisible(true);
+                    this.spawnParticles(cb.pos.clone().add(new THREE.Vector3(0, 1.6, 0)), 0x34d399, 16, 5.2, 0.74);
+                    this.showBanner('SPIRIT-BURN! (+25% dmg taken)', 'gold', 1.7);
+                  } else if (p.arrowType === 'adamant' && !cb.dead) {
+                    cb.elemEffectKind = 'adamant';
+                    cb.elemEffectTimer = 5.5;
+                    cb.elemEffectTick = 0.6;
+                    cb.attackTimer = Math.max(cb.attackTimer, 1.4);
+                    this.ensureEntityElemAura(cb, cb.rig.group, 'adamant', cb.isBoss ? 1.9 : 1.15, cb.isBoss ? 2.35 : 1.7).setVisible(true);
+                    this.spawnParticles(cb.pos.clone().add(new THREE.Vector3(0, 1.6, 0)), 0xa855f7, 18, 5.5, 0.78);
+                    this.showBanner('VOID-SUNDER! Burning & staggered!', 'gold', 1.8);
+                  } else if (p.arrowType === 'lunar' && !cb.dead) {
+                    cb.elemEffectKind = 'lunar';
+                    cb.elemEffectTimer = 6.0;
+                    cb.elemEffectTick = 0.55;
+                    this.ensureEntityElemAura(cb, cb.rig.group, 'lunar', cb.isBoss ? 1.9 : 1.15, cb.isBoss ? 2.45 : 1.8).setVisible(true);
+                    this.spawnParticles(cb.pos.clone().add(new THREE.Vector3(0, 1.6, 0)), 0x60a5fa, 20, 5.8, 0.84);
+                    this.showBanner('MOONBURN! Slowed & searing!', 'gold', 1.8);
                   }
                   if (p.isPlayerShot) this.grantMasteryXp('archery', 7);
                 }
@@ -26374,6 +26619,38 @@ export class FjordfallEngine {
       } else if (cb.burnFlame?.group.visible) {
         cb.burnFlame.setVisible(false);
       }
+      if ((cb.bleedTimer ?? 0) > 0 && !cb.dead) {
+        cb.bleedTimer = Math.max(0, (cb.bleedTimer ?? 0) - dt);
+        cb.bleedTickTimer = (cb.bleedTickTimer ?? 0.7) - dt;
+        if (cb.bleedTickTimer <= 0) {
+          cb.bleedTickTimer = 0.7;
+          this.spawnParticles(cb.pos.clone().add(new THREE.Vector3(0, 1.35, 0)), 0xb91c1c, 5, 3.0, 0.52);
+          this.damageCaveBeast(cb, Math.max(4, cb.bleedDmg ?? 8), new THREE.Vector3(0, 0, 0), false);
+          if (cb.dead) continue;
+        }
+      }
+      if ((cb.elemEffectTimer ?? 0) > 0 && cb.elemEffectKind && !cb.dead) {
+        cb.elemEffectTimer = Math.max(0, (cb.elemEffectTimer ?? 0) - dt);
+        const ek = cb.elemEffectKind;
+        const eRig = this.ensureEntityElemAura(cb, cb.rig.group, ek, cb.isBoss ? 1.9 : 1.15, cb.isBoss ? 2.3 : 1.65);
+        eRig.setVisible(true);
+        eRig.animate(this.elapsed + cb.phase);
+        const pCol = ek === 'ice' ? 0x7dd3fc : ek === 'mithril' ? 0x34d399 : ek === 'adamant' ? 0xa855f7 : 0x60a5fa;
+        if (Math.random() < dt * 10) {
+          this.spawnParticles(cb.pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.7, cb.isBoss ? 1.9 : 1.2, (Math.random() - 0.5) * 0.7)), pCol, 1, 2.5, 0.48);
+        }
+        cb.elemEffectTick = (cb.elemEffectTick ?? 0.6) - dt;
+        if (cb.elemEffectTick <= 0) {
+          cb.elemEffectTick = ek === 'lunar' ? 0.55 : ek === 'ice' ? 0.7 : 0.6;
+          const eDmg = ek === 'lunar' ? 28 : ek === 'adamant' ? 22 : ek === 'mithril' ? 14 : 8;
+          this.spawnParticles(cb.pos.clone().add(new THREE.Vector3(0, 1.4, 0)), pCol, 6, 3.4, 0.52);
+          this.damageCaveBeast(cb, eDmg, new THREE.Vector3(0, 0, 0), false);
+          if (cb.dead) continue;
+        }
+      } else if (cb.elemAura?.group.visible) {
+        cb.elemAura.setVisible(false);
+        cb.elemEffectKind = undefined;
+      }
       cb.rig.hpBar.lookAt(this.camera.position);
       const tc = getThreatColorInfo(pLv, cb.level);
       updateLevelLabelSprite(cb.rig.levelSprite, cb.level, tc.hex, cb.name);
@@ -26407,11 +26684,18 @@ export class FjordfallEngine {
 
       if ((cb.frozenTimer ?? 0) > 0) {
         cb.frozenTimer = Math.max(0, (cb.frozenTimer ?? 0) - dt);
-        cb.vel.multiplyScalar(Math.max(0, 1 - dt * 6));
+        cb.vel.set(0, 0, 0);
+        if (Math.random() < dt * 8) {
+          this.spawnParticles(cb.pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.8, cb.isBoss ? 1.9 : 1.3, (Math.random() - 0.5) * 0.8)), 0xbae6fd, 1, 2.0, 0.45);
+        }
         cb.rig.hpBar.lookAt(this.camera.position);
         const tcF = getThreatColorInfo(pLv, cb.level);
         updateLevelLabelSprite(cb.rig.levelSprite, cb.level, tcF.hex, cb.name);
         continue;
+      }
+      if (cb.elemEffectKind === 'lunar' && (cb.elemEffectTimer ?? 0) > 0) {
+        cb.vel.x *= 0.65;
+        cb.vel.z *= 0.65;
       }
       if (cb.attackTimer > 0) cb.attackTimer -= dt;
       // Enforce minimum melee stop distance in FPV so cave monsters stay at arm's reach
@@ -27104,6 +27388,33 @@ export class FjordfallEngine {
       entity.burnFlame = rig;
     }
     return entity.burnFlame;
+  }
+
+  private ensureEntityElemAura(
+    entity: { elemAura?: EntityFlameRig; elemAuraKind?: string },
+    parent: THREE.Object3D,
+    kind: 'ice' | 'mithril' | 'adamant' | 'lunar',
+    yOffset: number,
+    scale: number,
+  ): EntityFlameRig {
+    if (entity.elemAura && entity.elemAuraKind !== kind) {
+      parent.remove(entity.elemAura.group);
+      entity.elemAura = undefined;
+    }
+    if (!entity.elemAura) {
+      const palettes: Record<'ice' | 'mithril' | 'adamant' | 'lunar', { outer: number; mid: number; core: number; glow: number }> = {
+        ice: { outer: 0x0284c7, mid: 0x38bdf8, core: 0xe0f2fe, glow: 0x7dd3fc },
+        mithril: { outer: 0x059669, mid: 0x34d399, core: 0xd1fae5, glow: 0x6ee7b7 },
+        adamant: { outer: 0x6b21a8, mid: 0xa855f7, core: 0xf3e8ff, glow: 0xc084fc },
+        lunar: { outer: 0x2563eb, mid: 0x60a5fa, core: 0xffffff, glow: 0x93c5fd },
+      };
+      const rig = buildEntityFlameGroup(scale, false, palettes[kind]);
+      rig.group.position.set(0, yOffset, 0);
+      parent.add(rig.group);
+      entity.elemAura = rig;
+      entity.elemAuraKind = kind;
+    }
+    return entity.elemAura;
   }
 
   private getTorchZoneKey(): string {

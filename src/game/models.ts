@@ -3742,24 +3742,32 @@ export interface EntityFlameRig {
   animate: (time: number, intensityScale?: number) => void;
 }
 
-export function buildEntityFlameGroup(scale = 1, withLight = false): EntityFlameRig {
+export function buildEntityFlameGroup(
+  scale = 1,
+  withLight = false,
+  palette?: { outer: number; mid: number; core: number; glow: number },
+): EntityFlameRig {
   const group = new THREE.Group();
+  const cOuter = palette?.outer ?? 0xff4500;
+  const cMid = palette?.mid ?? 0xff8f1a;
+  const cCore = palette?.core ?? 0xfff3b0;
+  const cGlow = palette?.glow ?? 0xffaa44;
   const baseMatOuter = new THREE.MeshBasicMaterial({
-    color: 0xff4500,
+    color: cOuter,
     transparent: true,
     opacity: 0.9,
     depthWrite: false,
     side: THREE.DoubleSide,
   });
   const baseMatMid = new THREE.MeshBasicMaterial({
-    color: 0xff8f1a,
+    color: cMid,
     transparent: true,
     opacity: 0.95,
     depthWrite: false,
     side: THREE.DoubleSide,
   });
   const coreMat = new THREE.MeshBasicMaterial({
-    color: 0xfff3b0,
+    color: cCore,
     transparent: true,
     opacity: 0.98,
     depthWrite: false,
@@ -3796,10 +3804,10 @@ export function buildEntityFlameGroup(scale = 1, withLight = false): EntityFlame
     tongues.push(mesh);
   }
 
-  // Soft radial additive glow halo so fire reads unmistakably in daylight and night
+  // Soft radial additive glow halo so fire/elemental aura reads unmistakably in daylight and night
   const glowMat = new THREE.SpriteMaterial({
     map: getFireGlowTexture(),
-    color: 0xffaa44,
+    color: cGlow,
     transparent: true,
     opacity: 0.78,
     depthWrite: false,
@@ -3812,7 +3820,7 @@ export function buildEntityFlameGroup(scale = 1, withLight = false): EntityFlame
 
   let light: THREE.PointLight | undefined;
   if (withLight) {
-    light = new THREE.PointLight(0xff922b, 0, 12 * Math.max(0.8, scale), 1.4);
+    light = new THREE.PointLight(cGlow, 0, 12 * Math.max(0.8, scale), 1.4);
     light.position.set(0, 0.36 * scale, 0);
     group.add(light);
   }

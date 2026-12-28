@@ -201,7 +201,7 @@ interface VillageModalProps {
   onRentForge: () => void;
   onBuyCompound: () => void;
   onCollectSmithIncome: () => void;
-  onCompleteForge: (bp: BlueprintId, q: CraftedQuality, hammerScore?: number) => CraftedWeaponItem | null;
+  onCompleteForge: (bp: BlueprintId, q: CraftedQuality, hammerScore?: number, perfectHits?: number) => CraftedWeaponItem | null;
   onEquipCrafted: (id: string) => void;
   onGiveCraftedToCrew: (id: string) => void;
   onSellCrafted: (id: string) => void;

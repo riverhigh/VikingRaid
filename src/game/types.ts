@@ -789,12 +789,12 @@ export const BIRD_DEFS: Record<BirdSpecies, BirdDef> = {
     species: 'chicken',
     name: 'Chicken',
     babyName: 'Chick',
-    buyCost: 0.25,
-    sellBaby: 0.18,
-    sellAdult: 0.63,
-    buySilver: 25,
-    sellBabySilver: 18,
-    sellAdultSilver: 63,
+    buyCost: 0.4,
+    sellBaby: 0.28,
+    sellAdult: 1.6,
+    buySilver: 40, // 40s
+    sellBabySilver: 28, // 28s
+    sellAdultSilver: 160, // 1g 60s (4x chick cost)
     eggValue: 14,
     growSeconds: 7200,
     growDays: 20, // 20 days
@@ -805,12 +805,12 @@ export const BIRD_DEFS: Record<BirdSpecies, BirdDef> = {
     species: 'turkey',
     name: 'Turkey',
     babyName: 'Poult',
-    buyCost: 0.4,
-    sellBaby: 0.28,
-    sellAdult: 1.01,
-    buySilver: 40,
-    sellBabySilver: 28,
-    sellAdultSilver: 101,
+    buyCost: 0.6,
+    sellBaby: 0.42,
+    sellAdult: 2.4,
+    buySilver: 60, // 60s
+    sellBabySilver: 42, // 42s
+    sellAdultSilver: 240, // 2g 40s (4x poult cost)
     eggValue: 22,
     growSeconds: 9000,
     growDays: 25, // 25 days
@@ -4258,11 +4258,11 @@ export const ARROW_TYPE_LIST: ArrowType[] = ['standard', 'iron', 'mithril', 'ada
 
 export const ARROW_TYPE_DEFS: Record<ArrowType, { label: string; shortLabel: string; dmgMult: number; color: string; hex: number; note: string }> = {
   standard: { label: 'Wood Arrow', shortLabel: 'Wood', dmgMult: 1.0, color: '#e5e7eb', hex: 0xc2b280, note: 'Standard hunting arrow' },
-  iron: { label: 'Iron Arrow', shortLabel: 'Iron', dmgMult: 1.35, color: '#cbd5e1', hex: 0x94a3b8, note: '+35% dmg' },
-  mithril: { label: 'Mithril Arrow', shortLabel: 'Mithril', dmgMult: 1.75, color: '#6ee7b7', hex: 0x34d399, note: '+75% dmg' },
-  adamant: { label: 'Adamant Arrow', shortLabel: 'Adamant', dmgMult: 2.2, color: '#c084fc', hex: 0xa855f7, note: '+120% dmg' },
-  lunar: { label: 'Lunar Arrow', shortLabel: 'Lunar', dmgMult: 2.8, color: '#93c5fd', hex: 0x60a5fa, note: '+180% dmg' },
-  ice: { label: 'Ice Arrow', shortLabel: 'Ice', dmgMult: 1.25, color: '#7dd3fc', hex: 0x38bdf8, note: 'Freezes target — melee shatters for 2× + 45 dmg!' },
+  iron: { label: 'Iron Arrow', shortLabel: 'Iron', dmgMult: 1.35, color: '#cbd5e1', hex: 0x94a3b8, note: '+35% dmg · Bleed DoT (6 dmg/tick)' },
+  mithril: { label: 'Mithril Arrow', shortLabel: 'Mithril', dmgMult: 1.75, color: '#6ee7b7', hex: 0x34d399, note: '+75% dmg · Armor-Pierce + Spirit-Burn (+25% vuln)' },
+  adamant: { label: 'Adamant Arrow', shortLabel: 'Adamant', dmgMult: 2.2, color: '#c084fc', hex: 0xa855f7, note: '+120% dmg · Void-Burn DoT + Stagger' },
+  lunar: { label: 'Lunar Arrow', shortLabel: 'Lunar', dmgMult: 2.8, color: '#93c5fd', hex: 0x60a5fa, note: '+180% dmg · Moonburn DoT + True Pierce + Slow' },
+  ice: { label: 'Ice Arrow', shortLabel: 'Ice', dmgMult: 1.25, color: '#7dd3fc', hex: 0x38bdf8, note: 'Freezes solid + Frostbite DoT · Melee shatters 2×+45!' },
 };
 
 export type AlloyKey =
@@ -4601,12 +4601,12 @@ export const LIVESTOCK_DEFS: Record<LivestockSpecies, LivestockDef> = {
     species: 'pig',
     name: 'Pig',
     babyName: 'Piglet',
-    buyCost: 2,
-    sellBaby: 1.4,
-    sellAdult: 4.49,
-    buySilver: 200, // 2g
-    sellBabySilver: 140, // 1g 40s
-    sellAdultSilver: 449, // 4g 49s (+15%)
+    buyCost: 3,
+    sellBaby: 2.1,
+    sellAdult: 12,
+    buySilver: 300, // 3g
+    sellBabySilver: 210, // 2g 10s
+    sellAdultSilver: 1200, // 12g (4x piglet cost)
     butcherMeat: 3,
     butcherHides: 1,
     growSeconds: 7920,
@@ -4618,12 +4618,12 @@ export const LIVESTOCK_DEFS: Record<LivestockSpecies, LivestockDef> = {
     species: 'goat',
     name: 'Goat',
     babyName: 'Kid',
-    buyCost: 1.5,
-    sellBaby: 1.05,
-    sellAdult: 3.22,
-    buySilver: 150, // 1g 50s
-    sellBabySilver: 105, // 1g 5s
-    sellAdultSilver: 322, // 3g 22s (+15%)
+    buyCost: 2.25,
+    sellBaby: 1.55,
+    sellAdult: 9,
+    buySilver: 225, // 2g 25s
+    sellBabySilver: 155, // 1g 55s
+    sellAdultSilver: 900, // 9g (4x kid cost)
     butcherMeat: 3,
     butcherHides: 2,
     growSeconds: 8640,
@@ -4635,12 +4635,12 @@ export const LIVESTOCK_DEFS: Record<LivestockSpecies, LivestockDef> = {
     species: 'sheep',
     name: 'Sheep',
     babyName: 'Lamb',
-    buyCost: 1.5,
-    sellBaby: 1.05,
-    sellAdult: 3.34,
-    buySilver: 150, // 1g 50s
-    sellBabySilver: 105, // 1g 5s
-    sellAdultSilver: 334, // 3g 34s (+15%)
+    buyCost: 2.25,
+    sellBaby: 1.55,
+    sellAdult: 9.5,
+    buySilver: 225, // 2g 25s
+    sellBabySilver: 155, // 1g 55s
+    sellAdultSilver: 950, // 9g 50s (~4.2x lamb cost)
     butcherMeat: 3,
     butcherHides: 2,
     growSeconds: 9360,
@@ -4652,12 +4652,12 @@ export const LIVESTOCK_DEFS: Record<LivestockSpecies, LivestockDef> = {
     species: 'cow',
     name: 'Cow',
     babyName: 'Calf',
-    buyCost: 5,
-    sellBaby: 3.5,
-    sellAdult: 11.27,
-    buySilver: 500, // 5g
-    sellBabySilver: 350, // 3g 50s
-    sellAdultSilver: 1127, // 11g 27s (+15%)
+    buyCost: 7.5,
+    sellBaby: 5.25,
+    sellAdult: 30,
+    buySilver: 750, // 7g 50s
+    sellBabySilver: 525, // 5g 25s
+    sellAdultSilver: 3000, // 30g (4x calf cost)
     butcherMeat: 6,
     butcherHides: 3,
     growSeconds: 10800,
@@ -4669,12 +4669,12 @@ export const LIVESTOCK_DEFS: Record<LivestockSpecies, LivestockDef> = {
     species: 'dog',
     name: 'Guard Dog',
     babyName: 'Pup',
-    buyCost: 1.2,
-    sellBaby: 0.8,
-    sellAdult: 2.53,
-    buySilver: 120, // 1g 20s
-    sellBabySilver: 80, // 80s
-    sellAdultSilver: 253, // 2g 53s (+15%)
+    buyCost: 2,
+    sellBaby: 1.4,
+    sellAdult: 8,
+    buySilver: 200, // 2g
+    sellBabySilver: 140, // 1g 40s
+    sellAdultSilver: 800, // 8g (4x pup cost)
     butcherMeat: 0,
     butcherHides: 0,
     growSeconds: 10080,
@@ -4715,9 +4715,9 @@ export const OX_PRICE_SILVER = Math.round(HORSE_PRICE_SILVER * 0.9); // 12g 96s 
 export const WARHORSE_PRICE_SILVER = 5400; // 54g (+20%, Earl's Steed / Warhorse)
 export const FOAL_PRICE_SILVER = Math.round(HORSE_PRICE_SILVER * 0.55); // 7g 92s (buy young foal to raise)
 export const WAR_FOAL_PRICE_SILVER = Math.round(WARHORSE_PRICE_SILVER * 0.55); // 29g 70s (buy warhorse foal)
-export const HORSE_SELL_ADULT_SILVER = Math.round(HORSE_PRICE_SILVER * 1.15 * 0.85); // Grown horse sale (+15% livestock boost)
-export const OX_SELL_ADULT_SILVER = Math.round(OX_PRICE_SILVER * 1.15 * 0.85);
-export const WARHORSE_SELL_ADULT_SILVER = Math.round(WARHORSE_PRICE_SILVER * 1.15 * 0.85);
+export const HORSE_SELL_ADULT_SILVER = 2800; // 28g adult horse sale (strong return over foal cost)
+export const OX_SELL_ADULT_SILVER = 2500; // 25g adult ox sale
+export const WARHORSE_SELL_ADULT_SILVER = 9600; // 96g adult warhorse sale
 export const HORSE_GROW_DAYS = 42; // 1.5 months (42 days)
 export const MAX_STABLE_HORSES = 4;
 export const HORSE_COATS = [0x6b4426, 0x3b2c22, 0x9c7b52, 0x7a7f85] as const;

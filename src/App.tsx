@@ -1899,7 +1899,7 @@ export default function App() {
           onRentForge={() => engineRef.current?.rentForge()}
           onBuyCompound={() => engineRef.current?.buyBlacksmithCompound()}
           onCollectSmithIncome={() => engineRef.current?.collectSmithIncome()}
-          onCompleteForge={(bp, q, hammerScore) => engineRef.current?.completeForgeCraft(bp, q, hammerScore) ?? null}
+          onCompleteForge={(bp, q, hammerScore, perfectHits) => engineRef.current?.completeForgeCraft(bp, q, hammerScore, perfectHits) ?? null}
           onEquipCrafted={(id) => engineRef.current?.equipCraftedWeapon(id)}
           onGiveCraftedToCrew={(id) => engineRef.current?.giveCraftedToCrew(id)}
           onSellCrafted={(id) => engineRef.current?.sellCraftedWeapon(id)}
