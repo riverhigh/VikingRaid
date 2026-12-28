@@ -4024,17 +4024,17 @@ export function computeWildAnimalStats(
   level: number,
 ): { maxHp: number; damage: number; xpRating: number; renown: number } {
   const lv = Math.max(1, Math.min(MAX_WILDLIFE_LEVEL, Math.round(level)));
-  const baseHp = kind === 'bear' ? 165 : kind === 'wolf' ? 74 : kind === 'boar' ? 62 : 42;
+  const baseHp = kind === 'bear' ? 990 : kind === 'wolf' ? 296 : kind === 'boar' ? 62 : 42;
   const baseLv = kind === 'bear' ? 14 : kind === 'wolf' ? 6 : kind === 'boar' ? 4 : 2;
-  const baseDmg = kind === 'bear' ? 24 : kind === 'wolf' ? 12 : kind === 'boar' ? 9 : 0;
+  const baseDmg = kind === 'bear' ? 144 : kind === 'wolf' ? 48 : kind === 'boar' ? 9 : 0;
   const lvDelta = Math.max(0, lv - baseLv);
   const hpMult = 1 + lvDelta * 0.085 + Math.pow(lvDelta / 18, 1.55) * 0.45;
   const dmgMult = 1 + lvDelta * 0.048;
   const maxHp = Math.round(baseHp * hpMult);
   const damage = baseDmg > 0 ? Math.round(baseDmg * dmgMult) : 0;
-  const baseRating = kind === 'bear' ? 42 : kind === 'wolf' ? 18 : kind === 'boar' ? 14 : 9;
+  const baseRating = kind === 'bear' ? 110 : kind === 'wolf' ? 48 : kind === 'boar' ? 14 : 9;
   const xpRating = Math.round(baseRating + lv * 2.1);
-  const baseRenown = kind === 'bear' ? 28 : kind === 'wolf' ? 12 : 6;
+  const baseRenown = kind === 'bear' ? 72 : kind === 'wolf' ? 28 : 6;
   const renown = Math.round(baseRenown + lvDelta * 0.7);
   return { maxHp, damage, xpRating, renown };
 }
@@ -5999,6 +5999,160 @@ export const ISLAND_DEFS: IslandDef[] = [
   },
 ];
 
+export type RaidTierLabel = 'Small Coastal Town' | 'Mid-Sized Market Town' | 'Fortified Stronghold';
+
+export interface OffshoreRaidProfile {
+  tierLabel: RaidTierLabel;
+  defendersMin: number;
+  defendersMax: number;
+  poolGoldMin: number;
+  poolGoldMax: number;
+  poolSilverMin: number;
+  poolSilverMax: number;
+  poolLivestockMin: number;
+  poolLivestockMax: number;
+  poolFoodMin: number;
+  poolFoodMax: number;
+  poolAleMin: number;
+  poolAleMax: number;
+  poolPlunderMin: number;
+  poolPlunderMax: number;
+  rareGearChance: number;
+}
+
+export function getOffshoreRaidProfile(tier: number, islandId?: string): OffshoreRaidProfile {
+  if (islandId === 'valgard' || tier >= 4) {
+    return {
+      tierLabel: 'Fortified Stronghold',
+      defendersMin: 295,
+      defendersMax: 300,
+      poolGoldMin: 8800,
+      poolGoldMax: 10000,
+      poolSilverMin: 420,
+      poolSilverMax: 850,
+      poolLivestockMin: 10,
+      poolLivestockMax: 16,
+      poolFoodMin: 45,
+      poolFoodMax: 70,
+      poolAleMin: 16,
+      poolAleMax: 24,
+      poolPlunderMin: 220,
+      poolPlunderMax: 340,
+      rareGearChance: 0.9,
+    };
+  }
+  if (islandId === 'ravenrock' || tier === 3) {
+    return {
+      tierLabel: 'Fortified Stronghold',
+      defendersMin: 260,
+      defendersMax: 300,
+      poolGoldMin: 6800,
+      poolGoldMax: 9200,
+      poolSilverMin: 320,
+      poolSilverMax: 680,
+      poolLivestockMin: 8,
+      poolLivestockMax: 14,
+      poolFoodMin: 36,
+      poolFoodMax: 58,
+      poolAleMin: 12,
+      poolAleMax: 20,
+      poolPlunderMin: 170,
+      poolPlunderMax: 260,
+      rareGearChance: 0.78,
+    };
+  }
+  if (islandId === 'ironfjord') {
+    return {
+      tierLabel: 'Mid-Sized Market Town',
+      defendersMin: 115,
+      defendersMax: 150,
+      poolGoldMin: 3400,
+      poolGoldMax: 4500,
+      poolSilverMin: 200,
+      poolSilverMax: 450,
+      poolLivestockMin: 5,
+      poolLivestockMax: 9,
+      poolFoodMin: 24,
+      poolFoodMax: 40,
+      poolAleMin: 8,
+      poolAleMax: 14,
+      poolPlunderMin: 105,
+      poolPlunderMax: 165,
+      rareGearChance: 0.48,
+    };
+  }
+  if (islandId === 'birka' || tier === 2) {
+    return {
+      tierLabel: 'Mid-Sized Market Town',
+      defendersMin: 80,
+      defendersMax: 115,
+      poolGoldMin: 2500,
+      poolGoldMax: 3400,
+      poolSilverMin: 160,
+      poolSilverMax: 340,
+      poolLivestockMin: 4,
+      poolLivestockMax: 8,
+      poolFoodMin: 18,
+      poolFoodMax: 32,
+      poolAleMin: 6,
+      poolAleMax: 12,
+      poolPlunderMin: 80,
+      poolPlunderMax: 130,
+      rareGearChance: 0.35,
+    };
+  }
+  return {
+    tierLabel: 'Small Coastal Town',
+    defendersMin: 24,
+    defendersMax: 46,
+    poolGoldMin: 650,
+    poolGoldMax: 780,
+    poolSilverMin: 60,
+    poolSilverMax: 160,
+    poolLivestockMin: 2,
+    poolLivestockMax: 4,
+    poolFoodMin: 10,
+    poolFoodMax: 18,
+    poolAleMin: 4,
+    poolAleMax: 8,
+    poolPlunderMin: 35,
+    poolPlunderMax: 65,
+    rareGearChance: 0.16,
+  };
+}
+
+export interface RaidSpoilsReport {
+  id: string;
+  targetName: string;
+  tierLabel: RaidTierLabel;
+  mode: 'personal' | 'earl';
+  playerSharePct: 60 | 15;
+  deductedLabel: string;
+  defendersTotal: number;
+  defendersSlain: number;
+  totalGold: number;
+  totalSilver: number;
+  totalLivestock: number;
+  totalFood: number;
+  totalAle: number;
+  totalPlunder: number;
+  totalGear: string[];
+  playerGold: number;
+  playerSilver: number;
+  playerLivestock: number;
+  playerFood: number;
+  playerAle: number;
+  playerPlunder: number;
+  playerGear: string[];
+  deductedGold: number;
+  deductedSilver: number;
+  deductedLivestock: number;
+  deductedFood: number;
+  deductedAle: number;
+  deductedPlunder: number;
+  livestockNote?: string;
+}
+
 export interface HeirOption {
   id: string;
   name: string;
@@ -7398,6 +7552,11 @@ export interface HudSnapshot {
   earlRaidCooldownDays: number;
   earlRaidsCompleted: number;
   lastEarlRaidReport: EarlRaidReport | null;
+  lastRaidSpoils?: RaidSpoilsReport | null;
+  offshoreRaidActive?: boolean;
+  offshoreRaidRemaining?: number;
+  offshoreRaidTotal?: number;
+  offshoreRaidTierLabel?: RaidTierLabel | null;
   extraLeatherBags: number;
   horseSaddlebags: number;
   activeBoardTaskIds: string[];

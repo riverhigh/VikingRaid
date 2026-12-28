@@ -3483,7 +3483,7 @@ export interface LivestockRig {
 
 export function buildLivestock(textures: GameTextures, species: LivestockSpecies): LivestockRig {
   const group = new THREE.Group();
-  const shadowSize = species === 'cow' ? 2.4 : species === 'pig' ? 1.7 : 1.8;
+  const shadowSize = species === 'cow' ? 3.1 : species === 'pig' ? 1.7 : 1.8;
   const shadow = new THREE.Mesh(
     new THREE.PlaneGeometry(shadowSize, shadowSize * 0.72),
     new THREE.MeshBasicMaterial({
@@ -3666,6 +3666,8 @@ export function buildLivestock(textures: GameTextures, species: LivestockSpecies
     addLeg(0.3, 0.46, 0.11, 0.082, 0.92, cream, brown);
     addLeg(-0.3, -0.46, 0.11, 0.082, 0.92, cream, brown);
     addLeg(0.3, -0.46, 0.11, 0.082, 0.92, cream, brown);
+    // Noticeably larger imposing adult Nordic cow with hooves kept planted at y = 0
+    group.scale.setScalar(1.32);
   } else {
     // Guard Dog (alert Nordic hound with red leather collar)
     const fur = makeMat(0x9c6538, 0.82, 0.0);
@@ -7430,7 +7432,7 @@ export function buildWagonRig(textures: GameTextures): WagonRig {
 }
 
 /**
- * Wide 6-wheel open-rail cattle transport flatbed built specifically to haul 6 big cows
+ * Wide 6-wheel open-rail cattle transport flatbed built specifically to haul 4 big cows
  * clearly visible in a 3x2 grid behind the driver seat, pulled by a 2x2 team of 4 draft oxen.
  */
 export function buildCattleWagonRig(textures: GameTextures): WagonRig {
@@ -7459,7 +7461,7 @@ export function buildCattleWagonRig(textures: GameTextures): WagonRig {
     group.add(axle);
   }
 
-  // Open low-slat cattle rails so all 6 cows (bodies, legs, spots & heads) stay clearly visible!
+  // Open low-slat cattle rails so all 4 cows (bodies, legs, spots & heads) stay clearly visible!
   const postXs = [-2.42, 2.42];
   const sidePostZs = [-3.16, -1.58, 0, 1.58, 3.16];
   for (const px of postXs) {

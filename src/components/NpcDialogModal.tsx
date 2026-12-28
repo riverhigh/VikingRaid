@@ -246,7 +246,7 @@ export function NpcDialogModal({
           : isCaptain && hud.welcomeDialogSpeaker === 'captain_olaf_horse'
             ? 'I am deeply sorry about your father’s passing — he was one of Skagen’s finest. Forgive me for asking so soon, but one of the Earl’s horses bolted and ran straight down to the docks! Please, go find it, ride it back into the Earl’s Stable beside the hall, and I will personally train your mind and stride.'
             : npcId === 'bram' && hud.welcomeDialogSpeaker === 'bram_wagon'
-              ? 'Hey friend! Could you do me a big favor? My hands are full right now — please drive my ox wagon pulled by 4 oxen and loaded with 6 big cows down to the docks. I’ll pay you 3 carrot seeds, 3 pumpkins, and 100 silver!'
+              ? 'Hey friend! Could you do me a big favor? My hands are full right now — please drive my ox wagon pulled by 4 oxen and loaded with 4 big cows down to the docks. I’ll pay you 3 carrot seeds, 3 pumpkins, and 100 silver!'
               : npcId === 'astrid' && hud.welcomeDialogSpeaker === 'astrid_intro'
                 ? 'Hey! Wait a moment — are you new in town? I’ve never seen you before! I run Skagen’s Market Stall here by the harbor, selling seeds, crops, and farm supplies. Here, take 2 jars of Blessed Sand for your crops — sprinkle it on any growing plant to shave 10 days off its harvest time! And if you like baked food, go visit Ingrid at the Bakery.'
                 : npcId === 'bjorn' && hud.welcomeDialogSpeaker === 'bjorn_intro'
@@ -335,7 +335,7 @@ export function NpcDialogModal({
                 Favor: Drive the 4-Ox Cow Wagon to the Docks
               </div>
               <p className="text-[11px] text-stone-200 leading-relaxed">
-                Drive Bram&apos;s wagon pulled by <strong className="text-amber-200">4 oxen</strong> and loaded with <strong className="text-amber-200">6 big cows</strong> down the Kingsroad to the Skagen Docks.
+                Drive Bram&apos;s wagon pulled by <strong className="text-amber-200">4 oxen</strong> and loaded with <strong className="text-amber-200">4 big cows</strong> down the Kingsroad to the Skagen Docks.
               </p>
               <div className="text-[11px] text-emerald-300 font-semibold">
                 Pay: 3 Carrot Seeds · 3 Pumpkins · 100s

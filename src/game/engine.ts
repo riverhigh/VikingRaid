@@ -481,6 +481,9 @@ import {
   WeaponId,
   WeaponMasteryKey,
   WeaponRarity,
+  getOffshoreRaidProfile,
+  RaidSpoilsReport,
+  RaidTierLabel,
   WEAPONS,
   WORKER_BROKER_NPC_ID,
 } from './types';
@@ -623,6 +626,7 @@ interface UnitEntity {
   frozenTimer?: number;
   isSkagenRaidGuard?: boolean;
   isSkagenRaidBandit?: boolean;
+  isOffshoreRaidDefender?: boolean;
   isRaidCaptain?: boolean;
   isFleeingToShip?: boolean;
   raidShipIdx?: number;
@@ -826,7 +830,7 @@ export class FjordfallEngine {
   private coopPos = new THREE.Vector3(-73, 0, 38);
   private penPos = new THREE.Vector3(-57, 0, 10);
   private smithPos = new THREE.Vector3(36, 0, 75);
-  private earlHallPos = new THREE.Vector3(0, 0, -54);
+  private earlHallPos = new THREE.Vector3(0, 0, -76);
   private barracksPos = new THREE.Vector3(-45, 0, -52);
   private watchtowerPos = new THREE.Vector3(40, 0, 178);
   private harborWatchtowerWestPos = new THREE.Vector3(-38, 0, 178);
@@ -987,8 +991,8 @@ export class FjordfallEngine {
   private runawayHorseProxy: THREE.Mesh | null = null;
   private runawayHorsePos = new THREE.Vector3(2.5, 0, 184);
   private ridingRunawayHorse = false;
-  private readonly earlStableDeliverPos = new THREE.Vector3(24.2, 0, -52);
-  // Bram's 4-ox wagon with 6 big cows + Astrid -> Bjorn -> Ingrid welcome chain
+  private readonly earlStableDeliverPos = new THREE.Vector3(24.2, 0, -74);
+  // Bram's 4-ox wagon with 4 big cows + Astrid -> Bjorn -> Ingrid welcome chain
   private bramApproachRig: NpcRig | null = null;
   private bramApproachPos = new THREE.Vector3();
   private bramApproachProxy: THREE.Mesh | null = null;
@@ -1380,6 +1384,14 @@ export class FjordfallEngine {
   private brothersAnimals: { rig: LivestockRig; baseY: number; baseYaw: number; phase: number }[] = [];
   private talkingNpcId: NpcId | null = null;
   private lastEarlRaidReport: EarlRaidReport | null = null;
+  private lastRaidSpoils: RaidSpoilsReport | null = null;
+  private offshoreRaidActive = false;
+  private offshoreRaidIslandId: string | null = null;
+  private offshoreRaidTierLabel: RaidTierLabel | null = null;
+  private offshoreRaidTotalDefenders = 0;
+  private offshoreRaidRemainingReserve = 0;
+  private offshoreRaidSlain = 0;
+  private offshoreRaidSpawnTimer = 0;
   private combatMeleeHits = 0;
   private combatBlocks = 0;
   private combatHitsTaken = 0;
@@ -2746,7 +2758,7 @@ export class FjordfallEngine {
           const onHarborCross = Math.abs(lz - 118) < 3.8 && lx > -55 && lx < 78;
           const onDealerYard = lx > 33 && lx < 78 && lz > 103 && lz < 133;
           const onBarracksCourt = lx > -69 && lx < -32 && lz > -38 && lz < -8;
-          const onEarlCourt = Math.abs(lx) < 33 && lz > -76 && lz < -22;
+          const onEarlCourt = Math.abs(lx) < 33 && lz > -90 && lz < -22;
           if (
             onMainHarborRoad ||
             onWestKingsroadPlaza ||
@@ -3341,10 +3353,10 @@ export class FjordfallEngine {
     const outerGuardPositions: [number, number, number][] = [
       [-15.6, -22.2, 0],
       [15.6, -22.2, 0],
-      [-7.5, -31.5, 0],
-      [7.5, -31.5, 0],
-      [-7.5, -45.5, 0],
-      [7.5, -45.5, 0],
+      [-7.5, -48.0, 0],
+      [7.5, -48.0, 0],
+      [-7.5, -66.5, 0],
+      [7.5, -66.5, 0],
       // 2 Guards stationed at the Barracks Back Doorway facing north into the forest
       [-47.6, -94.2, Math.PI],
       [-42.4, -94.2, Math.PI],
@@ -3550,14 +3562,12 @@ export class FjordfallEngine {
       const wRig = buildCattleWagonRig(this.textures);
       wGroup.add(wRig.group);
 
-      // Load 6 big cows clearly visible in a spacious 3x2 open grid (deck top y = 1.12m)
+      // Load 4 big cows clearly visible in a spacious 2x2 open grid (deck top y = 1.12m)
       const cowLayout: [number, number, number, number][] = [
-        [-1.48, 1.35, 1.07, 0.1],
-        [0.0, 1.35, 1.09, 0.0],
-        [1.48, 1.35, 1.06, -0.1],
-        [-1.48, -1.55, 1.08, 0.14],
-        [0.0, -1.55, 1.06, -0.04],
-        [1.48, -1.55, 1.07, -0.14],
+        [-1.12, 1.35, 1.24, 0.08],
+        [1.12, 1.35, 1.24, -0.08],
+        [-1.12, -1.55, 1.22, 0.12],
+        [1.12, -1.55, 1.22, -0.12],
       ];
       for (const [cx, cz, cScale, cYaw] of cowLayout) {
         const cow = buildLivestock(this.textures, 'cow');
@@ -3582,7 +3592,7 @@ export class FjordfallEngine {
         this.bramWagonOxen.push(oxRig);
       }
 
-      const wLabel = createLevelLabelSprite(0, '#fbbf24', "Bram's Ox Wagon (6 Cows)");
+      const wLabel = createLevelLabelSprite(0, '#fbbf24', "Bram's Ox Wagon (4 Cows)");
       wLabel.position.set(0, 4.05, 0.4);
       wLabel.scale.set(4.8, 0.74, 1);
       wGroup.add(wLabel);
@@ -6111,7 +6121,9 @@ export class FjordfallEngine {
 
   public lootBanditCorpse(unitIdStr: string): boolean {
     const unitId = Number(unitIdStr);
-    const u = this.units.find((x) => x.id === unitId && x.isSkagenRaidBandit && x.dead && !x.looted);
+    const u = this.units.find(
+      (x) => x.id === unitId && (x.isSkagenRaidBandit || x.isOffshoreRaidDefender) && x.dead && !x.looted,
+    );
     if (!u) return false;
     u.looted = true;
     const isCapt = Boolean(u.isRaidCaptain);
@@ -7285,11 +7297,12 @@ export class FjordfallEngine {
       const ay = islandHeightAt(skagen, ax, az);
       rig.group.position.set(ax, ay, az);
       const fedBonus = isDog ? (item.fedPower ?? 0) * 0.22 : 0;
-      const scale = item.stage === 'adult' ? 1.0 + fedBonus : 0.42 + item.ageProgress * 0.58 + fedBonus * 0.5;
+      const cowBoost = item.species === 'cow' ? 1.32 : 1.0;
+      const scale = (item.stage === 'adult' ? 1.0 + fedBonus : 0.42 + item.ageProgress * 0.58 + fedBonus * 0.5) * cowBoost;
       rig.group.scale.setScalar(scale);
       this.scene.add(rig.group);
       // Create inspectable hitProxy for ALL livestock (pigs, goats, sheep, cows, and guard dogs)
-      const hitSize = item.species === 'cow' ? [1.7, 1.8, 2.5] : isDog ? [1.5, 1.4, 1.9] : [1.3, 1.3, 1.7];
+      const hitSize = item.species === 'cow' ? [2.25, 2.35, 3.3] : isDog ? [1.5, 1.4, 1.9] : [1.3, 1.3, 1.7];
       const hitProxy = new THREE.Mesh(
         new THREE.BoxGeometry(hitSize[0], hitSize[1], hitSize[2]),
         new THREE.MeshBasicMaterial({ visible: false }),
@@ -9749,7 +9762,7 @@ export class FjordfallEngine {
         this.bramWagonProxy.visible = true;
       }
     }
-    this.showBanner("Follow the golden arrow to Bram's 4-ox wagon loaded with 6 big cows!", 'gold', 4.6);
+    this.showBanner("Follow the golden arrow to Bram's 4-ox wagon loaded with 4 big cows!", 'gold', 4.6);
     this.persistSave();
     this.emitHud();
   }
@@ -9777,7 +9790,7 @@ export class FjordfallEngine {
       this.bramWagonPos.z + Math.cos(this.bramWagonYaw) * 3.65,
     );
     this.fpvHands?.setDrivingReins(true);
-    this.showBanner("Driving Bram's 4-ox wagon (6 big cows)! Head south to the Docks.", 'gold', 4.6);
+    this.showBanner("Driving Bram's 4-ox wagon (4 big cows)! Head south to the Docks.", 'gold', 4.6);
     this.persistSave();
     this.emitHud();
     return true;
@@ -9801,7 +9814,7 @@ export class FjordfallEngine {
     this.spawnParticles(new THREE.Vector3(this.bramDockDeliverPos.x, this.playerPos.y + 1.8, this.bramDockDeliverPos.z), 0xfbbf24, 22, 8.0, 1.1);
     this.audio.playVictoryFanfare();
     this.showBanner(
-      'Delivered the 6 cows! Bram paid +3 Carrot Seeds, +3 Pumpkins & 100s! Astrid calls out from the Market Stall.',
+      'Delivered the 4 cows! Bram paid +3 Carrot Seeds, +3 Pumpkins & 100s! Astrid calls out from the Market Stall.',
       'gold',
       6.0,
     );
@@ -11784,38 +11797,70 @@ export class FjordfallEngine {
     }
 
     const raidCount = this.save.earlRaidsCompleted ?? 0;
-    const tierScale = 1 + Math.min(1.2, raidCount * 0.16);
-    const gold = Math.round((460 + Math.random() * 240) * tierScale);
-    const plunder = Math.round((55 + Math.random() * 45) * tierScale);
-    const ore = 3 + Math.floor(Math.random() * 4);
-    const hides = 3 + Math.floor(Math.random() * 3);
-    const repGain = Math.round((7500 + Math.random() * 4500) * tierScale);
+    const earlTier = raidCount % 3 === 0 ? 1 : raidCount % 3 === 1 ? 2 : 4;
+    const earlIslandId = earlTier === 1 ? 'linden' : earlTier === 2 ? (raidCount % 2 === 0 ? 'birka' : 'ironfjord') : raidCount % 2 === 0 ? 'ravenrock' : 'valgard';
+    const profile = getOffshoreRaidProfile(earlTier, earlIslandId);
+    const defendersTotal =
+      profile.defendersMin + Math.floor(Math.random() * (profile.defendersMax - profile.defendersMin + 1));
+    const totalGold =
+      profile.poolGoldMin + Math.floor(Math.random() * (profile.poolGoldMax - profile.poolGoldMin + 1));
+    const totalSilver =
+      profile.poolSilverMin + Math.floor(Math.random() * (profile.poolSilverMax - profile.poolSilverMin + 1));
+    const totalLivestock =
+      profile.poolLivestockMin + Math.floor(Math.random() * (profile.poolLivestockMax - profile.poolLivestockMin + 1));
+    const totalFood =
+      profile.poolFoodMin + Math.floor(Math.random() * (profile.poolFoodMax - profile.poolFoodMin + 1));
+    const totalAle =
+      profile.poolAleMin + Math.floor(Math.random() * (profile.poolAleMax - profile.poolAleMin + 1));
+    const totalPlunder =
+      profile.poolPlunderMin + Math.floor(Math.random() * (profile.poolPlunderMax - profile.poolPlunderMin + 1));
 
-    this.save.gold += gold;
-    this.save.inventory.plunder += plunder;
+    // Strict Earl's Raid split: Player receives EXACTLY 15%, Earl & warband receive 85%
+    const playerGold = Math.round(totalGold * 0.15);
+    const playerSilver = Math.round(totalSilver * 0.15);
+    const playerLivestock = Math.max(1, Math.round(totalLivestock * 0.15));
+    const playerFood = Math.max(1, Math.round(totalFood * 0.15));
+    const playerAle = Math.max(1, Math.round(totalAle * 0.15));
+    const playerPlunder = Math.max(1, Math.round(totalPlunder * 0.15));
+
+    const ore = 3 + earlTier * 2 + Math.floor(Math.random() * 4);
+    const hides = 3 + earlTier * 2 + Math.floor(Math.random() * 3);
+    const repGain = Math.round((7500 + Math.random() * 4500) * (1 + Math.min(1.2, raidCount * 0.16)));
+
+    this.save.gold += playerGold;
+    this.addSilver(playerSilver);
+    this.save.inventory.plunder += playerPlunder;
+    this.save.inventory.meat += playerFood;
+    this.save.tavernAle = (this.save.tavernAle ?? 0) + playerAle;
     this.save.inventory.ore = (this.save.inventory.ore ?? 0) + ore;
     this.save.inventory.hides = (this.save.inventory.hides ?? 0) + hides;
-    this.save.renown += 45;
+    const livestockNote = this.grantRaidedLivestock(playerLivestock);
+
+    const rolledGear = this.rollRaidGearDrops(profile, v.targetName);
+    const totalGear: string[] = [...rolledGear.totalNames];
+    const playerGear: string[] = [...rolledGear.playerNames];
+
+    this.save.renown += 45 + earlTier * 20;
     this.save.raidsWon++;
     this.save.earlRaidsCompleted = raidCount + 1;
     this.save.earlRaidCooldownDays = EARL_RAID_COOLDOWN_DAYS;
     this.addReputation(repGain, `Earl's Raid: ${v.targetName}`);
 
     let exoticFound: string | null = null;
-    if (Math.random() < 0.55) {
+    if (Math.random() < Math.max(0.55, profile.rareGearChance)) {
       this.save.exoticIngots = (this.save.exoticIngots ?? 0) + 1;
       exoticFound = '1 Sky-Iron Ingot';
+      totalGear.push('Sky-Iron Ingot');
+      playerGear.push('Sky-Iron Ingot');
     } else {
       this.save.exoticSpices = (this.save.exoticSpices ?? 0) + 1;
       exoticFound = '1 Saffron & Silk Dyes';
+      totalGear.push('Saffron & Silk Dyes');
+      playerGear.push('Saffron & Silk Dyes');
     }
 
-    const raidXp = Math.round(220 + raidCount * 60 + Math.random() * 80);
+    const raidXp = Math.round(220 + raidCount * 60 + earlTier * 95 + Math.random() * 80);
     this.grantPlayerXp(raidXp, `Earl's Raid: ${v.targetName}`);
-    const strXp = Math.round(58 + Math.random() * 26);
-    const defXp = Math.round(48 + Math.random() * 22);
-    const spdXp = Math.round(34 + Math.random() * 16);
-    const dexXp = Math.round(38 + Math.random() * 18);
 
     // Return warships cleanly to their Skagen Harbor moorings
     if (this.earlWarships[0]) {
@@ -11848,25 +11893,51 @@ export class FjordfallEngine {
     this.save.timeOfDay = 0.32;
     this.syncHorseMeshes();
 
-    this.lastEarlRaidReport = {
+    this.lastEarlRaidReport = null;
+    this.lastRaidSpoils = {
+      id: `earl_raid_${Date.now()}`,
       targetName,
-      daysTaken,
-      gold,
-      plunder,
-      ore,
-      hides,
-      reputation: repGain,
-      exoticFound,
-      statXp: { str: raidXp, def: 0, spd: 0, dex: 0, int: 0 },
+      tierLabel: profile.tierLabel,
+      mode: 'earl',
+      playerSharePct: 15,
+      deductedLabel: 'Earl & Warband (85%)',
+      defendersTotal,
+      defendersSlain: defendersTotal,
+      totalGold,
+      totalSilver,
+      totalLivestock,
+      totalFood,
+      totalAle,
+      totalPlunder,
+      totalGear,
+      playerGold,
+      playerSilver,
+      playerLivestock,
+      playerFood,
+      playerAle,
+      playerPlunder,
+      playerGear,
+      deductedGold: totalGold - playerGold,
+      deductedSilver: totalSilver - playerSilver,
+      deductedLivestock: totalLivestock - playerLivestock,
+      deductedFood: totalFood - playerFood,
+      deductedAle: totalAle - playerAle,
+      deductedPlunder: totalPlunder - playerPlunder,
+      livestockNote: exoticFound ? `${livestockNote ? `${livestockNote} · ` : ''}Bonus: ${exoticFound}` : livestockNote,
     };
     this.audio.playVictoryFanfare();
-    this.showBanner(`Returned from ${targetName} (${daysTaken}d voyage)! +${gold}g & heavy combat XP`, 'gold', 5.0);
+    this.showBanner(`Returned from ${targetName} (${daysTaken}d)! Your 15% cut: +${playerGold.toLocaleString()}g, +${playerFood} food, +${playerAle} ale`, 'gold', 5.0);
     this.persistSave();
     this.emitHud();
   }
 
   public clearEarlRaidReport(): void {
     this.lastEarlRaidReport = null;
+    this.emitHud();
+  }
+
+  public dismissRaidSpoils(): void {
+    this.lastRaidSpoils = null;
     this.emitHud();
   }
 
@@ -15569,6 +15640,142 @@ export class FjordfallEngine {
     this.landOnIsland(islandId, mode === 'earl', mode === 'peaceful');
   }
 
+  private grantRaidedLivestock(count: number): string | undefined {
+    if (count <= 0) return undefined;
+    if (!Array.isArray(this.save.livestock)) this.save.livestock = [];
+    const maxCap = this.save.penBuilt ? 24 : 6;
+    const space = Math.max(0, maxCap - this.save.livestock.length);
+    const addCount = Math.min(count, space);
+    const speciesPool: LivestockSpecies[] = ['cow', 'sheep', 'goat', 'pig'];
+    for (let i = 0; i < addCount; i++) {
+      const sp = speciesPool[i % speciesPool.length];
+      this.save.livestock.push({
+        id: `raid_stock_${Date.now()}_${i}_${Math.floor(Math.random() * 999)}`,
+        species: sp,
+        sex: Math.random() < 0.5 ? 'female' : 'male',
+        stage: 'adult',
+        ageProgress: 1,
+        breedCooldown: 0,
+      });
+    }
+    const overflow = count - addCount;
+    if (overflow > 0) {
+      this.save.inventory.meat += overflow * 4;
+      if (addCount > 0) {
+        this.syncLivestockMeshes();
+        return `${addCount} sent to pen · ${overflow} butchered into +${overflow * 4} meat`;
+      }
+      return `Pen full — ${overflow} butchered into +${overflow * 4} meat`;
+    }
+    if (addCount > 0) this.syncLivestockMeshes();
+    return `${addCount} delivered to Skagen pen`;
+  }
+
+  private rollRaidGearDrops(
+    profile: ReturnType<typeof getOffshoreRaidProfile>,
+    origin: string,
+  ): { totalNames: string[]; playerNames: string[] } {
+    const totalNames: string[] = [];
+    const playerNames: string[] = [];
+    const weaponTypes: ('sword' | 'axe' | 'bow')[] = ['sword', 'axe', 'bow'];
+    const totalItems = profile.tierLabel === 'Fortified Stronghold' ? 4 : profile.tierLabel === 'Mid-Sized Market Town' ? 2 : 1;
+    for (let i = 0; i < totalItems; i++) {
+      const wType = weaponTypes[(i + Math.floor(Math.random() * 3)) % 3];
+      const isRare = Math.random() < profile.rareGearChance;
+      const rarity: WeaponRarity = isRare ? (Math.random() < 0.35 ? 'Unique' : 'Rare') : 'Uncommon';
+      const rDef = WEAPON_RARITY_DEFS[rarity];
+      const baseDmg = wType === 'axe' ? 32 : wType === 'bow' ? 26 : 28;
+      const name =
+        wType === 'axe'
+          ? isRare ? 'Stronghold War Axe' : 'Town Militia Axe'
+          : wType === 'bow'
+            ? isRare ? 'Jarls Yew Longbow' : 'Watchtower Recurve'
+            : isRare ? 'Alderman Steel Blade' : 'Garrison Iron Sword';
+      totalNames.push(name);
+      // Player receives first item on small raids or ~half of stronghold cache
+      if (i === 0 || Math.random() < 0.5) {
+        const cw: CraftedWeaponItem = {
+          id: `raid_gear_${Date.now()}_${i}_${Math.floor(Math.random() * 9999)}`,
+          blueprintId: wType,
+          name,
+          weaponType: wType,
+          quality: isRare ? 'Masterwork' : 'Standard',
+          rarity,
+          damage: Math.round((baseDmg + (isRare ? 20 : 8)) * rDef.dmgMult),
+          sellValue: isRare ? 95 : 42,
+          weight: 3,
+          durability: rDef.durability,
+          maxDurability: rDef.durability,
+          origin: `${origin} Raid`,
+        };
+        this.save.craftedWeapons.unshift(cw);
+        playerNames.push(name);
+      }
+    }
+    return { totalNames, playerNames };
+  }
+
+  private startOffshoreRaidBattle(isl: IslandRuntime): void {
+    const profile = getOffshoreRaidProfile(isl.def.tier, isl.def.id);
+    const totalDefenders =
+      profile.defendersMin + Math.floor(Math.random() * (profile.defendersMax - profile.defendersMin + 1));
+    const currentDefenders = this.units.filter((u) => u.islandId === isl.def.id && u.faction !== 'player' && !u.dead);
+    for (const u of currentDefenders) {
+      u.isOffshoreRaidDefender = true;
+    }
+    const alreadyLive = currentDefenders.length;
+    this.offshoreRaidActive = true;
+    this.offshoreRaidIslandId = isl.def.id;
+    this.offshoreRaidTierLabel = profile.tierLabel;
+    this.offshoreRaidTotalDefenders = Math.max(alreadyLive, totalDefenders);
+    this.offshoreRaidRemainingReserve = Math.max(0, this.offshoreRaidTotalDefenders - alreadyLive);
+    this.offshoreRaidSlain = 0;
+    this.offshoreRaidSpawnTimer = 0.2;
+    this.playerShip?.setGangplankOpen?.(true);
+    this.spawnOffshoreRaidWave(isl, 18);
+  }
+
+  private spawnOffshoreRaidWave(isl: IslandRuntime, maxBatch: number): void {
+    if (this.offshoreRaidRemainingReserve <= 0) return;
+    const owner = this.save.islands[isl.def.id]?.owner ?? isl.def.initialOwner;
+    if (owner === 'player') {
+      this.offshoreRaidRemainingReserve = 0;
+      return;
+    }
+    const liveCap = 30;
+    const liveNow = this.units.filter((u) => u.islandId === isl.def.id && u.faction !== 'player' && !u.dead).length;
+    const canSpawn = Math.min(maxBatch, liveCap - liveNow, this.offshoreRaidRemainingReserve);
+    if (canSpawn <= 0) return;
+    const pool: MercType[] = ['shield', 'shield', 'berserker', 'archer', ...(isl.def.tier >= 3 ? (['horseman'] as MercType[]) : [])];
+    for (let i = 0; i < canSpawn; i++) {
+      const mType = pool[Math.floor(Math.random() * pool.length)];
+      const a = Math.random() * Math.PI * 2;
+      const r = 10 + Math.random() * Math.min(34, isl.def.radius * 0.34);
+      const sx = isl.def.x + Math.cos(a) * r;
+      const sz = isl.def.z + Math.sin(a) * r;
+      const u = this.createUnit(owner, mType, sx, sz, isl.def.id);
+      u.isOffshoreRaidDefender = true;
+      this.offshoreRaidRemainingReserve--;
+    }
+  }
+
+  private updateOffshoreRaid(dt: number): void {
+    if (!this.offshoreRaidActive || !this.offshoreRaidIslandId) return;
+    if (this.activeIslandId !== this.offshoreRaidIslandId) return;
+    const isl = this.islands.find((i) => i.def.id === this.offshoreRaidIslandId);
+    if (!isl) return;
+    if (this.save.islands[isl.def.id].owner === 'player') {
+      this.offshoreRaidActive = false;
+      this.offshoreRaidRemainingReserve = 0;
+      return;
+    }
+    this.offshoreRaidSpawnTimer -= dt;
+    if (this.offshoreRaidSpawnTimer <= 0 && this.offshoreRaidRemainingReserve > 0) {
+      this.offshoreRaidSpawnTimer = 1.6;
+      this.spawnOffshoreRaidWave(isl, 6);
+    }
+  }
+
   public launchRaidOnCurrentIsland(): void {
     if (!this.activeIslandId || this.activeIslandId === 'skagen') return;
     const isl = this.islands.find((i) => i.def.id === this.activeIslandId);
@@ -15576,8 +15783,13 @@ export class FjordfallEngine {
     if (this.save.islands[isl.def.id].owner === 'player') return;
     this.islandPeaceful.set(isl.def.id, false);
     this.spawnPlayerCrewForRaid(isl);
+    this.startOffshoreRaidBattle(isl);
     this.audio.playWarHorn();
-    this.showBanner(`RAID LAUNCHED on ${isl.def.name}! Guards are hostile — plunder chests & take the banner!`, 'danger', 4.0);
+    this.showBanner(
+      `RAID LAUNCHED on ${isl.def.name} (${this.offshoreRaidTierLabel ?? 'Town'} · ${this.offshoreRaidTotalDefenders} defenders)! Gangplanks down — break the garrison!`,
+      'danger',
+      4.4,
+    );
     this.emitHud();
   }
 
@@ -16409,30 +16621,110 @@ export class FjordfallEngine {
     const s = this.save.islands[islandId];
     if (s.owner === 'player') return;
     const aliveEnemies = this.units.filter((u) => u.islandId === islandId && u.faction !== 'player' && !u.dead).length;
-    if (aliveEnemies > 0) {
-      this.showBanner(`Defeat remaining ${aliveEnemies} defenders first`, 'danger', 2.2);
+    const reserve = this.offshoreRaidActive && this.offshoreRaidIslandId === islandId ? this.offshoreRaidRemainingReserve : 0;
+    const totalLeft = aliveEnemies + reserve;
+    if (totalLeft > 0) {
+      this.showBanner(`Defeat remaining ${totalLeft} defenders first`, 'danger', 2.2);
       return;
     }
+
+    const profile = getOffshoreRaidProfile(isl.def.tier, isl.def.id);
+    const defendersTotal = Math.max(
+      this.offshoreRaidIslandId === islandId ? this.offshoreRaidTotalDefenders : 0,
+      profile.defendersMin,
+    );
+    const defendersSlain = Math.max(
+      this.offshoreRaidIslandId === islandId ? this.offshoreRaidSlain : 0,
+      defendersTotal,
+    );
+
+    const totalGold =
+      profile.poolGoldMin + Math.floor(Math.random() * (profile.poolGoldMax - profile.poolGoldMin + 1));
+    const totalSilver =
+      profile.poolSilverMin + Math.floor(Math.random() * (profile.poolSilverMax - profile.poolSilverMin + 1));
+    const totalLivestock =
+      profile.poolLivestockMin + Math.floor(Math.random() * (profile.poolLivestockMax - profile.poolLivestockMin + 1));
+    const totalFood =
+      profile.poolFoodMin + Math.floor(Math.random() * (profile.poolFoodMax - profile.poolFoodMin + 1));
+    const totalAle =
+      profile.poolAleMin + Math.floor(Math.random() * (profile.poolAleMax - profile.poolAleMin + 1));
+    const totalPlunder =
+      profile.poolPlunderMin + Math.floor(Math.random() * (profile.poolPlunderMax - profile.poolPlunderMin + 1));
+
+    // Strict Personal Raid split: Player receives EXACTLY 60%, Crew receives 40%
+    const playerGold = Math.round(totalGold * 0.6);
+    const playerSilver = Math.round(totalSilver * 0.6);
+    const playerLivestock = Math.max(1, Math.round(totalLivestock * 0.6));
+    const playerFood = Math.max(1, Math.round(totalFood * 0.6));
+    const playerAle = Math.max(1, Math.round(totalAle * 0.6));
+    const playerPlunder = Math.max(1, Math.round(totalPlunder * 0.6));
+
     const prevTier = computeTier(this.save);
     s.owner = 'player';
     this.save.raidsWon++;
-    const bonusGold = isl.def.tier * 135;
     const bonusRenown = isl.def.tier * 65;
-    this.save.gold += bonusGold;
+    this.save.gold += playerGold;
+    this.addSilver(playerSilver);
+    this.save.inventory.meat += playerFood;
+    this.save.tavernAle = (this.save.tavernAle ?? 0) + playerAle;
+    this.save.inventory.plunder += playerPlunder;
+    const livestockNote = this.grantRaidedLivestock(playerLivestock);
+    const gear = this.rollRaidGearDrops(profile, isl.def.name);
+
     this.save.renown += bonusRenown;
     this.addReputation(12000 * isl.def.tier, `Captured ${isl.def.name}`);
     this.awardBattleXp(24 + isl.def.tier * 10, `${isl.def.name} Captured`);
     isl.banner.setOwner('player');
     this.spawnParticles(isl.bannerPos.clone().add(new THREE.Vector3(0, 6, 0)), 0xf2c14e, 18, 9, 1.3);
     this.audio.playVictoryFanfare();
+    this.playerShip?.setGangplankOpen?.(false);
+
+    if (this.offshoreRaidIslandId === islandId) {
+      this.offshoreRaidActive = false;
+      this.offshoreRaidIslandId = null;
+      this.offshoreRaidRemainingReserve = 0;
+      this.offshoreRaidTierLabel = null;
+    }
+
+    this.lastRaidSpoils = {
+      id: `personal_raid_${Date.now()}`,
+      targetName: isl.def.name,
+      tierLabel: profile.tierLabel,
+      mode: 'personal',
+      playerSharePct: 60,
+      deductedLabel: 'Crew Share (40%)',
+      defendersTotal,
+      defendersSlain,
+      totalGold,
+      totalSilver,
+      totalLivestock,
+      totalFood,
+      totalAle,
+      totalPlunder,
+      totalGear: gear.totalNames,
+      playerGold,
+      playerSilver,
+      playerLivestock,
+      playerFood,
+      playerAle,
+      playerPlunder,
+      playerGear: gear.playerNames,
+      deductedGold: totalGold - playerGold,
+      deductedSilver: totalSilver - playerSilver,
+      deductedLivestock: totalLivestock - playerLivestock,
+      deductedFood: totalFood - playerFood,
+      deductedAle: totalAle - playerAle,
+      deductedPlunder: totalPlunder - playerPlunder,
+      livestockNote,
+    };
 
     const newTier = computeTier(this.save);
     if (newTier !== prevTier) {
       this.recomputePlayerStats();
       this.playerHp = this.playerMaxHp;
-      this.showBanner(`Promoted to ${newTier}! ${isl.def.name} claimed (+${bonusGold}g)`, 'gold', 4.4);
+      this.showBanner(`Promoted to ${newTier}! ${isl.def.name} claimed (+${playerGold.toLocaleString()}g 60% cut)`, 'gold', 4.4);
     } else {
-      this.showBanner(`${isl.def.name} is yours! (+${bonusGold}g)`, 'gold', 3.8);
+      this.showBanner(`${isl.def.name} is yours! Your 60% cut: +${playerGold.toLocaleString()}g`, 'gold', 3.8);
     }
     if (newTier === 'King' && !this.save.kingAchieved) {
       this.save.kingAchieved = true;
@@ -17221,8 +17513,10 @@ export class FjordfallEngine {
             this.addReputation(1, 'Slayed raiding bandit');
             this.showBanner('+1 Rep · Bandit slain! (Approach to Loot Bandit)', 'gold', 2.0);
           }
+        } else if (target.isOffshoreRaidDefender) {
+          this.offshoreRaidSlain++;
         }
-        const loot = target.type === 'boss' ? 120 : target.isSkagenRaidBandit ? 0 : 24;
+        const loot = target.type === 'boss' ? 120 : (target.isSkagenRaidBandit || target.isOffshoreRaidDefender) ? 0 : 24;
         if (loot > 0) this.save.gold += loot;
         this.save.renown += target.type === 'boss' ? 35 : 8;
         this.armyMoraleEnemy = Math.max(0, this.armyMoraleEnemy - (target.type === 'boss' ? 30 : 9));
@@ -17674,6 +17968,7 @@ export class FjordfallEngine {
         this.updateAnimals(dt);
       }
       this.updateSkagenBanditRaid(dt);
+      this.updateOffshoreRaid(dt);
       this.updateProjectiles(dt);
       if (this.inCave) this.updateCave(dt);
       this.updateMjolnirAndFx(dt);
@@ -19213,7 +19508,8 @@ export class FjordfallEngine {
         ent.rig.group.visible = showOverworld && wagonTier > 0;
         if (ent.hitProxy) ent.hitProxy.visible = false;
         const [lx, lz] = wagonSlotsLocal[wagonSlotIdx % wagonSlotsLocal.length];
-        const fitScale = ent.species === 'cow' ? Math.min(baseScale, 0.72) : Math.min(baseScale, 0.88);
+        const cowBoost = ent.species === 'cow' ? 1.32 : 1.0;
+        const fitScale = ent.species === 'cow' ? Math.min(baseScale * 0.92, 0.96) : Math.min(baseScale, 0.88);
         ent.rig.group.scale.setScalar(fitScale);
         ent.pos.set(
           this.wagonPos.x + wrx * lx * wagonSc + wfx * lz * wagonSc,
@@ -19230,14 +19526,16 @@ export class FjordfallEngine {
 
       // Led caravan animals are positioned together right after this loop so each follows the previous in a tight chain!
       if (isLed) {
+        const cowBoost = ent.species === 'cow' ? 1.32 : 1.0;
         ent.rig.group.visible = showOverworld;
-        ent.rig.group.scale.setScalar(baseScale);
+        ent.rig.group.scale.setScalar(baseScale * cowBoost);
         if (ent.hitProxy) ent.hitProxy.visible = false;
         continue;
       }
 
       ent.rig.group.visible = showOverworld;
-      const targetScale = baseScale;
+      const cowBoost = ent.species === 'cow' ? 1.32 : 1.0;
+      const targetScale = baseScale * cowBoost;
       ent.rig.group.scale.setScalar(targetScale);
 
       if (ent.attackTimer > 0) ent.attackTimer -= dt;
@@ -21592,6 +21890,7 @@ export class FjordfallEngine {
         // Auto-loot fallen non-raid enemy corpses for hack-silver; raid bandits use explicit "Loot Bandit" FPV prompt!
         if (
           !u.isSkagenRaidBandit &&
+          !u.isOffshoreRaidDefender &&
           !u.looted &&
           u.faction !== 'player' &&
           this.phase === 'playing' &&
@@ -21607,7 +21906,11 @@ export class FjordfallEngine {
         }
 
         const farAway = u.pos.distanceTo(this.playerPos) > 95;
-        const maxAge = u.isSkagenRaidBandit ? (u.looted ? 10 : farAway ? 35 : 90) : 18;
+        const maxAge = u.isOffshoreRaidDefender
+          ? (u.looted ? 7 : farAway ? 20 : 45)
+          : u.isSkagenRaidBandit
+            ? (u.looted ? 10 : farAway ? 35 : 90)
+            : 18;
         if (u.ragdollTime > maxAge) this.removeUnitAt(i);
         continue;
       }
@@ -23693,7 +23996,7 @@ export class FjordfallEngine {
               if (this.save.townWelcomeStage !== 'bram_wagon' || this.drivingBramWagon) continue;
               primary = {
                 key: 'Tap',
-                label: "Bram's 4-Ox Wagon (6 Cows) — Drive to Docks",
+                label: "Bram's 4-Ox Wagon (4 Cows) — Drive to Docks",
                 shortLabel: 'Drive Wagon',
                 action: 'drive_bram_wagon',
               };
@@ -23922,7 +24225,7 @@ export class FjordfallEngine {
       const camFwd = new THREE.Vector3();
       this.camera.getWorldDirection(camFwd);
       for (const u of this.units) {
-        if (!u.isSkagenRaidBandit || !u.dead || u.looted) continue;
+        if ((!u.isSkagenRaidBandit && !u.isOffshoreRaidDefender) || !u.dead || u.looted) continue;
         const dist = u.pos.distanceTo(this.playerPos);
         if (dist > bestDist) continue;
         const toU = u.pos.clone().sub(this.camera.position).normalize();
@@ -23935,7 +24238,7 @@ export class FjordfallEngine {
         primary = {
           key: 'E',
           label: `Loot ${bestCorpse.labelName}`,
-          shortLabel: 'Loot Bandit',
+          shortLabel: bestCorpse.isOffshoreRaidDefender ? 'Loot Defender' : 'Loot Bandit',
           action: 'loot_bandit',
           targetId: String(bestCorpse.id),
         };
@@ -24618,6 +24921,13 @@ export class FjordfallEngine {
       earlRaidCooldownDays: this.save.earlRaidCooldownDays ?? 0,
       earlRaidsCompleted: this.save.earlRaidsCompleted ?? 0,
       lastEarlRaidReport: this.lastEarlRaidReport ? { ...this.lastEarlRaidReport } : null,
+      lastRaidSpoils: this.lastRaidSpoils ? { ...this.lastRaidSpoils } : null,
+      offshoreRaidActive: this.offshoreRaidActive,
+      offshoreRaidRemaining: this.offshoreRaidActive && this.offshoreRaidIslandId
+        ? this.units.filter((u) => u.islandId === this.offshoreRaidIslandId && u.faction !== 'player' && !u.dead).length + this.offshoreRaidRemainingReserve
+        : 0,
+      offshoreRaidTotal: this.offshoreRaidTotalDefenders,
+      offshoreRaidTierLabel: this.offshoreRaidTierLabel,
       extraLeatherBags: Math.min(MAX_EXTRA_LEATHER_BAGS, this.save.extraLeatherBags ?? 0),
       horseSaddlebags: Math.min(MAX_HORSE_SADDLEBAGS, this.save.horseSaddlebags ?? 0),
       activeBoardTaskIds: [...(this.save.activeBoardTaskIds ?? [])],

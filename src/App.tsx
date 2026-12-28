@@ -44,6 +44,7 @@ import { Minimap } from './components/Minimap';
 import { NpcDialogModal } from './components/NpcDialogModal';
 import { PierFishingModal } from './components/PierFishingModal';
 import { RadialWeaponDial } from './components/RadialWeaponDial';
+import { RaidSpoilsModal } from './components/RaidSpoilsModal';
 import { SettingsModal } from './components/SettingsModal';
 import { TaskBoardModal } from './components/TaskBoardModal';
 import { TavernMenuModal } from './components/TavernMenuModal';
@@ -519,7 +520,7 @@ export default function App() {
                                   : hud.townWelcomeStage === 'bram_wagon'
                                     ? "Mount Bram's 4-ox cow wagon"
                                     : hud.townWelcomeStage === 'driving_ox_wagon'
-                                      ? 'Drive the 6 cows down to the Docks'
+                                      ? 'Drive the 4 cows down to the Docks'
                                       : hud.townWelcomeStage === 'astrid_call'
                                         ? 'Speak with Astrid at the Market Stall'
                                         : hud.townWelcomeStage === 'bjorn_call'
@@ -1386,7 +1387,7 @@ export default function App() {
                       className="px-3 py-1.5 rounded-lg border border-amber-300/40 text-amber-100 text-[11px] font-semibold tabular-nums shadow"
                       style={{ backgroundColor: 'rgba(20, 18, 12, 0.9)' }}
                     >
-                      {hud.drivingAleWagon ? '1 Ox · 4 Ale Barrels → Tavern' : '4 Oxen · 6 Big Cows → Docks'}
+                      {hud.drivingAleWagon ? '1 Ox · 4 Ale Barrels → Tavern' : '4 Oxen · 4 Big Cows → Docks'}
                     </div>
                   ) : (
                     <>
@@ -2357,6 +2358,29 @@ export default function App() {
           onDepositBakeryItem={(t, id, q) => engineRef.current?.depositBakeryItem(t, id, q)}
           onWithdrawBakeryItem={(t, id, q) => engineRef.current?.withdrawBakeryItem(t, id, q)}
           onClose={() => setTransferTarget(null)}
+        />
+      )}
+
+      {/* ACTIVE OFFSHORE RAID GARRISON COUNTER */}
+      {hud && hud.offshoreRaidActive && !hud.lastRaidSpoils && (
+        <div
+          className="fixed top-[max(0.75rem,env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-30 px-3.5 py-1.5 rounded-lg border border-rose-400/55 text-rose-100 text-xs font-semibold tabular-nums shadow-lg pointer-events-none flex items-center gap-2"
+          style={{ backgroundColor: 'rgba(28, 12, 14, 0.92)' }}
+        >
+          <Swords className="w-3.5 h-3.5 text-rose-300" />
+          <span>{hud.offshoreRaidTierLabel ?? 'Town Raid'}</span>
+          <span className="text-rose-400">·</span>
+          <span>
+            {(hud.offshoreRaidRemaining ?? 0).toLocaleString()} / {(hud.offshoreRaidTotal ?? 0).toLocaleString()} defenders left
+          </span>
+        </div>
+      )}
+
+      {/* POST-RAID SPOILS BREAKDOWN (PERSONAL 60%/40% & EARL 15%/85%) */}
+      {hud && hud.lastRaidSpoils && (
+        <RaidSpoilsModal
+          report={hud.lastRaidSpoils}
+          onClose={() => engineRef.current?.dismissRaidSpoils()}
         />
       )}
 
