@@ -33,6 +33,8 @@ import {
   CARGO_WEIGHTS,
   MAX_ARROWS,
   COOP_BUILD_COST,
+  KENNEL_BUILD_COST,
+  KENNEL_MAX_DOGS,
   CraftedQuality,
   CraftedWeaponItem,
   CROP_BASKET_COST,
@@ -156,6 +158,10 @@ interface VillageModalProps {
   onBuyHorseSaddlebag: () => void;
   onBuyPickaxe?: () => void;
   onApplyAlloy?: (key: AlloyKey) => void;
+  onLearnAlloyBlueprint?: (key: AlloyKey) => void;
+  onSmeltAlloy?: (key: AlloyKey) => void;
+  onBuildKennel?: () => void;
+  onFeedDog?: (dogId: string, foodPref: 'auto' | 'raw_meat' | 'cooked_meat' | 'fish' | 'egg') => void;
   onBuildPen: () => void;
   onUpgradePen?: () => void;
   onBuyLivestock: (species: LivestockSpecies, sex: AnimalSex) => void;
@@ -290,6 +296,7 @@ export function VillageModal(props: VillageModalProps) {
   const isStable = store === 'stable';
   const isPen = store === 'pen';
   const isCoop = store === 'coop';
+  const isKennel = store === 'kennel';
   const isTavern = store === 'tavern';
   const isHouse = store === 'house' || store === 'stash';
   const isHarbor = store === 'shipyard' || store === 'crew' || store === 'realm';
@@ -308,11 +315,13 @@ export function VillageModal(props: VillageModalProps) {
               ? { title: 'Homestead Animal Pen', sub: 'Load livestock onto your wagon or tie them in a rope caravan', Icon: Fence }
               : isCoop
                 ? { title: 'Homestead Chicken Coop', sub: 'Raise chickens & turkeys for fresh eggs and hatching', Icon: Fence }
-                : isTavern
-                  ? { title: 'Mead Hall Tavern', sub: hud.ownsTavern ? 'Stock ale & meals for travelers and villagers' : `Maren — ownable ${TAVERN_BUY_COST.toLocaleString()}g endgame business`, Icon: Beer }
-                  : isHouse
-                    ? { title: 'Homestead Cabin', sub: 'Private storage chests, gold vault & furnishings', Icon: Home }
-                    : { title: `${hud.activeIslandName ?? 'Skagen'} Harbor`, sub: 'Sigrid — boats, crew & held islands', Icon: Anchor };
+                : isKennel
+                  ? { title: 'Homestead Dog Kennel', sub: '4 cages — feed raw/cooked meat, fish & eggs; dogs sleep inside at night', Icon: Home }
+                  : isTavern
+                    ? { title: 'Mead Hall Tavern', sub: hud.ownsTavern ? 'Stock ale & meals for travelers and villagers' : `Maren — ownable ${TAVERN_BUY_COST.toLocaleString()}g endgame business`, Icon: Beer }
+                    : isHouse
+                      ? { title: 'Homestead Cabin', sub: 'Private storage chests, gold vault & furnishings', Icon: Home }
+                      : { title: `${hud.activeIslandName ?? 'Skagen'} Harbor`, sub: 'Sigrid — boats, crew & held islands', Icon: Anchor };
 
   const HeaderIcon = headerMeta.Icon;
 
@@ -748,6 +757,8 @@ export function VillageModal(props: VillageModalProps) {
               onBuyHorseSaddlebag={props.onBuyHorseSaddlebag}
               onBuyPickaxe={props.onBuyPickaxe}
               onApplyAlloy={props.onApplyAlloy}
+              onLearnAlloyBlueprint={props.onLearnAlloyBlueprint}
+              onSmeltAlloy={props.onSmeltAlloy}
             />
             <div className="mt-4 pt-3 border-t border-white/10 flex items-center justify-between gap-3">
               <div>
@@ -1760,6 +1771,120 @@ export function VillageModal(props: VillageModalProps) {
               </div>
             </>
           )}
+
+          {/* 4B2. HOMESTEAD DOG KENNEL (4 CAGES) */}
+          {isKennel && (() => {
+            const dogs = hud.livestock.filter((a) => a.species === 'dog');
+            const sleepingSet = new Set(hud.dogSleepingIds ?? []);
+            const rawMeat = hud.inventory.meat ?? 0;
+            const fishCount = hud.inventory.fish ?? 0;
+            const eggCount = hud.inventory.eggs ?? 0;
+            const dogBuySilver = getAnimalMarketPriceSilver(LIVESTOCK_DEFS.dog.buySilver, 'dog', hud.animalMarket);
+            return (
+              <div className="space-y-4">
+                {!hud.kennelBuilt ? (
+                  <div className="flex items-center justify-between gap-4 pb-4 border-b border-white/10">
+                    <div>
+                      <div className="font-semibold text-sm text-amber-300">Build 4-Cage Dog Kennel</div>
+                      <p className="text-xs text-stone-400 mt-0.5">
+                        Houses up to {KENNEL_MAX_DOGS} guard dogs. Dogs roam the farm by day and enter their cages to sleep at night.
+                      </p>
+                    </div>
+                    <button
+                      onClick={() => props.onBuildKennel?.()}
+                      disabled={hud.gold < KENNEL_BUILD_COST}
+                      className={`px-4 py-2 rounded text-xs font-semibold tabular-nums cursor-pointer whitespace-nowrap ${
+                        hud.gold >= KENNEL_BUILD_COST
+                          ? 'bg-amber-400 text-stone-950 hover:bg-amber-300'
+                          : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                      }`}
+                    >
+                      Build · {KENNEL_BUILD_COST}g
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-white/10 text-xs tabular-nums">
+                      <div>
+                        <span className="text-stone-400">Kennel Cages: </span>
+                        <strong className="text-amber-300">{dogs.length} / {KENNEL_MAX_DOGS}</strong>
+                        <span className="text-stone-500 mx-2">·</span>
+                        <span className="text-stone-400">Diet Stock: </span>
+                        <strong className="text-stone-200">{rawMeat} Raw Meat · {fishCount} Fish · {eggCount} Eggs</strong>
+                      </div>
+                      {dogs.length < KENNEL_MAX_DOGS && (
+                        <button
+                          type="button"
+                          onClick={() => props.onBuyLivestock('dog', Math.random() < 0.5 ? 'male' : 'female')}
+                          disabled={totalPurseSilver < dogBuySilver}
+                          className={`px-3 py-1.5 rounded text-xs font-bold cursor-pointer whitespace-nowrap ${
+                            totalPurseSilver >= dogBuySilver
+                              ? 'bg-emerald-400 hover:bg-emerald-300 text-stone-950'
+                              : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                          }`}
+                        >
+                          Adopt Dog · {formatMoney(dogBuySilver)}
+                        </button>
+                      )}
+                    </div>
+
+                    {dogs.length === 0 ? (
+                      <p className="text-xs text-stone-400 py-4">
+                        Your 4 cages are empty. Adopt a dog above or at Freya&apos;s Livestock Dealer.
+                      </p>
+                    ) : (
+                      <div className="space-y-2">
+                        {dogs.map((dog, idx) => {
+                          const sleeping = sleepingSet.has(dog.id);
+                          const growPct = dog.stage === 'adult' ? 100 : Math.round(dog.ageProgress * 100);
+                          return (
+                            <div
+                              key={dog.id}
+                              className="p-3 rounded border border-white/10 flex flex-wrap items-center justify-between gap-2.5"
+                              style={{ backgroundColor: 'rgba(255, 255, 255, 0.03)' }}
+                            >
+                              <div>
+                                <div className="flex items-center gap-2 text-sm font-semibold">
+                                  <span>Cage #{idx + 1} · {dog.stage === 'adult' ? 'Guard Dog' : 'Puppy'}</span>
+                                  <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${
+                                    sleeping
+                                      ? 'bg-indigo-500/20 text-indigo-200 border border-indigo-400/40'
+                                      : 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/40'
+                                  }`}>
+                                    {sleeping ? 'Sleeping' : 'Roaming Farm'}
+                                  </span>
+                                </div>
+                                <div className="text-[11px] text-stone-400 mt-0.5 tabular-nums">
+                                  Hunger {Math.round(dog.hunger ?? 60)}% · Growth {growPct}% · Power {Math.round((dog.fedPower ?? 0) * 100)}%
+                                </div>
+                              </div>
+                              <div className="flex flex-wrap gap-1.5">
+                                {([
+                                  ['raw_meat', 'Raw Meat'],
+                                  ['cooked_meat', 'Cooked'],
+                                  ['fish', 'Fish'],
+                                  ['egg', 'Egg'],
+                                ] as const).map(([pref, label]) => (
+                                  <button
+                                    key={pref}
+                                    type="button"
+                                    onClick={() => props.onFeedDog?.(dog.id, pref)}
+                                    className="px-2 py-1 rounded bg-white/10 hover:bg-amber-400 hover:text-stone-950 text-[11px] font-semibold cursor-pointer transition-colors"
+                                  >
+                                    Feed {label}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            );
+          })()}
 
           {/* 4C. HOMESTEAD CHICKEN COOP ONLY */}
           {isCoop && (

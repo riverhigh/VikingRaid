@@ -7231,6 +7231,147 @@ export function buildChickenCoop(textures: GameTextures): ChickenCoopRig {
   };
 }
 
+export interface DogKennelRig {
+  group: THREE.Group;
+  builtGroup: THREE.Group;
+  outlineGroup: THREE.Group;
+  stallLocalOffsets: [number, number][];
+  setBuilt: (built: boolean) => void;
+}
+
+export function buildDogKennel(textures: GameTextures): DogKennelRig {
+  const group = new THREE.Group();
+  const builtGroup = new THREE.Group();
+  const outlineGroup = new THREE.Group();
+
+  const timberMat = makeMat(0x6c4c2e, 0.88, 0.02, { map: textures.wood });
+  const darkTimberMat = makeMat(0x4a341f, 0.9, 0.02, { map: textures.wood });
+  const roofMat = makeMat(0x523626, 0.86, 0.03, { map: textures.wood });
+  const ironMat = makeMat(0x3a4048, 0.42, 0.78);
+  const strawMat = makeMat(0xd4b663, 0.96, 0);
+  const bowlMat = makeMat(0x7c5b3e, 0.72, 0.05);
+  const waterMat = makeMat(0x3aa0d8, 0.18, 0.12, { transparent: true, opacity: 0.86 });
+  const lanternMat = new THREE.MeshStandardMaterial({
+    color: 0xffd27a,
+    emissive: 0xff9f2e,
+    emissiveIntensity: 1.45,
+    roughness: 0.35,
+  });
+
+  // Unbuilt outline stakes + amber ground guide
+  for (const [cx, cz] of [[-4.4, -1.9], [4.4, -1.9], [-4.4, 1.9], [4.4, 1.9]]) {
+    const stake = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 1.0, 5), timberMat);
+    stake.position.set(cx, 0.48, cz);
+    outlineGroup.add(stake);
+  }
+  const outlineFrame = new THREE.Mesh(
+    new THREE.RingGeometry(3.8, 4.15, 4),
+    new THREE.MeshBasicMaterial({ color: 0xe3b85b, transparent: true, opacity: 0.48, side: THREE.DoubleSide }),
+  );
+  outlineFrame.rotation.x = -Math.PI / 2;
+  outlineFrame.rotation.z = Math.PI / 4;
+  outlineFrame.scale.set(1.55, 0.72, 1);
+  outlineFrame.position.y = 0.08;
+  outlineGroup.add(outlineFrame);
+
+  // Raised wooden kennel floor (8.8m wide x 3.8m deep)
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(8.9, 0.12, 3.8), darkTimberMat);
+  deck.position.y = 0.06;
+  deck.receiveShadow = true;
+  builtGroup.add(deck);
+
+  // Back solid timber wall
+  const backWall = new THREE.Mesh(new THREE.BoxGeometry(8.8, 2.05, 0.18), timberMat);
+  backWall.position.set(0, 1.12, -1.82);
+  backWall.castShadow = true;
+  backWall.receiveShadow = true;
+  builtGroup.add(backWall);
+
+  // 5 Vertical partition walls creating 4 distinct dog cages (each 2.15m wide)
+  const divXs = [-4.3, -2.15, 0, 2.15, 4.3];
+  for (const dx of divXs) {
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.05, 3.64), timberMat);
+    wall.position.set(dx, 1.12, -0.02);
+    wall.castShadow = true;
+    wall.receiveShadow = true;
+    builtGroup.add(wall);
+    const frontPost = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.25, 0.18), darkTimberMat);
+    frontPost.position.set(dx, 1.22, 1.8);
+    frontPost.castShadow = true;
+    builtGroup.add(frontPost);
+  }
+
+  // Sloped overhanging roof + ridge beam
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(9.5, 0.18, 4.6), roofMat);
+  roof.position.set(0, 2.38, 0.05);
+  roof.rotation.x = 0.14;
+  roof.castShadow = true;
+  roof.receiveShadow = true;
+  builtGroup.add(roof);
+
+  const frontHeader = new THREE.Mesh(new THREE.BoxGeometry(8.9, 0.18, 0.18), darkTimberMat);
+  frontHeader.position.set(0, 2.06, 1.8);
+  builtGroup.add(frontHeader);
+
+  // 4 cage interiors: iron side bars with open doorway center, straw bedding, food/water bowl
+  const stallCenters = [-3.22, -1.08, 1.08, 3.22];
+  const stallLocalOffsets: [number, number][] = [];
+  for (const sx of stallCenters) {
+    stallLocalOffsets.push([sx, -0.15]);
+
+    // Left & right iron cage bars leaving ~1.05m open center door so dogs walk in/out naturally
+    for (const side of [-1, 1]) {
+      for (const barOff of [0.58, 0.78, 0.94]) {
+        const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 1.92, 6), ironMat);
+        bar.position.set(sx + side * barOff, 1.06, 1.8);
+        builtGroup.add(bar);
+      }
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.06, 0.06), ironMat);
+      rail.position.set(sx + side * 0.76, 1.38, 1.8);
+      const railLow = rail.clone();
+      railLow.position.y = 0.42;
+      builtGroup.add(rail, railLow);
+    }
+
+    // Small arch trim above cage doorway
+    const doorLint = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.1, 0.14), darkTimberMat);
+    doorLint.position.set(sx, 1.62, 1.8);
+    builtGroup.add(doorLint);
+
+    // Warm straw sleeping mat near back of cage
+    const bedFrame = new THREE.Mesh(new THREE.BoxGeometry(1.58, 0.1, 1.25), darkTimberMat);
+    bedFrame.position.set(sx, 0.16, -0.78);
+    const straw = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.12, 1.1), strawMat);
+    straw.position.set(sx, 0.22, -0.78);
+    straw.receiveShadow = true;
+    builtGroup.add(bedFrame, straw);
+
+    // Water & food bowl beside doorway
+    const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.18, 0.14, 9), bowlMat);
+    bowl.position.set(sx + 0.62, 0.18, 0.98);
+    const water = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.05, 8), waterMat);
+    water.position.set(sx + 0.62, 0.23, 0.98);
+    builtGroup.add(bowl, water);
+  }
+
+  // Warm kennel lantern hung center front
+  const lantern = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.34, 0.24), lanternMat);
+  lantern.position.set(0, 1.82, 2.02);
+  builtGroup.add(lantern);
+
+  group.add(builtGroup, outlineGroup);
+  return {
+    group,
+    builtGroup,
+    outlineGroup,
+    stallLocalOffsets,
+    setBuilt(built: boolean) {
+      builtGroup.visible = built;
+      outlineGroup.visible = !built;
+    },
+  };
+}
+
 export function buildBirdMesh(species: BirdSpecies): THREE.Group {
   const g = new THREE.Group();
   const isTurkey = species === 'turkey';

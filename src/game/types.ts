@@ -4265,13 +4265,119 @@ export const ARROW_TYPE_DEFS: Record<ArrowType, { label: string; shortLabel: str
   ice: { label: 'Ice Arrow', shortLabel: 'Ice', dmgMult: 1.25, color: '#7dd3fc', hex: 0x38bdf8, note: 'Freezes target — melee shatters for 2× + 45 dmg!' },
 };
 
-export type AlloyKey = 'mithrilSteelAlloy' | 'adamantMithrilAlloy' | 'lunarAdamantAlloy';
+export type AlloyKey =
+  | 'mithrilSteelAlloy'
+  | 'moonIronAlloy'
+  | 'adamantMithrilAlloy'
+  | 'lunarAdamantAlloy'
+  | 'trinityStarAlloy';
 
 export const ALLOY_DEFS: Record<AlloyKey, { label: string; bonusDamage: number; bonusDurability: number; color: string }> = {
   mithrilSteelAlloy: { label: 'Mithril-Steel Alloy', bonusDamage: 8, bonusDurability: 60, color: '#6ee7b7' },
-  adamantMithrilAlloy: { label: 'Adamant-Mithril Alloy', bonusDamage: 15, bonusDurability: 110, color: '#c084fc' },
+  moonIronAlloy: { label: 'Moon-Iron Alloy', bonusDamage: 13, bonusDurability: 95, color: '#c4b5fd' },
+  adamantMithrilAlloy: { label: 'Adamant-Mithril Alloy', bonusDamage: 16, bonusDurability: 115, color: '#c084fc' },
   lunarAdamantAlloy: { label: 'Lunar-Adamant Alloy', bonusDamage: 26, bonusDurability: 180, color: '#93c5fd' },
+  trinityStarAlloy: { label: 'Trinity Star Alloy', bonusDamage: 40, bonusDurability: 260, color: '#fde047' },
 };
+
+export type SmeltOreKey = 'ore' | 'mithrilOre' | 'adamantiumOre' | 'moonOre' | 'frostCrystal';
+
+export interface AlloyBlueprintDef {
+  id: string;
+  alloyKey: AlloyKey;
+  recipeId: MergeRecipeId;
+  name: string;
+  description: string;
+  blueprintCostGold: number;
+  minSmithLevel: number;
+  xpReward: number;
+  inputs: { label: string; key: SmeltOreKey; qty: number }[];
+  color: string;
+}
+
+export const ALLOY_BLUEPRINTS: AlloyBlueprintDef[] = [
+  {
+    id: 'bp_mithril_steel',
+    alloyKey: 'mithrilSteelAlloy',
+    recipeId: 'smelt_mithril_steel',
+    name: 'Mithril-Steel Blueprint',
+    description: 'Melt Iron Ore & Mithril Ore together into a resilient bright alloy ingot.',
+    blueprintCostGold: 120,
+    minSmithLevel: 1,
+    xpReward: 42,
+    inputs: [
+      { label: 'Iron Ore', key: 'ore', qty: 2 },
+      { label: 'Mithril Ore', key: 'mithrilOre', qty: 2 },
+    ],
+    color: '#6ee7b7',
+  },
+  {
+    id: 'bp_moon_iron',
+    alloyKey: 'moonIronAlloy',
+    recipeId: 'smelt_moon_iron',
+    name: 'Moon-Iron Blueprint',
+    description: 'Fuse Iron Ore & Moonlight Ore together in the furnace fire for shimmering lunar steel.',
+    blueprintCostGold: 180,
+    minSmithLevel: 1,
+    xpReward: 58,
+    inputs: [
+      { label: 'Iron Ore', key: 'ore', qty: 2 },
+      { label: 'Moon Ore', key: 'moonOre', qty: 1 },
+    ],
+    color: '#c4b5fd',
+  },
+  {
+    id: 'bp_adamant_mithril',
+    alloyKey: 'adamantMithrilAlloy',
+    recipeId: 'smelt_adamant_mithril',
+    name: 'Adamant-Mithril Blueprint',
+    description: 'Combine Mithril Ore & Adamantium Ore under intense bellows heat.',
+    blueprintCostGold: 260,
+    minSmithLevel: 2,
+    xpReward: 78,
+    inputs: [
+      { label: 'Mithril Ore', key: 'mithrilOre', qty: 2 },
+      { label: 'Adamantium Ore', key: 'adamantiumOre', qty: 2 },
+    ],
+    color: '#c084fc',
+  },
+  {
+    id: 'bp_lunar_adamant',
+    alloyKey: 'lunarAdamantAlloy',
+    recipeId: 'smelt_lunar_adamant',
+    name: 'Lunar-Adamant Blueprint',
+    description: 'Smelt Adamantium Ore with rare Moonlight Ore for peak dual-ore power.',
+    blueprintCostGold: 340,
+    minSmithLevel: 2,
+    xpReward: 96,
+    inputs: [
+      { label: 'Adamantium Ore', key: 'adamantiumOre', qty: 1 },
+      { label: 'Moon Ore', key: 'moonOre', qty: 1 },
+    ],
+    color: '#93c5fd',
+  },
+  {
+    id: 'bp_trinity_star',
+    alloyKey: 'trinityStarAlloy',
+    recipeId: 'smelt_trinity_star',
+    name: 'Trinity Star Blueprint',
+    description: 'Throw Iron, Mithril, Moonlight, Adamantium & Frost Crystal all into the fire together!',
+    blueprintCostGold: 520,
+    minSmithLevel: 3,
+    xpReward: 150,
+    inputs: [
+      { label: 'Iron Ore', key: 'ore', qty: 2 },
+      { label: 'Mithril Ore', key: 'mithrilOre', qty: 2 },
+      { label: 'Moon Ore', key: 'moonOre', qty: 1 },
+      { label: 'Adamantium Ore', key: 'adamantiumOre', qty: 1 },
+      { label: 'Frost Crystal', key: 'frostCrystal', qty: 1 },
+    ],
+    color: '#fde047',
+  },
+];
+
+export const KENNEL_BUILD_COST = 90;
+export const KENNEL_MAX_DOGS = 4;
 
 export type MergeRecipeId =
   | 'fire_torch'
@@ -4279,8 +4385,10 @@ export type MergeRecipeId =
   | 'cloth_rag'
   | 'fire_arrows'
   | 'smelt_mithril_steel'
+  | 'smelt_moon_iron'
   | 'smelt_adamant_mithril'
   | 'smelt_lunar_adamant'
+  | 'smelt_trinity_star'
   | 'craft_iron_arrows'
   | 'craft_mithril_arrows'
   | 'craft_adamant_arrows'
@@ -4346,9 +4454,21 @@ export const MERGE_RECIPES: MergeRecipeDef[] = [
     category: 'alloy',
   },
   {
+    id: 'smelt_moon_iron',
+    name: 'Smelt Moon-Iron',
+    description: 'Fuse Iron Ore & Moonlight Ore together (requires Moon-Iron Blueprint). (+13 dmg, +95 dur).',
+    inputs: [
+      { label: 'Iron Ore', key: 'ore', qty: 2 },
+      { label: 'Moon Ore', key: 'moonOre', qty: 1 },
+    ],
+    outputLabel: 'Moon-Iron Alloy',
+    outputQty: 1,
+    category: 'alloy',
+  },
+  {
     id: 'smelt_adamant_mithril',
     name: 'Smelt Adamant-Mithril',
-    description: 'Combine Mithril & Adamantium ores into an ultra-dense hybrid alloy (+15 dmg, +110 dur).',
+    description: 'Combine Mithril & Adamantium ores into an ultra-dense hybrid alloy (+16 dmg, +115 dur).',
     inputs: [
       { label: 'Mithril', key: 'mithrilOre', qty: 2 },
       { label: 'Adamantium', key: 'adamantiumOre', qty: 2 },
@@ -4362,10 +4482,25 @@ export const MERGE_RECIPES: MergeRecipeDef[] = [
     name: 'Smelt Lunar-Adamant',
     description: 'Smelt rare Moon Ore (Moonlight Golem drop) with Adamantium for peak alloy power (+26 dmg, +180 dur).',
     inputs: [
-      { label: 'Adamantium', key: 'adamantiumOre', qty: 1 },
+      { label: 'Adamantium Ore', key: 'adamantiumOre', qty: 1 },
       { label: 'Moon Ore', key: 'moonOre', qty: 1 },
     ],
     outputLabel: 'Lunar-Adamant Alloy',
+    outputQty: 1,
+    category: 'alloy',
+  },
+  {
+    id: 'smelt_trinity_star',
+    name: 'Smelt Trinity Star Alloy',
+    description: 'Melt Iron, Mithril, Moonlight, Adamantium & Frost Crystal all together (requires blueprint). (+40 dmg, +260 dur).',
+    inputs: [
+      { label: 'Iron Ore', key: 'ore', qty: 2 },
+      { label: 'Mithril Ore', key: 'mithrilOre', qty: 2 },
+      { label: 'Moon Ore', key: 'moonOre', qty: 1 },
+      { label: 'Adamantium Ore', key: 'adamantiumOre', qty: 1 },
+      { label: 'Frost Crystal', key: 'frostCrystal', qty: 1 },
+    ],
+    outputLabel: 'Trinity Star Alloy',
     outputQty: 1,
     category: 'alloy',
   },
@@ -4551,7 +4686,7 @@ export const LIVESTOCK_DEFS: Record<LivestockSpecies, LivestockDef> = {
 
 export const PEN_BUILD_COST = 48;
 export const MAX_PEN_ANIMALS = 12;
-export const MAX_GUARD_DOGS = 3;
+export const MAX_GUARD_DOGS = 4;
 
 export const PEN_UPGRADES: Record<1 | 2 | 3 | 4, FarmUpgradeTierDef> = {
   1: { tier: 1, name: 'Split-Rail Pen', capacity: 4, barrelCapacityPct: 100, costGold: 0, description: 'Starter wooden paddock & 100% barrels' },
@@ -5077,8 +5212,10 @@ export const MISC_STASH_WEIGHTS = {
   frostCrystal: 0,
   moonOre: 0,
   mithrilSteelAlloy: 0,
+  moonIronAlloy: 0,
   adamantMithrilAlloy: 0,
   lunarAdamantAlloy: 0,
+  trinityStarAlloy: 0,
 } as const;
 
 export type MiscStashKey = keyof typeof MISC_STASH_WEIGHTS;
@@ -5094,8 +5231,10 @@ export const MISC_STASH_ITEMS: { key: MiscStashKey; label: string; weight: numbe
   { key: 'frostCrystal', label: 'Frost Crystal', weight: 0 },
   { key: 'moonOre', label: 'Moon Ore', weight: 0 },
   { key: 'mithrilSteelAlloy', label: 'Mithril-Steel Alloy', weight: 0 },
+  { key: 'moonIronAlloy', label: 'Moon-Iron Alloy', weight: 0 },
   { key: 'adamantMithrilAlloy', label: 'Adamant-Mithril Alloy', weight: 0 },
   { key: 'lunarAdamantAlloy', label: 'Lunar-Adamant Alloy', weight: 0 },
+  { key: 'trinityStarAlloy', label: 'Trinity Star Alloy', weight: 0 },
 ];
 
 export const SAFE_HOUSE_MAX_CARGO = 300;
@@ -5756,6 +5895,8 @@ export interface StashState {
   mithrilSteelAlloy?: number;
   adamantMithrilAlloy?: number;
   lunarAdamantAlloy?: number;
+  moonIronAlloy?: number;
+  trinityStarAlloy?: number;
   weapons?: CraftedWeaponItem[];
   standardWeapons?: WeaponId[];
   cookedFoods?: Partial<Record<CookedFoodId, number>>;
@@ -5786,6 +5927,8 @@ export type StashItemKey = Exclude<
   | 'mithrilSteelAlloy'
   | 'adamantMithrilAlloy'
   | 'lunarAdamantAlloy'
+  | 'moonIronAlloy'
+  | 'trinityStarAlloy'
   | 'weapons'
   | 'standardWeapons'
   | 'cookedFoods'
@@ -6263,8 +6406,11 @@ export interface SaveState {
   frostCrystal?: number;
   moonOre?: number;
   mithrilSteelAlloy?: number;
+  moonIronAlloy?: number;
   adamantMithrilAlloy?: number;
   lunarAdamantAlloy?: number;
+  trinityStarAlloy?: number;
+  learnedAlloyBlueprints?: AlloyKey[];
   earlCaveSummonsPending?: boolean;
   earlCavePendingIslandId?: string | null;
   earlCaveRewardedIslandIds?: string[];
@@ -6291,6 +6437,7 @@ export interface SaveState {
   safeHouse: StashState;
   farmPlots: FarmPlotSave[];
   penBuilt: boolean;
+  kennelBuilt?: boolean;
   penTier?: number;
   livestock: LivestockSave[];
   penWater: number; // 0..100 manually filled water trough
@@ -6783,6 +6930,8 @@ export function getStashSlotsUsed(inv: StashState): number {
   if ((inv.mithrilSteelAlloy ?? 0) > 0) slots++;
   if ((inv.adamantMithrilAlloy ?? 0) > 0) slots++;
   if ((inv.lunarAdamantAlloy ?? 0) > 0) slots++;
+  if ((inv.moonIronAlloy ?? 0) > 0) slots++;
+  if ((inv.trinityStarAlloy ?? 0) > 0) slots++;
 
   // Cooked foods & bakery items
   for (const q of Object.values(inv.cookedFoods ?? {})) if ((q ?? 0) > 0) slots++;
@@ -6880,6 +7029,8 @@ export function getInventorySlotsUsed(save: SaveState): number {
   if ((save.mithrilSteelAlloy ?? 0) > 0) slots++;
   if ((save.adamantMithrilAlloy ?? 0) > 0) slots++;
   if ((save.lunarAdamantAlloy ?? 0) > 0) slots++;
+  if ((save.moonIronAlloy ?? 0) > 0) slots++;
+  if ((save.trinityStarAlloy ?? 0) > 0) slots++;
   if (save.hasPickaxe) slots++;
   for (const q of Object.values(save.specialArrows ?? {})) if ((q ?? 0) > 0) slots++;
   if ((save.oilCount ?? 0) > 0) slots++;
@@ -7210,6 +7361,8 @@ export interface ContextPrompt {
     | 'chop_wood'
     | 'cut_tree'
     | 'feed_dog'
+    | 'build_kennel'
+    | 'kennel_manage'
     | 'build_horse_stable'
     | 'horse_stable_water'
     | 'horse_stable_feed'
@@ -7440,7 +7593,7 @@ export interface HudSnapshot {
   talkingNpcId: NpcId | null;
   maxCrew: number;
   inventory: InventoryState;
-  initialTab: 'market' | 'smith' | 'stash' | 'livestock' | 'butcher' | 'stable' | 'pen' | 'coop' | 'pond' | 'tavern' | 'house' | 'shipyard' | 'armory' | 'crew' | 'realm';
+  initialTab: 'market' | 'smith' | 'stash' | 'livestock' | 'butcher' | 'stable' | 'pen' | 'coop' | 'kennel' | 'pond' | 'tavern' | 'house' | 'shipyard' | 'armory' | 'crew' | 'realm';
   armor: ArmorId;
   ownedArmors: ArmorId[];
   smithApprenticed: boolean;
@@ -7464,8 +7617,13 @@ export interface HudSnapshot {
   frostCrystal: number;
   moonOre: number;
   mithrilSteelAlloy: number;
+  moonIronAlloy?: number;
   adamantMithrilAlloy: number;
   lunarAdamantAlloy: number;
+  trinityStarAlloy?: number;
+  learnedAlloyBlueprints?: AlloyKey[];
+  kennelBuilt?: boolean;
+  dogSleepingIds?: string[];
   hasPickaxe: boolean;
   specialArrows: Record<SpecialArrowType, number>;
   selectedArrowType: ArrowType;

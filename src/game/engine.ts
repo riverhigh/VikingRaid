@@ -21,6 +21,7 @@ import {
   buildCampfire,
   buildCattleWagonRig,
   buildChickenCoop,
+  buildDogKennel,
   buildDock,
   buildEarlHallInterior,
   buildEarlStable,
@@ -78,6 +79,7 @@ import {
   buildWoodpile,
   CampfireRig,
   ChickenCoopRig,
+  DogKennelRig,
   ShipyardYardRig,
   createMoonPhaseTexture,
   drawMoonPhaseCanvas,
@@ -481,6 +483,9 @@ import {
   WeaponId,
   WeaponMasteryKey,
   WeaponRarity,
+  ALLOY_BLUEPRINTS,
+  KENNEL_BUILD_COST,
+  KENNEL_MAX_DOGS,
   getOffshoreRaidProfile,
   RaidSpoilsReport,
   RaidTierLabel,
@@ -555,6 +560,8 @@ interface LivestockEntity {
   walkPhase: number;
   attackTimer: number;
   hitProxy?: THREE.Mesh;
+  isSleeping?: boolean;
+  stallIdx?: number;
 }
 
 interface HorseEntity {
@@ -852,6 +859,8 @@ export class FjordfallEngine {
   private pondBreedTimer = 0;
   private lastPondBuilt: boolean | null = null;
   private lastCoopBuilt: boolean | null = null;
+  private lastKennelBuilt: boolean | null = null;
+  private dogSleepingIds = new Set<string>();
   private lastPenTier = 0;
   private lastCoopTier = 0;
   private lastPondTier = 0;
@@ -1024,6 +1033,8 @@ export class FjordfallEngine {
   private playerHorseStableRig!: PlayerHorseStableRig;
   private smithRig: BlacksmithCompoundRig | null = null;
   private coopRig!: ChickenCoopRig;
+  private kennelRig!: DogKennelRig;
+  private kennelPos = new THREE.Vector3(-89, 0, 36);
   private cropBasketRig!: HarvestBasketRig;
   private eggBasketRig!: HarvestBasketRig;
   private cropBasketPos = new THREE.Vector3(-71.8, 0, 4.0);
@@ -1845,6 +1856,10 @@ export class FjordfallEngine {
         }
       }
       if (typeof parsed.coopBuilt !== 'boolean') parsed.coopBuilt = false;
+      if (typeof parsed.kennelBuilt !== 'boolean') parsed.kennelBuilt = false;
+      if (!Array.isArray(parsed.learnedAlloyBlueprints)) parsed.learnedAlloyBlueprints = [];
+      if (typeof parsed.moonIronAlloy !== 'number') parsed.moonIronAlloy = 0;
+      if (typeof parsed.trinityStarAlloy !== 'number') parsed.trinityStarAlloy = 0;
       if (!Array.isArray(parsed.coopBirds)) parsed.coopBirds = [];
       if (typeof parsed.coopWater !== 'number') parsed.coopWater = 60;
       if (typeof parsed.coopFeed !== 'number') parsed.coopFeed = 50;
@@ -3194,6 +3209,15 @@ export class FjordfallEngine {
     this.coopPos.y = cpY;
     this.syncBirdMeshes();
 
+    // 4-Stall Dog Kennel (-89, 36) facing north toward Safe House & farmyard
+    const knY = islandHeightAt(skagen, this.kennelPos.x, this.kennelPos.z);
+    this.kennelRig = buildDogKennel(this.textures);
+    this.kennelRig.group.position.set(this.kennelPos.x, knY - 0.04, this.kennelPos.z);
+    this.kennelRig.group.rotation.y = Math.PI;
+    this.kennelRig.setBuilt(Boolean(this.save.kennelBuilt));
+    this.skagenTownGroup.add(this.kennelRig.group);
+    this.kennelPos.y = knY;
+
     // Crop Harvest Basket (right beside the 6 crop plots, 200 crop limit)
     const cbY = islandHeightAt(skagen, this.cropBasketPos.x, this.cropBasketPos.z);
     this.cropBasketRig = buildHarvestBasket(this.textures, 'crop');
@@ -4503,6 +4527,8 @@ export class FjordfallEngine {
     addSolidRect(-96.4, 18, 9.2, 11.4);   // Safe House main body (east door proxy at -88, 18 stays open!)
     addSolidRect(this.playerHorseStablePos.x, this.playerHorseStablePos.z, 10.6, 6.4);
     addSolidRect(this.coopPos.x, this.coopPos.z, 6.4, 4.8);
+    // Only collide with the kennel back wall so dogs & player can walk into the 4 open cages!
+    addSolidRect(this.kennelPos.x, this.kennelPos.z + 1.85, 8.8, 0.55);
     addSolidRect(this.tavernPos.x, this.tavernPos.z, 11.6, 8.6);
     addSolidRect(this.stablePos.x, this.stablePos.z, 10.6, 15.6);
     addSolidRect(this.smithPos.x + 0.6, this.smithPos.z, 10.6, 14.2);
@@ -4978,6 +5004,13 @@ export class FjordfallEngine {
       shortLabel: this.save.coopBuilt ? 'Coop' : `Coop ${COOP_BUILD_COST}g`,
       action: this.save.coopBuilt ? 'coop_manage' : 'build_coop',
       maxDist: 8.5,
+    });
+    addHitProxy(this.kennelPos.x, this.kennelPos.y, this.kennelPos.z, 8.8, 2.2, 4.0, {
+      key: 'Tap',
+      label: this.save.kennelBuilt ? 'Dog Kennel (4 Cages)' : `Build Dog Kennel (${KENNEL_BUILD_COST}g)`,
+      shortLabel: this.save.kennelBuilt ? 'Kennel' : `Kennel ${KENNEL_BUILD_COST}g`,
+      action: this.save.kennelBuilt ? 'kennel_manage' : 'build_kennel',
+      maxDist: 9.0,
     });
     this.coopRig.waterHit.userData.interact = {
       key: 'Tap', label: 'Fill Coop Water', shortLabel: 'Coop Water', action: 'coop_water', maxDist: 6.5,
@@ -6616,6 +6649,9 @@ export class FjordfallEngine {
       this.coopRig.setTier(getCoopTier(this.save));
       this.coopRig.setState(this.save.coopWater, this.save.coopFeed, this.save.coopEggs, getCoopBarrelMax(this.save));
     }
+    if (this.kennelRig) {
+      this.kennelRig.setBuilt(Boolean(this.save.kennelBuilt));
+    }
     if (this.cropBasketRig) {
       this.cropBasketRig.setBuilt(Boolean(this.save.cropBasketBuilt));
       this.cropBasketRig.setCount(getCropBasketTotal(this.save), BASKET_MAX_ITEMS);
@@ -6916,6 +6952,10 @@ export class FjordfallEngine {
       this.cutForestTree(prompt.targetId);
     } else if (prompt.action === 'feed_dog' && prompt.targetId) {
       this.feedGuardDog(prompt.targetId);
+    } else if (prompt.action === 'build_kennel') {
+      this.buildDogKennelAction();
+    } else if (prompt.action === 'kennel_manage') {
+      this.openVillage('skagen', 'kennel');
     } else if (prompt.action === 'build_horse_stable') {
       this.buildPlayerHorseStableAction();
     } else if (prompt.action === 'horse_stable_water') {
@@ -7115,16 +7155,26 @@ export class FjordfallEngine {
 
   public buyLivestock(species: LivestockSpecies, sex: AnimalSex): boolean {
     const def = LIVESTOCK_DEFS[species];
-    if (!this.save.penBuilt) {
+    if (species !== 'dog' && !this.save.penBuilt) {
       this.showBanner('Build the wooden animal pen on your land first!', 'danger', 2.8);
+      return false;
+    }
+    if (species === 'dog' && !this.save.kennelBuilt && !this.save.penBuilt) {
+      this.showBanner(`Build the Dog Kennel (${KENNEL_BUILD_COST}g) on your farm first!`, 'danger', 2.8);
       return false;
     }
     const penCount = this.save.livestock.filter((a) => a.species !== 'dog').length;
     const dogCount = this.save.livestock.filter((a) => a.species === 'dog').length;
     const maxPen = getMaxPenAnimals(this.save);
-    if (species === 'dog' && dogCount >= MAX_GUARD_DOGS) {
-      this.showBanner(`Maximum ${MAX_GUARD_DOGS} guard dogs on homestead`, 'neutral', 2.4);
-      return false;
+    if (species === 'dog') {
+      if (!this.save.kennelBuilt && dogCount >= 1) {
+        this.showBanner(`Build the Dog Kennel (${KENNEL_BUILD_COST}g) to keep up to ${KENNEL_MAX_DOGS} dogs!`, 'danger', 2.8);
+        return false;
+      }
+      if (dogCount >= KENNEL_MAX_DOGS) {
+        this.showBanner(`Kennel is full (${KENNEL_MAX_DOGS}/${KENNEL_MAX_DOGS} dogs)`, 'neutral', 2.4);
+        return false;
+      }
     }
     if (species !== 'dog' && penCount >= maxPen) {
       this.showBanner(`Pen is full (${penCount}/${maxPen})! Upgrade your pen or sell animals`, 'danger', 2.6);
@@ -7502,26 +7552,107 @@ export class FjordfallEngine {
     this.emitHud();
   }
 
-  public feedGuardDog(dogId: string): void {
-    const item = this.save.livestock.find((l) => l.id === dogId && l.species === 'dog');
-    if (!item) return;
-    if ((this.save.inventory.meat ?? 0) <= 0) {
-      this.showBanner('Need 1 Meat to feed your guard dog!', 'danger', 2.4);
-      return;
+  public buildDogKennelAction(): boolean {
+    if (this.save.kennelBuilt) return false;
+    if (this.save.gold < KENNEL_BUILD_COST) {
+      this.showBanner(`Need ${KENNEL_BUILD_COST}g to build the 4-cage Dog Kennel`, 'danger', 2.6);
+      return false;
     }
-    this.save.inventory.meat--;
-    item.hunger = Math.min(100, (item.hunger ?? 60) + 45);
-    item.fedPower = Math.min(1, (item.fedPower ?? 0) + 0.25);
+    this.save.gold -= KENNEL_BUILD_COST;
+    this.save.kennelBuilt = true;
+    this.kennelRig?.setBuilt(true);
+    this.lastKennelBuilt = true;
+    this.audio.playVictoryFanfare();
+    this.spawnParticles(this.kennelPos.clone().add(new THREE.Vector3(0, 1.5, 0)), 0xf7d87c, 18, 6.5, 0.9);
+    this.showBanner('Dog Kennel built! Houses up to 4 dogs — they roam the farm and sleep in their cages at night.', 'gold', 4.0);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public feedGuardDog(
+    dogId: string,
+    foodPref: 'auto' | 'raw_meat' | 'cooked_meat' | 'fish' | 'egg' = 'auto',
+  ): boolean {
+    const item = this.save.livestock.find((l) => l.id === dogId && l.species === 'dog');
+    if (!item) return false;
+
+    const cookedMeatKeys: (keyof NonNullable<SaveState['cookedFoods']>)[] = [
+      'roasted_meat',
+      'roast_chicken',
+      'grilled_fish',
+      'viking_stew',
+      'chicken_stew',
+      'boiled_eggs',
+      'egg_omelette',
+    ];
+    const tryRawMeat = () => {
+      if ((this.save.inventory.meat ?? 0) > 0) {
+        this.save.inventory.meat--;
+        return { label: 'Raw Meat', hunger: 45, power: 0.24, growth: 0.32 };
+      }
+      return null;
+    };
+    const tryCookedMeat = () => {
+      if (!this.save.cookedFoods) return null;
+      for (const k of cookedMeatKeys) {
+        const have = this.save.cookedFoods[k] ?? 0;
+        if (have > 0) {
+          this.save.cookedFoods[k] = have - 1;
+          return { label: k.replace(/_/g, ' '), hunger: 65, power: 0.32, growth: 0.42 };
+        }
+      }
+      return null;
+    };
+    const tryFish = () => {
+      const bySp = this.save.inventory.fishBySpecies;
+      if (bySp) {
+        for (const sp of FISH_SPECIES_LIST) {
+          if ((bySp[sp] ?? 0) > 0) {
+            bySp[sp]--;
+            this.save.inventory.fish = Math.max(0, (this.save.inventory.fish ?? 1) - 1);
+            return { label: `raw ${sp}`, hunger: 48, power: 0.26, growth: 0.34 };
+          }
+        }
+      }
+      if ((this.save.inventory.fish ?? 0) > 0) {
+        this.save.inventory.fish--;
+        return { label: 'raw fish', hunger: 48, power: 0.26, growth: 0.34 };
+      }
+      return null;
+    };
+    const tryEgg = () => {
+      if ((this.save.inventory.eggs ?? 0) > 0) {
+        this.save.inventory.eggs--;
+        return { label: 'Egg', hunger: 32, power: 0.18, growth: 0.26 };
+      }
+      return null;
+    };
+
+    let fed: { label: string; hunger: number; power: number; growth: number } | null = null;
+    if (foodPref === 'raw_meat') fed = tryRawMeat();
+    else if (foodPref === 'cooked_meat') fed = tryCookedMeat();
+    else if (foodPref === 'fish') fed = tryFish();
+    else if (foodPref === 'egg') fed = tryEgg();
+    else fed = tryRawMeat() ?? tryFish() ?? tryEgg() ?? tryCookedMeat();
+
+    if (!fed) {
+      this.showBanner('Dogs eat Raw Meat, Cooked Meat, Fish, or Eggs — none in bag!', 'danger', 2.8);
+      return false;
+    }
+
+    item.hunger = Math.min(100, (item.hunger ?? 60) + fed.hunger);
+    item.fedPower = Math.min(1, (item.fedPower ?? 0) + fed.power);
     if (item.stage === 'baby') {
-      item.ageProgress = Math.min(1, item.ageProgress + 0.34);
+      item.ageProgress = Math.min(1, item.ageProgress + fed.growth);
       if (item.ageProgress >= 1) {
         item.stage = 'adult';
-        this.showBanner('Your well-fed pup grew into a full-grown Guard Dog!', 'gold', 3.4);
+        this.showBanner(`Fed pup ${fed.label}! Grew into a full-grown Guard Dog!`, 'gold', 3.4);
       } else {
-        this.showBanner(`Fed pup meat! Growth ${Math.round(item.ageProgress * 100)}%`, 'gold', 2.4);
+        this.showBanner(`Fed pup ${fed.label}! Growth ${Math.round(item.ageProgress * 100)}%`, 'gold', 2.4);
       }
     } else {
-      this.showBanner('Fed your guard dog! Bite strength increased', 'gold', 2.4);
+      this.showBanner(`Fed dog ${fed.label}! Hunger ${Math.round(item.hunger)}%`, 'gold', 2.4);
     }
     const ent = this.livestockEntities.find((e) => e.id === dogId);
     if (ent) {
@@ -7530,6 +7661,7 @@ export class FjordfallEngine {
     this.audio.playCoin();
     this.persistSave();
     this.emitHud();
+    return true;
   }
 
   public cutForestTree(treeId: string): void {
@@ -14500,6 +14632,75 @@ export class FjordfallEngine {
     return true;
   }
 
+  public learnAlloyBlueprint(alloyKey: AlloyKey): boolean {
+    const bp = ALLOY_BLUEPRINTS.find((b) => b.alloyKey === alloyKey);
+    if (!bp) return false;
+    if (!Array.isArray(this.save.learnedAlloyBlueprints)) this.save.learnedAlloyBlueprints = [];
+    if (this.save.learnedAlloyBlueprints.includes(alloyKey)) return false;
+    if (this.save.smithLevel < bp.minSmithLevel) {
+      this.showBanner(`Requires Blacksmith Lv. ${bp.minSmithLevel} to study ${bp.name}!`, 'danger', 2.6);
+      return false;
+    }
+    if (this.save.gold < bp.blueprintCostGold) {
+      this.showBanner(`Need ${bp.blueprintCostGold}g to learn ${bp.name}!`, 'danger', 2.6);
+      return false;
+    }
+    this.save.gold -= bp.blueprintCostGold;
+    this.save.learnedAlloyBlueprints.push(alloyKey);
+    this.audio.playVictoryFanfare();
+    this.showBanner(`Learned ${bp.name}! You can now melt these ores together in the furnace.`, 'gold', 3.6);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public smeltAlloyInFurnace(alloyKey: AlloyKey): boolean {
+    const bp = ALLOY_BLUEPRINTS.find((b) => b.alloyKey === alloyKey);
+    if (!bp) return false;
+    if (!Array.isArray(this.save.learnedAlloyBlueprints)) this.save.learnedAlloyBlueprints = [];
+    if (!this.save.learnedAlloyBlueprints.includes(alloyKey)) {
+      this.showBanner(`Learn ${bp.name} first (${bp.blueprintCostGold}g) before smelting!`, 'danger', 2.8);
+      return false;
+    }
+    const getOreCount = (k: string): number => {
+      if (k === 'ore') return this.save.inventory.ore ?? 0;
+      if (k === 'mithrilOre') return this.save.mithrilOre ?? 0;
+      if (k === 'adamantiumOre') return this.save.adamantiumOre ?? 0;
+      if (k === 'moonOre') return this.save.moonOre ?? 0;
+      if (k === 'frostCrystal') return this.save.frostCrystal ?? 0;
+      return 0;
+    };
+    const missing = bp.inputs.filter((inp) => getOreCount(inp.key) < inp.qty);
+    if (missing.length > 0) {
+      const msg = missing.map((m) => `${m.qty} ${m.label}`).join(' + ');
+      this.showBanner(`Need ${msg} to melt together in the furnace!`, 'danger', 3.0);
+      return false;
+    }
+    for (const inp of bp.inputs) {
+      if (inp.key === 'ore') this.save.inventory.ore = Math.max(0, (this.save.inventory.ore ?? 0) - inp.qty);
+      else if (inp.key === 'mithrilOre') this.save.mithrilOre = Math.max(0, (this.save.mithrilOre ?? 0) - inp.qty);
+      else if (inp.key === 'adamantiumOre') this.save.adamantiumOre = Math.max(0, (this.save.adamantiumOre ?? 0) - inp.qty);
+      else if (inp.key === 'moonOre') this.save.moonOre = Math.max(0, (this.save.moonOre ?? 0) - inp.qty);
+      else if (inp.key === 'frostCrystal') this.save.frostCrystal = Math.max(0, (this.save.frostCrystal ?? 0) - inp.qty);
+    }
+    this.save[alloyKey] = (this.save[alloyKey] ?? 0) + 1;
+    this.save.smithXp = (this.save.smithXp ?? 0) + bp.xpReward;
+    this.save.smithRank = getSmithRankFromXp(this.save.smithXp);
+    this.save.smithLevel = getSmithTierFromRank(this.save.smithRank);
+    this.audio.playQuenchSizzle();
+    if (this.smithPos) {
+      this.spawnParticles(this.smithPos.clone().add(new THREE.Vector3(0, 2.0, 0)), 0xff8a2b, 20, 6.2, 0.9);
+    }
+    this.showBanner(
+      `Melted ores together into +1 ${ALLOY_DEFS[alloyKey].label}! (+${bp.xpReward} Smith XP)`,
+      'gold',
+      3.4,
+    );
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
   // ---- BLACKSMITH COMPOUND, MINING, CRAFTING & OWNERSHIP ----
   private mineOreNode(nodeId: string): void {
     const node = this.oreNodes.find((n) => n.id === nodeId);
@@ -19541,8 +19742,18 @@ export class FjordfallEngine {
       if (ent.attackTimer > 0) ent.attackTimer -= dt;
       let moving = false;
 
-      // Guard Dog AI: chase nearby wolves near the farmstead while steering around obstacles & pond
+      // Guard Dog AI: wake & defend against wolves, roam the farm during daytime, walk into Kennel cage to sleep at night!
+      let dogSleepingNow = false;
       if (!isAtDealer && isDog && this.phase === 'playing' && this.mode === 'land' && this.activeIslandId === 'skagen') {
+        const kennelNow = Boolean(this.save.kennelBuilt);
+        if (this.lastKennelBuilt !== kennelNow) {
+          this.lastKennelBuilt = kennelNow;
+          this.kennelRig?.setBuilt(kennelNow);
+        }
+        const dogList = this.livestockEntities.filter((e) => e.species === 'dog');
+        const myDogIdx = Math.max(0, dogList.indexOf(ent));
+        ent.stallIdx = myDogIdx % KENNEL_MAX_DOGS;
+
         let targetWolf: AnimalEntity | null = null;
         let bestDist = 26;
         for (const w of this.animals) {
@@ -19554,6 +19765,7 @@ export class FjordfallEngine {
           }
         }
         if (targetWolf) {
+          this.dogSleepingIds.delete(ent.id);
           const dx = targetWolf.pos.x - ent.pos.x;
           const dz = targetWolf.pos.z - ent.pos.z;
           const dist = Math.max(0.1, Math.hypot(dx, dz));
@@ -19567,15 +19779,51 @@ export class FjordfallEngine {
             const dogDmg = saveItem.stage === 'adult' ? 16 + Math.round(fedPower * 14) : 9 + Math.round(fedPower * 6);
             this.damageAnimal(targetWolf, dogDmg, _vecA.set(dx / dist, 0.1, dz / dist));
           }
+        } else if (kennelNow && ((this.save.timeOfDay ?? 0.34) >= 0.78 || (this.save.timeOfDay ?? 0.34) < 0.22)) {
+          // Nighttime: walk into assigned Kennel cage and lie down to sleep on straw bed!
+          const stallOff = this.kennelRig?.stallLocalOffsets[ent.stallIdx] ?? [0, -0.15];
+          // Kennel has rotation.y = Math.PI so local (x, z) maps to world (-x, -z)
+          const doorX = this.kennelPos.x - stallOff[0];
+          const doorZ = this.kennelPos.z - 2.35;
+          const bedX = this.kennelPos.x - stallOff[0];
+          const bedZ = this.kennelPos.z + 0.72;
+          const distBed = Math.hypot(bedX - ent.pos.x, bedZ - ent.pos.z);
+          if (distBed <= 0.65) {
+            dogSleepingNow = true;
+            this.dogSleepingIds.add(ent.id);
+            ent.pos.x = bedX;
+            ent.pos.z = bedZ;
+            ent.yaw += angleDiff(ent.yaw, Math.PI) * Math.min(1, dt * 5);
+          } else {
+            this.dogSleepingIds.delete(ent.id);
+            // Steer via open cage doorway if currently outside north of kennel
+            const needDoor = ent.pos.z < this.kennelPos.z - 1.5 && Math.abs(ent.pos.x - doorX) > 0.7;
+            const tx = needDoor ? doorX : bedX;
+            const tz = needDoor ? doorZ : bedZ;
+            const dx = tx - ent.pos.x;
+            const dz = tz - ent.pos.z;
+            const dist = Math.max(0.05, Math.hypot(dx, dz));
+            ent.yaw += angleDiff(ent.yaw, Math.atan2(dx, dz)) * Math.min(1, dt * 7);
+            ent.pos.x += (dx / dist) * 2.6 * dt;
+            ent.pos.z += (dz / dist) * 2.6 * dt;
+            moving = true;
+          }
+        } else {
+          this.dogSleepingIds.delete(ent.id);
         }
       }
+      ent.isSleeping = dogSleepingNow;
 
-      const homeCenter = isAtDealer ? this.livestockDisplayPenPos : this.penPos;
-      if (!moving) {
+      const homeCenter = isAtDealer
+        ? this.livestockDisplayPenPos
+        : isDog && this.save.kennelBuilt
+          ? new THREE.Vector3(-82, 0, 24) // roam wide across house, campfire, coop, pen & kennel!
+          : this.penPos;
+      if (!moving && !dogSleepingNow) {
         ent.wanderTimer -= dt;
         if (ent.wanderTimer <= 0) {
           ent.wanderTimer = 2.0 + Math.random() * 2.8;
-          const maxR = isAtDealer ? 3.2 : isDog ? 11.5 : this.save.penBuilt ? 4.2 : 2.6;
+          const maxR = isAtDealer ? 3.2 : isDog ? 14.5 : this.save.penBuilt ? 4.2 : 2.6;
           if (ent.pos.distanceTo(homeCenter) > maxR) {
             ent.wanderAngle = Math.atan2(homeCenter.x - ent.pos.x, homeCenter.z - ent.pos.z);
           } else {
@@ -19583,15 +19831,15 @@ export class FjordfallEngine {
           }
         }
         ent.yaw += angleDiff(ent.yaw, ent.wanderAngle) * Math.min(1, dt * 4);
-        const speed = isDog && !isAtDealer ? 2.1 : 1.05;
+        const speed = isDog && !isAtDealer ? 2.15 : 1.05;
         ent.pos.x += Math.sin(ent.yaw) * speed * dt;
         ent.pos.z += Math.cos(ent.yaw) * speed * dt;
         moving = true;
       }
 
       // Guard dog solid obstacle collision + ALL static buildings/fences/walls/stalls/wells/pond
-      if (isDog && !isAtDealer) {
-        const dogR = 0.82 * targetScale;
+      if (isDog && !isAtDealer && !dogSleepingNow) {
+        const dogR = 0.72 * targetScale;
         const beforeX = ent.pos.x;
         const beforeZ = ent.pos.z;
         this.resolveSolidCollision(ent.pos, dogR);
@@ -19626,7 +19874,7 @@ export class FjordfallEngine {
         ent.pos.z = THREE.MathUtils.clamp(ent.pos.z, this.penPos.z - 3.2, this.penPos.z + 3.2);
       }
 
-      ent.pos.y = islandHeightAt(skagen, ent.pos.x, ent.pos.z);
+      ent.pos.y = islandHeightAt(skagen, ent.pos.x, ent.pos.z) + (dogSleepingNow ? 0.14 : 0);
       if (ent.hitProxy) {
         const yOff = ent.species === 'cow' ? 0.9 : 0.65;
         ent.hitProxy.position.set(ent.pos.x, ent.pos.y + yOff * targetScale, ent.pos.z);
@@ -19634,13 +19882,21 @@ export class FjordfallEngine {
       }
       ent.rig.group.position.copy(ent.pos);
       ent.rig.group.rotation.y = ent.yaw;
-      if (moving) ent.walkPhase += dt * (isDog ? 8.5 : 5.2);
-      const stride = Math.sin(ent.walkPhase) * 0.42;
-      ent.rig.legs[0].rotation.x = stride;
-      ent.rig.legs[3].rotation.x = stride;
-      ent.rig.legs[1].rotation.x = -stride;
-      ent.rig.legs[2].rotation.x = -stride;
-      ent.rig.tail.rotation.y = Math.sin(this.elapsed * 4.5 + ent.walkPhase) * 0.28;
+      if (dogSleepingNow) {
+        // Lying curled up sleeping inside kennel straw bed
+        ent.rig.body.position.y = 0.36;
+        for (let l = 0; l < 4; l++) ent.rig.legs[l].rotation.x = l < 2 ? -1.15 : 1.15;
+        ent.rig.tail.rotation.y = Math.sin(this.elapsed * 1.1 + ent.walkPhase) * 0.08;
+      } else {
+        if (isDog) ent.rig.body.position.y = 0.78;
+        if (moving) ent.walkPhase += dt * (isDog ? 8.5 : 5.2);
+        const stride = Math.sin(ent.walkPhase) * 0.42;
+        ent.rig.legs[0].rotation.x = stride;
+        ent.rig.legs[3].rotation.x = stride;
+        ent.rig.legs[1].rotation.x = -stride;
+        ent.rig.legs[2].rotation.x = -stride;
+        ent.rig.tail.rotation.y = Math.sin(this.elapsed * 4.5 + ent.walkPhase) * 0.28;
+      }
     }
 
     // Update chained on-foot livestock rope caravan walking behind player with visible 3D hemp rope links!
@@ -21326,7 +21582,7 @@ export class FjordfallEngine {
       this.wagonSteerSmooth = THREE.MathUtils.damp(this.wagonSteerSmooth, 0, 8, dt);
       const activeHorse = this.mounted ? this.save.horses.find((h) => h.id === this.save.activeHorseId) : null;
       const horseFactor = activeHorse
-        ? (0.85 + 0.15 * (Math.min(activeHorse.water, activeHorse.feed) / 100)) * (activeHorse.tier === 'war' ? 1.38 : 1.0)
+        ? (0.85 + 0.15 * (Math.min(activeHorse.water, activeHorse.feed) / 100)) * (activeHorse.tier === 'war' ? 1.06 : 1.0)
         : 1;
 
       if (this.dodgeTimer > 0) {
@@ -23889,6 +24145,25 @@ export class FjordfallEngine {
                   action: 'coop_manage',
                 };
               }
+            } else if (data.action === 'kennel_manage' || data.action === 'build_kennel') {
+              const dogCount = this.save.livestock.filter((a) => a.species === 'dog').length;
+              if (!this.save.kennelBuilt) {
+                primary = {
+                  key: 'Tap',
+                  label: `Build Dog Kennel (${KENNEL_BUILD_COST}g · 4 Cages)`,
+                  shortLabel: `Kennel ${KENNEL_BUILD_COST}g`,
+                  action: 'build_kennel',
+                };
+              } else {
+                const sleeping = this.dogSleepingIds.size;
+                primary = {
+                  key: 'Tap',
+                  label: `Dog Kennel (${dogCount}/${KENNEL_MAX_DOGS} dogs · ${sleeping} sleeping)`,
+                  inspectDetail: 'Dogs eat raw/cooked meat, fish & eggs · Sleep inside cages at night',
+                  shortLabel: 'Manage Kennel',
+                  action: 'kennel_manage',
+                };
+              }
             } else if (data.action === 'coop_eggs') {
               if (!this.save.coopBuilt || this.save.coopEggs <= 0) continue;
               primary = { key: 'Tap', label: `Collect ${this.save.coopEggs} Egg${this.save.coopEggs > 1 ? 's' : ''}`, shortLabel: 'Collect Eggs', action: 'coop_eggs' };
@@ -24661,6 +24936,8 @@ export class FjordfallEngine {
       penFeed: Math.round(this.save.penFeed ?? 0),
       penBarrelMax: getPenBarrelMax(this.save),
       coopBuilt: Boolean(this.save.coopBuilt),
+      kennelBuilt: Boolean(this.save.kennelBuilt),
+      dogSleepingIds: Array.from(this.dogSleepingIds),
       coopTier: getCoopTier(this.save),
       coopMaxBirds: getMaxCoopBirds(this.save),
       coopMaxEggs: getMaxCoopEggs(this.save),
@@ -24798,8 +25075,11 @@ export class FjordfallEngine {
       frostCrystal: this.save.frostCrystal ?? 0,
       moonOre: this.save.moonOre ?? 0,
       mithrilSteelAlloy: this.save.mithrilSteelAlloy ?? 0,
+      moonIronAlloy: this.save.moonIronAlloy ?? 0,
       adamantMithrilAlloy: this.save.adamantMithrilAlloy ?? 0,
       lunarAdamantAlloy: this.save.lunarAdamantAlloy ?? 0,
+      trinityStarAlloy: this.save.trinityStarAlloy ?? 0,
+      learnedAlloyBlueprints: [...(this.save.learnedAlloyBlueprints ?? [])],
       hasPickaxe: Boolean(this.save.hasPickaxe),
       specialArrows: {
         iron: this.save.specialArrows?.iron ?? 0,
@@ -26735,32 +27015,15 @@ export class FjordfallEngine {
       this.save.clothCount = (this.save.clothCount ?? 0) + 2;
       this.showBanner('Crafted +2 Cloth Rags!', 'gold', 2.0);
     } else if (recipeId === 'smelt_mithril_steel') {
-      if ((inv.ore ?? 0) < 2 || (this.save.mithrilOre ?? 0) < 2) {
-        this.showBanner('Need 2 Iron Ore + 2 Mithril Ore', 'danger', 2.4);
-        return false;
-      }
-      inv.ore -= 2;
-      this.save.mithrilOre = (this.save.mithrilOre ?? 0) - 2;
-      this.save.mithrilSteelAlloy = (this.save.mithrilSteelAlloy ?? 0) + 1;
-      this.showBanner('Smelted +1 Mithril-Steel Alloy! Temper forged weapons at Blacksmith.', 'gold', 3.0);
+      return this.smeltAlloyInFurnace('mithrilSteelAlloy');
+    } else if (recipeId === 'smelt_moon_iron') {
+      return this.smeltAlloyInFurnace('moonIronAlloy');
     } else if (recipeId === 'smelt_adamant_mithril') {
-      if ((this.save.mithrilOre ?? 0) < 2 || (this.save.adamantiumOre ?? 0) < 2) {
-        this.showBanner('Need 2 Mithril + 2 Adamantium Ore', 'danger', 2.4);
-        return false;
-      }
-      this.save.mithrilOre = (this.save.mithrilOre ?? 0) - 2;
-      this.save.adamantiumOre = (this.save.adamantiumOre ?? 0) - 2;
-      this.save.adamantMithrilAlloy = (this.save.adamantMithrilAlloy ?? 0) + 1;
-      this.showBanner('Smelted +1 Adamant-Mithril Alloy!', 'gold', 3.0);
+      return this.smeltAlloyInFurnace('adamantMithrilAlloy');
     } else if (recipeId === 'smelt_lunar_adamant') {
-      if ((this.save.adamantiumOre ?? 0) < 1 || (this.save.moonOre ?? 0) < 1) {
-        this.showBanner('Need 1 Adamantium + 1 Moon Ore (from Moonlight Golem)', 'danger', 2.6);
-        return false;
-      }
-      this.save.adamantiumOre = (this.save.adamantiumOre ?? 0) - 1;
-      this.save.moonOre = (this.save.moonOre ?? 0) - 1;
-      this.save.lunarAdamantAlloy = (this.save.lunarAdamantAlloy ?? 0) + 1;
-      this.showBanner('Smelted +1 Lunar-Adamant Alloy! Peak hybrid metal!', 'gold', 3.2);
+      return this.smeltAlloyInFurnace('lunarAdamantAlloy');
+    } else if (recipeId === 'smelt_trinity_star') {
+      return this.smeltAlloyInFurnace('trinityStarAlloy');
     } else if (recipeId === 'craft_iron_arrows') {
       if ((inv.ore ?? 0) < 1 || (inv.wood ?? 0) < 1) {
         this.showBanner('Need 1 Iron Ore + 1 Timber', 'danger', 2.2);

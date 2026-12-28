@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { Backpack, Crown, Flame, Hammer, Shield, Swords } from 'lucide-react';
 import {
+  ALLOY_BLUEPRINTS,
   ALLOY_DEFS,
   AlloyKey,
   ARMOR_DEFS,
+  SmeltOreKey,
   ArmorId,
   BLACKSMITH_OWN_COST,
   BlueprintId,
@@ -85,6 +87,8 @@ interface BlacksmithViewProps {
   onBuyHorseSaddlebag: () => void;
   onBuyPickaxe?: () => void;
   onApplyAlloy?: (key: AlloyKey) => void;
+  onLearnAlloyBlueprint?: (key: AlloyKey) => void;
+  onSmeltAlloy?: (key: AlloyKey) => void;
 }
 
 type SmithSubTab = 'shop' | 'train' | 'forge' | 'crafted';
@@ -115,10 +119,13 @@ export function BlacksmithView({
   onBuyHorseSaddlebag,
   onBuyPickaxe,
   onApplyAlloy,
+  onLearnAlloyBlueprint,
+  onSmeltAlloy,
 }: BlacksmithViewProps) {
   const [subTab, setSubTab] = useState<SmithSubTab>('shop');
   const [activeBlueprint, setActiveBlueprint] = useState<ForgeBlueprintDef | null>(null);
   const [confirmSellUniqueId, setConfirmSellUniqueId] = useState<string | null>(null);
+  const [selectedCrucibleOres, setSelectedCrucibleOres] = useState<SmeltOreKey[]>([]);
 
   const ore = hud.inventory.ore ?? 0;
   const wood = hud.inventory.wood ?? 0;
@@ -778,7 +785,152 @@ export function BlacksmithView({
             </div>
           )}
 
-          {/* Alloy Smelting & Tempering Panel */}
+          {/* Multi-Ore Furnace Alloy Smelting & Learnable Blueprints */}
+          {(() => {
+            const learnedSet = new Set<AlloyKey>(hud.learnedAlloyBlueprints ?? []);
+            const oreStock: { key: SmeltOreKey; label: string; count: number; color: string }[] = [
+              { key: 'ore', label: 'Iron Ore', count: ore, color: '#93c5fd' },
+              { key: 'mithrilOre', label: 'Mithril Ore', count: hud.mithrilOre ?? 0, color: '#6ee7b7' },
+              { key: 'moonOre', label: 'Moonlight Ore', count: hud.moonOre ?? 0, color: '#e879f9' },
+              { key: 'adamantiumOre', label: 'Adamantium Ore', count: hud.adamantiumOre ?? 0, color: '#c084fc' },
+              { key: 'frostCrystal', label: 'Frost Crystal', count: hud.frostCrystal ?? 0, color: '#67e8f9' },
+            ];
+            const getOreHave = (k: SmeltOreKey) => oreStock.find((o) => o.key === k)?.count ?? 0;
+            const toggleCrucibleOre = (k: SmeltOreKey) => {
+              setSelectedCrucibleOres((prev) => (prev.includes(k) ? prev.filter((x) => x !== k) : [...prev, k]));
+            };
+            const matchingBps = selectedCrucibleOres.length === 0
+              ? ALLOY_BLUEPRINTS
+              : ALLOY_BLUEPRINTS.filter((bp) => selectedCrucibleOres.every((k) => bp.inputs.some((i) => i.key === k)));
+
+            return (
+              <div
+                className="p-3 rounded border border-orange-400/40 space-y-2.5"
+                style={{ backgroundColor: 'rgba(124, 45, 18, 0.16)' }}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="font-semibold text-xs text-orange-200 flex items-center gap-1.5">
+                    <Flame className="w-3.5 h-3.5 text-orange-400" />
+                    <span>Furnace Fire · Multi-Ore Alloy Crucible</span>
+                  </div>
+                  <span className="text-[10.5px] text-stone-300 tabular-nums">
+                    Blueprints Learned: <strong className="text-amber-300">{learnedSet.size}/{ALLOY_BLUEPRINTS.length}</strong>
+                  </span>
+                </div>
+                <p className="text-[10.5px] text-stone-300/90">
+                  Select ores to toss into the fire together (e.g. Iron + Moonlight Ore). You must learn an alloy blueprint before melting it.
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {oreStock.map((o) => {
+                    const active = selectedCrucibleOres.includes(o.key);
+                    return (
+                      <button
+                        key={o.key}
+                        type="button"
+                        onClick={() => toggleCrucibleOre(o.key)}
+                        className={`px-2 py-1 rounded border text-[10.5px] font-semibold tabular-nums cursor-pointer transition-colors ${
+                          active
+                            ? 'border-orange-300 bg-orange-500/30 text-orange-100'
+                            : 'border-white/10 bg-black/25 text-stone-300 hover:bg-white/10'
+                        }`}
+                      >
+                        <span style={{ color: o.color }}>{o.label}</span>: {o.count}
+                      </button>
+                    );
+                  })}
+                  {selectedCrucibleOres.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedCrucibleOres([])}
+                      className="px-2 py-1 rounded border border-white/10 bg-white/5 hover:bg-white/10 text-[10.5px] text-stone-400 cursor-pointer"
+                    >
+                      Show All
+                    </button>
+                  )}
+                </div>
+                <div className="space-y-1.5">
+                  {matchingBps.length === 0 ? (
+                    <div className="text-[11px] text-stone-400 py-1.5">
+                      No known alloy combines those exact ores. Clear filter to inspect all 5 alloy blueprints.
+                    </div>
+                  ) : (
+                    matchingBps.map((bp) => {
+                      const learned = learnedSet.has(bp.alloyKey);
+                      const hasOres = bp.inputs.every((i) => getOreHave(i.key) >= i.qty);
+                      const meetsLv = hud.smithLevel >= bp.minSmithLevel;
+                      const canLearn = !learned && meetsLv && hud.gold >= bp.blueprintCostGold;
+                      const canSmelt = learned && hasOres && Boolean(onSmeltAlloy);
+                      const alloyDef = ALLOY_DEFS[bp.alloyKey];
+                      return (
+                        <div
+                          key={bp.id}
+                          className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 p-2 rounded border border-white/10"
+                          style={{ backgroundColor: 'rgba(10, 12, 16, 0.45)' }}
+                        >
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5 text-[11.5px] font-bold">
+                              <span style={{ color: bp.color }}>{alloyDef.label}</span>
+                              <span className={`px-1.5 py-0.5 rounded text-[9px] uppercase border ${
+                                learned
+                                  ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
+                                  : 'border-amber-400/40 bg-amber-500/15 text-amber-200'
+                              }`}>
+                                {learned ? 'Learned' : `Locked · Lv.${bp.minSmithLevel}+`}
+                              </span>
+                            </div>
+                            <div className="text-[10.5px] text-stone-300 tabular-nums mt-0.5">
+                              {bp.inputs.map((i) => (
+                                <span
+                                  key={i.key}
+                                  className={`mr-2 ${getOreHave(i.key) >= i.qty ? 'text-stone-200' : 'text-rose-300'}`}
+                                >
+                                  {i.qty} {i.label}
+                                </span>
+                              ))}
+                              <span className="text-stone-500">·</span>{' '}
+                              <span className="text-teal-300">+{alloyDef.bonusDamage} DMG / +{alloyDef.bonusDurability} Dur</span>
+                            </div>
+                          </div>
+                          {!learned ? (
+                            <button
+                              type="button"
+                              disabled={!canLearn || !onLearnAlloyBlueprint}
+                              onClick={() => onLearnAlloyBlueprint?.(bp.alloyKey)}
+                              className={`px-2.5 py-1.5 rounded text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer tabular-nums ${
+                                canLearn && onLearnAlloyBlueprint
+                                  ? 'bg-amber-400 hover:bg-amber-300 text-stone-950'
+                                  : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                              }`}
+                            >
+                              {!meetsLv ? `Need Lv.${bp.minSmithLevel}` : `Learn · ${bp.blueprintCostGold}g`}
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={!canSmelt}
+                              onClick={() => {
+                                onPlayBellows();
+                                onSmeltAlloy?.(bp.alloyKey);
+                              }}
+                              className={`px-2.5 py-1.5 rounded text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer ${
+                                canSmelt
+                                  ? 'bg-orange-500 hover:bg-orange-400 text-stone-950'
+                                  : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                              }`}
+                            >
+                              {hasOres ? 'Melt Together' : 'Need Ores'}
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* Alloy Tempering Panel */}
           <div
             className="p-3 rounded border border-teal-400/35 space-y-2"
             style={{ backgroundColor: 'rgba(20, 184, 166, 0.08)' }}
@@ -787,18 +939,9 @@ export function BlacksmithView({
               <div className="font-semibold text-xs text-teal-200">
                 Temper Equipped Forged Weapon with Hybrid Alloy
               </div>
-              <div className="text-[10.5px] text-stone-300 tabular-nums flex flex-wrap gap-x-2.5 gap-y-0.5">
-                <span>Mithril: <strong className="text-teal-300">{hud.mithrilOre ?? 0}</strong></span>
-                <span>Adamant: <strong className="text-violet-300">{hud.adamantiumOre ?? 0}</strong></span>
-                <span>Frost: <strong className="text-cyan-300">{hud.frostCrystal ?? 0}</strong></span>
-                <span>Moon: <strong className="text-fuchsia-300">{hud.moonOre ?? 0}</strong></span>
-              </div>
             </div>
-            <p className="text-[10.5px] text-stone-300/90">
-              Smelt ores into alloys in <strong>Bag → Craft / Merge</strong>, then fuse an alloy onto your equipped forged weapon here.
-            </p>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
-              {(['mithrilSteelAlloy', 'adamantMithrilAlloy', 'lunarAdamantAlloy'] as AlloyKey[]).map((aKey) => {
+              {(['mithrilSteelAlloy', 'moonIronAlloy', 'adamantMithrilAlloy', 'lunarAdamantAlloy', 'trinityStarAlloy'] as AlloyKey[]).map((aKey) => {
                 const def = ALLOY_DEFS[aKey];
                 const have = hud[aKey] ?? 0;
                 const canApply = have > 0 && Boolean(hud.equippedCraftedId) && Boolean(onApplyAlloy);

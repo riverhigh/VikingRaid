@@ -1856,6 +1856,10 @@ export default function App() {
           onBuyHorseSaddlebag={() => engineRef.current?.buyHorseSaddlebag()}
           onBuyPickaxe={() => engineRef.current?.buyPickaxe()}
           onApplyAlloy={(k) => engineRef.current?.applyAlloyToEquippedWeapon(k)}
+          onLearnAlloyBlueprint={(k) => engineRef.current?.learnAlloyBlueprint(k)}
+          onSmeltAlloy={(k) => engineRef.current?.smeltAlloyInFurnace(k)}
+          onBuildKennel={() => engineRef.current?.buildDogKennelAction()}
+          onFeedDog={(id, pref) => engineRef.current?.feedGuardDog(id, pref)}
           onBuildPen={() => engineRef.current?.buildAnimalPen()}
           onUpgradePen={() => engineRef.current?.upgradeAnimalPen()}
           onBuyLivestock={(sp, sex) => engineRef.current?.buyLivestock(sp, sex)}
