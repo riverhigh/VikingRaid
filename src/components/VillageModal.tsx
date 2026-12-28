@@ -67,9 +67,14 @@ import {
   LivestockSpecies,
   HORSE_PRICE,
   HORSE_PRICE_SILVER,
+  HORSE_SELL_ADULT_SILVER,
+  FOAL_PRICE_SILVER,
   OX_PRICE_SILVER,
+  OX_SELL_ADULT_SILVER,
   HORSE_STABLE_BUILD_COST,
+  WAR_FOAL_PRICE_SILVER,
   WARHORSE_PRICE_SILVER,
+  WARHORSE_SELL_ADULT_SILVER,
   MARKET_PRICES,
   MEAT_DEFS,
   MEAT_SPECIES_LIST,
@@ -124,6 +129,8 @@ interface VillageModalProps {
   onBuyShipRepairPart?: () => void;
   onUseShipRepairPart?: () => void;
   onBuyHorse: (tier?: 'work' | 'war' | 'ox', sex?: 'male' | 'female') => void;
+  onBuyFoal?: (tier?: 'work' | 'war', sex?: 'male' | 'female') => void;
+  onSellHorse?: (id: string) => void;
   onBuildHorseStable: () => void;
   onFeedHorse: (id: string) => void;
   onWaterHorse: (id: string) => void;
@@ -1149,29 +1156,37 @@ export function VillageModal(props: VillageModalProps) {
                               </span>
                             ) : (
                               <>
-                                {def.butcherMeat > 0 && (
-                                  <button
-                                    onClick={() => props.onButcherLivestock(item.id)}
-                                    disabled={!canButcher}
-                                    className={`px-2.5 py-1.5 rounded text-xs font-medium cursor-pointer ${
-                                      canButcher ? 'bg-red-500/85 text-white hover:bg-red-500' : 'bg-white/5 text-stone-500 cursor-not-allowed'
-                                    }`}
-                                  >
-                                    Butcher (5s)
-                                  </button>
+                                {item.stage === 'adult' ? (
+                                  <>
+                                    {def.butcherMeat > 0 && (
+                                      <button
+                                        onClick={() => props.onButcherLivestock(item.id)}
+                                        disabled={!canButcher}
+                                        className={`px-2.5 py-1.5 rounded text-xs font-medium cursor-pointer ${
+                                          canButcher ? 'bg-red-500/85 text-white hover:bg-red-500' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                                        }`}
+                                      >
+                                        Butcher (5s)
+                                      </button>
+                                    )}
+                                    <button
+                                      onClick={() => props.onSellLivestock(item.id, false)}
+                                      className="px-2.5 py-1.5 rounded bg-amber-400 hover:bg-amber-300 text-stone-950 text-xs font-semibold tabular-nums cursor-pointer"
+                                    >
+                                      {formatMoney(Math.max(1, Math.round(sellPriceSilver * 0.8)))}
+                                    </button>
+                                    <button
+                                      onClick={() => props.onSellLivestock(item.id, true)}
+                                      className="px-2.5 py-1.5 rounded bg-emerald-500 hover:bg-emerald-400 text-stone-950 text-xs font-semibold tabular-nums cursor-pointer"
+                                    >
+                                      Consign {formatMoney(sellPriceSilver)}
+                                    </button>
+                                  </>
+                                ) : (
+                                  <span className="text-[11px] text-amber-300/90 px-2 py-1 rounded bg-amber-500/10 border border-amber-400/25">
+                                    Young · Raise to adult to sell
+                                  </span>
                                 )}
-                                <button
-                                  onClick={() => props.onSellLivestock(item.id, false)}
-                                  className="px-2.5 py-1.5 rounded bg-amber-400 hover:bg-amber-300 text-stone-950 text-xs font-semibold tabular-nums cursor-pointer"
-                                >
-                                  {formatMoney(Math.max(1, Math.round(sellPriceSilver * 0.8)))}
-                                </button>
-                                <button
-                                  onClick={() => props.onSellLivestock(item.id, true)}
-                                  className="px-2.5 py-1.5 rounded bg-emerald-500 hover:bg-emerald-400 text-stone-950 text-xs font-semibold tabular-nums cursor-pointer"
-                                >
-                                  Consign {formatMoney(sellPriceSilver)}
-                                </button>
                               </>
                             )}
                           </div>
@@ -1332,6 +1347,88 @@ export function VillageModal(props: VillageModalProps) {
                           </div>
                         )}
                       </div>
+                      {props.onBuyFoal && (() => {
+                        const foalSilver = getAnimalMarketPriceSilver(FOAL_PRICE_SILVER, 'horse', hud.animalMarket);
+                        const warFoalSilver = getAnimalMarketPriceSilver(WAR_FOAL_PRICE_SILVER, 'warhorse', hud.animalMarket);
+                        return (
+                          <>
+                            <div className="flex flex-wrap items-center justify-between py-3 gap-3">
+                              <div>
+                                <div className="flex flex-wrap items-center gap-1.5 text-sm font-medium text-amber-100">
+                                  <span>Horse Foal (Young)</span>
+                                  <MarketTrendBadge entry={horseTrend} />
+                                </div>
+                                <p className="text-xs text-stone-400">
+                                  Buy young to raise &amp; breed · sell grown adults for profit (+15% livestock prices)
+                                </p>
+                              </div>
+                              {!hud.horseStableBuilt ? (
+                                <span className="text-[11px] text-amber-300/90 font-semibold whitespace-nowrap">Build Stable First</span>
+                              ) : hud.horses.length >= MAX_STABLE_HORSES ? (
+                                <span className="text-xs text-emerald-300 font-medium">Stable Full</span>
+                              ) : (
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <button
+                                    onClick={() => props.onBuyFoal?.('work', 'male')}
+                                    disabled={totalPurseSilver < foalSilver}
+                                    className={`px-2.5 py-2 rounded text-xs font-semibold tabular-nums whitespace-nowrap cursor-pointer ${
+                                      totalPurseSilver >= foalSilver ? 'bg-sky-200 text-stone-950 hover:bg-sky-100' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                                    }`}
+                                  >
+                                    ♂ {formatMoney(foalSilver)}
+                                  </button>
+                                  <button
+                                    onClick={() => props.onBuyFoal?.('work', 'female')}
+                                    disabled={totalPurseSilver < foalSilver}
+                                    className={`px-2.5 py-2 rounded text-xs font-semibold tabular-nums whitespace-nowrap cursor-pointer ${
+                                      totalPurseSilver >= foalSilver ? 'bg-rose-200 text-stone-950 hover:bg-rose-100' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                                    }`}
+                                  >
+                                    ♀ {formatMoney(foalSilver)}
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                            <div className="flex flex-wrap items-center justify-between py-3 gap-3">
+                              <div>
+                                <div className="flex flex-wrap items-center gap-1.5 text-sm font-medium text-amber-200">
+                                  <span>Warhorse Foal (Young)</span>
+                                  <MarketTrendBadge entry={warTrend} />
+                                </div>
+                                <p className="text-xs text-stone-400">
+                                  Raise into a prized battle mount · adults sell at Gunnar&apos;s stable
+                                </p>
+                              </div>
+                              {!hud.horseStableBuilt ? (
+                                <span className="text-[11px] text-amber-300/90 font-semibold whitespace-nowrap">Build Stable First</span>
+                              ) : hud.horses.length >= MAX_STABLE_HORSES ? (
+                                <span className="text-xs text-emerald-300 font-medium">Stable Full</span>
+                              ) : (
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <button
+                                    onClick={() => props.onBuyFoal?.('war', 'male')}
+                                    disabled={totalPurseSilver < warFoalSilver}
+                                    className={`px-2.5 py-2 rounded text-xs font-semibold tabular-nums whitespace-nowrap cursor-pointer ${
+                                      totalPurseSilver >= warFoalSilver ? 'bg-sky-300 text-stone-950 hover:bg-sky-200' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                                    }`}
+                                  >
+                                    ♂ {formatMoney(warFoalSilver)}
+                                  </button>
+                                  <button
+                                    onClick={() => props.onBuyFoal?.('war', 'female')}
+                                    disabled={totalPurseSilver < warFoalSilver}
+                                    className={`px-2.5 py-2 rounded text-xs font-semibold tabular-nums whitespace-nowrap cursor-pointer ${
+                                      totalPurseSilver >= warFoalSilver ? 'bg-rose-300 text-stone-950 hover:bg-rose-200' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                                    }`}
+                                  >
+                                    ♀ {formatMoney(warFoalSilver)}
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          </>
+                        );
+                      })()}
                     </>
                   );
                 })()}
@@ -1420,6 +1517,31 @@ export function VillageModal(props: VillageModalProps) {
                                     }`}
                                   >
                                     {teamFull ? 'Max 4' : 'Hitch'}
+                                  </button>
+                                )
+                              )}
+                              {props.onSellHorse && (
+                                isFoal ? (
+                                  <span className="text-[10.5px] text-amber-300/85 px-2 py-1 rounded bg-amber-500/10 border border-amber-400/20">
+                                    Foal
+                                  </span>
+                                ) : (
+                                  <button
+                                    onClick={() => props.onSellHorse?.(h.id)}
+                                    disabled={isHitched}
+                                    className={`px-2 py-1 rounded text-[11px] font-semibold tabular-nums cursor-pointer ${
+                                      isHitched
+                                        ? 'bg-white/5 text-stone-500 cursor-not-allowed'
+                                        : 'bg-amber-400 text-stone-950 hover:bg-amber-300'
+                                    }`}
+                                  >
+                                    Sell {formatMoney(
+                                      getAnimalMarketPriceSilver(
+                                        h.tier === 'war' ? WARHORSE_SELL_ADULT_SILVER : h.tier === 'ox' ? OX_SELL_ADULT_SILVER : HORSE_SELL_ADULT_SILVER,
+                                        h.tier === 'war' ? 'warhorse' : h.tier === 'ox' ? 'ox' : 'horse',
+                                        hud.animalMarket,
+                                      ),
+                                    )}
                                   </button>
                                 )
                               )}
@@ -1826,20 +1948,28 @@ export function VillageModal(props: VillageModalProps) {
                                 <MarketTrendBadge entry={trend} />
                               </span>
                               <div className="flex items-center gap-1.5 shrink-0">
-                                {b.stage === 'adult' && props.onPluckCoopBird && (
-                                  <button
-                                    onClick={() => props.onPluckCoopBird?.(b.id)}
-                                    className="px-2.5 py-1 rounded bg-orange-500/85 hover:bg-orange-400 text-stone-950 font-semibold cursor-pointer"
-                                  >
-                                    Pluck (+{b.species === 'turkey' ? 2 : 1})
-                                  </button>
+                                {b.stage === 'adult' ? (
+                                  <>
+                                    {props.onPluckCoopBird && (
+                                      <button
+                                        onClick={() => props.onPluckCoopBird?.(b.id)}
+                                        className="px-2.5 py-1 rounded bg-orange-500/85 hover:bg-orange-400 text-stone-950 font-semibold cursor-pointer"
+                                      >
+                                        Pluck (+{b.species === 'turkey' ? 2 : 1})
+                                      </button>
+                                    )}
+                                    <button
+                                      onClick={() => props.onSellCoopBird(b.id)}
+                                      className="px-2.5 py-1 rounded bg-white/12 hover:bg-white/20 text-stone-100 cursor-pointer"
+                                    >
+                                      Sell {formatMoney(sellSilver)}
+                                    </button>
+                                  </>
+                                ) : (
+                                  <span className="text-[11px] text-amber-300/90 px-2 py-1 rounded bg-amber-500/10 border border-amber-400/25">
+                                    Young · Grow to sell
+                                  </span>
                                 )}
-                                <button
-                                  onClick={() => props.onSellCoopBird(b.id)}
-                                  className="px-2.5 py-1 rounded bg-white/12 hover:bg-white/20 text-stone-100 cursor-pointer"
-                                >
-                                  Sell {formatMoney(sellSilver)}
-                                </button>
                               </div>
                             </div>
                           );
@@ -3058,6 +3188,84 @@ export function VillageModal(props: VillageModalProps) {
                           </div>
                         )}
                       </div>
+                      {props.onBuyFoal && (() => {
+                        const foalSilver = getAnimalMarketPriceSilver(FOAL_PRICE_SILVER, 'horse', hud.animalMarket);
+                        const warFoalSilver = getAnimalMarketPriceSilver(WAR_FOAL_PRICE_SILVER, 'warhorse', hud.animalMarket);
+                        return (
+                          <>
+                            <div className="flex flex-wrap items-center justify-between py-3 gap-3">
+                              <div>
+                                <div className="flex flex-wrap items-center gap-1.5 text-sm font-medium text-amber-100">
+                                  <span>Horse Foal (Young)</span>
+                                  <MarketTrendBadge entry={horseTrend} />
+                                </div>
+                                <p className="text-xs text-stone-400">Buy young to raise, breed &amp; sell grown horses (+15%)</p>
+                              </div>
+                              {!hud.horseStableBuilt ? (
+                                <span className="text-[11px] text-amber-300/90 font-semibold whitespace-nowrap">Build Stable First</span>
+                              ) : hud.horses.length >= MAX_STABLE_HORSES ? (
+                                <span className="text-xs text-emerald-300 font-medium">Stable Full</span>
+                              ) : (
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <button
+                                    onClick={() => props.onBuyFoal?.('work', 'male')}
+                                    disabled={totalPurseSilver < foalSilver}
+                                    className={`px-2.5 py-2 rounded text-xs font-semibold tabular-nums whitespace-nowrap cursor-pointer ${
+                                      totalPurseSilver >= foalSilver ? 'bg-sky-200 text-stone-950 hover:bg-sky-100' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                                    }`}
+                                  >
+                                    ♂ {formatMoney(foalSilver)}
+                                  </button>
+                                  <button
+                                    onClick={() => props.onBuyFoal?.('work', 'female')}
+                                    disabled={totalPurseSilver < foalSilver}
+                                    className={`px-2.5 py-2 rounded text-xs font-semibold tabular-nums whitespace-nowrap cursor-pointer ${
+                                      totalPurseSilver >= foalSilver ? 'bg-rose-200 text-stone-950 hover:bg-rose-100' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                                    }`}
+                                  >
+                                    ♀ {formatMoney(foalSilver)}
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                            <div className="flex flex-wrap items-center justify-between py-3 gap-3">
+                              <div>
+                                <div className="flex flex-wrap items-center gap-1.5 text-sm font-medium text-amber-200">
+                                  <span>Warhorse Foal (Young)</span>
+                                  <MarketTrendBadge entry={warTrend} />
+                                </div>
+                                <p className="text-xs text-stone-400">Raise into a prized battle mount</p>
+                              </div>
+                              {!hud.horseStableBuilt ? (
+                                <span className="text-[11px] text-amber-300/90 font-semibold whitespace-nowrap">Build Stable First</span>
+                              ) : hud.horses.length >= MAX_STABLE_HORSES ? (
+                                <span className="text-xs text-emerald-300 font-medium">Stable Full</span>
+                              ) : (
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <button
+                                    onClick={() => props.onBuyFoal?.('war', 'male')}
+                                    disabled={totalPurseSilver < warFoalSilver}
+                                    className={`px-2.5 py-2 rounded text-xs font-semibold tabular-nums whitespace-nowrap cursor-pointer ${
+                                      totalPurseSilver >= warFoalSilver ? 'bg-sky-300 text-stone-950 hover:bg-sky-200' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                                    }`}
+                                  >
+                                    ♂ {formatMoney(warFoalSilver)}
+                                  </button>
+                                  <button
+                                    onClick={() => props.onBuyFoal?.('war', 'female')}
+                                    disabled={totalPurseSilver < warFoalSilver}
+                                    className={`px-2.5 py-2 rounded text-xs font-semibold tabular-nums whitespace-nowrap cursor-pointer ${
+                                      totalPurseSilver >= warFoalSilver ? 'bg-rose-300 text-stone-950 hover:bg-rose-200' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                                    }`}
+                                  >
+                                    ♀ {formatMoney(warFoalSilver)}
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          </>
+                        );
+                      })()}
                     </>
                   );
                 })()}

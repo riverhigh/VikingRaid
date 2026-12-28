@@ -165,6 +165,8 @@ export interface LongshipRig {
   shieldRack: THREE.Group;
   bannerFlag: THREE.Mesh;
   crewFigs: THREE.Group[];
+  gangplank?: THREE.Group;
+  setGangplankOpen?: (open: boolean) => void;
   updateShieldCount: (count: number) => void;
   updateCrewCount: (count: number) => void;
   updateShipUpgrades: (shipLevel: number, hullLv: number, cargoLv: number, sailLv: number, crewLv: number) => void;
@@ -279,13 +281,13 @@ function buildWeaponMeshes(): Partial<Record<WeaponId, THREE.Group>> {
   sGuard.position.y = 0.22;
   const sPommel = new THREE.Mesh(new THREE.SphereGeometry(0.065, 6, 6), gold);
   sPommel.position.y = -0.05;
-  const sBlade = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.98, 0.03), iron);
-  sBlade.position.y = 0.72;
+  const sBlade = new THREE.Mesh(new THREE.BoxGeometry(0.09, 1.06, 0.03), iron);
+  sBlade.position.y = 0.76;
   sBlade.castShadow = true;
   const sTip = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.2, 4), iron);
   sTip.rotation.y = Math.PI * 0.25;
   sTip.scale.set(1, 1, 0.45);
-  sTip.position.y = 1.3;
+  sTip.position.y = 1.38;
   sword.add(sHilt, sGuard, sPommel, sBlade, sTip);
   sword.rotation.x = Math.PI * 0.44;
   sword.position.set(0, -0.48, 0.06);
@@ -983,13 +985,14 @@ function buildDraftOx(textures: GameTextures, coatColor = 0x5c4330): HorseRig {
 export function buildHorse(
   textures: GameTextures,
   coatColor = 0x5f432c,
-  options?: { isOx?: boolean; isWar?: boolean },
+  options?: { isOx?: boolean; isWar?: boolean; isFoal?: boolean },
 ): HorseRig {
   const isOx = Boolean(options?.isOx);
   if (isOx) {
     return buildDraftOx(textures, coatColor);
   }
-  const isWar = Boolean(options?.isWar);
+  const isFoal = Boolean(options?.isFoal);
+  const isWar = Boolean(options?.isWar) && !isFoal;
   const group = new THREE.Group();
 
   const shadow = new THREE.Mesh(
@@ -1059,7 +1062,7 @@ export function buildHorse(
   withers.scale.set(0.92, 0.85, 1.25);
   body.add(withers);
 
-  // Curved saddle cloth / blanket draped smoothly over top & both flanks (hidden for draft Ox)
+  // Curved saddle cloth / blanket draped smoothly over top & both flanks (hidden for draft Ox & foals)
   const blanketMat = makeMat(isWar ? 0x2a3342 : 0xa83226, 0.84, isWar ? 0.12 : 0.0, { side: THREE.DoubleSide });
   const blanket = new THREE.Mesh(
     new THREE.CylinderGeometry(0.422, 0.432, 0.88, 14, 1, true, -Math.PI * 0.56, Math.PI * 1.12),
@@ -1069,8 +1072,20 @@ export function buildHorse(
   blanket.rotation.x = -Math.PI / 2;
   blanket.position.set(0, 0.08, -0.04);
   blanket.scale.set(0.97, 1.0, 1.02);
-  blanket.visible = !isOx;
+  blanket.visible = !isOx && !isFoal;
   body.add(blanket);
+  if (isFoal) {
+    // Authentic baby horse (foal) proportions: shorter rounder torso, softer neck & longer spindly legs
+    body.position.y = 1.08;
+    barrel.scale.set(0.84, 0.86, 0.84);
+    belly.scale.set(0.84, 0.84, 0.82);
+    chest.scale.set(0.84, 0.90, 0.88);
+    rump.scale.set(0.86, 0.90, 0.92);
+    rump.position.z = -0.44;
+    chest.position.z = 0.40;
+    withers.scale.set(0.78, 0.72, 0.95);
+    withers.position.z = 0.34;
+  }
 
   if (isOx) {
     // Stockier ox frame & rustic timber/leather draft yoke collar
@@ -1105,11 +1120,11 @@ export function buildHorse(
   trimFront.scale.set(0.97, 1.02, 1.0);
   const trimBack = trimFront.clone();
   trimBack.position.z = -0.48;
-  trimFront.visible = !isOx;
-  trimBack.visible = !isOx;
+  trimFront.visible = !isOx && !isFoal;
+  trimBack.visible = !isOx && !isFoal;
   body.add(trimFront, trimBack);
 
-  // Sculpted leather saddle seat with refined raised pommel horn & cantle (hidden on draft Ox)
+  // Sculpted leather saddle seat with refined raised pommel horn & cantle (hidden on draft Ox & foals)
   const saddleSeat = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.34, 6, 10), leatherMat);
   saddleSeat.rotation.x = Math.PI / 2;
   saddleSeat.scale.set(1.45, 1.0, 0.52);
@@ -1129,13 +1144,13 @@ export function buildHorse(
   const cantle = new THREE.Mesh(new THREE.SphereGeometry(0.15, 8, 6), leatherMat);
   cantle.scale.set(1.82, 1.05, 0.58);
   cantle.position.set(0, 0.53, -0.34);
-  saddleSeat.visible = !isOx;
-  pommel.visible = !isOx;
-  cantle.visible = !isOx;
+  saddleSeat.visible = !isOx && !isFoal;
+  pommel.visible = !isOx && !isFoal;
+  cantle.visible = !isOx && !isFoal;
   const pommelAnchor = new THREE.Object3D();
   pommelAnchor.position.set(0, 0.09, 0.02);
   pommel.add(pommelAnchor);
-  const saddleFpvHidden: THREE.Object3D[] = isOx
+  const saddleFpvHidden: THREE.Object3D[] = isOx || isFoal
     ? []
     : [saddleSeat, cantle, blanket, trimBack];
   body.add(saddleSeat, pommel, cantle);
@@ -1144,6 +1159,7 @@ export function buildHorse(
   const girth = new THREE.Mesh(new THREE.TorusGeometry(0.405, 0.028, 6, 18), leatherMat);
   girth.position.set(0, 0.01, 0.14);
   girth.scale.set(0.95, 1.0, 1.0);
+  girth.visible = !isFoal;
   body.add(girth);
 
   // Stirrup leathers & iron stirrup loops hanging along both sides
@@ -1154,6 +1170,8 @@ export function buildHorse(
     const stirrup = new THREE.Mesh(new THREE.TorusGeometry(0.068, 0.016, 5, 10), iron);
     stirrup.position.set(s * 0.45, -0.14, -0.02);
     stirrup.rotation.y = Math.PI / 2;
+    strap.visible = !isFoal;
+    stirrup.visible = !isFoal;
     body.add(strap, stirrup);
   }
 
@@ -1163,16 +1181,19 @@ export function buildHorse(
   breastStrap.rotation.x = Math.PI / 2;
   const breastBoss = new THREE.Mesh(new THREE.SphereGeometry(0.055, 7, 6), gold);
   breastBoss.position.set(0, 0.08, 0.94);
+  breastStrap.visible = !isFoal;
+  breastBoss.visible = !isFoal;
   body.add(breastStrap, breastBoss);
 
   // Sculpted arched neck pivot (resting rotation.x = 0 so animations stay natural!)
   const neck = new THREE.Group();
-  neck.position.set(0, 0.24, 0.72);
+  neck.position.set(0, isFoal ? 0.20 : 0.24, isFoal ? 0.54 : 0.72);
+  if (isFoal) neck.scale.set(0.84, 0.78, 0.84);
   body.add(neck);
 
   // Inner angled neck assembly
   const neckInner = new THREE.Group();
-  neckInner.rotation.x = 0.48;
+  neckInner.rotation.x = isFoal ? 0.56 : 0.48;
   neck.add(neckInner);
 
   const neckLower = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.32, 0.88, 10), coat);
@@ -1186,22 +1207,25 @@ export function buildHorse(
   neckCrest.scale.set(0.75, 1.0, 1.0);
   neckInner.add(neckCrest);
 
-  // Flowing sculpted mane tufts along the neck crest
+  // Flowing sculpted mane tufts along the neck crest (short bobbed fluffy crest on foals)
   for (let i = 0; i < 5; i++) {
     const t = i / 4;
-    const tuft = new THREE.Mesh(new THREE.CapsuleGeometry(0.07 - t * 0.015, 0.16, 4, 6), mane);
-    tuft.position.set((i % 2 === 0 ? 0.03 : -0.02), 0.14 + t * 0.62, -0.24 - (1 - t) * 0.04);
+    const tuft = new THREE.Mesh(
+      new THREE.CapsuleGeometry(isFoal ? 0.05 : 0.07 - t * 0.015, isFoal ? 0.08 : 0.16, 4, 6),
+      mane,
+    );
+    tuft.position.set((i % 2 === 0 ? 0.025 : -0.02), 0.14 + t * 0.62, isFoal ? -0.20 : -0.24 - (1 - t) * 0.04);
     tuft.rotation.x = -0.28 + t * 0.12;
     tuft.rotation.z = (i % 2 === 0 ? 0.14 : -0.1);
     tuft.scale.set(0.65, 1.0, 1.15);
     neckInner.add(tuft);
   }
 
-  // Sculpted equine head group at the tip of the neck (balanced, refined proportions)
+  // Sculpted equine head group at the tip of the neck (slightly larger expressive head on foals!)
   const headGroup = new THREE.Group();
   headGroup.position.set(0, 0.80, 0.06);
-  headGroup.rotation.x = 0.66; // bends naturally downward from neck line
-  headGroup.scale.set(0.84, 0.85, 0.86);
+  headGroup.rotation.x = isFoal ? 0.58 : 0.66; // bends naturally downward from neck line
+  headGroup.scale.set(isFoal ? 1.02 : 0.84, isFoal ? 1.04 : 0.85, isFoal ? 0.94 : 0.86);
   neckInner.add(headGroup);
 
   const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.245, 14, 12), coat);
@@ -1279,13 +1303,15 @@ export function buildHorse(
     headGroup.add(chanfron);
   }
 
-  // Fitted leather bridle (widened noseband, browband, cheek straps, brass bit rings)
+  // Fitted leather bridle (hidden on young unbridled foals!)
   const noseband = new THREE.Mesh(new THREE.TorusGeometry(0.165, 0.02, 6, 14), leatherMat);
   noseband.position.set(0, -0.03, 0.42);
   noseband.scale.set(1.06, 0.96, 1.0);
   const headstall = new THREE.Mesh(new THREE.TorusGeometry(0.235, 0.018, 6, 14), leatherMat);
   headstall.position.set(0, 0.02, -0.02);
   headstall.scale.set(1.02, 1.04, 1.0);
+  noseband.visible = !isFoal;
+  headstall.visible = !isFoal;
   headGroup.add(noseband, headstall);
   for (const s of [-1, 1]) {
     const bit = new THREE.Mesh(new THREE.TorusGeometry(0.04, 0.011, 5, 10), gold);
@@ -1293,6 +1319,8 @@ export function buildHorse(
     bit.rotation.y = Math.PI / 2;
     const cheekStrap = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.03, 0.46), leatherMat);
     cheekStrap.position.set(s * 0.188, -0.01, 0.22);
+    bit.visible = !isFoal;
+    cheekStrap.visible = !isFoal;
     headGroup.add(bit, cheekStrap);
   }
 
@@ -1305,24 +1333,32 @@ export function buildHorse(
       new THREE.Vector3(s * 0.16, 0.18, -0.22),
     ]);
     const rein = new THREE.Mesh(new THREE.TubeGeometry(reinCurve, 8, 0.014, 4, false), leatherMat);
+    rein.visible = !isFoal;
     neckInner.add(rein);
     staticReins.push(rein);
   }
 
-  // Sculpted graceful flowing tail (CatmullRomCurve3 cascade)
-  const tailGroup = new THREE.Mesh(new THREE.SphereGeometry(0.09, 7, 6), mane);
-  tailGroup.position.set(0, 0.28, -0.94);
-  const tailCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0, 0.0, 0.0),
-    new THREE.Vector3(0, -0.14, -0.2),
-    new THREE.Vector3(0, -0.48, -0.26),
-    new THREE.Vector3(0, -0.84, -0.19),
-  ]);
-  const tailStrand = new THREE.Mesh(new THREE.TubeGeometry(tailCurve, 10, 0.088, 7, false), mane);
-  const tailTip = new THREE.Mesh(new THREE.ConeGeometry(0.092, 0.28, 7), mane);
-  tailTip.position.set(0, -0.94, -0.17);
-  tailTip.rotation.x = Math.PI + 0.16;
-  tailGroup.add(tailStrand, tailTip);
+  // Sculpted graceful flowing tail (short fluffy brush tail for foals!)
+  const tailGroup = new THREE.Mesh(new THREE.SphereGeometry(isFoal ? 0.08 : 0.09, 7, 6), mane);
+  tailGroup.position.set(0, isFoal ? 0.24 : 0.28, isFoal ? -0.76 : -0.94);
+  if (isFoal) {
+    const foalTail = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.42, 7), mane);
+    foalTail.position.set(0, -0.20, -0.10);
+    foalTail.rotation.x = Math.PI + 0.34;
+    tailGroup.add(foalTail);
+  } else {
+    const tailCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0.0, 0.0),
+      new THREE.Vector3(0, -0.14, -0.2),
+      new THREE.Vector3(0, -0.48, -0.26),
+      new THREE.Vector3(0, -0.84, -0.19),
+    ]);
+    const tailStrand = new THREE.Mesh(new THREE.TubeGeometry(tailCurve, 10, 0.088, 7, false), mane);
+    const tailTip = new THREE.Mesh(new THREE.ConeGeometry(0.092, 0.28, 7), mane);
+    tailTip.position.set(0, -0.94, -0.17);
+    tailTip.rotation.x = Math.PI + 0.16;
+    tailGroup.add(tailStrand, tailTip);
+  }
   body.add(tailGroup);
 
   // Articulated tapered equine legs with shoulder/thigh bulbs, hinged knee/hock joints, fetlocks & hooves
@@ -1369,10 +1405,17 @@ export function buildHorse(
     return { leg, lower };
   };
 
-  const fl = makeLeg(-0.24, 0.62, false);
-  const fr = makeLeg(0.24, 0.62, false);
-  const bl = makeLeg(-0.25, -0.62, true);
-  const br = makeLeg(0.25, -0.62, true);
+  const fl = makeLeg(isFoal ? -0.20 : -0.24, isFoal ? 0.48 : 0.62, false);
+  const fr = makeLeg(isFoal ? 0.20 : 0.24, isFoal ? 0.48 : 0.62, false);
+  const bl = makeLeg(isFoal ? -0.21 : -0.25, isFoal ? -0.48 : -0.62, true);
+  const br = makeLeg(isFoal ? 0.21 : 0.25, isFoal ? -0.48 : -0.62, true);
+  if (isFoal) {
+    // Classic slender, slightly leggy baby-horse silhouette
+    for (const lg of [fl.leg, fr.leg, bl.leg, br.leg]) {
+      lg.scale.set(0.76, 0.96, 0.76);
+    }
+    group.scale.setScalar(0.78);
+  }
 
   const riderAnchor = new THREE.Object3D();
   riderAnchor.position.set(0, 0.44, -0.06);
@@ -1891,6 +1934,27 @@ export function buildLongship(
   }
   hullGroup.add(shieldRack);
 
+  // Articulated wooden landing gangplank (swings down onto harbour dock when a raider/player ship docks)
+  const gangplank = new THREE.Group();
+  gangplank.position.set(0, 1.38, 4.95);
+  const plankDeck = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.12, 4.2), darkWood);
+  plankDeck.position.set(0, 0, 2.05);
+  plankDeck.castShadow = true;
+  plankDeck.receiveShadow = true;
+  gangplank.add(plankDeck);
+  for (const railX of [-0.72, 0.72]) {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.52, 4.2), woodMat);
+    rail.position.set(railX, 0.26, 2.05);
+    gangplank.add(rail);
+  }
+  for (let i = 0; i < 6; i++) {
+    const cleat = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.06, 0.1), woodMat);
+    cleat.position.set(0, 0.08, 0.45 + i * 0.65);
+    gangplank.add(cleat);
+  }
+  gangplank.visible = false;
+  hullGroup.add(gangplank);
+
   return {
     group,
     hullGroup,
@@ -1901,6 +1965,11 @@ export function buildLongship(
     shieldRack,
     bannerFlag,
     crewFigs,
+    gangplank,
+    setGangplankOpen(open: boolean) {
+      gangplank.visible = open;
+      gangplank.rotation.x = open ? 0.24 : -0.9;
+    },
     updateShieldCount(count: number) {
       const clamped = Math.max(0, Math.min(12, count));
       shieldRack.children.forEach((child, idx) => {
@@ -4376,23 +4445,23 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
     gold,
   );
   sGuard.position.set(0, 0.135, -0.022);
-  // Extruded tapered diamond blade + recessed central fuller groove (balanced length in FPV)
+  // Extruded tapered diamond blade + recessed central fuller groove (+~2 inches extended reach in FPV)
   const bladeShape = new THREE.Shape();
   bladeShape.moveTo(-0.042, 0);
   bladeShape.lineTo(0.042, 0);
-  bladeShape.lineTo(0.028, 0.58);
-  bladeShape.lineTo(0, 0.72);
-  bladeShape.lineTo(-0.028, 0.58);
+  bladeShape.lineTo(0.028, 0.65);
+  bladeShape.lineTo(0, 0.80);
+  bladeShape.lineTo(-0.028, 0.65);
   bladeShape.closePath();
   const sBlade = new THREE.Mesh(
     new THREE.ExtrudeGeometry(bladeShape, { depth: 0.012, bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.008, bevelSegments: 1 }),
     iron,
   );
   sBlade.position.set(0, 0.155, -0.006);
-  const sFuller = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.43, 0.04), darkSteel);
-  sFuller.position.set(0, 0.39, 0);
-  const sEdgeGloss = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.54, 0.03), makeMat(0xf0f7ff, 0.12, 0.98, { emissive: 0x3b4858, emissiveIntensity: 0.28 }));
-  sEdgeGloss.position.set(-0.036, 0.44, 0);
+  const sFuller = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.49, 0.04), darkSteel);
+  sFuller.position.set(0, 0.42, 0);
+  const sEdgeGloss = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.61, 0.03), makeMat(0xf0f7ff, 0.12, 0.98, { emissive: 0x3b4858, emissiveIntensity: 0.28 }));
+  sEdgeGloss.position.set(-0.036, 0.475, 0);
   sword.add(sPommel, sPommelCap, sHilt, sGuard, sBlade, sFuller, sEdgeGloss);
   sword.scale.setScalar(0.74);
   sword.rotation.set(-0.18, 0.08, 0.04);

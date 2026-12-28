@@ -791,10 +791,10 @@ export const BIRD_DEFS: Record<BirdSpecies, BirdDef> = {
     babyName: 'Chick',
     buyCost: 0.25,
     sellBaby: 0.18,
-    sellAdult: 0.55,
+    sellAdult: 0.63,
     buySilver: 25,
     sellBabySilver: 18,
-    sellAdultSilver: 55,
+    sellAdultSilver: 63,
     eggValue: 14,
     growSeconds: 7200,
     growDays: 20, // 20 days
@@ -807,10 +807,10 @@ export const BIRD_DEFS: Record<BirdSpecies, BirdDef> = {
     babyName: 'Poult',
     buyCost: 0.4,
     sellBaby: 0.28,
-    sellAdult: 0.88,
+    sellAdult: 1.01,
     buySilver: 40,
     sellBabySilver: 28,
-    sellAdultSilver: 88,
+    sellAdultSilver: 101,
     eggValue: 22,
     growSeconds: 9000,
     growDays: 25, // 25 days
@@ -1159,7 +1159,7 @@ export const FISH_DEFS: Record<FishSpecies, FishSpeciesDef> = {
     finColor: 0xd96e3b,
     scaleMult: 0.72,
     fingerlingCost: 8,
-    sellPrice: 22,
+    sellPrice: 25,
     healHp: 22,
     growSeconds: FISH_GROW_SECONDS,
     growDays: FISH_GROW_DAYS,
@@ -1175,7 +1175,7 @@ export const FISH_DEFS: Record<FishSpecies, FishSpeciesDef> = {
     finColor: 0xd69f6a,
     scaleMult: 0.85,
     fingerlingCost: 10,
-    sellPrice: 28,
+    sellPrice: 32,
     healHp: 28,
     growSeconds: FISH_GROW_SECONDS,
     growDays: FISH_GROW_DAYS,
@@ -1191,7 +1191,7 @@ export const FISH_DEFS: Record<FishSpecies, FishSpeciesDef> = {
     finColor: 0xe38a72,
     scaleMult: 1.0,
     fingerlingCost: 14,
-    sellPrice: 44,
+    sellPrice: 51,
     healHp: 36,
     growSeconds: FISH_GROW_SECONDS,
     growDays: FISH_GROW_DAYS,
@@ -1207,7 +1207,7 @@ export const FISH_DEFS: Record<FishSpecies, FishSpeciesDef> = {
     finColor: 0xf4c991,
     scaleMult: 0.96,
     fingerlingCost: 21,
-    sellPrice: 68,
+    sellPrice: 78,
     healHp: 45,
     growSeconds: FISH_GROW_SECONDS,
     growDays: FISH_GROW_DAYS,
@@ -1223,7 +1223,7 @@ export const FISH_DEFS: Record<FishSpecies, FishSpeciesDef> = {
     finColor: 0x9ab06b,
     scaleMult: 1.24,
     fingerlingCost: 27,
-    sellPrice: 92,
+    sellPrice: 106,
     healHp: 56,
     growSeconds: FISH_GROW_SECONDS,
     growDays: FISH_GROW_DAYS,
@@ -1239,7 +1239,7 @@ export const FISH_DEFS: Record<FishSpecies, FishSpeciesDef> = {
     finColor: 0xe0c87d,
     scaleMult: 1.48,
     fingerlingCost: 52,
-    sellPrice: 185,
+    sellPrice: 213,
     healHp: 68,
     growSeconds: FISH_GROW_SECONDS,
     growDays: FISH_GROW_DAYS,
@@ -1255,7 +1255,7 @@ export const FISH_DEFS: Record<FishSpecies, FishSpeciesDef> = {
     finColor: 0xffffff,
     scaleMult: 1.38,
     fingerlingCost: 72,
-    sellPrice: 260,
+    sellPrice: 299,
     healHp: 82,
     growSeconds: FISH_GROW_SECONDS,
     growDays: FISH_GROW_DAYS,
@@ -4468,10 +4468,10 @@ export const LIVESTOCK_DEFS: Record<LivestockSpecies, LivestockDef> = {
     babyName: 'Piglet',
     buyCost: 2,
     sellBaby: 1.4,
-    sellAdult: 3.9,
+    sellAdult: 4.49,
     buySilver: 200, // 2g
     sellBabySilver: 140, // 1g 40s
-    sellAdultSilver: 390, // 3g 90s
+    sellAdultSilver: 449, // 4g 49s (+15%)
     butcherMeat: 3,
     butcherHides: 1,
     growSeconds: 7920,
@@ -4485,10 +4485,10 @@ export const LIVESTOCK_DEFS: Record<LivestockSpecies, LivestockDef> = {
     babyName: 'Kid',
     buyCost: 1.5,
     sellBaby: 1.05,
-    sellAdult: 2.8,
+    sellAdult: 3.22,
     buySilver: 150, // 1g 50s
     sellBabySilver: 105, // 1g 5s
-    sellAdultSilver: 280, // 2g 80s
+    sellAdultSilver: 322, // 3g 22s (+15%)
     butcherMeat: 3,
     butcherHides: 2,
     growSeconds: 8640,
@@ -4502,10 +4502,10 @@ export const LIVESTOCK_DEFS: Record<LivestockSpecies, LivestockDef> = {
     babyName: 'Lamb',
     buyCost: 1.5,
     sellBaby: 1.05,
-    sellAdult: 2.9,
+    sellAdult: 3.34,
     buySilver: 150, // 1g 50s
     sellBabySilver: 105, // 1g 5s
-    sellAdultSilver: 290, // 2g 90s
+    sellAdultSilver: 334, // 3g 34s (+15%)
     butcherMeat: 3,
     butcherHides: 2,
     growSeconds: 9360,
@@ -4519,10 +4519,10 @@ export const LIVESTOCK_DEFS: Record<LivestockSpecies, LivestockDef> = {
     babyName: 'Calf',
     buyCost: 5,
     sellBaby: 3.5,
-    sellAdult: 9.8,
+    sellAdult: 11.27,
     buySilver: 500, // 5g
     sellBabySilver: 350, // 3g 50s
-    sellAdultSilver: 980, // 9g 80s
+    sellAdultSilver: 1127, // 11g 27s (+15%)
     butcherMeat: 6,
     butcherHides: 3,
     growSeconds: 10800,
@@ -4536,10 +4536,10 @@ export const LIVESTOCK_DEFS: Record<LivestockSpecies, LivestockDef> = {
     babyName: 'Pup',
     buyCost: 1.2,
     sellBaby: 0.8,
-    sellAdult: 2.2,
+    sellAdult: 2.53,
     buySilver: 120, // 1g 20s
     sellBabySilver: 80, // 80s
-    sellAdultSilver: 220, // 2g 20s
+    sellAdultSilver: 253, // 2g 53s (+15%)
     butcherMeat: 0,
     butcherHides: 0,
     growSeconds: 10080,
@@ -4578,6 +4578,11 @@ export const HORSE_PRICE = 14; // Working Horse base price (~14g 40s, +20%)
 export const HORSE_PRICE_SILVER = 1440; // 14g 40s (+20%)
 export const OX_PRICE_SILVER = Math.round(HORSE_PRICE_SILVER * 0.9); // 12g 96s (10% cheaper than regular horse)
 export const WARHORSE_PRICE_SILVER = 5400; // 54g (+20%, Earl's Steed / Warhorse)
+export const FOAL_PRICE_SILVER = Math.round(HORSE_PRICE_SILVER * 0.55); // 7g 92s (buy young foal to raise)
+export const WAR_FOAL_PRICE_SILVER = Math.round(WARHORSE_PRICE_SILVER * 0.55); // 29g 70s (buy warhorse foal)
+export const HORSE_SELL_ADULT_SILVER = Math.round(HORSE_PRICE_SILVER * 1.15 * 0.85); // Grown horse sale (+15% livestock boost)
+export const OX_SELL_ADULT_SILVER = Math.round(OX_PRICE_SILVER * 1.15 * 0.85);
+export const WARHORSE_SELL_ADULT_SILVER = Math.round(WARHORSE_PRICE_SILVER * 1.15 * 0.85);
 export const HORSE_GROW_DAYS = 42; // 1.5 months (42 days)
 export const MAX_STABLE_HORSES = 4;
 export const HORSE_COATS = [0x6b4426, 0x3b2c22, 0x9c7b52, 0x7a7f85] as const;
@@ -6124,6 +6129,9 @@ export interface SaveState {
   taxDueDays: number;
   taxPaidMonths: number;
   ownsSkagenTitle: boolean;
+  lastRaidMonth?: number;
+  raidsRepelled?: number;
+  banditsKilledTotal?: number;
   crew: Record<MercType, number>;
   inventory: InventoryState;
   safeHouse: StashState;
@@ -7111,6 +7119,7 @@ export interface ContextPrompt {
     | 'ignite_arrow'
     | 'pickup_torch'
     | 'loot_cave_chest'
+    | 'loot_bandit'
     | 'talk_employee';
   targetId?: string;
   plotIndex?: number;
@@ -7260,6 +7269,10 @@ export interface HudSnapshot {
   skagenRaidActive?: boolean;
   skagenRaidBanditsLeft?: number;
   skagenRaidPhase?: 'idle' | 'approaching' | 'fighting' | 'retreating';
+  skagenRaidMoraleBroken?: boolean;
+  skagenRaidInitialCount?: number;
+  raidsRepelled?: number;
+  banditsKilledTotal?: number;
   houseGoldVault: number;
   houseItems: HouseItemSave[];
   ownedHouseFurniture: HouseFurnitureType[];

@@ -962,7 +962,9 @@ export default function App() {
                     <span className="leading-snug tabular-nums">
                       {hud.skagenRaidPhase === 'approaching'
                         ? 'Bandit Raid Incoming'
-                        : `Skagen Raid · ${hud.skagenRaidBanditsLeft ?? 0} left`}
+                        : hud.skagenRaidMoraleBroken
+                          ? `Bandits Breaking · ${hud.skagenRaidBanditsLeft ?? 0} left`
+                          : `Skagen Raid · ${hud.skagenRaidBanditsLeft ?? 0} left`}
                     </span>
                   </div>
                 )}
@@ -1826,6 +1828,8 @@ export default function App() {
           onBuyShipUpgrade={(key) => engineRef.current?.buyShipUpgrade(key)}
           onRepairShip={() => engineRef.current?.repairShip()}
           onBuyHorse={(tier, sex) => engineRef.current?.buyHorse(tier, sex)}
+          onBuyFoal={(tier, sex) => engineRef.current?.buyFoal(tier, sex)}
+          onSellHorse={(id) => engineRef.current?.sellHorse(id)}
           onBuildHorseStable={() => engineRef.current?.buildPlayerHorseStableAction()}
           onFeedHorse={(id) => engineRef.current?.feedHorseDirect(id)}
           onWaterHorse={(id) => engineRef.current?.waterHorseDirect(id)}

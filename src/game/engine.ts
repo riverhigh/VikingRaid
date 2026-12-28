@@ -259,18 +259,23 @@ import {
   HeirOption,
   HELMET_DEFS,
   HelmetId,
+  FOAL_PRICE_SILVER,
   HORSE_COATS,
   HORSE_GROW_DAYS,
   HORSE_NAMES,
   HORSE_PRICE,
   HORSE_PRICE_SILVER,
+  HORSE_SELL_ADULT_SILVER,
   OX_COATS,
   OX_NAMES,
   OX_PRICE_SILVER,
+  OX_SELL_ADULT_SILVER,
   HORSE_STABLE_BUILD_COST,
+  WAR_FOAL_PRICE_SILVER,
   WARHORSE_COATS,
   WARHORSE_NAMES,
   WARHORSE_PRICE_SILVER,
+  WARHORSE_SELL_ADULT_SILVER,
   rollMonthlyAnimalMarket,
   HorseGait,
   HorseSave,
@@ -556,6 +561,7 @@ interface HorseEntity {
   yaw: number;
   walkPhase: number;
   hitProxy: THREE.Mesh;
+  isFoal?: boolean;
 }
 
 interface ForestTreeEntity {
@@ -617,6 +623,9 @@ interface UnitEntity {
   frozenTimer?: number;
   isSkagenRaidGuard?: boolean;
   isSkagenRaidBandit?: boolean;
+  isRaidCaptain?: boolean;
+  isFleeingToShip?: boolean;
+  raidShipIdx?: number;
   isMountedOlaf?: boolean;
   homePos?: THREE.Vector3;
   homeYaw?: number;
@@ -964,7 +973,13 @@ export class FjordfallEngine {
   private skagenRaidPhase: 'idle' | 'approaching' | 'fighting' | 'retreating' = 'idle';
   private skagenRaidTimer = 0;
   private skagenRaidPlayerHelped = false;
-  private skagenRaidShips: { rig: LongshipRig; pos: THREE.Vector3; yaw: number; landed: boolean; exiting: boolean }[] = [];
+  private skagenRaidInitialCount = 0;
+  private skagenRaidKilledCount = 0;
+  private skagenRaidEscapedCount = 0;
+  private skagenRaidMoraleBroken = false;
+  private skagenRaidPendingSpawns: { shipIdx: number; isCaptain: boolean; stronger: boolean; bType: MercType; bLv: number; label: string }[] = [];
+  private skagenRaidSpawnTimer = 0;
+  private skagenRaidShips: { rig: LongshipRig; pos: THREE.Vector3; yaw: number; dockZ: number; landed: boolean; exiting: boolean }[] = [];
   private skagenTownGuardStatics: { group: THREE.Group; pos: THREE.Vector3; yaw: number; isHarbor: boolean }[] = [];
   private towerArcherEntries: { rig: StickmanRig; pos: THREE.Vector3; baseYaw: number; fireTimer: number }[] = [];
   private dealerStableHorses: { rig: HorseRig; phase: number }[] = [];
@@ -3285,7 +3300,7 @@ export class FjordfallEngine {
         Math.abs(11.4 * cosR) + Math.abs(0.8 * sinR),
         Math.abs(11.4 * sinR) + Math.abs(0.8 * cosR),
       );
-      // Populate 3 horses inside each 4-stall farm-style stable
+      // Populate 2 grown horses + 1 live baby foal inside each 4-stall farm-style stable at Gunnar's
       const stallLocalXs = [-4.1, -1.35, 1.4];
       dsc.coats.forEach((coat, hIdx) => {
         const lx = stallLocalXs[hIdx];
@@ -3293,7 +3308,8 @@ export class FjordfallEngine {
         const wx = dsc.x + lx * cosR + lz * sinR;
         const wz = dsc.z - lx * sinR + lz * cosR;
         const hy = islandHeightAt(skagen, wx, wz) + 0.22;
-        const horse = buildHorse(this.textures, coat);
+        const isFoalDisplay = hIdx === 2;
+        const horse = buildHorse(this.textures, coat, { isFoal: isFoalDisplay });
         horse.group.position.set(wx, hy, wz);
         horse.group.rotation.y = dsc.ry;
         this.skagenTownGroup.add(horse.group);
@@ -5752,25 +5768,68 @@ export class FjordfallEngine {
     const skagen = this.islands[0]?.def;
     if (!skagen) return;
 
+    // Variable 10 to 50 raiding bandits scaled to 1–3 longships
+    const waveSize = 10 + Math.floor(Math.random() * 41); // 10..50
+    const shipCount = waveSize <= 18 ? 1 : waveSize <= 34 ? 2 : 3;
+
     this.skagenRaidActive = true;
     this.skagenRaidPhase = 'approaching';
     this.skagenRaidTimer = 0;
     this.skagenRaidPlayerHelped = false;
+    this.skagenRaidInitialCount = waveSize;
+    this.skagenRaidKilledCount = 0;
+    this.skagenRaidEscapedCount = 0;
+    this.skagenRaidMoraleBroken = false;
+    this.skagenRaidPendingSpawns = [];
+    this.skagenRaidSpawnTimer = 0;
+
+    // Pre-build disembark manifest (mix of shield-bearers, archers, berserkers & tough captains; 80% stronger than base guards)
+    const captainCount = Math.max(1, Math.floor(waveSize / 12));
+    for (let i = 0; i < waveSize; i++) {
+      const shipIdx = i % shipCount;
+      const isCaptain = i < captainCount;
+      const stronger = isCaptain || Math.random() < 0.8;
+      const roll = Math.random();
+      const bType: MercType = isCaptain
+        ? 'berserker'
+        : roll < 0.24
+          ? 'archer'
+          : roll < 0.56
+            ? 'shield'
+            : 'berserker';
+      const bLv = isCaptain
+        ? Math.max(105, Math.min(220, Math.round(78 * (1.35 + Math.random() * 0.25))))
+        : stronger
+          ? Math.max(82, Math.min(185, Math.round(65 * (1.28 + Math.random() * 0.22))))
+          : 54 + Math.floor(Math.random() * 10);
+      const label = isCaptain
+        ? 'Bandit Captain'
+        : stronger
+          ? bType === 'archer'
+            ? 'Raider Archer'
+            : bType === 'berserker'
+              ? 'Strong Raider'
+              : 'Bandit Brute'
+          : 'Raider';
+      this.skagenRaidPendingSpawns.push({ shipIdx, isCaptain, stronger, bType, bLv, label });
+    }
 
     // Close any open non-combatant trading dialog
     if (this.talkingNpcId && this.talkingNpcId !== 'earl_hakon' && this.talkingNpcId !== 'earl_wife' && this.talkingNpcId !== 'captain_olaf') {
       this.talkingNpcId = null;
     }
 
-    // Spawn 2 bandit longships approaching Skagen Harbour from the south
+    // Spawn 1–3 bandit longships out on the open water sailing toward Skagen Harbour piers
     for (const old of this.skagenRaidShips) {
       this.scene.remove(old.rig.group);
     }
     this.skagenRaidShips = [];
-    const shipOffsets = [-12, 12];
-    shipOffsets.forEach((sx, idx) => {
-      const rig = buildLongship(this.textures, false, 6);
-      const startZ = 278 + idx * 14;
+    const shipXs = shipCount === 1 ? [0] : shipCount === 2 ? [-13, 13] : [-18, 0, 18];
+    shipXs.forEach((sx, idx) => {
+      const rig = buildLongship(this.textures, false, 8);
+      rig.setGangplankOpen?.(false);
+      const startZ = 290 + idx * 14;
+      const dockZ = 205 + (idx % 2) * 2.5;
       rig.group.position.set(sx, 0, startZ);
       rig.group.rotation.y = Math.PI;
       this.scene.add(rig.group);
@@ -5778,6 +5837,7 @@ export class FjordfallEngine {
         rig,
         pos: new THREE.Vector3(sx, 0, startZ),
         yaw: Math.PI,
+        dockZ,
         landed: false,
         exiting: false,
       });
@@ -5822,14 +5882,53 @@ export class FjordfallEngine {
     });
     olaf.isSkagenRaidGuard = true;
     olaf.isMountedOlaf = true;
-    olaf.hp = 340;
-    olaf.maxHp = 340;
-    olaf.damage = 24;
+    olaf.hp = 360;
+    olaf.maxHp = 360;
+    olaf.damage = 25;
     olaf.speed = 8.4;
 
     this.audio.playWarHorn();
-    this.showBanner(`Month ${month} Bandit Raid! Raider ships approaching Skagen Harbour!`, 'danger', 5.0);
+    this.showBanner(
+      `Month ${month} Bandit Raid! ${shipCount} raider ship${shipCount > 1 ? 's' : ''} (${waveSize} bandits) approaching Skagen Harbour!`,
+      'danger',
+      5.5,
+    );
     this.emitHud();
+  }
+
+  private spawnNextDisembarkingBandit(shipIdx: number): void {
+    const idx = this.skagenRaidPendingSpawns.findIndex((s) => s.shipIdx === shipIdx);
+    if (idx === -1) return;
+    const spec = this.skagenRaidPendingSpawns.splice(idx, 1)[0];
+    const ship = this.skagenRaidShips[spec.shipIdx];
+    if (!ship) return;
+    const guardBaseHp = 110;
+    const guardBaseDmg = 12;
+    const jitterX = (Math.random() - 0.5) * 2.2;
+    const bx = ship.pos.x + jitterX;
+    const bz = ship.dockZ - 7.8 + (Math.random() - 0.5) * 1.4; // step right off gangplank onto harbour planks
+    const bandit = this.createUnit('raider', spec.bType, bx, bz, 'skagen', {
+      level: spec.bLv,
+      labelName: spec.label,
+    });
+    bandit.isSkagenRaidBandit = true;
+    bandit.isRaidCaptain = spec.isCaptain;
+    bandit.raidShipIdx = spec.shipIdx;
+    bandit.isFleeingToShip = false;
+    if (spec.isCaptain) {
+      bandit.maxHp = Math.round(guardBaseHp * (2.25 + Math.random() * 0.45));
+      bandit.damage = Math.round(guardBaseDmg * (1.85 + Math.random() * 0.35));
+      bandit.defensePct = Math.min(0.45, Math.max(bandit.defensePct, 0.28));
+    } else if (spec.stronger) {
+      bandit.maxHp = Math.round(guardBaseHp * (1.45 + Math.random() * 0.3));
+      bandit.damage = Math.round(guardBaseDmg * (1.42 + Math.random() * 0.3));
+      bandit.defensePct = Math.min(0.32, Math.max(bandit.defensePct, 0.16));
+    } else {
+      bandit.maxHp = 85 + Math.floor(Math.random() * 16);
+      bandit.damage = 9 + Math.floor(Math.random() * 3);
+    }
+    bandit.hp = bandit.maxHp;
+    bandit.speed = spec.isCaptain ? 5.3 : spec.stronger ? 5.1 : 4.7;
   }
 
   private updateSkagenBanditRaid(dt: number): void {
@@ -5841,11 +5940,10 @@ export class FjordfallEngine {
       for (let i = 0; i < this.skagenRaidShips.length; i++) {
         const rs = this.skagenRaidShips[i];
         if (!rs.landed) {
-          const targetZ = 208 + (i % 2) * 3;
-          const dz = targetZ - rs.pos.z;
+          const dz = rs.dockZ - rs.pos.z;
           if (Math.abs(dz) > 1.2) {
             allLanded = false;
-            const speed = 10.5;
+            const speed = 11.2;
             rs.pos.z += Math.sign(dz) * Math.min(Math.abs(dz), speed * dt);
             rs.yaw = Math.PI;
             rs.rig.group.position.copy(rs.pos);
@@ -5853,6 +5951,7 @@ export class FjordfallEngine {
             this.animateShipBob(rs.rig, rs.pos.x, rs.pos.z, 0.85);
           } else {
             rs.landed = true;
+            rs.rig.setGangplankOpen?.(true);
             this.animateShipBob(rs.rig, rs.pos.x, rs.pos.z, 0.08);
           }
         } else {
@@ -5860,38 +5959,14 @@ export class FjordfallEngine {
         }
       }
       if (allLanded) {
-        // Disembark 6–8 raiding bandits — 80% STRONGER than standard town guards!
-        const month = this.save.taxMonth ?? 1;
-        const count = Math.min(9, 6 + Math.floor(month / 3));
-        const guardBaseHp = 110;
-        const guardBaseDmg = 12;
-        for (let i = 0; i < count; i++) {
-          const bx = ((i % 4) - 1.5) * 3.4 + (Math.random() - 0.5) * 1.4;
-          const bz = 195 + Math.floor(i / 4) * 3.5;
-          const stronger = Math.random() < 0.8;
-          const bType: MercType = stronger ? (i % 3 === 0 ? 'berserker' : 'shield') : 'shield';
-          const bLv = stronger
-            ? Math.max(82, Math.min(180, Math.round(65 * (1.28 + Math.random() * 0.2))))
-            : 54 + Math.floor(Math.random() * 10);
-          const bandit = this.createUnit('raider', bType, bx, bz, 'skagen', {
-            level: bLv,
-            labelName: stronger ? (bType === 'berserker' ? 'Strong Raider' : 'Bandit Brute') : 'Raider',
-          });
-          bandit.isSkagenRaidBandit = true;
-          if (stronger) {
-            bandit.maxHp = Math.round(guardBaseHp * (1.45 + Math.random() * 0.3));
-            bandit.hp = bandit.maxHp;
-            bandit.damage = Math.round(guardBaseDmg * (1.42 + Math.random() * 0.3));
-          } else {
-            bandit.maxHp = 85 + Math.floor(Math.random() * 16);
-            bandit.hp = bandit.maxHp;
-            bandit.damage = 9 + Math.floor(Math.random() * 3);
-          }
-          bandit.speed = stronger ? 5.2 : 4.7;
+        // Immediately drop the first wave off each ship's gangplank, then trickle the rest ashore
+        for (let s = 0; s < this.skagenRaidShips.length; s++) {
+          for (let k = 0; k < 2; k++) this.spawnNextDisembarkingBandit(s);
         }
+        this.skagenRaidSpawnTimer = 0.5;
         this.skagenRaidPhase = 'fighting';
         this.audio.playWarHorn();
-        this.showBanner('Bandits are landing at the docks! Defend Skagen Harbour!', 'danger', 4.5);
+        this.showBanner('Gangplanks down! Bandits are pouring onto Skagen Harbour!', 'danger', 4.6);
         this.emitHud();
       }
       return;
@@ -5901,11 +5976,49 @@ export class FjordfallEngine {
       for (const rs of this.skagenRaidShips) {
         this.animateShipBob(rs.rig, rs.pos.x, rs.pos.z, 0.08);
       }
+
+      // Gradually disembark remaining bandits off the docked ships' gangplanks
+      if (this.skagenRaidPendingSpawns.length > 0 && !this.skagenRaidMoraleBroken) {
+        this.skagenRaidSpawnTimer -= dt;
+        if (this.skagenRaidSpawnTimer <= 0) {
+          this.skagenRaidSpawnTimer = 0.42;
+          const liveBandits = this.units.filter((u) => u.isSkagenRaidBandit && !u.dead).length;
+          if (liveBandits < 34) {
+            for (let s = 0; s < this.skagenRaidShips.length; s++) {
+              this.spawnNextDisembarkingBandit(s);
+            }
+          }
+        }
+      }
+
+      // Track casualties & trigger 70% morale break!
       let banditsAlive = 0;
       for (const u of this.units) {
         if (u.isSkagenRaidBandit && !u.dead) banditsAlive++;
       }
-      if (banditsAlive === 0 || this.skagenRaidTimer > 210) {
+      if (
+        !this.skagenRaidMoraleBroken &&
+        this.skagenRaidInitialCount > 0 &&
+        this.skagenRaidKilledCount >= Math.ceil(this.skagenRaidInitialCount * 0.7)
+      ) {
+        this.skagenRaidMoraleBroken = true;
+        // Stop spawning new raiders once morale breaks
+        this.skagenRaidPendingSpawns = [];
+        for (const u of this.units) {
+          if (u.isSkagenRaidBandit && !u.dead) {
+            if (!u.isRaidCaptain && Math.random() < 0.65) {
+              u.isFleeingToShip = true;
+              u.speed = Math.max(u.speed, 6.2);
+            } else {
+              u.damage = Math.round(u.damage * 1.12);
+            }
+          }
+        }
+        this.showBanner('The bandits are breaking — some are fleeing back to their ships!', 'gold', 4.6);
+        this.emitHud();
+      }
+
+      if ((banditsAlive === 0 && this.skagenRaidPendingSpawns.length === 0) || this.skagenRaidTimer > 280) {
         this.resolveSkagenBanditRaid();
       }
       return;
@@ -5916,12 +6029,13 @@ export class FjordfallEngine {
       for (let i = this.skagenRaidShips.length - 1; i >= 0; i--) {
         const rs = this.skagenRaidShips[i];
         rs.exiting = true;
+        rs.rig.setGangplankOpen?.(false);
         rs.yaw = 0;
-        rs.pos.z += 12 * dt;
+        rs.pos.z += 12.5 * dt;
         rs.rig.group.position.copy(rs.pos);
         rs.rig.group.rotation.y = rs.yaw;
         this.animateShipBob(rs.rig, rs.pos.x, rs.pos.z, 0.9);
-        if (rs.pos.z > 315) {
+        if (rs.pos.z > 325) {
           this.scene.remove(rs.rig.group);
           this.skagenRaidShips.splice(i, 1);
         } else {
@@ -5935,12 +6049,14 @@ export class FjordfallEngine {
   }
 
   private resolveSkagenBanditRaid(): void {
-    // Remove all temporary raid guard & fleeing bandit combat entities
+    // Remove temporary raid guards and LIVE fleeing bandits; keep DEAD bandit corpses on ground for looting!
     for (let i = this.units.length - 1; i >= 0; i--) {
-      if (this.units[i].isSkagenRaidGuard || this.units[i].isSkagenRaidBandit) {
+      const u = this.units[i];
+      if (u.isSkagenRaidGuard || (u.isSkagenRaidBandit && !u.dead)) {
         this.removeUnitAt(i);
       }
     }
+    this.skagenRaidPendingSpawns = [];
     // Restore static town guards & normal town patrol visibility
     for (const sg of this.skagenTownGuardStatics) {
       sg.group.visible = true;
@@ -5961,19 +6077,135 @@ export class FjordfallEngine {
         proxy.visible = true;
       }
     }
+    for (const rs of this.skagenRaidShips) {
+      rs.rig.setGangplankOpen?.(false);
+    }
     this.skagenRaidActive = false;
     this.skagenRaidPhase = 'retreating';
     this.skagenRaidTimer = 0;
+    this.save.lastRaidMonth = this.save.taxMonth ?? 1;
+    this.save.raidsRepelled = (this.save.raidsRepelled ?? 0) + 1;
     this.audio.playVictoryFanfare();
     if (this.skagenRaidPlayerHelped) {
-      this.save.gold += 75;
+      const goldBonus = 75 + Math.min(225, this.skagenRaidKilledCount * 4);
+      this.save.gold += goldBonus;
       this.addReputation(120, 'Repelled Bandit Raid at Skagen Harbour');
-      this.showBanner('Raid Repelled! (+75g · +120 Rep)', 'gold', 4.8);
-      this.persistSave();
+      this.showBanner(
+        `Raid Repelled! (+${goldBonus}g · +120 Rep · ${this.skagenRaidKilledCount} slain${this.skagenRaidEscapedCount > 0 ? ` · ${this.skagenRaidEscapedCount} fled` : ''})`,
+        'gold',
+        5.2,
+      );
     } else {
-      this.showBanner('Raid Repelled! Town guards & Captain Olaf drove the bandits back to sea.', 'gold', 4.8);
+      // Unchecked raids take a small cut of unprotected village supplies if the player never joined
+      const silverLost = Math.min(this.getTotalSilver(), 25);
+      if (silverLost > 0) this.spendSilver(silverLost);
+      this.showBanner(
+        `Raid Repelled! Town guards & Captain Olaf drove the raiders off${silverLost > 0 ? ` (-${silverLost}s unprotected supplies)` : ''}.`,
+        'gold',
+        5.0,
+      );
     }
+    this.persistSave();
     this.emitHud();
+  }
+
+  public lootBanditCorpse(unitIdStr: string): boolean {
+    const unitId = Number(unitIdStr);
+    const u = this.units.find((x) => x.id === unitId && x.isSkagenRaidBandit && x.dead && !x.looted);
+    if (!u) return false;
+    u.looted = true;
+    const isCapt = Boolean(u.isRaidCaptain);
+    const goldGain = isCapt ? 18 + Math.floor(Math.random() * 24) : Math.floor(Math.random() * 4);
+    const silverGain = isCapt ? 45 + Math.floor(Math.random() * 40) : 14 + Math.floor(Math.random() * 46);
+    if (goldGain > 0) this.save.gold += goldGain;
+    this.addSilver(silverGain);
+    const parts: string[] = [];
+    if (goldGain > 0) parts.push(`+${goldGain}g`);
+    parts.push(`+${silverGain}s`);
+
+    // Roll weapon matching bandit's tier & type
+    const dropWeaponChance = isCapt ? 0.95 : 0.42;
+    if (Math.random() < dropWeaponChance) {
+      const wType: 'sword' | 'axe' | 'bow' =
+        u.type === 'archer' ? 'bow' : u.type === 'berserker' ? 'axe' : 'sword';
+      const rarity: WeaponRarity = isCapt
+        ? Math.random() < 0.35
+          ? 'Unique'
+          : 'Rare'
+        : Math.random() < 0.35
+          ? 'Uncommon'
+          : 'Common';
+      const rDef = WEAPON_RARITY_DEFS[rarity];
+      const baseDmg = wType === 'axe' ? 28 : wType === 'bow' ? 22 : 24;
+      const dmg = Math.round((baseDmg + (isCapt ? 18 : 6)) * rDef.dmgMult);
+      const wName =
+        wType === 'axe'
+          ? isCapt
+            ? "Raider Captain's Dane Axe"
+            : 'Bandit War Axe'
+          : wType === 'bow'
+            ? isCapt
+              ? "Captain's Recurve Bow"
+              : 'Bandit Hunting Bow'
+            : isCapt
+              ? "Captain's Seax Blade"
+              : 'Raider Iron Sword';
+      const cw: CraftedWeaponItem = {
+        id: `bandit_${Date.now()}_${Math.floor(Math.random() * 9999)}`,
+        blueprintId: wType,
+        name: wName,
+        weaponType: wType,
+        quality: isCapt ? 'Masterwork' : 'Standard',
+        rarity,
+        damage: dmg,
+        sellValue: isCapt ? 65 : 22,
+        weight: 3,
+        durability: rDef.durability,
+        maxDurability: rDef.durability,
+        origin: 'Skagen Bandit Raid',
+      };
+      this.save.craftedWeapons.unshift(cw);
+      parts.push(wName);
+    }
+
+    // Roll armor upgrade if not already owned
+    const armorRoll: ArmorId | null = isCapt
+      ? Math.random() < 0.45
+        ? 'mail'
+        : 'leather'
+      : Math.random() < 0.16
+        ? 'leather'
+        : null;
+    if (armorRoll) {
+      if (!Array.isArray(this.save.ownedArmors)) this.save.ownedArmors = ['none'];
+      if (!this.save.ownedArmors.includes(armorRoll)) {
+        this.save.ownedArmors.push(armorRoll);
+        parts.push(armorRoll === 'mail' ? 'Mail Armor' : 'Leather Armor');
+      } else {
+        this.save.inventory.hides += 2;
+        parts.push('+2 Hide');
+      }
+    }
+
+    // Occasional supplies (arrows, meat, ore, or wood)
+    if (u.type === 'archer' || Math.random() < 0.45) {
+      const arrows = isCapt ? 10 : 4 + Math.floor(Math.random() * 5);
+      this.save.inventory.arrows = Math.min(MAX_ARROWS, (this.save.inventory.arrows ?? 0) + arrows);
+      parts.push(`+${arrows} arrows`);
+    } else if (Math.random() < 0.5) {
+      this.save.inventory.meat += 1;
+      parts.push('+1 Meat');
+    } else {
+      this.save.inventory.ore += 1;
+      parts.push('+1 Ore');
+    }
+
+    this.audio.playCoin();
+    this.spawnParticles(u.pos.clone().add(new THREE.Vector3(0, 0.7, 0)), 0xf2c14e, 8, 5.2, 0.65);
+    this.showBanner(`Looted ${u.labelName}: ${parts.join(' · ')}`, 'gold', 3.4);
+    this.persistSave();
+    this.emitHud();
+    return true;
   }
 
   private spawnParticles(pos: THREE.Vector3, color: number, count: number, speed = 7, scale = 1): void {
@@ -6762,6 +6994,8 @@ export class FjordfallEngine {
       window.dispatchEvent(new CustomEvent('fjordfall:open-transfer', { detail: 'wagon' }));
     } else if (prompt.action === 'pickup_bundle' && prompt.targetId) {
       this.pickupDroppedBundle(prompt.targetId);
+    } else if (prompt.action === 'loot_bandit' && prompt.targetId) {
+      this.lootBanditCorpse(prompt.targetId);
     } else if (prompt.action === 'task_board') {
       window.dispatchEvent(new CustomEvent('fjordfall:open-task-board'));
     } else if (prompt.action === 'land' && prompt.targetId) {
@@ -7146,11 +7380,13 @@ export class FjordfallEngine {
   }
 
   private syncHorseMeshes(): void {
-    const validIds = new Set((this.save.horses ?? []).map((h) => h.id));
+    const validMap = new Map((this.save.horses ?? []).map((h) => [h.id, h]));
     const seenEntIds = new Set<string>();
     for (let i = this.horseEntities.length - 1; i >= 0; i--) {
       const ent = this.horseEntities[i];
-      if (!validIds.has(ent.id) || seenEntIds.has(ent.id)) {
+      const saveRec = validMap.get(ent.id);
+      const needsRebuild = Boolean(saveRec && ent.isFoal !== (saveRec.stage === 'foal'));
+      if (!saveRec || seenEntIds.has(ent.id) || needsRebuild) {
         this.scene.remove(ent.rig.group);
         this.scene.remove(ent.hitProxy);
         this.interactables = this.interactables.filter((o) => o !== ent.hitProxy);
@@ -7162,9 +7398,11 @@ export class FjordfallEngine {
     const existing = new Set(this.horseEntities.map((h) => h.id));
     for (const h of this.save.horses ?? []) {
       if (existing.has(h.id)) continue;
+      const isFoal = h.stage === 'foal';
       const rig = buildHorse(this.textures, h.coatColor, {
         isOx: h.tier === 'ox',
         isWar: h.tier === 'war',
+        isFoal,
       });
       const stallPos = this.getHorseStallPosition(h.homeSlot);
       rig.group.position.copy(stallPos);
@@ -7177,8 +7415,8 @@ export class FjordfallEngine {
       hitProxy.position.set(stallPos.x, stallPos.y + 1.1, stallPos.z);
       hitProxy.userData.interact = {
         key: 'Tap',
-        label: h.tier === 'ox' ? `Draft Ox ${h.name}` : `Mount ${h.name}`,
-        shortLabel: h.tier === 'ox' ? 'Ox' : 'Mount',
+        label: h.tier === 'ox' ? `Draft Ox ${h.name}` : isFoal ? `Foal ${h.name}` : `Mount ${h.name}`,
+        shortLabel: h.tier === 'ox' ? 'Ox' : isFoal ? 'Foal' : 'Mount',
         action: 'mount_horse',
         targetId: h.id,
         maxDist: 6.4,
@@ -7192,6 +7430,7 @@ export class FjordfallEngine {
         yaw: 0,
         walkPhase: 0,
         hitProxy,
+        isFoal,
       });
     }
   }
@@ -12388,9 +12627,13 @@ export class FjordfallEngine {
     }
     const item = this.save.livestock[idx];
     const def = LIVESTOCK_DEFS[item.species];
-    const baseSilver = item.stage === 'adult' ? def.sellAdultSilver : def.sellBabySilver;
+    if (item.stage !== 'adult') {
+      this.showBanner(`Cannot sell young ${def.babyName} — raise it to an adult ${def.name} first!`, 'danger', 2.8);
+      return false;
+    }
+    const baseSilver = def.sellAdultSilver;
     const fullSilver = getAnimalMarketPriceSilver(baseSilver, item.species, this.save.animalMarket);
-    const label = `${item.stage === 'adult' ? def.name : def.babyName}`;
+    const label = def.name;
     this.save.livestock.splice(idx, 1);
     this.save.wagonAnimalIds = (this.save.wagonAnimalIds ?? []).filter((aid) => aid !== id);
     this.setLeadingAnimalIds(this.getLeadingAnimalIds().filter((lid) => lid !== id));
@@ -12742,7 +12985,11 @@ export class FjordfallEngine {
     if (idx === -1) return false;
     const bird = this.save.coopBirds[idx];
     const def = BIRD_DEFS[bird.species];
-    const baseSilver = bird.stage === 'adult' ? def.sellAdultSilver : def.sellBabySilver;
+    if (bird.stage !== 'adult') {
+      this.showBanner(`Cannot sell young ${def.babyName} — raise it to an adult ${def.name} first!`, 'danger', 2.6);
+      return false;
+    }
+    const baseSilver = def.sellAdultSilver;
     const marketSilver = getAnimalMarketPriceSilver(baseSilver, bird.species, this.save.animalMarket);
     const payoutSilver = Math.max(1, Math.round(marketSilver * 0.8));
     this.save.coopBirds.splice(idx, 1);
@@ -13890,8 +14137,14 @@ export class FjordfallEngine {
         if (!silent) {
           this.showBanner(`Month ${calNow.month} Livestock Market shifted! Check Freya's trend arrows.`, 'neutral', 4.0);
         }
-        // Trigger Monthly Bandit Raid on Skagen Harbour!
-        if (!silent && !this.skagenRaidActive && this.save.tutorialStage === 'done') {
+        // Monthly 5% Bandit Raid chance on Skagen Harbour (Year 1 grace period + tutorial complete)
+        if (
+          !silent &&
+          !this.skagenRaidActive &&
+          calNow.year >= 2 &&
+          this.save.tutorialStage === 'done' &&
+          Math.random() < 0.05
+        ) {
           this.startSkagenBanditRaid(nextMonth);
         }
 
@@ -14980,6 +15233,92 @@ export class FjordfallEngine {
       'gold',
       3.0,
     );
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public buyFoal(tier: 'work' | 'war' = 'work', sex: AnimalSex = 'male'): boolean {
+    if (!this.save.horseStableBuilt) {
+      this.showBanner('Build a Horse Stable on your farm before buying a foal!', 'danger', 3.0);
+      return false;
+    }
+    if (this.save.horses.length >= MAX_STABLE_HORSES) {
+      this.showBanner(`Stable full (${MAX_STABLE_HORSES}/${MAX_STABLE_HORSES} animals)`, 'neutral', 2.4);
+      return false;
+    }
+    const isWar = tier === 'war';
+    const marketKey = isWar ? 'warhorse' : 'horse';
+    const baseSilver = isWar ? WAR_FOAL_PRICE_SILVER : FOAL_PRICE_SILVER;
+    const costSilver = getAnimalMarketPriceSilver(baseSilver, marketKey, this.save.animalMarket);
+    const label = isWar ? 'Warhorse Foal' : 'Horse Foal';
+    if (this.getTotalSilver() < costSilver) {
+      this.showBanner(`Need ${formatMoney(costSilver)} for a ${label}`, 'danger', 2.4);
+      return false;
+    }
+    this.spendSilver(costSilver);
+    const usedSlots = new Set(this.save.horses.map((h) => h.homeSlot));
+    let slot = 0;
+    while (usedSlots.has(slot) && slot < MAX_STABLE_HORSES - 1) slot++;
+    const namePool = isWar ? WARHORSE_NAMES : HORSE_NAMES;
+    const coatPool = isWar ? WARHORSE_COATS : HORSE_COATS;
+    const foal: HorseSave = {
+      id: `foal_${Date.now()}_${this.save.horses.length}_${Math.floor(Math.random() * 9999)}`,
+      name: namePool[this.save.horses.length % namePool.length],
+      tier,
+      sex,
+      stage: 'foal',
+      ageProgress: 0,
+      ageDays: 0,
+      breedCooldown: 0,
+      coatColor: coatPool[this.save.horses.length % coatPool.length],
+      water: 95,
+      feed: 95,
+      health: 100,
+      stamina: 100,
+      homeSlot: slot,
+    };
+    this.save.horses.push(foal);
+    this.save.hasHorse = true;
+    this.syncHorseMeshes();
+    this.audio.playCoin();
+    this.showBanner(
+      `Bought ${label} ${foal.name} (${sex === 'male' ? '♂ Colt' : '♀ Filly'} · ${formatMoney(costSilver)})! Raise it to sell or ride.`,
+      'gold',
+      3.2,
+    );
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public sellHorse(horseId: string): boolean {
+    const idx = this.save.horses.findIndex((h) => h.id === horseId);
+    if (idx === -1) return false;
+    const h = this.save.horses[idx];
+    if (h.stage === 'foal') {
+      this.showBanner(`Cannot sell foal ${h.name} — raise it into an adult first!`, 'danger', 2.8);
+      return false;
+    }
+    if ((this.save.hitchedHorseIds ?? []).includes(h.id)) {
+      this.showBanner(`Unhitch ${h.name} from the wagon before selling!`, 'danger', 2.6);
+      return false;
+    }
+    if (this.mounted && this.save.activeHorseId === h.id) {
+      this.toggleMount();
+    }
+    const marketKey = h.tier === 'war' ? 'warhorse' : h.tier === 'ox' ? 'ox' : 'horse';
+    const baseSell = h.tier === 'war' ? WARHORSE_SELL_ADULT_SILVER : h.tier === 'ox' ? OX_SELL_ADULT_SILVER : HORSE_SELL_ADULT_SILVER;
+    const sellSilver = getAnimalMarketPriceSilver(baseSell, marketKey, this.save.animalMarket);
+    this.save.horses.splice(idx, 1);
+    if (this.save.activeHorseId === h.id) {
+      this.save.activeHorseId = this.save.horses.find((x) => x.tier !== 'ox' && x.stage !== 'foal')?.id ?? null;
+    }
+    this.save.hasHorse = this.save.horses.length > 0;
+    this.addSilver(sellSilver);
+    this.syncHorseMeshes();
+    this.audio.playCoin();
+    this.showBanner(`Sold grown ${h.tier === 'war' ? 'Warhorse' : h.tier === 'ox' ? 'Draft Ox' : 'Horse'} ${h.name} for +${formatMoney(sellSilver)}!`, 'gold', 3.0);
     this.persistSave();
     this.emitHud();
     return true;
@@ -16874,8 +17213,17 @@ export class FjordfallEngine {
       this.addShake(0.36, 0.18);
 
       if (target.faction !== 'player') {
-        const loot = target.type === 'boss' ? 120 : 24;
-        this.save.gold += loot;
+        if (target.isSkagenRaidBandit) {
+          this.skagenRaidKilledCount++;
+          if (opts?.sourceWeapon) {
+            this.skagenRaidPlayerHelped = true;
+            this.save.banditsKilledTotal = (this.save.banditsKilledTotal ?? 0) + 1;
+            this.addReputation(1, 'Slayed raiding bandit');
+            this.showBanner('+1 Rep · Bandit slain! (Approach to Loot Bandit)', 'gold', 2.0);
+          }
+        }
+        const loot = target.type === 'boss' ? 120 : target.isSkagenRaidBandit ? 0 : 24;
+        if (loot > 0) this.save.gold += loot;
         this.save.renown += target.type === 'boss' ? 35 : 8;
         this.armyMoraleEnemy = Math.max(0, this.armyMoraleEnemy - (target.type === 'boss' ? 30 : 9));
         if (!this.enemyRouting && this.armyMoraleEnemy <= 20) {
@@ -18015,6 +18363,7 @@ export class FjordfallEngine {
         }
       }
       if (horsesChanged) {
+        this.syncHorseMeshes();
         this.persistSave();
         this.emitHud();
       }
@@ -21240,8 +21589,9 @@ export class FjordfallEngine {
         u.rig.body.rotation.x += u.ragdollRotVel.x * dt;
         u.rig.body.rotation.z += u.ragdollRotVel.z * dt;
 
-        // Auto-loot fallen enemy corpses for hack-silver when walking nearby
+        // Auto-loot fallen non-raid enemy corpses for hack-silver; raid bandits use explicit "Loot Bandit" FPV prompt!
         if (
+          !u.isSkagenRaidBandit &&
           !u.looted &&
           u.faction !== 'player' &&
           this.phase === 'playing' &&
@@ -21256,7 +21606,9 @@ export class FjordfallEngine {
           this.showBanner(`Looted ${silverGain}s hack-silver`, 'neutral', 1.5);
         }
 
-        if (u.ragdollTime > 18) this.removeUnitAt(i);
+        const farAway = u.pos.distanceTo(this.playerPos) > 95;
+        const maxAge = u.isSkagenRaidBandit ? (u.looted ? 10 : farAway ? 35 : 90) : 18;
+        if (u.ragdollTime > maxAge) this.removeUnitAt(i);
         continue;
       }
 
@@ -21374,6 +21726,25 @@ export class FjordfallEngine {
           const rallyZ = u.isMountedOlaf ? 186 : 182 + (u.id % 3) * 3.5;
           moveGoal = _vecTmp.set(rallyX, u.pos.y, rallyZ).clone();
         }
+      } else if (u.isSkagenRaidBandit && u.isFleeingToShip) {
+        // 70% morale break: fleeing raiders drop aggro and sprint back toward their docked raider ship!
+        isRouting = true;
+        const ship = this.skagenRaidShips[u.raidShipIdx ?? 0] ?? this.skagenRaidShips[0];
+        if (ship) {
+          moveGoal = new THREE.Vector3(ship.pos.x, u.pos.y, ship.dockZ - 6.5);
+          if (Math.hypot(u.pos.x - ship.pos.x, u.pos.z - (ship.dockZ - 6.5)) < 3.6) {
+            this.skagenRaidEscapedCount++;
+            this.removeUnitAt(i);
+            continue;
+          }
+        }
+      } else if (u.isSkagenRaidBandit && !targetPos) {
+        // Inland advance: march from the harbour toward the village & player's homestead
+        moveGoal = new THREE.Vector3(
+          this.safeHousePos.x + ((u.id % 5) - 2) * 4,
+          u.pos.y,
+          this.safeHousePos.z + 10 + (u.id % 3) * 5,
+        );
       } else if (u.faction === 'player' && this.mode === 'land') {
         let slotX = this.playerPos.x;
         let slotZ = this.playerPos.z;
@@ -23544,6 +23915,33 @@ export class FjordfallEngine {
       }
     }
 
+    // Interactive "Loot Bandit" FPV prompt for defeated raiding bandit corpses
+    if (!primary && this.mode === 'land') {
+      let bestCorpse: UnitEntity | null = null;
+      let bestDist = 4.6;
+      const camFwd = new THREE.Vector3();
+      this.camera.getWorldDirection(camFwd);
+      for (const u of this.units) {
+        if (!u.isSkagenRaidBandit || !u.dead || u.looted) continue;
+        const dist = u.pos.distanceTo(this.playerPos);
+        if (dist > bestDist) continue;
+        const toU = u.pos.clone().sub(this.camera.position).normalize();
+        if (dist < 2.6 || toU.dot(camFwd) > 0.72) {
+          bestDist = dist;
+          bestCorpse = u;
+        }
+      }
+      if (bestCorpse) {
+        primary = {
+          key: 'E',
+          label: `Loot ${bestCorpse.labelName}`,
+          shortLabel: 'Loot Bandit',
+          action: 'loot_bandit',
+          targetId: String(bestCorpse.id),
+        };
+      }
+    }
+
     // Check dropped low-poly pickup bundles in front of crosshair
     if (!primary && this.mode === 'land') {
       this.syncDroppedBundleMeshes();
@@ -24025,8 +24423,12 @@ export class FjordfallEngine {
       skagenRaidActive: this.skagenRaidActive,
       skagenRaidPhase: this.skagenRaidPhase,
       skagenRaidBanditsLeft: this.skagenRaidActive
-        ? this.units.filter((u) => u.isSkagenRaidBandit && !u.dead).length
+        ? this.units.filter((u) => u.isSkagenRaidBandit && !u.dead).length + this.skagenRaidPendingSpawns.length
         : 0,
+      skagenRaidMoraleBroken: this.skagenRaidMoraleBroken,
+      skagenRaidInitialCount: this.skagenRaidInitialCount,
+      raidsRepelled: this.save.raidsRepelled ?? 0,
+      banditsKilledTotal: this.save.banditsKilledTotal ?? 0,
       houseGoldVault: this.save.houseGoldVault ?? 0,
       houseItems: (this.save.houseItems ?? []).map((i) => ({ ...i })),
       ownedHouseFurniture: [...(this.save.ownedHouseFurniture ?? [])],
