@@ -102,6 +102,8 @@ interface NpcDialogModalProps {
   onWithdrawHunterStorage?: (kind: 'meat' | 'hides', qty: number) => void;
   onSellGodSeed?: () => void;
   onAcceptOlafHorseTask?: () => void;
+  onAcceptBramWagonTask?: () => void;
+  onClaimIngridGift?: (itemId: BakeryItemId) => void;
 }
 
 export function NpcDialogModal({
@@ -137,6 +139,8 @@ export function NpcDialogModal({
   onWithdrawHunterStorage,
   onSellGodSeed,
   onAcceptOlafHorseTask,
+  onAcceptBramWagonTask,
+  onClaimIngridGift,
 }: NpcDialogModalProps) {
   const [selectedKit, setSelectedKit] = useState<EnlistKitId>('sword');
   const [bakeryMsg, setBakeryMsg] = useState<{ text: string; ok: boolean } | null>(null);
@@ -232,7 +236,15 @@ export function NpcDialogModal({
           ? 'Your father was dear to all of Skagen, and we are glad to have you home. Please accept this purse of 50g 50s from me to help you rebuild the farm.'
           : isCaptain && hud.welcomeDialogSpeaker === 'captain_olaf_horse'
             ? 'I am deeply sorry about your father’s passing — he was one of Skagen’s finest. Forgive me for asking so soon, but one of the Earl’s horses bolted and ran straight down to the docks! Please, go find it, ride it back into the Earl’s Stable beside the hall, and I will personally train your mind and stride.'
-            : npc.greeting;
+            : npcId === 'bram' && hud.welcomeDialogSpeaker === 'bram_wagon'
+              ? 'Hey friend! Could you do me a big favor? My hands are full right now — please drive my ox wagon pulled by 4 oxen and loaded with 6 big cows down to the docks. I’ll pay you 3 carrot seeds, 3 pumpkins, and 100 silver!'
+              : npcId === 'astrid' && hud.welcomeDialogSpeaker === 'astrid_intro'
+                ? 'Hey! Wait a moment — are you new in town? I’ve never seen you before! I run Skagen’s Market Stall here by the harbor, selling seeds, crops, and farm supplies. Here, take 2 jars of Blessed Sand for your crops — sprinkle it on any growing plant to shave 10 days off its harvest time! And if you like baked food, go visit Ingrid at the Bakery.'
+                : npcId === 'bjorn' && hud.welcomeDialogSpeaker === 'bjorn_intro'
+                  ? 'Over here, newcomer! I’m Bjorn the Butcher — if you ever like to hunt, bring any raw meat straight to my stall and I’ll buy it from you. And if you want proper weapons for the hunt, go see Torvald at the Blacksmith forge.'
+                  : npcId === 'ingrid' && hud.welcomeDialogSpeaker === 'ingrid_intro'
+                    ? 'So you’re the new face in town! I really liked your dad — he was always kind to everyone at the bakery. Welcome to Skagen! Pick ANY baked good you like and I’ll give you 20 of them on the house!'
+                    : npc.greeting;
 
   return (
     <div
@@ -300,6 +312,60 @@ export function NpcDialogModal({
               >
                 Accept &amp; Go to the Docks
               </button>
+            </div>
+          )}
+          {npcId === 'bram' && hud.welcomeDialogSpeaker === 'bram_wagon' && (
+            <div className="p-3.5 rounded border border-amber-400/45 bg-amber-950/25 space-y-2.5 text-xs text-amber-100">
+              <div className="font-display text-sm font-bold text-amber-200">
+                Favor: Drive the 4-Ox Cow Wagon to the Docks
+              </div>
+              <p className="text-[11px] text-stone-200 leading-relaxed">
+                Drive Bram&apos;s wagon pulled by <strong className="text-amber-200">4 oxen</strong> and loaded with <strong className="text-amber-200">6 big cows</strong> down the Kingsroad to the Skagen Docks.
+              </p>
+              <div className="text-[11px] text-emerald-300 font-semibold">
+                Pay: 3 Carrot Seeds · 3 Pumpkins · 100s
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  onAcceptBramWagonTask?.();
+                  onClose();
+                }}
+                className="w-full py-2 rounded bg-amber-400 hover:bg-amber-300 text-stone-950 font-bold text-xs cursor-pointer"
+              >
+                Help Bram · Go to the Ox Wagon
+              </button>
+            </div>
+          )}
+          {npcId === 'astrid' && hud.welcomeDialogSpeaker === 'astrid_intro' && (
+            <div className="p-3 rounded border border-emerald-400/45 bg-emerald-950/25 space-y-1 text-xs text-emerald-100">
+              <div className="font-semibold text-emerald-200">Received: +2 Blessed Sand</div>
+              <p className="text-[11px] text-stone-200 leading-relaxed">
+                Apply Blessed Sand to any growing plant on your farm to instantly remove <strong>10 days</strong> from its harvest time.
+              </p>
+            </div>
+          )}
+          {npcId === 'ingrid' && hud.welcomeDialogSpeaker === 'ingrid_intro' && (
+            <div className="p-3.5 rounded border border-amber-400/45 bg-amber-950/25 space-y-2 text-xs text-amber-100">
+              <div className="font-display text-sm font-bold text-amber-200">
+                Welcome Bonus: Pick +20 Baked Goods
+              </div>
+              <div className="grid grid-cols-1 gap-1.5">
+                {BAKERY_ITEMS.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      onClaimIngridGift?.(item.id);
+                      onClose();
+                    }}
+                    className="w-full px-3 py-2 rounded border border-amber-400/35 bg-black/35 hover:bg-amber-400/20 text-left flex items-center justify-between gap-2 cursor-pointer transition-colors"
+                  >
+                    <span className="font-semibold text-amber-100">{item.name}</span>
+                    <span className="text-[11px] font-bold text-emerald-300 tabular-nums shrink-0">+20 Free</span>
+                  </button>
+                ))}
+              </div>
             </div>
           )}
           {npcId === 'earl_wife' && hud.welcomeDialogSpeaker === 'earl_wife' && (

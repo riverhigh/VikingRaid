@@ -3570,6 +3570,19 @@ export type OlafHorseQuestStage =
   | 'return_horse'
   | 'done';
 
+export type TownWelcomeStage =
+  | 'not_started'
+  | 'bram_approach'
+  | 'bram_wagon'
+  | 'driving_ox_wagon'
+  | 'astrid_call'
+  | 'bjorn_call'
+  | 'ingrid_visit'
+  | 'done';
+
+export const BLESSED_SAND_DAYS_REDUCTION = 10;
+export const INGRID_WELCOME_BAKERY_QTY = 20;
+
 export const FATHER_LETTER_SECRET_REVEAL_REP = 500_000;
 export const FATHER_LETTER_DECODED_MESSAGE = "DON'T TRUST HARKON";
 // First letters spell: D-O-N-T-T-R-U-S-T-H-A-R-K-O-N
@@ -6233,6 +6246,8 @@ export interface SaveState {
   earlWifeGiftClaimed?: boolean;
   earlDefeated?: boolean;
   olafHorseQuestStage?: OlafHorseQuestStage;
+  townWelcomeStage?: TownWelcomeStage;
+  blessedSand?: number;
   fatherNoteOwned?: boolean;
   fatherNoteDecoded?: boolean;
   fatherNoteRevealPending?: boolean;
@@ -6528,6 +6543,8 @@ export function createInitialSave(): SaveState {
     earlWifeGiftClaimed: false,
     earlDefeated: false,
     olafHorseQuestStage: 'not_started',
+    townWelcomeStage: 'not_started',
+    blessedSand: 0,
     fatherNoteOwned: false,
     fatherNoteDecoded: false,
     fatherNoteRevealPending: false,
@@ -7014,6 +7031,8 @@ export interface ContextPrompt {
     | 'horse_stable_feed'
     | 'mount_horse'
     | 'mount_runaway_horse'
+    | 'drive_bram_wagon'
+    | 'apply_blessed_sand'
     | 'lead_horse'
     | 'send_horse_home'
     | 'hitch_horse'
@@ -7446,7 +7465,18 @@ export interface HudSnapshot {
   earlDefeated: boolean;
   olafHorseQuestStage: OlafHorseQuestStage;
   ridingRunawayHorse: boolean;
-  welcomeDialogSpeaker: 'earl_hakon' | 'earl_wife' | 'captain_olaf_horse' | null;
+  townWelcomeStage: TownWelcomeStage;
+  drivingBramWagon: boolean;
+  blessedSand: number;
+  welcomeDialogSpeaker:
+    | 'earl_hakon'
+    | 'earl_wife'
+    | 'captain_olaf_horse'
+    | 'bram_wagon'
+    | 'astrid_intro'
+    | 'bjorn_intro'
+    | 'ingrid_intro'
+    | null;
   fatherNoteOwned: boolean;
   fatherNoteDecoded: boolean;
   fatherNoteRevealPending: boolean;

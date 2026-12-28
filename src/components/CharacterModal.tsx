@@ -641,6 +641,17 @@ export function CharacterModal({
               </div>
             )}
 
+            {(hud.blessedSand ?? 0) > 0 && (
+              <div className="p-3 rounded border border-amber-400/30 bg-amber-950/15 text-xs space-y-1">
+                <div className="font-semibold text-amber-200">
+                  Blessed Sand (×{hud.blessedSand})
+                </div>
+                <p className="text-[11px] text-stone-300 leading-relaxed">
+                  Sprinkle on any growing plant on your farm to instantly remove 10 in-game days from its harvest time.
+                </p>
+              </div>
+            )}
+
             {hud.fatherNoteOwned ? (
               <div className="p-3.5 rounded border border-white/15 bg-black/30 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">

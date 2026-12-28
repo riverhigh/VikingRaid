@@ -187,7 +187,10 @@ import {
   EARLSHIP_GOLD_COST,
   EARLSHIP_PEOPLE_DISTRIBUTION_GOLD,
   EARLSHIP_RENOWN_REQ,
+  BLESSED_SAND_DAYS_REDUCTION,
+  INGRID_WELCOME_BAKERY_QTY,
   OlafHorseQuestStage,
+  TownWelcomeStage,
   ENLIST_ARMOR_BONUS,
   ENLIST_STARTER_KITS,
   EnlistKitDef,
@@ -924,7 +927,15 @@ export class FjordfallEngine {
   private runicWardTimer = 0;
   private earlIndoorRig: NpcRig | null = null;
   private earlWifeIndoorRig: NpcRig | null = null;
-  private welcomeDialogSpeaker: 'earl_hakon' | 'earl_wife' | 'captain_olaf_horse' | null = null;
+  private welcomeDialogSpeaker:
+    | 'earl_hakon'
+    | 'earl_wife'
+    | 'captain_olaf_horse'
+    | 'bram_wagon'
+    | 'astrid_intro'
+    | 'bjorn_intro'
+    | 'ingrid_intro'
+    | null = null;
   private olafPatrolHorse: HorseRig | null = null;
   private olafPatrolRider: StickmanRig | null = null;
   private olafPatrolPos = new THREE.Vector3();
@@ -936,6 +947,21 @@ export class FjordfallEngine {
   private runawayHorsePos = new THREE.Vector3(2.5, 0, 184);
   private ridingRunawayHorse = false;
   private readonly earlStableDeliverPos = new THREE.Vector3(24.2, 0, -52);
+  // Bram's 4-ox wagon with 6 big cows + Astrid -> Bjorn -> Ingrid welcome chain
+  private bramApproachRig: NpcRig | null = null;
+  private bramApproachPos = new THREE.Vector3();
+  private bramApproachProxy: THREE.Mesh | null = null;
+  private bramApproached = false;
+  private bramWagonGroup: THREE.Group | null = null;
+  private bramWagonRig: WagonRig | null = null;
+  private bramWagonOxen: HorseRig[] = [];
+  private bramWagonProxy: THREE.Mesh | null = null;
+  private bramWagonPos = new THREE.Vector3(5.5, 0, -18);
+  private bramWagonYaw = 0;
+  private drivingBramWagon = false;
+  private astridIntroOpened = false;
+  private bjornIntroOpened = false;
+  private readonly bramDockDeliverPos = new THREE.Vector3(0, 0, 178);
   private shipyardRig: ShipyardYardRig | null = null;
   private tutorialArrow: THREE.Group | null = null;
   private playerHorseStableRig!: PlayerHorseStableRig;
@@ -1695,6 +1721,8 @@ export class FjordfallEngine {
       if (typeof parsed.earlWifeGiftClaimed !== 'boolean') parsed.earlWifeGiftClaimed = Boolean(parsed.earlIntroCompleted);
       if (typeof parsed.earlDefeated !== 'boolean') parsed.earlDefeated = false;
       if (typeof parsed.olafHorseQuestStage !== 'string') parsed.olafHorseQuestStage = 'not_started';
+      if (typeof parsed.townWelcomeStage !== 'string') parsed.townWelcomeStage = 'not_started';
+      if (typeof parsed.blessedSand !== 'number') parsed.blessedSand = 0;
       if (typeof parsed.fatherNoteOwned !== 'boolean') parsed.fatherNoteOwned = false;
       if (typeof parsed.fatherNoteDecoded !== 'boolean') parsed.fatherNoteDecoded = false;
       if (typeof parsed.fatherNoteRevealPending !== 'boolean') parsed.fatherNoteRevealPending = false;
@@ -3372,6 +3400,73 @@ export class FjordfallEngine {
       this.runawayHorsePos.set(rx, ry, rz);
     }
 
+    // 3I. FARMER BROTHER (BRAM) + 4-OX WAGON LOADED WITH 6 BIG COWS
+    {
+      const bramDef = VILLAGE_NPCS.find((n) => n.id === 'bram');
+      if (bramDef) {
+        const bRig = buildNpcCharacter(bramDef);
+        bRig.group.visible = false;
+        this.skagenTownGroup.add(bRig.group);
+        this.bramApproachRig = bRig;
+      }
+
+      const wGroup = new THREE.Group();
+      const wRig = buildWagonRig(this.textures);
+      wRig.group.scale.set(1.36, 1.06, 1.38);
+      wGroup.add(wRig.group);
+
+      // Load 6 big cows standing visibly inside the wagon bed (2x3 behind driver seat)
+      const cowSpots: [number, number][] = [
+        [-0.72, -1.45], [0.72, -1.45],
+        [-0.72, -0.35], [0.72, -0.35],
+        [-0.72, 0.72], [0.72, 0.72],
+      ];
+      for (const [cx, cz] of cowSpots) {
+        const cow = buildLivestock(this.textures, 'cow');
+        cow.group.scale.setScalar(1.16);
+        cow.group.position.set(cx, 1.05, cz);
+        cow.group.rotation.y = 0;
+        wGroup.add(cow.group);
+      }
+
+      // Hitch 4 Draft Oxen in a 2x2 pulling team out front
+      this.bramWagonOxen = [];
+      const oxSpots: [number, number, number][] = [
+        [-0.95, 4.35, 0x5c4636],
+        [0.95, 4.35, 0x4e392a],
+        [-0.95, 7.45, 0x6b5340],
+        [0.95, 7.45, 0x423023],
+      ];
+      const yokeMat = new THREE.MeshStandardMaterial({ color: 0x472f1c, roughness: 0.9 });
+      for (const zBar of [4.35, 7.45]) {
+        const yoke = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.14, 0.14), yokeMat);
+        yoke.position.set(0, 1.25, zBar);
+        wGroup.add(yoke);
+      }
+      const centerPole = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 5.2), yokeMat);
+      centerPole.position.set(0, 1.12, 5.05);
+      wGroup.add(centerPole);
+      for (const [ox, oz, coat] of oxSpots) {
+        const oxRig = buildHorse(this.textures, coat, { isOx: true });
+        oxRig.group.position.set(ox, 0, oz);
+        wGroup.add(oxRig.group);
+        this.bramWagonOxen.push(oxRig);
+      }
+
+      const wLabel = createLevelLabelSprite(0, '#fbbf24', "Bram's Ox Wagon (6 Cows)");
+      wLabel.position.set(0, 3.65, 0.5);
+      wLabel.scale.set(4.6, 0.72, 1);
+      wGroup.add(wLabel);
+
+      const wy = islandHeightAt(skagen, this.bramWagonPos.x, this.bramWagonPos.z);
+      this.bramWagonPos.y = wy;
+      wGroup.position.copy(this.bramWagonPos);
+      wGroup.visible = false;
+      this.skagenTownGroup.add(wGroup);
+      this.bramWagonGroup = wGroup;
+      this.bramWagonRig = wRig;
+    }
+
     // 4. ELEVATED ARCHER WATCHTOWERS (Earl's Barracks-side High Post + Twin Larger Harbor High Posts)
     this.watchtowers = [];
     this.towerArchers = [];
@@ -4768,6 +4863,42 @@ export class FjordfallEngine {
       this.runawayHorseProxy = rProxy;
       this.interactables.push(rProxy);
     }
+    if (this.bramApproachRig) {
+      const bProxy = new THREE.Mesh(
+        new THREE.BoxGeometry(1.8, 2.8, 1.8),
+        new THREE.MeshBasicMaterial({ visible: false }),
+      );
+      bProxy.visible = false;
+      bProxy.userData.interact = {
+        key: 'Tap',
+        label: 'Speak with Bram',
+        shortLabel: 'Bram',
+        action: 'talk_npc',
+        targetId: 'bram',
+        maxDist: 8.5,
+      };
+      this.scene.add(bProxy);
+      this.bramApproachProxy = bProxy;
+      this.interactables.push(bProxy);
+    }
+    if (this.bramWagonGroup) {
+      const bwProxy = new THREE.Mesh(
+        new THREE.BoxGeometry(3.8, 3.2, 7.6),
+        new THREE.MeshBasicMaterial({ visible: false }),
+      );
+      bwProxy.position.set(this.bramWagonPos.x, this.bramWagonPos.y + 1.5, this.bramWagonPos.z + 1.0);
+      bwProxy.visible = false;
+      bwProxy.userData.interact = {
+        key: 'Tap',
+        label: "Drive Bram's 4-Ox Cow Wagon to Docks",
+        shortLabel: 'Drive Wagon',
+        action: 'drive_bram_wagon',
+        maxDist: 8.5,
+      };
+      this.scene.add(bwProxy);
+      this.bramWagonProxy = bwProxy;
+      this.interactables.push(bwProxy);
+    }
     for (const le of this.livestockEntities) {
       if (le.hitProxy) this.interactables.push(le.hitProxy);
     }
@@ -5680,9 +5811,27 @@ export class FjordfallEngine {
     this.ridingRunawayHorse = false;
     this.olafPatrolApproached = false;
     this.drivingWagon = false;
+    this.drivingBramWagon = false;
+    this.bramApproached = false;
+    this.astridIntroOpened = false;
+    this.bjornIntroOpened = false;
+    if (this.bramApproachRig) this.bramApproachRig.group.visible = false;
+    if (this.bramApproachProxy) this.bramApproachProxy.visible = false;
+    const skagenReset = this.islands[0]?.def;
+    if (this.bramWagonGroup && skagenReset) {
+      const wy = islandHeightAt(skagenReset, 5.5, -18);
+      this.bramWagonPos.set(5.5, wy, -18);
+      this.bramWagonYaw = 0;
+      this.bramWagonGroup.position.copy(this.bramWagonPos);
+      this.bramWagonGroup.rotation.y = 0;
+      this.bramWagonGroup.visible = this.save.townWelcomeStage === 'bram_wagon';
+      if (this.bramWagonProxy) {
+        this.bramWagonProxy.position.set(5.5, wy + 1.5, -17);
+        this.bramWagonProxy.visible = this.save.townWelcomeStage === 'bram_wagon';
+      }
+    }
     if (this.olafPatrolHorse) this.olafPatrolHorse.group.visible = false;
     if (this.olafPatrolProxy) this.olafPatrolProxy.visible = false;
-    const skagenReset = this.islands[0]?.def;
     if (this.runawayHorseRig && skagenReset) {
       const ry = walkSurfaceHeightAt(skagenReset, 2.5, 184);
       this.runawayHorsePos.set(2.5, ry, 184);
@@ -6042,6 +6191,10 @@ export class FjordfallEngine {
       this.mountHorse(prompt.targetId);
     } else if (prompt.action === 'mount_runaway_horse') {
       this.mountRunawayHorse();
+    } else if (prompt.action === 'drive_bram_wagon') {
+      this.mountBramWagon();
+    } else if (prompt.action === 'apply_blessed_sand' && prompt.plotIndex !== undefined) {
+      this.applyBlessedSand(prompt.plotIndex);
     } else if (prompt.action === 'lead_horse' && prompt.targetId) {
       this.toggleLeadHorse(prompt.targetId);
     } else if (prompt.action === 'send_horse_home') {
@@ -8785,6 +8938,168 @@ export class FjordfallEngine {
       this.welcomeDialogSpeaker = 'captain_olaf_horse';
       this.olafPatrolApproached = true;
     }
+    if (npcId === 'bram' && this.save.townWelcomeStage === 'bram_approach') {
+      this.welcomeDialogSpeaker = 'bram_wagon';
+      this.bramApproached = true;
+    }
+    if (npcId === 'astrid' && this.save.townWelcomeStage === 'astrid_call') {
+      this.welcomeDialogSpeaker = 'astrid_intro';
+      if (!this.astridIntroOpened) {
+        this.astridIntroOpened = true;
+        this.save.blessedSand = (this.save.blessedSand ?? 0) + 2;
+        this.audio.playVictoryFanfare();
+        this.showBanner('Astrid gave you +2 Blessed Sand (-10d harvest time each)! Meet Ingrid at the Bakery.', 'gold', 5.2);
+        this.persistSave();
+      }
+    }
+    if (npcId === 'bjorn' && this.save.townWelcomeStage === 'bjorn_call') {
+      this.welcomeDialogSpeaker = 'bjorn_intro';
+      this.bjornIntroOpened = true;
+    }
+    if (npcId === 'ingrid' && this.save.townWelcomeStage === 'ingrid_visit') {
+      this.welcomeDialogSpeaker = 'ingrid_intro';
+    }
+    this.emitHud();
+  }
+
+  public acceptBramWagonTask(): void {
+    if (this.save.townWelcomeStage === 'done') return;
+    this.save.townWelcomeStage = 'bram_wagon';
+    this.welcomeDialogSpeaker = null;
+    if (this.bramApproachRig) this.bramApproachRig.group.visible = false;
+    if (this.bramApproachProxy) this.bramApproachProxy.visible = false;
+    const skagen = this.islands[0]?.def;
+    if (skagen && this.bramWagonGroup) {
+      const wy = islandHeightAt(skagen, this.bramWagonPos.x, this.bramWagonPos.z);
+      this.bramWagonPos.y = wy;
+      this.bramWagonGroup.position.copy(this.bramWagonPos);
+      this.bramWagonGroup.rotation.y = this.bramWagonYaw;
+      this.bramWagonGroup.visible = true;
+      if (this.bramWagonProxy) {
+        this.bramWagonProxy.position.set(this.bramWagonPos.x, wy + 1.5, this.bramWagonPos.z + 1.0);
+        this.bramWagonProxy.visible = true;
+      }
+    }
+    this.showBanner("Follow the golden arrow to Bram's 4-ox wagon loaded with 6 big cows!", 'gold', 4.6);
+    this.persistSave();
+    this.emitHud();
+  }
+
+  public mountBramWagon(): boolean {
+    if (this.save.townWelcomeStage !== 'bram_wagon' && this.save.townWelcomeStage !== 'driving_ox_wagon') {
+      return false;
+    }
+    if (this.mode !== 'land' || this.insideHouse || this.insideEarlHall || this.insideTavern) return false;
+    const dist = Math.hypot(this.bramWagonPos.x - this.playerPos.x, this.bramWagonPos.z - this.playerPos.z);
+    if (dist > 9.0) {
+      this.showBanner("Walk closer to Bram's ox wagon to drive it.", 'neutral', 2.0);
+      return false;
+    }
+    this.mounted = false;
+    this.drivingWagon = false;
+    this.ridingRunawayHorse = false;
+    this.drivingBramWagon = true;
+    this.save.townWelcomeStage = 'driving_ox_wagon';
+    if (this.bramWagonProxy) this.bramWagonProxy.visible = false;
+    this.playerYaw = this.bramWagonYaw;
+    this.playerPos.set(
+      this.bramWagonPos.x + Math.sin(this.bramWagonYaw) * 1.15,
+      this.bramWagonPos.y + 0.3,
+      this.bramWagonPos.z + Math.cos(this.bramWagonYaw) * 1.15,
+    );
+    this.fpvHands?.setDrivingReins(true);
+    this.showBanner("Driving Bram's 4-ox wagon (6 big cows)! Head south to the Docks.", 'gold', 4.6);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  private completeBramWagonDelivery(): void {
+    this.drivingBramWagon = false;
+    this.fpvHands?.setDrivingReins(false);
+    if (this.bramWagonGroup) this.bramWagonGroup.visible = false;
+    if (this.bramWagonProxy) this.bramWagonProxy.visible = false;
+    if (this.bramApproachRig) this.bramApproachRig.group.visible = false;
+    if (this.bramApproachProxy) this.bramApproachProxy.visible = false;
+    this.save.inventory.seedsByCrop.carrot = (this.save.inventory.seedsByCrop.carrot ?? 0) + 3;
+    this.save.inventory.cropsByType.pumpkin = (this.save.inventory.cropsByType.pumpkin ?? 0) + 3;
+    this.syncSeedTotals();
+    this.syncCropTotals();
+    this.save.silver = (this.save.silver ?? 0) + 100;
+    normalizeWallet(this.save);
+    this.save.townWelcomeStage = 'astrid_call';
+    this.astridIntroOpened = false;
+    this.spawnParticles(new THREE.Vector3(this.bramDockDeliverPos.x, this.playerPos.y + 1.8, this.bramDockDeliverPos.z), 0xfbbf24, 22, 8.0, 1.1);
+    this.audio.playVictoryFanfare();
+    this.showBanner(
+      'Delivered the 6 cows! Bram paid +3 Carrot Seeds, +3 Pumpkins & 100s! Astrid calls out from the Market Stall.',
+      'gold',
+      6.0,
+    );
+    this.persistSave();
+    this.emitHud();
+  }
+
+  public applyBlessedSand(plotIndex: number): boolean {
+    if ((this.save.blessedSand ?? 0) <= 0) return false;
+    const plot = this.save.farmPlots[plotIndex];
+    if (!plot) return false;
+    if (plot.isGodSeed) {
+      if (plot.stage !== 'watered') {
+        this.showBanner('Water the God-Given Seed 6 times first so it takes root.', 'neutral', 2.6);
+        return false;
+      }
+      this.save.blessedSand = Math.max(0, (this.save.blessedSand ?? 0) - 1);
+      plot.godSeedDaysIntoCycle = Math.min(
+        GOD_SEED_HARVEST_INTERVAL_DAYS,
+        (plot.godSeedDaysIntoCycle ?? 0) + BLESSED_SAND_DAYS_REDUCTION,
+      );
+      plot.progress = Math.min(1, plot.godSeedDaysIntoCycle / GOD_SEED_HARVEST_INTERVAL_DAYS);
+      if (plot.godSeedDaysIntoCycle >= GOD_SEED_HARVEST_INTERVAL_DAYS) {
+        plot.stage = 'ready';
+      }
+      this.farmPlots[plotIndex]?.rig.setStage(plot.stage, plot.progress, plot.cropType ?? 'wheat');
+    } else if (plot.stage === 'planted' || plot.stage === 'watered') {
+      this.save.blessedSand = Math.max(0, (this.save.blessedSand ?? 0) - 1);
+      const ct = plot.cropType ?? 'wheat';
+      const growDays = Math.max(1, CROP_DEFS[ct].growDays);
+      plot.stage = 'watered';
+      plot.progress = Math.min(1, (plot.progress ?? 0) + BLESSED_SAND_DAYS_REDUCTION / growDays);
+      if (plot.progress >= 1) {
+        plot.stage = 'ready';
+      }
+      this.farmPlots[plotIndex]?.rig.setStage(plot.stage, plot.progress, ct);
+    } else {
+      return false;
+    }
+    this.spawnParticles(this.farmPlots[plotIndex].pos.clone().add(new THREE.Vector3(0, 0.85, 0)), 0xfde047, 18, 6.5, 1.0);
+    this.audio.playVictoryFanfare();
+    this.showBanner(
+      plot.stage === 'ready'
+        ? `Blessed Sand applied (-${BLESSED_SAND_DAYS_REDUCTION}d)! Your crop is ready to harvest!`
+        : `Blessed Sand applied! Removed ${BLESSED_SAND_DAYS_REDUCTION} days from harvest time (${this.save.blessedSand} left).`,
+      'gold',
+      3.6,
+    );
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  public claimIngridGift(itemId: BakeryItemId): void {
+    if (this.save.townWelcomeStage !== 'ingrid_visit') return;
+    if (!this.save.bakeryItems) this.save.bakeryItems = createEmptyBakeryItems();
+    this.save.bakeryItems[itemId] = (this.save.bakeryItems[itemId] ?? 0) + INGRID_WELCOME_BAKERY_QTY;
+    this.save.townWelcomeStage = 'done';
+    this.welcomeDialogSpeaker = null;
+    const def = BAKERY_ITEMS.find((b) => b.id === itemId);
+    this.audio.playVictoryFanfare();
+    this.showBanner(
+      `Welcome to Skagen! Ingrid gifted you +${INGRID_WELCOME_BAKERY_QTY} ${def?.name ?? 'baked goods'}!`,
+      'gold',
+      5.5,
+    );
+    this.persistSave();
     this.emitHud();
   }
 
@@ -8869,12 +9184,26 @@ export class FjordfallEngine {
   }
 
   public closeNpcDialog(): void {
-    const wasOlafHorseIntro = this.welcomeDialogSpeaker === 'captain_olaf_horse';
+    const speaker = this.welcomeDialogSpeaker;
     this.talkingNpcId = null;
     this.welcomeDialogSpeaker = null;
-    if (wasOlafHorseIntro && this.save.olafHorseQuestStage === 'approach') {
+    if (speaker === 'captain_olaf_horse' && this.save.olafHorseQuestStage === 'approach') {
       this.acceptOlafHorseTask();
       return;
+    }
+    if (speaker === 'bram_wagon' && this.save.townWelcomeStage === 'bram_approach') {
+      this.acceptBramWagonTask();
+      return;
+    }
+    if (speaker === 'astrid_intro' && this.save.townWelcomeStage === 'astrid_call') {
+      this.save.townWelcomeStage = 'bjorn_call';
+      this.bjornIntroOpened = false;
+      this.showBanner('Bjorn the Butcher calls out from east of the Market Stall!', 'gold', 4.4);
+      this.persistSave();
+    } else if (speaker === 'bjorn_intro' && this.save.townWelcomeStage === 'bjorn_call') {
+      this.save.townWelcomeStage = 'ingrid_visit';
+      this.showBanner('Visit Ingrid at the East-Road Bakery for your +20 welcome bonus!', 'gold', 4.4);
+      this.persistSave();
     }
     this.emitHud();
   }
@@ -14857,6 +15186,20 @@ export class FjordfallEngine {
   }
 
   public stepDownFromWagon(): void {
+    if (this.drivingBramWagon) {
+      this.drivingBramWagon = false;
+      this.fpvHands?.setDrivingReins(false);
+      this.fpvHands?.setWeapon(this.weapon);
+      this.save.townWelcomeStage = 'bram_wagon';
+      if (this.bramWagonProxy) {
+        this.bramWagonProxy.position.set(this.bramWagonPos.x, this.bramWagonPos.y + 1.5, this.bramWagonPos.z + 1.0);
+        this.bramWagonProxy.visible = true;
+      }
+      this.showBanner("Stepped down from Bram's ox wagon.", 'neutral', 2.0);
+      this.persistSave();
+      this.emitHud();
+      return;
+    }
     if (!this.drivingWagon) return;
     this.drivingWagon = false;
     this.mounted = false;
@@ -14872,6 +15215,19 @@ export class FjordfallEngine {
   }
 
   private toggleDriveWagon(): void {
+    if (this.drivingBramWagon) {
+      this.drivingBramWagon = false;
+      this.fpvHands?.setDrivingReins(false);
+      this.save.townWelcomeStage = 'bram_wagon';
+      if (this.bramWagonProxy) {
+        this.bramWagonProxy.position.set(this.bramWagonPos.x, this.bramWagonPos.y + 1.5, this.bramWagonPos.z + 1.0);
+        this.bramWagonProxy.visible = true;
+      }
+      this.showBanner("Stepped down from Bram's ox wagon.", 'neutral', 2.0);
+      this.persistSave();
+      this.emitHud();
+      return;
+    }
     if (this.drivingWagon) {
       this.stepDownFromWagon();
       return;
@@ -18341,6 +18697,105 @@ export class FjordfallEngine {
           this.completeOlafHorseTask();
         }
       }
+
+      // 4D. Bram Ox Wagon (4 Oxen + 6 Big Cows) & Astrid -> Bjorn -> Ingrid Welcome Chain
+      const twStage = this.save.townWelcomeStage ?? 'not_started';
+      if (
+        olafStage === 'done' &&
+        twStage === 'not_started' &&
+        this.mode === 'land' &&
+        !this.insideEarlHall &&
+        !this.insideHouse &&
+        !this.insideTavern &&
+        (this.playerPos.z > -30 || Math.hypot(this.playerPos.x - this.earlStableDeliverPos.x, this.playerPos.z - this.earlStableDeliverPos.z) > 15)
+      ) {
+        this.save.townWelcomeStage = 'bram_approach';
+        this.bramApproached = false;
+        const bx = this.playerPos.x - 8;
+        const bz = this.playerPos.z + 6;
+        const by = islandHeightAt(skagen, bx, bz);
+        this.bramApproachPos.set(bx, by, bz);
+        if (this.bramApproachRig) {
+          this.bramApproachRig.group.position.copy(this.bramApproachPos);
+          this.bramApproachRig.group.visible = true;
+        }
+        if (this.bramApproachProxy) {
+          this.bramApproachProxy.position.set(bx, by + 1.3, bz);
+          this.bramApproachProxy.visible = true;
+        }
+        const wy = islandHeightAt(skagen, 5.5, -18);
+        this.bramWagonPos.set(5.5, wy, -18);
+        this.bramWagonYaw = 0;
+        if (this.bramWagonGroup) {
+          this.bramWagonGroup.position.copy(this.bramWagonPos);
+          this.bramWagonGroup.rotation.y = 0;
+          this.bramWagonGroup.visible = true;
+        }
+        this.showBanner('Bram the farmer walks up to ask you for a favor!', 'gold', 3.6);
+        this.persistSave();
+      }
+
+      if (twStage === 'bram_approach' && this.bramApproachRig && !this.insideEarlHall && !this.insideHouse && !this.insideTavern) {
+        this.bramApproachRig.group.visible = true;
+        if (this.bramApproachProxy) this.bramApproachProxy.visible = true;
+        const dx = this.playerPos.x - this.bramApproachPos.x;
+        const dz = this.playerPos.z - this.bramApproachPos.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 3.6) {
+          const step = Math.min(dist - 3.4, 3.8 * dt);
+          this.bramApproachPos.x += (dx / dist) * step;
+          this.bramApproachPos.z += (dz / dist) * step;
+          this.bramApproachPos.y = islandHeightAt(skagen, this.bramApproachPos.x, this.bramApproachPos.z);
+          this.bramApproachRig.group.position.copy(this.bramApproachPos);
+          this.bramApproachRig.group.rotation.y = Math.atan2(dx, dz);
+          this.bramApproachRig.setWalkAnim(true, this.elapsed, 1.0);
+          if (this.bramApproachProxy) {
+            this.bramApproachProxy.position.set(this.bramApproachPos.x, this.bramApproachPos.y + 1.3, this.bramApproachPos.z);
+          }
+        } else {
+          this.bramApproachRig.setWalkAnim(false, this.elapsed, 1.0);
+          this.bramApproachRig.group.rotation.y = Math.atan2(dx, dz);
+          if (!this.bramApproached && !this.talkingNpcId) {
+            this.talkToNpc('bram');
+          }
+        }
+      } else if (this.bramApproachRig && twStage !== 'bram_approach') {
+        this.bramApproachRig.group.visible = false;
+        if (this.bramApproachProxy) this.bramApproachProxy.visible = false;
+      }
+
+      if ((twStage === 'bram_wagon' || twStage === 'driving_ox_wagon') && this.bramWagonGroup) {
+        this.bramWagonGroup.visible = true;
+        this.bramWagonGroup.position.copy(this.bramWagonPos);
+        this.bramWagonGroup.rotation.y = this.bramWagonYaw;
+        if (twStage === 'bram_wagon') {
+          if (this.bramWagonProxy) {
+            this.bramWagonProxy.position.set(this.bramWagonPos.x, this.bramWagonPos.y + 1.5, this.bramWagonPos.z + 1.0);
+            this.bramWagonProxy.visible = true;
+          }
+          this.bramWagonOxen.forEach((ox, idx) => {
+            animateHorseGait(ox, this.elapsed + idx * 0.9, 'idle', this.elapsed, 0);
+          });
+        }
+      } else if (this.bramWagonGroup) {
+        this.bramWagonGroup.visible = false;
+        if (this.bramWagonProxy) this.bramWagonProxy.visible = false;
+      }
+
+      // Astrid calls you when you approach Market Stall
+      if (twStage === 'astrid_call' && !this.astridIntroOpened && !this.talkingNpcId && this.mode === 'land' && !this.insideHouse) {
+        const astridNpc = this.npcRigs.find((n) => n.id === 'astrid');
+        if (astridNpc && Math.hypot(this.playerPos.x - astridNpc.pos.x, this.playerPos.z - astridNpc.pos.z) <= 6.8) {
+          this.talkToNpc('astrid');
+        }
+      }
+      // Bjorn calls you when you approach the Butcher Stall
+      if (twStage === 'bjorn_call' && !this.bjornIntroOpened && !this.talkingNpcId && this.mode === 'land' && !this.insideHouse) {
+        const bjornNpc = this.npcRigs.find((n) => n.id === 'bjorn');
+        if (bjornNpc && Math.hypot(this.playerPos.x - bjornNpc.pos.x, this.playerPos.z - bjornNpc.pos.z) <= 6.8) {
+          this.talkToNpc('bjorn');
+        }
+      }
     }
 
     for (let i = 0; i < this.npcRigs.length; i++) {
@@ -18475,6 +18930,37 @@ export class FjordfallEngine {
           const sy = skagen ? islandHeightAt(skagen, this.earlStableDeliverPos.x, this.earlStableDeliverPos.z) : 0;
           this.tutorialArrow.position.set(this.earlStableDeliverPos.x, sy + 4.6 + bob, this.earlStableDeliverPos.z);
           showArrow = true;
+        } else {
+          const twArrow = this.save.townWelcomeStage ?? 'not_started';
+          if (twArrow === 'bram_approach' && this.bramApproachRig) {
+            this.tutorialArrow.position.set(this.bramApproachPos.x, this.bramApproachPos.y + 3.4 + bob, this.bramApproachPos.z);
+            showArrow = true;
+          } else if (twArrow === 'bram_wagon' && this.bramWagonGroup) {
+            this.tutorialArrow.position.set(this.bramWagonPos.x, this.bramWagonPos.y + 4.8 + bob, this.bramWagonPos.z);
+            showArrow = true;
+          } else if (twArrow === 'driving_ox_wagon') {
+            const dy = skagen ? walkSurfaceHeightAt(skagen, this.bramDockDeliverPos.x, this.bramDockDeliverPos.z) : 0;
+            this.tutorialArrow.position.set(this.bramDockDeliverPos.x, dy + 4.8 + bob, this.bramDockDeliverPos.z);
+            showArrow = true;
+          } else if (twArrow === 'astrid_call') {
+            const a = this.npcRigs.find((n) => n.id === 'astrid');
+            if (a) {
+              this.tutorialArrow.position.set(a.pos.x, a.pos.y + 3.4 + bob, a.pos.z);
+              showArrow = true;
+            }
+          } else if (twArrow === 'bjorn_call') {
+            const b = this.npcRigs.find((n) => n.id === 'bjorn');
+            if (b) {
+              this.tutorialArrow.position.set(b.pos.x, b.pos.y + 3.4 + bob, b.pos.z);
+              showArrow = true;
+            }
+          } else if (twArrow === 'ingrid_visit') {
+            const ing = this.npcRigs.find((n) => n.id === 'ingrid');
+            if (ing) {
+              this.tutorialArrow.position.set(ing.pos.x, ing.pos.y + 3.4 + bob, ing.pos.z);
+              showArrow = true;
+            }
+          }
         }
       }
       this.tutorialArrow.visible = showArrow;
@@ -19036,7 +19522,47 @@ export class FjordfallEngine {
     const moving = mag > 0.08;
     if (moving) _vecC.normalize();
 
-    if (this.drivingWagon && this.getHitchedHorseIds().length > 0 && !this.insideHouse && !this.insideEarlHall && !this.insideTavern) {
+    if (this.drivingBramWagon && this.bramWagonGroup && !this.insideHouse && !this.insideEarlHall && !this.insideTavern) {
+      const steerDir = moveF < -0.1 ? -0.65 : 1.0;
+      this.bramWagonYaw -= moveR * 1.48 * steerDir * dt;
+      const spd = moveF > 0.05 ? 10.6 * moveF : moveF < -0.05 ? 4.2 * moveF : 0;
+      const fx = Math.sin(this.bramWagonYaw);
+      const fz = Math.cos(this.bramWagonYaw);
+      this.bramWagonPos.x += fx * spd * dt;
+      this.bramWagonPos.z += fz * spd * dt;
+      this.resolveSolidCollision(this.bramWagonPos, 1.45);
+      const skagenDrive = this.islands[0]?.def;
+      if (skagenDrive) {
+        this.bramWagonPos.y = walkSurfaceHeightAt(skagenDrive, this.bramWagonPos.x, this.bramWagonPos.z);
+      }
+      this.bramWagonGroup.position.copy(this.bramWagonPos);
+      this.bramWagonGroup.rotation.y = this.bramWagonYaw;
+      if (this.bramWagonRig && Math.abs(spd) > 0.2) {
+        for (const w of this.bramWagonRig.wheels) w.rotation.x += spd * dt * 1.3;
+      }
+      this.bramWagonOxen.forEach((ox, idx) => {
+        animateHorseGait(
+          ox,
+          this.elapsed * (Math.abs(spd) > 0.4 ? 6.2 : 1.2) + idx * 0.85,
+          Math.abs(spd) > 0.4 ? 'trot' : 'idle',
+          this.elapsed,
+          Math.abs(spd),
+        );
+      });
+      this.playerPos.set(
+        this.bramWagonPos.x + fx * 1.15,
+        this.bramWagonPos.y + 0.3,
+        this.bramWagonPos.z + fz * 1.15,
+      );
+      this.playerYaw = this.bramWagonYaw;
+      const dDist = Math.hypot(
+        this.bramWagonPos.x - this.bramDockDeliverPos.x,
+        this.bramWagonPos.z - this.bramDockDeliverPos.z,
+      );
+      if (dDist <= 10.5 || this.bramWagonPos.z >= 175) {
+        this.completeBramWagonDelivery();
+      }
+    } else if (this.drivingWagon && this.getHitchedHorseIds().length > 0 && !this.insideHouse && !this.insideEarlHall && !this.insideTavern) {
       const HITCH_DIST = 4.05;
       const MAX_HITCH_ANGLE = 0.88; // ~50 deg clamp prevents jackknifing / leg clipping
       const teamIds = this.getHitchedHorseIds();
@@ -21571,6 +22097,15 @@ export class FjordfallEngine {
                     action: 'inspect',
                     plotIndex: data.plotIndex,
                   };
+                  if ((this.save.blessedSand ?? 0) > 0) {
+                    secondary = {
+                      key: 'B',
+                      label: `Blessed Sand (-${BLESSED_SAND_DAYS_REDUCTION}d) · ×${this.save.blessedSand}`,
+                      shortLabel: 'Blessed Sand',
+                      action: 'apply_blessed_sand',
+                      plotIndex: data.plotIndex,
+                    };
+                  }
                 }
               } else {
                 const cropDef = CROP_DEFS[plot.cropType ?? 'wheat'];
@@ -21598,6 +22133,15 @@ export class FjordfallEngine {
                     action: 'water',
                     plotIndex: data.plotIndex,
                   };
+                  if ((this.save.blessedSand ?? 0) > 0) {
+                    secondary = {
+                      key: 'B',
+                      label: `Blessed Sand (-${BLESSED_SAND_DAYS_REDUCTION}d) · ×${this.save.blessedSand}`,
+                      shortLabel: 'Blessed Sand',
+                      action: 'apply_blessed_sand',
+                      plotIndex: data.plotIndex,
+                    };
+                  }
                 } else if (st === 'watered') {
                   primary = {
                     key: 'Inspect',
@@ -21606,6 +22150,15 @@ export class FjordfallEngine {
                     action: 'inspect',
                     plotIndex: data.plotIndex,
                   };
+                  if ((this.save.blessedSand ?? 0) > 0) {
+                    secondary = {
+                      key: 'B',
+                      label: `Blessed Sand (-${BLESSED_SAND_DAYS_REDUCTION}d) · ×${this.save.blessedSand}`,
+                      shortLabel: 'Blessed Sand',
+                      action: 'apply_blessed_sand',
+                      plotIndex: data.plotIndex,
+                    };
+                  }
                 } else if (st === 'ready') {
                   primary = {
                     key: 'Tap',
@@ -21749,6 +22302,14 @@ export class FjordfallEngine {
                 shortLabel: 'Feed Dog',
                 action: 'feed_dog',
                 targetId: dog.id,
+              };
+            } else if (data.action === 'drive_bram_wagon') {
+              if (this.save.townWelcomeStage !== 'bram_wagon' || this.drivingBramWagon) continue;
+              primary = {
+                key: 'Tap',
+                label: "Bram's 4-Ox Wagon (6 Cows) — Drive to Docks",
+                shortLabel: 'Drive Wagon',
+                action: 'drive_bram_wagon',
               };
             } else if (data.action === 'mount_runaway_horse') {
               if (this.save.olafHorseQuestStage !== 'fetch_horse' || this.ridingRunawayHorse) continue;
@@ -22724,6 +23285,9 @@ export class FjordfallEngine {
       earlDefeated: Boolean(this.save.earlDefeated),
       olafHorseQuestStage: this.save.olafHorseQuestStage ?? 'not_started',
       ridingRunawayHorse: this.ridingRunawayHorse,
+      townWelcomeStage: this.save.townWelcomeStage ?? 'not_started',
+      drivingBramWagon: this.drivingBramWagon,
+      blessedSand: this.save.blessedSand ?? 0,
       welcomeDialogSpeaker: this.welcomeDialogSpeaker,
       fatherNoteOwned: Boolean(this.save.fatherNoteOwned),
       fatherNoteDecoded: Boolean(this.save.fatherNoteDecoded),
@@ -22804,6 +23368,28 @@ export class FjordfallEngine {
           }
           if (olafSt === 'return_horse') {
             return { x: this.earlStableDeliverPos.x, z: this.earlStableDeliverPos.z, label: "Earl's Stable" };
+          }
+          const twSt = this.save.townWelcomeStage ?? 'not_started';
+          if (twSt === 'bram_approach') {
+            return { x: this.bramApproachPos.x, z: this.bramApproachPos.z, label: 'Bram' };
+          }
+          if (twSt === 'bram_wagon') {
+            return { x: this.bramWagonPos.x, z: this.bramWagonPos.z, label: "Bram's Ox Wagon" };
+          }
+          if (twSt === 'driving_ox_wagon') {
+            return { x: this.bramDockDeliverPos.x, z: this.bramDockDeliverPos.z, label: 'Docks Delivery' };
+          }
+          if (twSt === 'astrid_call') {
+            const a = this.npcRigs.find((n) => n.id === 'astrid');
+            return a ? { x: a.pos.x, z: a.pos.z, label: 'Astrid (Market)' } : { x: 31, z: 154, label: 'Astrid' };
+          }
+          if (twSt === 'bjorn_call') {
+            const b = this.npcRigs.find((n) => n.id === 'bjorn');
+            return b ? { x: b.pos.x, z: b.pos.z, label: 'Bjorn (Butcher)' } : { x: 61, z: 154, label: 'Bjorn' };
+          }
+          if (twSt === 'ingrid_visit') {
+            const ing = this.npcRigs.find((n) => n.id === 'ingrid');
+            return ing ? { x: ing.pos.x, z: ing.pos.z, label: 'Ingrid (Bakery)' } : { x: 20, z: 96, label: 'Ingrid' };
           }
           return null;
         })(),

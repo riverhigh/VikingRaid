@@ -433,7 +433,7 @@ export default function App() {
                   />
                 </div>
               )}
-              {hud.contextPrompt && !hud.placingFurniture && !hud.drivingWagon && !hud.mounted && (
+              {hud.contextPrompt && !hud.placingFurniture && !hud.drivingWagon && !hud.drivingBramWagon && !hud.mounted && (
                 <div
                   className="mt-3 px-3 py-1.5 rounded text-center border border-amber-400/35 max-w-[82vw]"
                   style={{ backgroundColor: 'rgba(12, 16, 22, 0.9)' }}
@@ -514,7 +514,19 @@ export default function App() {
                               ? 'Find & mount the runaway horse at the Docks'
                               : hud.olafHorseQuestStage === 'return_horse'
                                 ? "Ride the horse back to the Earl's Stable"
-                                : null;
+                                : hud.townWelcomeStage === 'bram_approach'
+                                  ? 'Speak with Bram the farmer outside the compound'
+                                  : hud.townWelcomeStage === 'bram_wagon'
+                                    ? "Mount Bram's 4-ox cow wagon"
+                                    : hud.townWelcomeStage === 'driving_ox_wagon'
+                                      ? 'Drive the 6 cows down to the Docks'
+                                      : hud.townWelcomeStage === 'astrid_call'
+                                        ? 'Speak with Astrid at the Market Stall'
+                                        : hud.townWelcomeStage === 'bjorn_call'
+                                          ? 'Speak with Bjorn the Butcher'
+                                          : hud.townWelcomeStage === 'ingrid_visit'
+                                            ? 'Visit Ingrid at the Bakery (+20 free baked goods)'
+                                            : null;
             return (
           <div className="absolute top-0 left-0 right-0 z-20 w-full max-w-[100vw] box-border overflow-x-hidden pt-[max(0.75rem,calc(env(safe-area-inset-top)+0.5rem))] pl-[max(0.625rem,env(safe-area-inset-left))] pr-[max(0.625rem,env(safe-area-inset-right))] pb-2 sm:pt-[max(0.75rem,calc(env(safe-area-inset-top)+0.5rem))] sm:px-3 flex flex-col gap-2 pointer-events-none">
             <div className="flex items-start justify-between gap-2 w-full min-w-0">
@@ -617,7 +629,7 @@ export default function App() {
                     {/* Health / Hull Bar */}
                     <div className="mt-1.5">
                       <div className="flex justify-between text-[10px] text-stone-300 mb-0.5 tabular-nums">
-                        <span>{hud.mode === 'sail' ? 'Hull HP' : hud.earlChallengeActive ? "Earl's Garrison" : hud.insideEarlHall ? "Earl's Hall" : hud.drivingWagon ? 'Driving Wagon' : hud.mounted ? 'Mounted' : 'Health'}</span>
+                        <span>{hud.mode === 'sail' ? 'Hull HP' : hud.earlChallengeActive ? "Earl's Garrison" : hud.insideEarlHall ? "Earl's Hall" : hud.drivingWagon || hud.drivingBramWagon ? 'Driving Wagon' : hud.mounted ? 'Mounted' : 'Health'}</span>
                         <span>{hud.mode === 'sail' ? `${hud.shipHp}/${hud.shipMaxHp}` : `${hud.hp}/${hud.maxHp}`}</span>
                       </div>
                       <div className="h-1.5 rounded-sm bg-black/55 overflow-hidden">
@@ -1314,7 +1326,7 @@ export default function App() {
                 </button>
                 </div>
               </div>
-            ) : hud.drivingWagon ? (
+            ) : hud.drivingWagon || hud.drivingBramWagon ? (
               /* Streamlined Wagon Driving Controls: Step Down, Lead (Rope), and compact Weapon Dial */
               <div className="flex flex-col items-end gap-2">
                 {canSwitchWeapons && (
@@ -1342,48 +1354,59 @@ export default function App() {
                   />
                 )}
                 <div className="flex flex-wrap items-center justify-end gap-2">
-                  {hud.wagonAnimalIds.length > 0 && (
+                  {hud.drivingBramWagon ? (
                     <div
-                      className="px-3 py-1.5 rounded-lg border border-sky-300/40 text-sky-100 text-[11px] font-semibold tabular-nums shadow"
-                      style={{ backgroundColor: 'rgba(14, 22, 28, 0.9)' }}
+                      className="px-3 py-1.5 rounded-lg border border-amber-300/40 text-amber-100 text-[11px] font-semibold tabular-nums shadow"
+                      style={{ backgroundColor: 'rgba(20, 18, 12, 0.9)' }}
                     >
-                      Wagon: {hud.wagonAnimalIds.length} ·{' '}
-                      {hud.livestock.some((a) => hud.wagonAnimalIds.includes(a.id) && a.transitPurpose === 'to_pen')
-                        ? hud.wagonNearPen
-                          ? 'At Pen — Unload'
-                          : 'Drive to Pen'
-                        : hud.wagonNearButcher
-                          ? 'At Butcher — Step Down to Sell'
-                          : "Drive to Bjorn's Butcher"}
+                      4 Oxen · 6 Big Cows → Docks
                     </div>
+                  ) : (
+                    <>
+                      {hud.wagonAnimalIds.length > 0 && (
+                        <div
+                          className="px-3 py-1.5 rounded-lg border border-sky-300/40 text-sky-100 text-[11px] font-semibold tabular-nums shadow"
+                          style={{ backgroundColor: 'rgba(14, 22, 28, 0.9)' }}
+                        >
+                          Wagon: {hud.wagonAnimalIds.length} ·{' '}
+                          {hud.livestock.some((a) => hud.wagonAnimalIds.includes(a.id) && a.transitPurpose === 'to_pen')
+                            ? hud.wagonNearPen
+                              ? 'At Pen — Unload'
+                              : 'Drive to Pen'
+                            : hud.wagonNearButcher
+                              ? 'At Butcher — Step Down to Sell'
+                              : "Drive to Bjorn's Butcher"}
+                        </div>
+                      )}
+                      {hud.wagonNearPen && hud.animalsToUnloadCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => engineRef.current?.unloadAnimalsAtPen()}
+                          className="px-3.5 py-2.5 rounded-full bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-bold text-xs shadow-lg active:scale-95 transition-transform cursor-pointer whitespace-nowrap tabular-nums"
+                        >
+                          Unload ({hud.animalsToUnloadCount}) at Pen
+                        </button>
+                      )}
+                      {(hud.hitchedHorseIds?.length || hud.hitchedHorseId) && (
+                        <button
+                          type="button"
+                          onClick={() => engineRef.current?.unhitchHorseFromWagon()}
+                          className="px-3.5 py-2.5 rounded-full border border-rose-300/55 text-rose-200 font-semibold text-xs shadow-lg active:scale-95 transition-transform cursor-pointer whitespace-nowrap tabular-nums"
+                          style={{ backgroundColor: 'rgba(28, 14, 14, 0.9)' }}
+                        >
+                          Unhitch ({hud.hitchedHorseIds?.length || 1}/{MAX_HITCHED_HORSES})
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => engineRef.current?.leadHitchedHorseFromWagon()}
+                        className="px-3.5 py-2.5 rounded-full border border-amber-300/55 text-amber-200 font-semibold text-xs shadow-lg active:scale-95 transition-transform cursor-pointer whitespace-nowrap"
+                        style={{ backgroundColor: 'rgba(20, 18, 12, 0.9)' }}
+                      >
+                        Lead (Rope)
+                      </button>
+                    </>
                   )}
-                  {hud.wagonNearPen && hud.animalsToUnloadCount > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => engineRef.current?.unloadAnimalsAtPen()}
-                      className="px-3.5 py-2.5 rounded-full bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-bold text-xs shadow-lg active:scale-95 transition-transform cursor-pointer whitespace-nowrap tabular-nums"
-                    >
-                      Unload ({hud.animalsToUnloadCount}) at Pen
-                    </button>
-                  )}
-                  {(hud.hitchedHorseIds?.length || hud.hitchedHorseId) && (
-                    <button
-                      type="button"
-                      onClick={() => engineRef.current?.unhitchHorseFromWagon()}
-                      className="px-3.5 py-2.5 rounded-full border border-rose-300/55 text-rose-200 font-semibold text-xs shadow-lg active:scale-95 transition-transform cursor-pointer whitespace-nowrap tabular-nums"
-                      style={{ backgroundColor: 'rgba(28, 14, 14, 0.9)' }}
-                    >
-                      Unhitch ({hud.hitchedHorseIds?.length || 1}/{MAX_HITCHED_HORSES})
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => engineRef.current?.leadHitchedHorseFromWagon()}
-                    className="px-3.5 py-2.5 rounded-full border border-amber-300/55 text-amber-200 font-semibold text-xs shadow-lg active:scale-95 transition-transform cursor-pointer whitespace-nowrap"
-                    style={{ backgroundColor: 'rgba(20, 18, 12, 0.9)' }}
-                  >
-                    Lead (Rope)
-                  </button>
                   <button
                     type="button"
                     onClick={() => engineRef.current?.stepDownFromWagon()}
@@ -2015,6 +2038,8 @@ export default function App() {
           onWithdrawHunterStorage={(kind, qty) => engineRef.current?.withdrawHunterStorage(kind, qty)}
           onSellGodSeed={() => engineRef.current?.sellGodSeedToOrik()}
           onAcceptOlafHorseTask={() => engineRef.current?.acceptOlafHorseTask()}
+          onAcceptBramWagonTask={() => engineRef.current?.acceptBramWagonTask()}
+          onClaimIngridGift={(itemId) => engineRef.current?.claimIngridGift(itemId)}
         />
       )}
 
