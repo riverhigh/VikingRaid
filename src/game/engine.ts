@@ -18,6 +18,7 @@ import {
   buildBlacksmithCompound,
   buildButcherStore,
   buildCampfire,
+  buildCattleWagonRig,
   buildChickenCoop,
   buildDock,
   buildEarlHallInterior,
@@ -3411,41 +3412,34 @@ export class FjordfallEngine {
       }
 
       const wGroup = new THREE.Group();
-      const wRig = buildWagonRig(this.textures);
-      wRig.group.scale.set(1.36, 1.06, 1.38);
+      const wRig = buildCattleWagonRig(this.textures);
       wGroup.add(wRig.group);
 
-      // Load 6 big cows standing visibly inside the wagon bed (2x3 behind driver seat)
-      const cowSpots: [number, number][] = [
-        [-0.72, -1.45], [0.72, -1.45],
-        [-0.72, -0.35], [0.72, -0.35],
-        [-0.72, 0.72], [0.72, 0.72],
+      // Load 6 big cows clearly visible in a spacious 3x2 open grid (deck top y = 1.12m)
+      const cowLayout: [number, number, number, number][] = [
+        [-1.48, 1.35, 1.07, 0.1],
+        [0.0, 1.35, 1.09, 0.0],
+        [1.48, 1.35, 1.06, -0.1],
+        [-1.48, -1.55, 1.08, 0.14],
+        [0.0, -1.55, 1.06, -0.04],
+        [1.48, -1.55, 1.07, -0.14],
       ];
-      for (const [cx, cz] of cowSpots) {
+      for (const [cx, cz, cScale, cYaw] of cowLayout) {
         const cow = buildLivestock(this.textures, 'cow');
-        cow.group.scale.setScalar(1.16);
-        cow.group.position.set(cx, 1.05, cz);
-        cow.group.rotation.y = 0;
+        cow.group.scale.setScalar(cScale);
+        cow.group.position.set(cx, 1.12, cz);
+        cow.group.rotation.y = cYaw;
         wGroup.add(cow.group);
       }
 
-      // Hitch 4 Draft Oxen in a 2x2 pulling team out front
+      // Hitch 4 shorter, stocky horned Draft Oxen in a 2x2 team directly under the twin double-yokes
       this.bramWagonOxen = [];
       const oxSpots: [number, number, number][] = [
-        [-0.95, 4.35, 0x5c4636],
-        [0.95, 4.35, 0x4e392a],
-        [-0.95, 7.45, 0x6b5340],
-        [0.95, 7.45, 0x423023],
+        [-1.14, 5.55, 0x5c4636],
+        [1.14, 5.55, 0x4e392a],
+        [-1.14, 8.45, 0x6b5340],
+        [1.14, 8.45, 0x423023],
       ];
-      const yokeMat = new THREE.MeshStandardMaterial({ color: 0x472f1c, roughness: 0.9 });
-      for (const zBar of [4.35, 7.45]) {
-        const yoke = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.14, 0.14), yokeMat);
-        yoke.position.set(0, 1.25, zBar);
-        wGroup.add(yoke);
-      }
-      const centerPole = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 5.2), yokeMat);
-      centerPole.position.set(0, 1.12, 5.05);
-      wGroup.add(centerPole);
       for (const [ox, oz, coat] of oxSpots) {
         const oxRig = buildHorse(this.textures, coat, { isOx: true });
         oxRig.group.position.set(ox, 0, oz);
@@ -3454,8 +3448,8 @@ export class FjordfallEngine {
       }
 
       const wLabel = createLevelLabelSprite(0, '#fbbf24', "Bram's Ox Wagon (6 Cows)");
-      wLabel.position.set(0, 3.65, 0.5);
-      wLabel.scale.set(4.6, 0.72, 1);
+      wLabel.position.set(0, 4.05, 0.4);
+      wLabel.scale.set(4.8, 0.74, 1);
       wGroup.add(wLabel);
 
       const wy = islandHeightAt(skagen, this.bramWagonPos.x, this.bramWagonPos.z);
@@ -4883,17 +4877,17 @@ export class FjordfallEngine {
     }
     if (this.bramWagonGroup) {
       const bwProxy = new THREE.Mesh(
-        new THREE.BoxGeometry(3.8, 3.2, 7.6),
+        new THREE.BoxGeometry(5.6, 3.6, 10.6),
         new THREE.MeshBasicMaterial({ visible: false }),
       );
-      bwProxy.position.set(this.bramWagonPos.x, this.bramWagonPos.y + 1.5, this.bramWagonPos.z + 1.0);
+      bwProxy.position.set(this.bramWagonPos.x, this.bramWagonPos.y + 1.8, this.bramWagonPos.z + 1.2);
       bwProxy.visible = false;
       bwProxy.userData.interact = {
         key: 'Tap',
         label: "Drive Bram's 4-Ox Cow Wagon to Docks",
         shortLabel: 'Drive Wagon',
         action: 'drive_bram_wagon',
-        maxDist: 8.5,
+        maxDist: 10.5,
       };
       this.scene.add(bwProxy);
       this.bramWagonProxy = bwProxy;
@@ -5826,7 +5820,7 @@ export class FjordfallEngine {
       this.bramWagonGroup.rotation.y = 0;
       this.bramWagonGroup.visible = this.save.townWelcomeStage === 'bram_wagon';
       if (this.bramWagonProxy) {
-        this.bramWagonProxy.position.set(5.5, wy + 1.5, -17);
+        this.bramWagonProxy.position.set(5.5, wy + 1.8, -16.8);
         this.bramWagonProxy.visible = this.save.townWelcomeStage === 'bram_wagon';
       }
     }
@@ -8976,7 +8970,7 @@ export class FjordfallEngine {
       this.bramWagonGroup.rotation.y = this.bramWagonYaw;
       this.bramWagonGroup.visible = true;
       if (this.bramWagonProxy) {
-        this.bramWagonProxy.position.set(this.bramWagonPos.x, wy + 1.5, this.bramWagonPos.z + 1.0);
+        this.bramWagonProxy.position.set(this.bramWagonPos.x, wy + 1.8, this.bramWagonPos.z + 1.2);
         this.bramWagonProxy.visible = true;
       }
     }
@@ -9003,9 +8997,9 @@ export class FjordfallEngine {
     if (this.bramWagonProxy) this.bramWagonProxy.visible = false;
     this.playerYaw = this.bramWagonYaw;
     this.playerPos.set(
-      this.bramWagonPos.x + Math.sin(this.bramWagonYaw) * 1.15,
-      this.bramWagonPos.y + 0.3,
-      this.bramWagonPos.z + Math.cos(this.bramWagonYaw) * 1.15,
+      this.bramWagonPos.x + Math.sin(this.bramWagonYaw) * 3.65,
+      this.bramWagonPos.y + 0.62,
+      this.bramWagonPos.z + Math.cos(this.bramWagonYaw) * 3.65,
     );
     this.fpvHands?.setDrivingReins(true);
     this.showBanner("Driving Bram's 4-ox wagon (6 big cows)! Head south to the Docks.", 'gold', 4.6);
@@ -15191,8 +15185,13 @@ export class FjordfallEngine {
       this.fpvHands?.setDrivingReins(false);
       this.fpvHands?.setWeapon(this.weapon);
       this.save.townWelcomeStage = 'bram_wagon';
+      this.playerPos.set(
+        this.bramWagonPos.x + Math.cos(this.bramWagonYaw) * 3.55,
+        this.bramWagonPos.y,
+        this.bramWagonPos.z - Math.sin(this.bramWagonYaw) * 3.55,
+      );
       if (this.bramWagonProxy) {
-        this.bramWagonProxy.position.set(this.bramWagonPos.x, this.bramWagonPos.y + 1.5, this.bramWagonPos.z + 1.0);
+        this.bramWagonProxy.position.set(this.bramWagonPos.x, this.bramWagonPos.y + 1.8, this.bramWagonPos.z + 1.2);
         this.bramWagonProxy.visible = true;
       }
       this.showBanner("Stepped down from Bram's ox wagon.", 'neutral', 2.0);
@@ -15215,20 +15214,7 @@ export class FjordfallEngine {
   }
 
   private toggleDriveWagon(): void {
-    if (this.drivingBramWagon) {
-      this.drivingBramWagon = false;
-      this.fpvHands?.setDrivingReins(false);
-      this.save.townWelcomeStage = 'bram_wagon';
-      if (this.bramWagonProxy) {
-        this.bramWagonProxy.position.set(this.bramWagonPos.x, this.bramWagonPos.y + 1.5, this.bramWagonPos.z + 1.0);
-        this.bramWagonProxy.visible = true;
-      }
-      this.showBanner("Stepped down from Bram's ox wagon.", 'neutral', 2.0);
-      this.persistSave();
-      this.emitHud();
-      return;
-    }
-    if (this.drivingWagon) {
+    if (this.drivingBramWagon || this.drivingWagon) {
       this.stepDownFromWagon();
       return;
     }
@@ -19550,9 +19536,9 @@ export class FjordfallEngine {
         );
       });
       this.playerPos.set(
-        this.bramWagonPos.x + fx * 1.15,
-        this.bramWagonPos.y + 0.3,
-        this.bramWagonPos.z + fz * 1.15,
+        this.bramWagonPos.x + fx * 3.65,
+        this.bramWagonPos.y + 0.62,
+        this.bramWagonPos.z + fz * 3.65,
       );
       this.playerYaw = this.bramWagonYaw;
       const dDist = Math.hypot(

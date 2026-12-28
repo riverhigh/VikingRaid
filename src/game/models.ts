@@ -53,13 +53,17 @@ export function animateHorseGait(
   elapsed: number,
   seed = 0,
 ): void {
+  const baseBodyY = typeof rig.body.userData.baseBodyY === 'number' ? rig.body.userData.baseBodyY : 1.24;
+  const baseHeadRotX = typeof rig.head?.userData.baseHeadRotX === 'number' ? rig.head.userData.baseHeadRotX : 0.66;
+  const isOx = Boolean(rig.body.userData.isOx);
+
   if (mode === 'idle') {
-    const breath = Math.sin(elapsed * 1.9 + seed);
-    rig.body.position.y = 1.24 + breath * 0.014;
+    const breath = Math.sin(elapsed * (isOx ? 1.5 : 1.9) + seed);
+    rig.body.position.y = baseBodyY + breath * 0.014;
     rig.body.rotation.x = 0;
     rig.body.rotation.z = 0;
-    rig.neck.rotation.x = Math.sin(elapsed * 1.35 + seed) * 0.025;
-    if (rig.head) rig.head.rotation.x = 0.66 + Math.sin(elapsed * 1.1 + seed) * 0.02;
+    rig.neck.rotation.x = Math.sin(elapsed * (isOx ? 1.0 : 1.35) + seed) * (isOx ? 0.018 : 0.025);
+    if (rig.head) rig.head.rotation.x = baseHeadRotX + Math.sin(elapsed * 1.1 + seed) * 0.02;
     rig.legFL.rotation.x = 0;
     rig.legFR.rotation.x = 0;
     rig.legBL.rotation.x = 0;
@@ -103,16 +107,16 @@ export function animateHorseGait(
     if (rig.lowerBR) rig.lowerBR.rotation.x = -Math.max(0, Math.cos(pBR)) * 0.72;
 
     // Smooth rocking-horse pitch + flowing suspension arc (no harsh abs(sin) bounce)
-    rig.body.position.y = 1.27 + Math.sin(phase + 0.45) * 0.095;
-    rig.body.rotation.x = Math.cos(phase + 0.25) * 0.075;
-    rig.body.rotation.z = Math.sin(phase * 0.5) * 0.014;
+    rig.body.position.y = baseBodyY + 0.03 + Math.sin(phase + 0.45) * (isOx ? 0.045 : 0.095);
+    rig.body.rotation.x = Math.cos(phase + 0.25) * (isOx ? 0.03 : 0.075);
+    rig.body.rotation.z = Math.sin(phase * 0.5) * (isOx ? 0.026 : 0.014);
 
     // Neck stretches forward & counterbalances torso pitch rhythmically
-    rig.neck.rotation.x = 0.16 + Math.cos(phase - 0.25) * 0.14;
-    if (rig.head) rig.head.rotation.x = 0.62 - Math.cos(phase - 0.25) * 0.07;
+    rig.neck.rotation.x = (isOx ? 0.06 : 0.16) + Math.cos(phase - 0.25) * (isOx ? 0.05 : 0.14);
+    if (rig.head) rig.head.rotation.x = baseHeadRotX - 0.04 - Math.cos(phase - 0.25) * (isOx ? 0.03 : 0.07);
 
     // Tail streams back dynamically with the gallop speed
-    rig.tail.rotation.x = 0.62 + Math.sin(phase * 2) * 0.07;
+    rig.tail.rotation.x = (isOx ? 0.24 : 0.62) + Math.sin(phase * 2) * 0.07;
     rig.tail.rotation.y = Math.sin(elapsed * 5.2 + seed) * 0.12;
     rig.tail.rotation.z = Math.cos(elapsed * 4.4 + seed) * 0.06;
     return;
@@ -120,9 +124,9 @@ export function animateHorseGait(
 
   // Smooth diagonal 2-beat trot / 4-beat walk with articulated knee & hock flexion
   const isWalk = mode === 'walk';
-  const amp = isWalk ? 0.30 : 0.44;
-  const kneeAmp = isWalk ? 0.40 : 0.62;
-  const hockAmp = isWalk ? 0.28 : 0.46;
+  const amp = isOx ? (isWalk ? 0.22 : 0.28) : isWalk ? 0.30 : 0.44;
+  const kneeAmp = isOx ? (isWalk ? 0.24 : 0.34) : isWalk ? 0.40 : 0.62;
+  const hockAmp = isOx ? (isWalk ? 0.18 : 0.26) : isWalk ? 0.28 : 0.46;
 
   const pFL = phase;
   const pBR = phase + (isWalk ? 1.55 : 0.12);
@@ -139,14 +143,14 @@ export function animateHorseGait(
   if (rig.lowerBL) rig.lowerBL.rotation.x = -Math.max(0, Math.cos(pBL)) * hockAmp;
   if (rig.lowerBR) rig.lowerBR.rotation.x = -Math.max(0, Math.cos(pBR)) * hockAmp;
 
-  rig.body.position.y = 1.24 + (isWalk ? Math.sin(phase * 2) * 0.018 : Math.sin(phase * 2) * 0.045 + 0.02);
-  rig.body.rotation.x = Math.cos(phase * 2) * (isWalk ? 0.01 : 0.022);
-  rig.body.rotation.z = Math.sin(phase) * (isWalk ? 0.008 : 0.012);
+  rig.body.position.y = baseBodyY + (isWalk ? Math.sin(phase * 2) * (isOx ? 0.014 : 0.018) : Math.sin(phase * 2) * (isOx ? 0.025 : 0.045) + (isOx ? 0.01 : 0.02));
+  rig.body.rotation.x = Math.cos(phase * 2) * (isWalk ? 0.01 : 0.018);
+  rig.body.rotation.z = Math.sin(phase) * (isOx ? 0.026 : isWalk ? 0.008 : 0.012);
 
-  rig.neck.rotation.x = (isWalk ? 0.04 : 0.08) + Math.sin(phase * 2 + 0.4) * (isWalk ? 0.032 : 0.055);
-  if (rig.head) rig.head.rotation.x = 0.66 - Math.sin(phase * 2 + 0.4) * 0.025;
+  rig.neck.rotation.x = (isOx ? 0.02 : isWalk ? 0.04 : 0.08) + Math.sin(phase * 2 + 0.4) * (isOx ? 0.025 : isWalk ? 0.032 : 0.055);
+  if (rig.head) rig.head.rotation.x = baseHeadRotX - Math.sin(phase * 2 + 0.4) * 0.02;
 
-  rig.tail.rotation.x = isWalk ? 0.16 : 0.34;
+  rig.tail.rotation.x = isWalk ? 0.14 : isOx ? 0.2 : 0.34;
   rig.tail.rotation.y = Math.sin(elapsed * (isWalk ? 3.2 : 4.6) + seed) * 0.16;
   rig.tail.rotation.z = Math.sin(elapsed * 2.4 + seed) * 0.06;
 }
@@ -734,12 +738,257 @@ export function buildStickmanWarrior(
   };
 }
 
+function buildDraftOx(textures: GameTextures, coatColor = 0x5c4330): HorseRig {
+  const group = new THREE.Group();
+
+  const shadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(3.0, 2.3),
+    new THREE.MeshBasicMaterial({
+      map: textures.contactShadow,
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.52,
+    }),
+  );
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = 0.04;
+  group.add(shadow);
+
+  const baseCol = new THREE.Color(coatColor);
+  const darkCol = baseCol.clone().multiplyScalar(0.68);
+  const bellyCol = baseCol.clone().lerp(new THREE.Color(0xcab292), 0.22);
+
+  const coat = makeMat(coatColor, 0.88, 0.02);
+  const coatDark = makeMat(darkCol.getHex(), 0.9, 0.02);
+  const coatBelly = makeMat(bellyCol.getHex(), 0.92, 0.0);
+  const muzzleMat = makeMat(0xb88b7f, 0.65, 0.04);
+  const nostrilMat = makeMat(0x2a1d1a, 0.55, 0.06);
+  const hoofMat = makeMat(0x1f1916, 0.6, 0.08);
+  const eyeMat = makeMat(0x121010, 0.2, 0.25);
+  const hornBaseMat = makeMat(0xdfd3b4, 0.48, 0.06);
+  const hornTipMat = makeMat(0x2d2520, 0.42, 0.1);
+  const yokeWoodMat = makeMat(0x573a21, 0.9, 0.03);
+  const iron = makeMat(0x4a5159, 0.42, 0.78);
+  const tuftMat = makeMat(0x241913, 0.92, 0.0);
+
+  // Shorter, heavier stance (body center 0.96 vs horse 1.24; hooves grounded at y=0)
+  const body = new THREE.Group();
+  body.position.y = 0.96;
+  body.userData = { baseBodyY: 0.96, isOx: true };
+  group.add(body);
+
+  // Massive wide barrel torso (visibly fatter & broader than a horse)
+  const barrel = new THREE.Mesh(new THREE.CapsuleGeometry(0.56, 0.98, 8, 14), coat);
+  barrel.rotation.x = Math.PI / 2;
+  barrel.scale.set(1.16, 1.0, 0.98);
+  barrel.castShadow = true;
+  barrel.receiveShadow = true;
+  body.add(barrel);
+
+  // Heavy deep-slung round belly
+  const belly = new THREE.Mesh(new THREE.CapsuleGeometry(0.43, 0.88, 7, 12), coatBelly);
+  belly.rotation.x = Math.PI / 2;
+  belly.position.set(0, -0.2, 0);
+  belly.scale.set(1.18, 1.0, 0.96);
+  body.add(belly);
+
+  // Broad muscular chest & thick shoulder mass
+  const chest = new THREE.Mesh(new THREE.SphereGeometry(0.58, 12, 10), coat);
+  chest.position.set(0, 0.02, 0.52);
+  chest.scale.set(1.18, 1.02, 0.98);
+  chest.castShadow = true;
+  body.add(chest);
+
+  // Iconic broad ox shoulder hump (muscular ridge behind the yoke)
+  const hump = new THREE.Mesh(new THREE.SphereGeometry(0.44, 12, 10), coatDark);
+  hump.position.set(0, 0.34, 0.42);
+  hump.scale.set(1.15, 0.88, 1.08);
+  hump.castShadow = true;
+  body.add(hump);
+
+  // Broad square hindquarters / heavy rump
+  const rump = new THREE.Mesh(new THREE.SphereGeometry(0.55, 12, 10), coat);
+  rump.position.set(0, 0.04, -0.56);
+  rump.scale.set(1.16, 0.98, 1.0);
+  rump.castShadow = true;
+  body.add(rump);
+
+  // Heavy wooden draft yoke collar around the thick shoulders
+  const yokeCollar = new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.07, 8, 14), yokeWoodMat);
+  yokeCollar.position.set(0, 0.14, 0.64);
+  yokeCollar.rotation.y = Math.PI / 2;
+  yokeCollar.scale.set(0.86, 1.04, 1.0);
+  const yokeTopBeam = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.11, 0.15), yokeWoodMat);
+  yokeTopBeam.position.set(0, 0.62, 0.64);
+  const hitchRing = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.018, 6, 10), iron);
+  hitchRing.position.set(0, 0.02, 1.18);
+  body.add(yokeCollar, yokeTopBeam, hitchRing);
+
+  // Short, massive, low horizontal bovine neck (NO tall arched horse neck or mane!)
+  const neck = new THREE.Group();
+  neck.position.set(0, 0.08, 0.78);
+  body.add(neck);
+
+  const neckMass = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.44, 0.56, 10), coat);
+  neckMass.rotation.x = Math.PI / 2 + 0.12;
+  neckMass.position.set(0, 0.02, 0.24);
+  neckMass.scale.set(1.18, 1.0, 0.95);
+  neckMass.castShadow = true;
+  neck.add(neckMass);
+
+  // Loose hanging dewlap flap under throat & brisket
+  const dewlap = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.36, 5, 8), coatBelly);
+  dewlap.rotation.x = Math.PI / 2 - 0.38;
+  dewlap.position.set(0, -0.28, 0.16);
+  dewlap.scale.set(0.55, 1.0, 1.25);
+  neck.add(dewlap);
+
+  // Broad, boxy, heavy-browed bovine head (kept low & forward)
+  const headGroup = new THREE.Group();
+  headGroup.position.set(0, 0.04, 0.52);
+  headGroup.rotation.x = 0.24;
+  headGroup.userData = { baseHeadRotX: 0.24 };
+  neck.add(headGroup);
+
+  const cranium = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.44, 0.52), coat);
+  cranium.position.set(0, 0.05, 0.04);
+  cranium.castShadow = true;
+  headGroup.add(cranium);
+
+  // Broad rounded forehead boss with woolly poll tuft between the horns
+  const brow = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 8), coatDark);
+  brow.position.set(0, 0.14, 0.1);
+  brow.scale.set(1.06, 0.72, 0.96);
+  const pollTuft = new THREE.Mesh(new THREE.DodecahedronGeometry(0.14, 0), tuftMat);
+  pollTuft.position.set(0, 0.31, 0.06);
+  pollTuft.scale.set(1.45, 0.65, 1.1);
+  headGroup.add(brow, pollTuft);
+
+  // Wide blunt rectangular cattle snout & pink wet nose pad
+  const jawBridge = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.32, 0.38), coat);
+  jawBridge.position.set(0, -0.06, 0.32);
+  const muzzle = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.26, 0.2), muzzleMat);
+  muzzle.position.set(0, -0.09, 0.5);
+  headGroup.add(jawBridge, muzzle);
+
+  // Nostrils, dark eyes, wide sideways ears & thick curved bull horns
+  for (const s of [-1, 1]) {
+    const nostril = new THREE.Mesh(new THREE.SphereGeometry(0.036, 6, 5), nostrilMat);
+    nostril.position.set(s * 0.1, -0.07, 0.6);
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.046, 7, 6), eyeMat);
+    eye.position.set(s * 0.26, 0.08, 0.22);
+
+    // Wide thick sideways-drooping bovine ears
+    const ear = new THREE.Mesh(new THREE.CapsuleGeometry(0.065, 0.22, 4, 6), coatDark);
+    ear.position.set(s * 0.39, 0.12, -0.02);
+    ear.rotation.z = s * -1.28;
+    ear.rotation.y = s * 0.25;
+    ear.scale.set(1.0, 1.0, 0.58);
+
+    // Bold sweeping bull horn (ivory base + dark charcoal curved tip)
+    const hornCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(s * 0.24, 0.24, 0.04),
+      new THREE.Vector3(s * 0.52, 0.28, 0.12),
+      new THREE.Vector3(s * 0.62, 0.44, 0.26),
+    ]);
+    const hornMain = new THREE.Mesh(new THREE.TubeGeometry(hornCurve, 8, 0.056, 7, false), hornBaseMat);
+    hornMain.castShadow = true;
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.052, 0.22, 7), hornTipMat);
+    tip.position.set(s * 0.64, 0.52, 0.32);
+    tip.rotation.set(0.5, 0, s * -0.18);
+
+    headGroup.add(nostril, eye, ear, hornMain, tip);
+  }
+
+  // Thin drooping bovine whip tail with dark bushy tassel (NOT a horse tail!)
+  const tailGroup = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.036, 0.024, 0.72, 6),
+    coatDark,
+  );
+  tailGroup.position.set(0, -0.22, -1.06);
+  tailGroup.rotation.x = 0.08;
+  const tassel = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.22, 6), tuftMat);
+  tassel.position.set(0, -0.4, 0);
+  tassel.rotation.x = Math.PI;
+  tailGroup.add(tassel);
+  body.add(tailGroup);
+
+  // Short, thick, heavy-boned ox legs (total drop = 0.96 -> hooves flush on ground y=0!)
+  const makeOxLeg = (x: number, z: number, isBack: boolean) => {
+    const leg = new THREE.Group();
+    leg.position.set(x, -0.18, z);
+
+    const upperBulb = new THREE.Mesh(
+      new THREE.SphereGeometry(isBack ? 0.22 : 0.2, 9, 8),
+      coat,
+    );
+    upperBulb.scale.set(0.95, 1.08, 1.08);
+    upperBulb.position.set(0, -0.02, isBack ? -0.02 : 0.02);
+
+    const upper = new THREE.Mesh(
+      new THREE.CylinderGeometry(isBack ? 0.165 : 0.15, 0.115, 0.34, 8),
+      coat,
+    );
+    upper.position.set(0, -0.17, 0);
+    upper.castShadow = true;
+
+    const lower = new THREE.Group();
+    lower.position.set(0, -0.34, 0);
+
+    const knee = new THREE.Mesh(new THREE.SphereGeometry(0.108, 7, 6), coatDark);
+    const shin = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.105, 0.095, 0.34, 8),
+      coatDark,
+    );
+    shin.position.set(0, -0.17, 0);
+    shin.castShadow = true;
+
+    // Wide sturdy cloven bovine hoof
+    const hoof = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.125, 0.12, 8), hoofMat);
+    hoof.position.set(0, -0.38, 0.01);
+
+    lower.add(knee, shin, hoof);
+    leg.add(upperBulb, upper, lower);
+    body.add(leg);
+    return { leg, lower };
+  };
+
+  const fl = makeOxLeg(-0.39, 0.56, false);
+  const fr = makeOxLeg(0.39, 0.56, false);
+  const bl = makeOxLeg(-0.39, -0.56, true);
+  const br = makeOxLeg(0.39, -0.56, true);
+
+  const riderAnchor = new THREE.Object3D();
+  riderAnchor.position.set(0, 0.56, -0.06);
+  body.add(riderAnchor);
+
+  return {
+    group,
+    body,
+    neck,
+    head: headGroup,
+    legFL: fl.leg,
+    legFR: fr.leg,
+    legBL: bl.leg,
+    legBR: br.leg,
+    lowerFL: fl.lower,
+    lowerFR: fr.lower,
+    lowerBL: bl.lower,
+    lowerBR: br.lower,
+    tail: tailGroup,
+    riderAnchor,
+  };
+}
+
 export function buildHorse(
   textures: GameTextures,
   coatColor = 0x5f432c,
   options?: { isOx?: boolean; isWar?: boolean },
 ): HorseRig {
   const isOx = Boolean(options?.isOx);
+  if (isOx) {
+    return buildDraftOx(textures, coatColor);
+  }
   const isWar = Boolean(options?.isWar);
   const group = new THREE.Group();
 
@@ -3320,13 +3569,22 @@ export function buildLivestock(textures: GameTextures, species: LivestockSpecies
     const head = new THREE.Mesh(new THREE.SphereGeometry(0.31, 10, 8), brown);
     head.scale.set(0.92, 0.88, 1.24);
     head.position.set(0, 0.24, 0.86);
+    const eyeMat = new THREE.MeshBasicMaterial({ color: 0x161412 });
     const snout = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.24, 0.24), muzzle);
     snout.position.set(0, 0.12, 1.18);
     for (const s of [-1, 1]) {
-      const horn = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.26, 5), hornMat);
-      horn.position.set(s * 0.26, 0.48, 0.78);
-      horn.rotation.z = s * -0.9;
-      body.add(horn);
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.036, 6, 5), eyeMat);
+      eye.position.set(s * 0.19, 0.3, 1.06);
+      const ear = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.18, 4, 5), brown);
+      ear.position.set(s * 0.32, 0.32, 0.78);
+      ear.rotation.z = s * -1.25;
+      const hCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(s * 0.2, 0.44, 0.8),
+        new THREE.Vector3(s * 0.34, 0.5, 0.86),
+        new THREE.Vector3(s * 0.38, 0.62, 0.94),
+      ]);
+      const horn = new THREE.Mesh(new THREE.TubeGeometry(hCurve, 6, 0.042, 6, false), hornMat);
+      body.add(eye, ear, horn);
     }
     const tailCurve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(0, 0.18, -0.82),
@@ -7099,6 +7357,144 @@ export function buildWagonRig(textures: GameTextures): WagonRig {
       // Real 3D livestock meshes ride inside the wagon bed; keep legacy marker boxes hidden.
       animalDots.forEach((d) => { d.visible = false; });
     },
+  };
+}
+
+/**
+ * Wide 6-wheel open-rail cattle transport flatbed built specifically to haul 6 big cows
+ * clearly visible in a 3x2 grid behind the driver seat, pulled by a 2x2 team of 4 draft oxen.
+ */
+export function buildCattleWagonRig(textures: GameTextures): WagonRig {
+  const group = new THREE.Group();
+  const wood = makeMat(0x7a5432, 0.88, 0.04, { map: textures.wood });
+  const darkWood = makeMat(0x472f1c, 0.9, 0.02);
+  const iron = makeMat(0x3a4048, 0.45, 0.78);
+  const ropeMat = makeMat(0x9a8055, 0.9, 0.0);
+
+  // Heavy wide timber flatbed: 5.0m wide x 6.5m long, deck top surface at y = 1.12m
+  const bed = new THREE.Mesh(new THREE.BoxGeometry(5.0, 0.22, 6.5), wood);
+  bed.position.set(0, 1.01, 0);
+  bed.castShadow = true;
+  bed.receiveShadow = true;
+  group.add(bed);
+
+  // Under-bed longitudinal frame beams & cross-axles
+  for (const bx of [-1.85, 0, 1.85]) {
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 6.8), darkWood);
+    beam.position.set(bx, 0.82, 0.1);
+    group.add(beam);
+  }
+  for (const az of [-2.15, 0.25, 2.65]) {
+    const axle = new THREE.Mesh(new THREE.BoxGeometry(5.55, 0.18, 0.18), darkWood);
+    axle.position.set(0, 0.74, az);
+    group.add(axle);
+  }
+
+  // Open low-slat cattle rails so all 6 cows (bodies, legs, spots & heads) stay clearly visible!
+  const postXs = [-2.42, 2.42];
+  const sidePostZs = [-3.16, -1.58, 0, 1.58, 3.16];
+  for (const px of postXs) {
+    for (const pz of sidePostZs) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.04, 0.14), darkWood);
+      post.position.set(px, 1.62, pz);
+      post.castShadow = true;
+      group.add(post);
+    }
+    // Two slim horizontal side rails with generous open gaps between them
+    for (const ry of [1.54, 2.02]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.11, 6.46), wood);
+      rail.position.set(px, ry, 0);
+      group.add(rail);
+    }
+  }
+  // Low open rear tailgate slats & front headboard slats
+  for (const ez of [-3.16, 3.16]) {
+    for (const mx of [-0.95, 0.95]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.96, 0.12), darkWood);
+      post.position.set(mx, 1.58, ez);
+      group.add(post);
+    }
+    for (const ry of [1.52, 1.98]) {
+      const slat = new THREE.Mesh(new THREE.BoxGeometry(4.92, 0.11, 0.08), wood);
+      slat.position.set(0, ry, ez);
+      group.add(slat);
+    }
+  }
+
+  // Front driver's bench mounted forward of the cargo bed (low rim so it never blocks the cows!)
+  const driverDeck = new THREE.Mesh(new THREE.BoxGeometry(2.65, 0.14, 1.15), darkWood);
+  driverDeck.position.set(0, 1.02, 3.82);
+  const driverSeat = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.16, 0.54), darkWood);
+  driverSeat.position.set(0, 1.88, 3.65);
+  driverSeat.castShadow = true;
+  const seatLip = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.18, 0.08), wood);
+  seatLip.position.set(0, 2.02, 3.4);
+  for (const sx of [-1.05, 1.05]) {
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.8, 0.12), darkWood);
+    leg.position.set(sx, 1.44, 3.65);
+    group.add(leg);
+  }
+  const footBoard = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.1, 0.48), wood);
+  footBoard.position.set(0, 1.24, 4.28);
+  footBoard.rotation.x = -0.22;
+  group.add(driverDeck, driverSeat, seatLip, footBoard);
+
+  // Heavy draft tongue + twin double-yoke beams aligned precisely with the 4-ox 2x2 team
+  const tongue = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.16, 6.2), darkWood);
+  tongue.position.set(0, 0.92, 6.35);
+  group.add(tongue);
+  for (const [yz, span] of [[6.22, 2.95], [9.12, 2.95]] as [number, number][]) {
+    const yoke = new THREE.Mesh(new THREE.BoxGeometry(span, 0.15, 0.16), darkWood);
+    yoke.position.set(0, 1.56, yz);
+    group.add(yoke);
+    for (const sx of [-1.14, 1.14]) {
+      const collarRing = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.025, 6, 10), iron);
+      collarRing.position.set(sx, 1.44, yz);
+      group.add(collarRing);
+    }
+  }
+  // Leather/rope draft traces linking wagon front to rear ox yoke & onward to lead ox yoke
+  for (const sx of [-1.14, 1.14]) {
+    const traceRear = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.055, 3.15), ropeMat);
+    traceRear.position.set(sx * 0.96, 1.0, 4.72);
+    const traceFront = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.055, 2.95), ropeMat);
+    traceFront.position.set(sx, 1.06, 7.62);
+    group.add(traceRear, traceFront);
+  }
+
+  // 6 heavy spoked iron-rimmed wheels (3 axles supporting the massive cattle bed)
+  const wheels: THREE.Mesh[] = [];
+  const wheelOuterGeo = new THREE.TorusGeometry(0.68, 0.085, 8, 18);
+  wheelOuterGeo.rotateY(Math.PI / 2);
+  const wheelRimGeo = new THREE.TorusGeometry(0.755, 0.026, 6, 18);
+  wheelRimGeo.rotateY(Math.PI / 2);
+  for (const [wx, wz] of [
+    [-2.68, -2.15], [2.68, -2.15],
+    [-2.68, 0.25], [2.68, 0.25],
+    [-2.68, 2.65], [2.68, 2.65],
+  ]) {
+    const wheelGroup = new THREE.Mesh(wheelOuterGeo, darkWood);
+    wheelGroup.position.set(wx, 0.76, wz);
+    wheelGroup.castShadow = true;
+    const tire = new THREE.Mesh(wheelRimGeo, iron);
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.26, 8), iron);
+    hub.rotation.z = Math.PI / 2;
+    wheelGroup.add(tire, hub);
+    for (let s = 0; s < 4; s++) {
+      const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.34, 0.09), darkWood);
+      spoke.rotation.x = (s * Math.PI) / 4;
+      wheelGroup.add(spoke);
+    }
+    group.add(wheelGroup);
+    wheels.push(wheelGroup);
+  }
+
+  return {
+    group,
+    wheels,
+    cargoSacks: [],
+    animalDots: [],
+    setState() {},
   };
 }
 
