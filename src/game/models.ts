@@ -7498,6 +7498,111 @@ export function buildCattleWagonRig(textures: GameTextures): WagonRig {
   };
 }
 
+/**
+ * Single-ox ale delivery wagon loaded with 4 large iron-hooped oak barrels
+ * collected from Orik at the Docks for Maren's Tavern.
+ */
+export function buildAleWagonRig(textures: GameTextures): { group: THREE.Group; wheels: THREE.Mesh[]; ox: HorseRig } {
+  const group = new THREE.Group();
+  const wood = makeMat(0x744f2e, 0.88, 0.04, { map: textures.wood });
+  const darkWood = makeMat(0x452d1a, 0.9, 0.02);
+  const iron = makeMat(0x3a4048, 0.45, 0.78);
+  const barrelWood = makeMat(0x8a5b32, 0.82, 0.04, { map: textures.wood });
+
+  // Open timber flatbed (2.4m wide x 3.6m long, deck top y = 1.02m)
+  const bed = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.2, 3.6), wood);
+  bed.position.set(0, 0.92, 0);
+  bed.castShadow = true;
+  bed.receiveShadow = true;
+  group.add(bed);
+
+  // Low open corner posts & slim side rails so all 4 barrels read unmistakably
+  for (const px of [-1.14, 1.14]) {
+    for (const pz of [-1.7, 0, 1.7]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.78, 0.12), darkWood);
+      post.position.set(px, 1.4, pz);
+      group.add(post);
+    }
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.1, 3.48), wood);
+    rail.position.set(px, 1.62, 0);
+    group.add(rail);
+  }
+  const backRail = new THREE.Mesh(new THREE.BoxGeometry(2.34, 0.1, 0.08), wood);
+  backRail.position.set(0, 1.56, -1.7);
+  group.add(backRail);
+
+  // Elevated front driver's seat plank
+  const driverSeat = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.16, 0.5), darkWood);
+  driverSeat.position.set(0, 1.74, 1.52);
+  driverSeat.castShadow = true;
+  const footBoard = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.09, 0.44), wood);
+  footBoard.position.set(0, 1.18, 2.04);
+  footBoard.rotation.x = -0.22;
+  group.add(driverSeat, footBoard);
+
+  // 4 large iron-hooped oak ale barrels arranged cleanly in a 2x2 layout behind the seat
+  const barrelSpots: [number, number][] = [
+    [-0.56, -0.92], [0.56, -0.92],
+    [-0.56, 0.28], [0.56, 0.28],
+  ];
+  for (const [bx, bz] of barrelSpots) {
+    const barrel = new THREE.Group();
+    barrel.position.set(bx, 1.52, bz);
+    const cask = new THREE.Mesh(new THREE.CylinderGeometry(0.39, 0.39, 1.0, 12), barrelWood);
+    cask.castShadow = true;
+    const bulge = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 0.48, 12), barrelWood);
+    bulge.castShadow = true;
+    barrel.add(cask, bulge);
+    for (const hy of [-0.34, 0, 0.34]) {
+      const hoop = new THREE.Mesh(new THREE.TorusGeometry(hy === 0 ? 0.456 : 0.415, 0.022, 6, 14), iron);
+      hoop.rotation.x = Math.PI / 2;
+      hoop.position.y = hy;
+      barrel.add(hoop);
+    }
+    group.add(barrel);
+  }
+
+  // Twin timber pulling shafts fitted around 1 stocky draft ox
+  for (const sx of [-0.68, 0.68]) {
+    const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.11, 3.05), darkWood);
+    shaft.position.set(sx, 1.04, 3.2);
+    group.add(shaft);
+  }
+  const frontYoke = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.12, 0.12), darkWood);
+  frontYoke.position.set(0, 1.56, 4.18);
+  group.add(frontYoke);
+
+  // 1 shorter, stocky horned Draft Ox harnessed out front
+  const ox = buildDraftOx(textures, 0x5c4636);
+  ox.group.position.set(0, 0, 3.6);
+  group.add(ox.group);
+
+  // 4 spoked iron-rimmed wheels
+  const wheels: THREE.Mesh[] = [];
+  const wheelOuterGeo = new THREE.TorusGeometry(0.62, 0.075, 8, 16);
+  wheelOuterGeo.rotateY(Math.PI / 2);
+  const wheelRimGeo = new THREE.TorusGeometry(0.69, 0.022, 6, 16);
+  wheelRimGeo.rotateY(Math.PI / 2);
+  for (const [wx, wz] of [[-1.34, -0.95], [1.34, -0.95], [-1.34, 1.0], [1.34, 1.0]]) {
+    const w = new THREE.Mesh(wheelOuterGeo, darkWood);
+    w.position.set(wx, 0.7, wz);
+    w.castShadow = true;
+    const tire = new THREE.Mesh(wheelRimGeo, iron);
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.22, 7), iron);
+    hub.rotation.z = Math.PI / 2;
+    w.add(tire, hub);
+    for (let s = 0; s < 4; s++) {
+      const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.055, 1.22, 0.08), darkWood);
+      spoke.rotation.x = (s * Math.PI) / 4;
+      w.add(spoke);
+    }
+    group.add(w);
+    wheels.push(w);
+  }
+
+  return { group, wheels, ox };
+}
+
 export interface LitBuildingResult {
   group: THREE.Group;
   windowMats: THREE.MeshStandardMaterial[];

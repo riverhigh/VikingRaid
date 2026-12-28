@@ -41,6 +41,8 @@ import {
   SADDLEBAG_BONUS_WEIGHT,
   SADDLEBAG_COST,
   SMITH_APPRENTICESHIP_COST,
+  SMITH_APPRENTICESHIP_FULL_COST,
+  TORVALD_FIRST_WEAPON_DISCOUNT,
   SMITH_CREW_BONUS_PER_WEAPON,
   SMITH_INCOME_PER_MIN,
   SMITH_MAX_RANK,
@@ -343,7 +345,11 @@ export function BlacksmithView({
           {(['spear', 'bow', 'sword', 'axe'] as WeaponId[]).map((id) => {
             const w = WEAPONS[id];
             const owned = hud.unlockedWeapons.includes(id);
-            const canBuy = !owned && hud.gold >= w.unlockCost;
+            const hasFirstDiscount = hud.torvaldIntroDone && !hud.torvaldFirstWeaponDiscountUsed;
+            const buyCost = hasFirstDiscount
+              ? Math.round(w.unlockCost * (1 - TORVALD_FIRST_WEAPON_DISCOUNT))
+              : w.unlockCost;
+            const canBuy = !owned && hud.gold >= buyCost;
             return (
               <div
                 key={id}
@@ -351,9 +357,14 @@ export function BlacksmithView({
                 style={{ backgroundColor: 'rgba(255,255,255,0.03)' }}
               >
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <Swords className="w-3.5 h-3.5 text-amber-300 shrink-0" />
                     <span className="font-semibold text-sm">{w.name}</span>
+                    {!owned && hasFirstDiscount && (
+                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-400/35">
+                        -30% First Weapon
+                      </span>
+                    )}
                   </div>
                   <div className="text-[11px] text-stone-300 mt-0.5 tabular-nums">
                     DMG {w.damage} · Dur {owned ? (hud.normalWeaponDurability?.[id] ?? WEAPON_RARITY_DEFS.Common.durability) : WEAPON_RARITY_DEFS.Common.durability}/{WEAPON_RARITY_DEFS.Common.durability} · Wt {w.weight}
@@ -379,7 +390,15 @@ export function BlacksmithView({
                         : 'bg-white/5 text-stone-500 cursor-not-allowed'
                     }`}
                   >
-                    Buy · {w.unlockCost.toLocaleString()}g
+                    Buy ·{' '}
+                    {hasFirstDiscount ? (
+                      <>
+                        <span className="line-through opacity-65 mr-1">{w.unlockCost.toLocaleString()}g</span>
+                        {buyCost.toLocaleString()}g
+                      </>
+                    ) : (
+                      `${buyCost.toLocaleString()}g`
+                    )}
                   </button>
                 )}
               </div>
@@ -643,22 +662,35 @@ export function BlacksmithView({
               <p className="text-xs text-stone-400 mt-0.5">
                 {hud.smithApprenticed
                   ? 'Forging below your tier gives steep diminishing returns (1 below: 22%, 2 below: 8%, 3+ below: 0% XP). Each craft consumes stamina, charcoal/wood fuel, and in-game hours—Earl/Barracks commissions and Sky-Iron ingots award the highest XP.'
-                  : `One-time ${SMITH_APPRENTICESHIP_COST.toLocaleString()}g apprenticeship unlocks the forge and basics. Afterwards, every weapon you forge earns rank XP on a multi-year 100-rank curve.`}
+                  : hud.torvaldIntroDone
+                    ? `Because Torvald knew your dad, he offers his apprenticeship for ${SMITH_APPRENTICESHIP_COST.toLocaleString()}g instead of ${SMITH_APPRENTICESHIP_FULL_COST.toLocaleString()}g!`
+                    : `One-time ${SMITH_APPRENTICESHIP_FULL_COST.toLocaleString()}g apprenticeship unlocks the forge and basics. Afterwards, every weapon you forge earns rank XP on a multi-year 100-rank curve.`}
               </p>
             </div>
-            {!hud.smithApprenticed ? (
-              <button
-                onClick={onTrainSmith}
-                disabled={hud.gold < SMITH_APPRENTICESHIP_COST}
-                className={`px-4 py-2 rounded text-xs font-bold tabular-nums whitespace-nowrap shrink-0 cursor-pointer ${
-                  hud.gold >= SMITH_APPRENTICESHIP_COST
-                    ? 'bg-amber-400 text-stone-950 hover:bg-amber-300'
-                    : 'bg-white/5 text-stone-500 cursor-not-allowed'
-                }`}
-              >
-                Enroll · {SMITH_APPRENTICESHIP_COST.toLocaleString()}g
-              </button>
-            ) : (
+            {!hud.smithApprenticed ? (() => {
+              const appCost = hud.torvaldIntroDone ? SMITH_APPRENTICESHIP_COST : SMITH_APPRENTICESHIP_FULL_COST;
+              return (
+                <button
+                  onClick={onTrainSmith}
+                  disabled={hud.gold < appCost}
+                  className={`px-4 py-2 rounded text-xs font-bold tabular-nums whitespace-nowrap shrink-0 cursor-pointer ${
+                    hud.gold >= appCost
+                      ? 'bg-amber-400 text-stone-950 hover:bg-amber-300'
+                      : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                  }`}
+                >
+                  Enroll ·{' '}
+                  {hud.torvaldIntroDone ? (
+                    <>
+                      <span className="line-through opacity-65 mr-1">{SMITH_APPRENTICESHIP_FULL_COST.toLocaleString()}g</span>
+                      {appCost.toLocaleString()}g
+                    </>
+                  ) : (
+                    `${appCost.toLocaleString()}g`
+                  )}
+                </button>
+              );
+            })() : (
               <span className="text-xs font-bold text-emerald-300 whitespace-nowrap">Apprenticed</span>
             )}
           </div>
@@ -702,30 +734,43 @@ export function BlacksmithView({
             </div>
           )}
 
-          {!hud.smithApprenticed && (
-            <div
-              className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 p-3 rounded border border-amber-400/45"
-              style={{ backgroundColor: 'rgba(224,174,72,0.1)' }}
-            >
-              <div>
-                <div className="font-semibold text-sm text-amber-200">Apprenticeship Required to Forge</div>
-                <p className="text-xs text-stone-300 mt-0.5">
-                  Pay Torvald&apos;s one-time {SMITH_APPRENTICESHIP_COST.toLocaleString()}g fee to learn the forge basics.
-                </p>
-              </div>
-              <button
-                onClick={onTrainSmith}
-                disabled={hud.gold < SMITH_APPRENTICESHIP_COST}
-                className={`px-3.5 py-2 rounded text-xs font-bold tabular-nums whitespace-nowrap shrink-0 cursor-pointer ${
-                  hud.gold >= SMITH_APPRENTICESHIP_COST
-                    ? 'bg-amber-400 text-stone-950 hover:bg-amber-300'
-                    : 'bg-white/5 text-stone-500 cursor-not-allowed'
-                }`}
+          {!hud.smithApprenticed && (() => {
+            const appCost = hud.torvaldIntroDone ? SMITH_APPRENTICESHIP_COST : SMITH_APPRENTICESHIP_FULL_COST;
+            return (
+              <div
+                className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 p-3 rounded border border-amber-400/45"
+                style={{ backgroundColor: 'rgba(224,174,72,0.1)' }}
               >
-                Enroll · {SMITH_APPRENTICESHIP_COST.toLocaleString()}g
-              </button>
-            </div>
-          )}
+                <div>
+                  <div className="font-semibold text-sm text-amber-200">Apprenticeship Required to Forge</div>
+                  <p className="text-xs text-stone-300 mt-0.5">
+                    {hud.torvaldIntroDone
+                      ? `Friend-of-your-dad discount: ${appCost.toLocaleString()}g (instead of ${SMITH_APPRENTICESHIP_FULL_COST.toLocaleString()}g) to learn the forge basics.`
+                      : `Pay Torvald's one-time ${appCost.toLocaleString()}g fee to learn the forge basics.`}
+                  </p>
+                </div>
+                <button
+                  onClick={onTrainSmith}
+                  disabled={hud.gold < appCost}
+                  className={`px-3.5 py-2 rounded text-xs font-bold tabular-nums whitespace-nowrap shrink-0 cursor-pointer ${
+                    hud.gold >= appCost
+                      ? 'bg-amber-400 text-stone-950 hover:bg-amber-300'
+                      : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                  }`}
+                >
+                  Enroll ·{' '}
+                  {hud.torvaldIntroDone ? (
+                    <>
+                      <span className="line-through opacity-65 mr-1">{SMITH_APPRENTICESHIP_FULL_COST.toLocaleString()}g</span>
+                      {appCost.toLocaleString()}g
+                    </>
+                  ) : (
+                    `${appCost.toLocaleString()}g`
+                  )}
+                </button>
+              </div>
+            );
+          })()}
 
           {hud.exoticIngots > 0 && (
             <div className="px-3 py-1.5 rounded border border-teal-400/40 bg-teal-500/10 text-[11px] text-teal-200 tabular-nums">

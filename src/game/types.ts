@@ -3157,6 +3157,7 @@ export function getWeaponRepairCost(item: CraftedWeaponItem): number {
 }
 
 export const SMITH_RANK_NAMES = ['Uninitiated', 'Apprentice', 'Journeyman', 'Master', 'Grandmaster', 'Mythical'] as const;
+export const SMITH_APPRENTICESHIP_FULL_COST = 1500;
 export const SMITH_APPRENTICESHIP_COST = 800;
 export const SMITH_MAX_RANK = 100;
 // Cumulative XP for tier milestones [unused, Tier1(Rank1), Tier2(Rank21), Tier3(Rank46), Tier4(Rank76), Tier5(Rank96), Max(Rank100)]
@@ -3578,10 +3579,19 @@ export type TownWelcomeStage =
   | 'astrid_call'
   | 'bjorn_call'
   | 'ingrid_visit'
+  | 'torvald_visit'
+  | 'torvald_timber'
+  | 'maren_call'
+  | 'orik_dock_meet'
+  | 'ale_wagon'
+  | 'driving_ale_wagon'
   | 'done';
 
 export const BLESSED_SAND_DAYS_REDUCTION = 10;
 export const INGRID_WELCOME_BAKERY_QTY = 20;
+export const TORVALD_TIMBER_QTY = 50;
+export const TORVALD_FIRST_WEAPON_DISCOUNT = 0.3;
+export const ALE_WAGON_BARREL_COUNT = 4;
 
 export const FATHER_LETTER_SECRET_REVEAL_REP = 500_000;
 export const FATHER_LETTER_DECODED_MESSAGE = "DON'T TRUST HARKON";
@@ -6248,6 +6258,12 @@ export interface SaveState {
   olafHorseQuestStage?: OlafHorseQuestStage;
   townWelcomeStage?: TownWelcomeStage;
   blessedSand?: number;
+  ingridGiftClaimed?: boolean;
+  torvaldIntroDone?: boolean;
+  torvaldFirstWeaponDiscountUsed?: boolean;
+  marenIntroDone?: boolean;
+  orikUnlocked?: boolean;
+  orikIntroDone?: boolean;
   fatherNoteOwned?: boolean;
   fatherNoteDecoded?: boolean;
   fatherNoteRevealPending?: boolean;
@@ -6545,6 +6561,12 @@ export function createInitialSave(): SaveState {
     olafHorseQuestStage: 'not_started',
     townWelcomeStage: 'not_started',
     blessedSand: 0,
+    ingridGiftClaimed: false,
+    torvaldIntroDone: false,
+    torvaldFirstWeaponDiscountUsed: false,
+    marenIntroDone: false,
+    orikUnlocked: false,
+    orikIntroDone: false,
     fatherNoteOwned: false,
     fatherNoteDecoded: false,
     fatherNoteRevealPending: false,
@@ -7032,6 +7054,7 @@ export interface ContextPrompt {
     | 'mount_horse'
     | 'mount_runaway_horse'
     | 'drive_bram_wagon'
+    | 'drive_ale_wagon'
     | 'apply_blessed_sand'
     | 'lead_horse'
     | 'send_horse_home'
@@ -7467,7 +7490,13 @@ export interface HudSnapshot {
   ridingRunawayHorse: boolean;
   townWelcomeStage: TownWelcomeStage;
   drivingBramWagon: boolean;
+  drivingAleWagon: boolean;
   blessedSand: number;
+  torvaldIntroDone: boolean;
+  torvaldFirstWeaponDiscountUsed: boolean;
+  marenIntroDone: boolean;
+  orikUnlocked: boolean;
+  orikIntroDone: boolean;
   welcomeDialogSpeaker:
     | 'earl_hakon'
     | 'earl_wife'
@@ -7476,6 +7505,9 @@ export interface HudSnapshot {
     | 'astrid_intro'
     | 'bjorn_intro'
     | 'ingrid_intro'
+    | 'torvald_intro'
+    | 'maren_intro'
+    | 'orik_intro'
     | null;
   fatherNoteOwned: boolean;
   fatherNoteDecoded: boolean;

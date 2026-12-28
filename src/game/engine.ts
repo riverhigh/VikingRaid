@@ -17,6 +17,7 @@ import {
   buildBirdMesh,
   buildBlacksmithCompound,
   buildButcherStore,
+  buildAleWagonRig,
   buildCampfire,
   buildCattleWagonRig,
   buildChickenCoop,
@@ -188,8 +189,12 @@ import {
   EARLSHIP_GOLD_COST,
   EARLSHIP_PEOPLE_DISTRIBUTION_GOLD,
   EARLSHIP_RENOWN_REQ,
+  ALE_WAGON_BARREL_COUNT,
   BLESSED_SAND_DAYS_REDUCTION,
   INGRID_WELCOME_BAKERY_QTY,
+  SMITH_APPRENTICESHIP_FULL_COST,
+  TORVALD_FIRST_WEAPON_DISCOUNT,
+  TORVALD_TIMBER_QTY,
   OlafHorseQuestStage,
   TownWelcomeStage,
   ENLIST_ARMOR_BONUS,
@@ -936,6 +941,9 @@ export class FjordfallEngine {
     | 'astrid_intro'
     | 'bjorn_intro'
     | 'ingrid_intro'
+    | 'torvald_intro'
+    | 'maren_intro'
+    | 'orik_intro'
     | null = null;
   private olafPatrolHorse: HorseRig | null = null;
   private olafPatrolRider: StickmanRig | null = null;
@@ -962,7 +970,19 @@ export class FjordfallEngine {
   private drivingBramWagon = false;
   private astridIntroOpened = false;
   private bjornIntroOpened = false;
+  private ingridIntroOpened = false;
+  private marenIntroOpened = false;
+  private orikIntroOpened = false;
   private readonly bramDockDeliverPos = new THREE.Vector3(0, 0, 178);
+  // Single-ox ale wagon (4 barrels) collected from Orik at the Docks for Maren's Tavern
+  private aleWagonGroup: THREE.Group | null = null;
+  private aleWagonWheels: THREE.Mesh[] = [];
+  private aleWagonOx: HorseRig | null = null;
+  private aleWagonProxy: THREE.Mesh | null = null;
+  private aleWagonPos = new THREE.Vector3(-12, 0, 170);
+  private aleWagonYaw = Math.PI;
+  private drivingAleWagon = false;
+  private readonly tavernDeliverPos = new THREE.Vector3(-32, 0, 98);
   private shipyardRig: ShipyardYardRig | null = null;
   private tutorialArrow: THREE.Group | null = null;
   private playerHorseStableRig!: PlayerHorseStableRig;
@@ -1724,6 +1744,14 @@ export class FjordfallEngine {
       if (typeof parsed.olafHorseQuestStage !== 'string') parsed.olafHorseQuestStage = 'not_started';
       if (typeof parsed.townWelcomeStage !== 'string') parsed.townWelcomeStage = 'not_started';
       if (typeof parsed.blessedSand !== 'number') parsed.blessedSand = 0;
+      if (typeof parsed.ingridGiftClaimed !== 'boolean') parsed.ingridGiftClaimed = false;
+      if (typeof parsed.torvaldIntroDone !== 'boolean') parsed.torvaldIntroDone = false;
+      if (typeof parsed.torvaldFirstWeaponDiscountUsed !== 'boolean') parsed.torvaldFirstWeaponDiscountUsed = false;
+      if (typeof parsed.marenIntroDone !== 'boolean') parsed.marenIntroDone = false;
+      if (typeof parsed.orikUnlocked !== 'boolean') {
+        parsed.orikUnlocked = (parsed.orikVisitCount ?? 1) > 1 || parsed.townWelcomeStage === 'done';
+      }
+      if (typeof parsed.orikIntroDone !== 'boolean') parsed.orikIntroDone = Boolean(parsed.orikUnlocked);
       if (typeof parsed.fatherNoteOwned !== 'boolean') parsed.fatherNoteOwned = false;
       if (typeof parsed.fatherNoteDecoded !== 'boolean') parsed.fatherNoteDecoded = false;
       if (typeof parsed.fatherNoteRevealPending !== 'boolean') parsed.fatherNoteRevealPending = false;
@@ -3459,6 +3487,22 @@ export class FjordfallEngine {
       this.skagenTownGroup.add(wGroup);
       this.bramWagonGroup = wGroup;
       this.bramWagonRig = wRig;
+
+      // Single-ox ale wagon (4 oak barrels) for Orik -> Maren Tavern delivery
+      const aleRig = buildAleWagonRig(this.textures);
+      const aleLabel = createLevelLabelSprite(0, '#fbbf24', 'Ale Wagon (4 Barrels · 1 Ox)');
+      aleLabel.position.set(0, 3.25, 0.2);
+      aleLabel.scale.set(4.4, 0.68, 1);
+      aleRig.group.add(aleLabel);
+      const ay = islandHeightAt(skagen, this.aleWagonPos.x, this.aleWagonPos.z);
+      this.aleWagonPos.y = ay;
+      aleRig.group.position.copy(this.aleWagonPos);
+      aleRig.group.rotation.y = this.aleWagonYaw;
+      aleRig.group.visible = false;
+      this.skagenTownGroup.add(aleRig.group);
+      this.aleWagonGroup = aleRig.group;
+      this.aleWagonWheels = aleRig.wheels;
+      this.aleWagonOx = aleRig.ox;
     }
 
     // 4. ELEVATED ARCHER WATCHTOWERS (Earl's Barracks-side High Post + Twin Larger Harbor High Posts)
@@ -4893,6 +4937,24 @@ export class FjordfallEngine {
       this.bramWagonProxy = bwProxy;
       this.interactables.push(bwProxy);
     }
+    if (this.aleWagonGroup) {
+      const awProxy = new THREE.Mesh(
+        new THREE.BoxGeometry(3.4, 2.8, 6.2),
+        new THREE.MeshBasicMaterial({ visible: false }),
+      );
+      awProxy.position.set(this.aleWagonPos.x, this.aleWagonPos.y + 1.4, this.aleWagonPos.z);
+      awProxy.visible = false;
+      awProxy.userData.interact = {
+        key: 'Tap',
+        label: 'Drive 1-Ox Ale Wagon (4 Barrels) to Tavern',
+        shortLabel: 'Drive Ale Wagon',
+        action: 'drive_ale_wagon',
+        maxDist: 8.5,
+      };
+      this.scene.add(awProxy);
+      this.aleWagonProxy = awProxy;
+      this.interactables.push(awProxy);
+    }
     for (const le of this.livestockEntities) {
       if (le.hitProxy) this.interactables.push(le.hitProxy);
     }
@@ -5806,12 +5868,28 @@ export class FjordfallEngine {
     this.olafPatrolApproached = false;
     this.drivingWagon = false;
     this.drivingBramWagon = false;
+    this.drivingAleWagon = false;
     this.bramApproached = false;
     this.astridIntroOpened = false;
     this.bjornIntroOpened = false;
+    this.ingridIntroOpened = false;
+    this.marenIntroOpened = false;
+    this.orikIntroOpened = false;
     if (this.bramApproachRig) this.bramApproachRig.group.visible = false;
     if (this.bramApproachProxy) this.bramApproachProxy.visible = false;
     const skagenReset = this.islands[0]?.def;
+    if (this.aleWagonGroup && skagenReset) {
+      const ay = islandHeightAt(skagenReset, -12, 170);
+      this.aleWagonPos.set(-12, ay, 170);
+      this.aleWagonYaw = Math.PI;
+      this.aleWagonGroup.position.copy(this.aleWagonPos);
+      this.aleWagonGroup.rotation.y = this.aleWagonYaw;
+      this.aleWagonGroup.visible = this.save.townWelcomeStage === 'ale_wagon';
+      if (this.aleWagonProxy) {
+        this.aleWagonProxy.position.set(-12, ay + 1.4, 170);
+        this.aleWagonProxy.visible = this.save.townWelcomeStage === 'ale_wagon';
+      }
+    }
     if (this.bramWagonGroup && skagenReset) {
       const wy = islandHeightAt(skagenReset, 5.5, -18);
       this.bramWagonPos.set(5.5, wy, -18);
@@ -6187,6 +6265,8 @@ export class FjordfallEngine {
       this.mountRunawayHorse();
     } else if (prompt.action === 'drive_bram_wagon') {
       this.mountBramWagon();
+    } else if (prompt.action === 'drive_ale_wagon') {
+      this.mountAleWagon();
     } else if (prompt.action === 'apply_blessed_sand' && prompt.plotIndex !== undefined) {
       this.applyBlessedSand(prompt.plotIndex);
     } else if (prompt.action === 'lead_horse' && prompt.targetId) {
@@ -8950,8 +9030,30 @@ export class FjordfallEngine {
       this.welcomeDialogSpeaker = 'bjorn_intro';
       this.bjornIntroOpened = true;
     }
-    if (npcId === 'ingrid' && this.save.townWelcomeStage === 'ingrid_visit') {
+    if (npcId === 'ingrid' && this.save.townWelcomeStage === 'ingrid_visit' && !this.save.ingridGiftClaimed) {
       this.welcomeDialogSpeaker = 'ingrid_intro';
+      this.ingridIntroOpened = true;
+    }
+    if (npcId === 'torvald' && !this.save.torvaldIntroDone) {
+      this.save.torvaldIntroDone = true;
+      this.welcomeDialogSpeaker = 'torvald_intro';
+      if (
+        this.save.townWelcomeStage === 'torvald_visit' ||
+        this.save.townWelcomeStage === 'not_started' ||
+        this.save.townWelcomeStage === 'done'
+      ) {
+        this.save.townWelcomeStage = 'torvald_timber';
+      }
+      this.showBanner('Torvald offers -30% off your first weapon & 800g apprenticeship! Bring him 50 Timber.', 'gold', 5.2);
+      this.persistSave();
+    }
+    if (npcId === 'maren' && this.save.townWelcomeStage === 'maren_call') {
+      this.welcomeDialogSpeaker = 'maren_intro';
+      this.marenIntroOpened = true;
+    }
+    if (npcId === 'orik' && (this.save.townWelcomeStage === 'orik_dock_meet' || !this.save.orikIntroDone)) {
+      this.welcomeDialogSpeaker = 'orik_intro';
+      this.orikIntroOpened = true;
     }
     this.emitHud();
   }
@@ -9081,17 +9183,147 @@ export class FjordfallEngine {
   }
 
   public claimIngridGift(itemId: BakeryItemId): void {
-    if (this.save.townWelcomeStage !== 'ingrid_visit') return;
+    if (this.save.ingridGiftClaimed) return;
     if (!this.save.bakeryItems) this.save.bakeryItems = createEmptyBakeryItems();
     this.save.bakeryItems[itemId] = (this.save.bakeryItems[itemId] ?? 0) + INGRID_WELCOME_BAKERY_QTY;
-    this.save.townWelcomeStage = 'done';
+    this.save.ingridGiftClaimed = true;
+    this.save.townWelcomeStage = this.save.torvaldIntroDone ? 'done' : 'torvald_visit';
     this.welcomeDialogSpeaker = null;
     const def = BAKERY_ITEMS.find((b) => b.id === itemId);
     this.audio.playVictoryFanfare();
     this.showBanner(
-      `Welcome to Skagen! Ingrid gifted you +${INGRID_WELCOME_BAKERY_QTY} ${def?.name ?? 'baked goods'}!`,
+      `Ingrid gifted you +${INGRID_WELCOME_BAKERY_QTY} ${def?.name ?? 'baked goods'}! Visit Torvald at the Blacksmith forge next.`,
       'gold',
       5.5,
+    );
+    this.persistSave();
+    this.emitHud();
+  }
+
+  public deliverTorvaldTimber(): void {
+    if (this.save.townWelcomeStage !== 'torvald_timber') return;
+    if (this.save.inventory.wood < TORVALD_TIMBER_QTY) {
+      this.showBanner(`Need ${TORVALD_TIMBER_QTY} wood to complete Torvald's task.`, 'danger', 2.6);
+      return;
+    }
+    this.save.inventory.wood -= TORVALD_TIMBER_QTY;
+    this.save.gold += 25;
+    this.addReputation(150, 'Delivered 50 Timber to Torvald the Blacksmith');
+    this.save.townWelcomeStage = 'maren_call';
+    this.marenIntroOpened = false;
+    this.welcomeDialogSpeaker = null;
+    this.audio.playVictoryFanfare();
+    this.showBanner(
+      'Delivered 50 Timber! Torvald paid +25g & +150 Rep. Maren the Tavern Keeper calls you over!',
+      'gold',
+      5.5,
+    );
+    this.persistSave();
+    this.emitHud();
+  }
+
+  public acceptMarenAleTask(): void {
+    this.save.marenIntroDone = true;
+    this.save.townWelcomeStage = 'orik_dock_meet';
+    this.save.orikUnlocked = true;
+    this.save.orikIntroDone = false;
+    this.orikIntroOpened = false;
+    const today = this.save.totalDaysPassed ?? 1;
+    this.save.lastOrikDay = today;
+    this.save.orikVisitCount = Math.max(1, this.save.orikVisitCount ?? 1);
+    this.merchantVisitCount = this.save.orikVisitCount;
+    this.merchantHere = true;
+    this.orikShipState = 'docked';
+    this.orikShipZ = 228;
+    if (this.orikShip) {
+      this.orikShip.visible = true;
+      this.orikShip.position.set(14, 0, this.orikShipZ);
+    }
+    if (this.merchantCart) this.merchantCart.visible = true;
+    this.welcomeDialogSpeaker = null;
+    this.audio.playCoin();
+    this.showBanner(
+      'Orik has just sailed into the Docks for his first visit! Meet him to pick up 4 ale barrels.',
+      'gold',
+      5.2,
+    );
+    this.persistSave();
+    this.emitHud();
+  }
+
+  public acceptOrikAleWagon(): void {
+    this.save.orikIntroDone = true;
+    this.save.townWelcomeStage = 'ale_wagon';
+    this.welcomeDialogSpeaker = null;
+    const skagen = this.islands[0]?.def;
+    if (skagen && this.aleWagonGroup) {
+      const ay = islandHeightAt(skagen, -12, 170);
+      this.aleWagonPos.set(-12, ay, 170);
+      this.aleWagonYaw = Math.PI;
+      this.aleWagonGroup.position.copy(this.aleWagonPos);
+      this.aleWagonGroup.rotation.y = this.aleWagonYaw;
+      this.aleWagonGroup.visible = true;
+      if (this.aleWagonProxy) {
+        this.aleWagonProxy.position.set(-12, ay + 1.4, 170);
+        this.aleWagonProxy.visible = true;
+      }
+    }
+    this.showBanner(
+      '4 barrels of ale are loaded on the 1-ox wagon by the pier! Drive them back to Maren at the Tavern.',
+      'gold',
+      5.2,
+    );
+    this.persistSave();
+    this.emitHud();
+  }
+
+  public mountAleWagon(): boolean {
+    if (this.save.townWelcomeStage !== 'ale_wagon' && this.save.townWelcomeStage !== 'driving_ale_wagon') {
+      return false;
+    }
+    if (this.mode !== 'land' || this.insideHouse || this.insideEarlHall || this.insideTavern) return false;
+    const dist = Math.hypot(this.aleWagonPos.x - this.playerPos.x, this.aleWagonPos.z - this.playerPos.z);
+    if (dist > 8.5) {
+      this.showBanner('Walk closer to the ale wagon to drive it.', 'neutral', 2.0);
+      return false;
+    }
+    this.mounted = false;
+    this.drivingWagon = false;
+    this.drivingBramWagon = false;
+    this.ridingRunawayHorse = false;
+    this.drivingAleWagon = true;
+    this.save.townWelcomeStage = 'driving_ale_wagon';
+    if (this.aleWagonProxy) this.aleWagonProxy.visible = false;
+    this.playerYaw = this.aleWagonYaw;
+    this.playerPos.set(
+      this.aleWagonPos.x + Math.sin(this.aleWagonYaw) * 1.55,
+      this.aleWagonPos.y + 0.45,
+      this.aleWagonPos.z + Math.cos(this.aleWagonYaw) * 1.55,
+    );
+    this.fpvHands?.setDrivingReins(true);
+    this.showBanner("Driving the 1-ox ale wagon (4 barrels)! Follow the arrow north to Maren's Tavern.", 'gold', 4.6);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  private completeAleWagonDelivery(): void {
+    this.drivingAleWagon = false;
+    this.fpvHands?.setDrivingReins(false);
+    this.fpvHands?.setWeapon(this.weapon);
+    if (this.aleWagonGroup) this.aleWagonGroup.visible = false;
+    if (this.aleWagonProxy) this.aleWagonProxy.visible = false;
+    this.save.gold += 45;
+    this.save.feastAles = (this.save.feastAles ?? 0) + ALE_WAGON_BARREL_COUNT;
+    this.save.tavernAle = (this.save.tavernAle ?? 0) + ALE_WAGON_BARREL_COUNT;
+    this.addReputation(250, 'Delivered 4 Ale Barrels from Orik to Maren');
+    this.save.townWelcomeStage = 'done';
+    this.spawnParticles(new THREE.Vector3(this.tavernDeliverPos.x, this.playerPos.y + 1.8, this.tavernDeliverPos.z), 0xfbbf24, 22, 8.0, 1.1);
+    this.audio.playVictoryFanfare();
+    this.showBanner(
+      `Delivered ${ALE_WAGON_BARREL_COUNT} barrels of ale to Maren! Earned +45g, +${ALE_WAGON_BARREL_COUNT} Ale & +250 Rep!`,
+      'gold',
+      6.0,
     );
     this.persistSave();
     this.emitHud();
@@ -9196,8 +9428,15 @@ export class FjordfallEngine {
       this.persistSave();
     } else if (speaker === 'bjorn_intro' && this.save.townWelcomeStage === 'bjorn_call') {
       this.save.townWelcomeStage = 'ingrid_visit';
+      this.ingridIntroOpened = false;
       this.showBanner('Visit Ingrid at the East-Road Bakery for your +20 welcome bonus!', 'gold', 4.4);
       this.persistSave();
+    } else if (speaker === 'maren_intro' && this.save.townWelcomeStage === 'maren_call') {
+      this.acceptMarenAleTask();
+      return;
+    } else if (speaker === 'orik_intro' && this.save.townWelcomeStage === 'orik_dock_meet') {
+      this.acceptOrikAleWagon();
+      return;
     }
     this.emitHud();
   }
@@ -13135,10 +13374,11 @@ export class FjordfallEngine {
       }
     }
 
-    // Orik the Merchant 3-day ship arrival/departure schedule
-    {
+    // Orik the Merchant 3-day ship arrival/departure schedule (unlocked after meeting Maren the Tavern Keeper)
+    if (this.save.orikUnlocked || (this.save.orikVisitCount ?? 1) > 1) {
       const today = this.save.totalDaysPassed ?? 1;
       const lastDay = this.save.lastOrikDay ?? 0;
+      const holdingForQuest = this.save.townWelcomeStage === 'orik_dock_meet';
       if (today === 1 || today - lastDay >= 3) {
         this.save.lastOrikDay = today;
         this.save.orikVisitCount = (this.save.orikVisitCount ?? 0) + 1;
@@ -13152,7 +13392,7 @@ export class FjordfallEngine {
         if (!silent) {
           this.showBanner('Orik the Merchant sailed into Skagen harbor with fresh rotating stock!', 'gold', 4.2);
         }
-      } else if (this.merchantHere && today > lastDay) {
+      } else if (this.merchantHere && today > lastDay && !holdingForQuest) {
         this.merchantHere = false;
         this.orikShipState = 'leaving';
         if (this.talkingNpcId === 'orik') this.talkingNpcId = null;
@@ -13162,6 +13402,11 @@ export class FjordfallEngine {
         }
       }
       if (this.merchantCart) this.merchantCart.visible = this.merchantHere;
+    } else {
+      this.merchantHere = false;
+      this.orikShipState = 'away';
+      if (this.orikShip) this.orikShip.visible = false;
+      if (this.merchantCart) this.merchantCart.visible = false;
     }
 
     // Monthly Skagen Town Tax & Employee Payroll cycle (every 28 days / 13 months per year)
@@ -13242,10 +13487,23 @@ export class FjordfallEngine {
   }
 
   private syncOrikScheduleFromSave(): void {
+    const unlocked = Boolean(this.save.orikUnlocked) || (this.save.orikVisitCount ?? 1) > 1;
+    if (!unlocked) {
+      this.merchantHere = false;
+      this.orikShipState = 'away';
+      this.orikShipZ = 305;
+      if (this.orikShip) {
+        this.orikShip.visible = false;
+        this.orikShip.position.set(14, 0, this.orikShipZ);
+      }
+      if (this.merchantCart) this.merchantCart.visible = false;
+      return;
+    }
     const today = this.save.totalDaysPassed ?? 1;
     const lastDay = this.save.lastOrikDay ?? 1;
+    const holdingForQuest = this.save.townWelcomeStage === 'orik_dock_meet';
     this.merchantVisitCount = Math.max(1, this.save.orikVisitCount ?? 1);
-    const shouldBeHere = today === lastDay || today - lastDay >= 3;
+    const shouldBeHere = holdingForQuest || today === lastDay || today - lastDay >= 3;
     if (today - lastDay >= 3) {
       this.save.lastOrikDay = today;
       this.save.orikVisitCount = this.merchantVisitCount + 1;
@@ -13274,15 +13532,26 @@ export class FjordfallEngine {
 
   public buyWeapon(w: WeaponId): boolean {
     const def = WEAPONS[w];
-    if (this.save.unlockedWeapons.includes(w) || this.save.gold < def.unlockCost) return false;
-    this.save.gold -= def.unlockCost;
+    const hasFirstDiscount = Boolean(this.save.torvaldIntroDone) && !this.save.torvaldFirstWeaponDiscountUsed;
+    const cost = hasFirstDiscount
+      ? Math.round(def.unlockCost * (1 - TORVALD_FIRST_WEAPON_DISCOUNT))
+      : def.unlockCost;
+    if (this.save.unlockedWeapons.includes(w) || this.save.gold < cost) return false;
+    this.save.gold -= cost;
+    if (hasFirstDiscount) this.save.torvaldFirstWeaponDiscountUsed = true;
     this.save.unlockedWeapons.push(w);
     if (!this.save.normalWeaponDurability) this.save.normalWeaponDurability = {};
     this.save.normalWeaponDurability[w] = WEAPON_RARITY_DEFS.Common.durability;
     this.selectWeapon(w);
     this.rebuildPlayerRig();
     this.audio.playCoin();
-    this.showBanner(`Bought ${def.name} (Dur ${WEAPON_RARITY_DEFS.Common.durability}, non-repairable)`, 'gold', 2.4);
+    this.showBanner(
+      hasFirstDiscount
+        ? `Bought ${def.name} for ${cost}g (-30% Torvald welcome discount!)`
+        : `Bought ${def.name} (Dur ${WEAPON_RARITY_DEFS.Common.durability}, non-repairable)`,
+      'gold',
+      2.6,
+    );
     this.persistSave();
     this.emitHud();
     return true;
@@ -13626,15 +13895,22 @@ export class FjordfallEngine {
       this.showBanner('Basics learned! Forge weapons to raise your Blacksmith Rank', 'neutral', 2.6);
       return false;
     }
-    if (this.save.gold < SMITH_APPRENTICESHIP_COST) {
-      this.showBanner(`Need ${SMITH_APPRENTICESHIP_COST.toLocaleString()}g for Torvald's apprenticeship`, 'danger', 2.8);
+    const cost = this.save.torvaldIntroDone ? SMITH_APPRENTICESHIP_COST : SMITH_APPRENTICESHIP_FULL_COST;
+    if (this.save.gold < cost) {
+      this.showBanner(`Need ${cost.toLocaleString()}g for Torvald's apprenticeship`, 'danger', 2.8);
       return false;
     }
-    this.save.gold -= SMITH_APPRENTICESHIP_COST;
+    this.save.gold -= cost;
     this.save.smithApprenticed = true;
     this.save.smithLevel = Math.max(1, this.save.smithLevel || 1);
     this.audio.playVictoryFanfare();
-    this.showBanner('Apprenticeship unlocked! Forge weapons to climb to Mystical Smith', 'gold', 4.0);
+    this.showBanner(
+      this.save.torvaldIntroDone
+        ? `Apprenticeship unlocked for ${cost}g (instead of ${SMITH_APPRENTICESHIP_FULL_COST}g)!`
+        : 'Apprenticeship unlocked! Forge weapons to climb to Mystical Smith',
+      'gold',
+      4.0,
+    );
     this.persistSave();
     this.emitHud();
     return true;
@@ -15180,6 +15456,25 @@ export class FjordfallEngine {
   }
 
   public stepDownFromWagon(): void {
+    if (this.drivingAleWagon) {
+      this.drivingAleWagon = false;
+      this.fpvHands?.setDrivingReins(false);
+      this.fpvHands?.setWeapon(this.weapon);
+      this.save.townWelcomeStage = 'ale_wagon';
+      this.playerPos.set(
+        this.aleWagonPos.x + Math.cos(this.aleWagonYaw) * 2.4,
+        this.aleWagonPos.y,
+        this.aleWagonPos.z - Math.sin(this.aleWagonYaw) * 2.4,
+      );
+      if (this.aleWagonProxy) {
+        this.aleWagonProxy.position.set(this.aleWagonPos.x, this.aleWagonPos.y + 1.4, this.aleWagonPos.z);
+        this.aleWagonProxy.visible = true;
+      }
+      this.showBanner('Stepped down from the ale wagon.', 'neutral', 2.0);
+      this.persistSave();
+      this.emitHud();
+      return;
+    }
     if (this.drivingBramWagon) {
       this.drivingBramWagon = false;
       this.fpvHands?.setDrivingReins(false);
@@ -15214,7 +15509,7 @@ export class FjordfallEngine {
   }
 
   private toggleDriveWagon(): void {
-    if (this.drivingBramWagon || this.drivingWagon) {
+    if (this.drivingAleWagon || this.drivingBramWagon || this.drivingWagon) {
       this.stepDownFromWagon();
       return;
     }
@@ -18782,6 +19077,43 @@ export class FjordfallEngine {
           this.talkToNpc('bjorn');
         }
       }
+      // Ingrid welcomes you at the Bakery when approaching during ingrid_visit
+      if (twStage === 'ingrid_visit' && !this.ingridIntroOpened && !this.save.ingridGiftClaimed && !this.talkingNpcId && this.mode === 'land' && !this.insideHouse) {
+        const ingNpc = this.npcRigs.find((n) => n.id === 'ingrid');
+        if (ingNpc && Math.hypot(this.playerPos.x - ingNpc.pos.x, this.playerPos.z - ingNpc.pos.z) <= 6.4) {
+          this.talkToNpc('ingrid');
+        }
+      }
+      // Maren calls you over to the Tavern after delivering Torvald's 50 Timber
+      if (twStage === 'maren_call' && !this.marenIntroOpened && !this.talkingNpcId && this.mode === 'land' && !this.insideHouse) {
+        const marenNpc = this.npcRigs.find((n) => n.id === 'maren');
+        if (marenNpc && Math.hypot(this.playerPos.x - marenNpc.pos.x, this.playerPos.z - marenNpc.pos.z) <= 7.2) {
+          this.talkToNpc('maren');
+        }
+      }
+      // Orik greets you on his first arrival at the Docks
+      if (twStage === 'orik_dock_meet' && !this.orikIntroOpened && !this.talkingNpcId && this.mode === 'land' && !this.insideHouse && this.merchantHere) {
+        const orikNpc = this.npcRigs.find((n) => n.id === 'orik');
+        if (orikNpc && Math.hypot(this.playerPos.x - orikNpc.pos.x, this.playerPos.z - orikNpc.pos.z) <= 6.8) {
+          this.talkToNpc('orik');
+        }
+      }
+      // Show & idle-animate the 1-ox ale wagon when waiting at the Docks
+      if ((twStage === 'ale_wagon' || twStage === 'driving_ale_wagon') && this.aleWagonGroup) {
+        this.aleWagonGroup.visible = true;
+        this.aleWagonGroup.position.copy(this.aleWagonPos);
+        this.aleWagonGroup.rotation.y = this.aleWagonYaw;
+        if (twStage === 'ale_wagon') {
+          if (this.aleWagonProxy) {
+            this.aleWagonProxy.position.set(this.aleWagonPos.x, this.aleWagonPos.y + 1.4, this.aleWagonPos.z);
+            this.aleWagonProxy.visible = true;
+          }
+          if (this.aleWagonOx) animateHorseGait(this.aleWagonOx, this.elapsed, 'idle', this.elapsed, 0);
+        }
+      } else if (this.aleWagonGroup) {
+        this.aleWagonGroup.visible = false;
+        if (this.aleWagonProxy) this.aleWagonProxy.visible = false;
+      }
     }
 
     for (let i = 0; i < this.npcRigs.length; i++) {
@@ -18790,7 +19122,7 @@ export class FjordfallEngine {
       npc.rig.group.visible = visible;
       if (!visible) continue;
       let moving = false;
-      // Subtle evening movement toward tavern or cottage porch (shop keepers, captain & Halvor during dock intro stay accessible)
+      // Subtle evening movement toward tavern or cottage porch (shop keepers, captain & quest NPCs stay accessible)
       if (
         skagen &&
         !npc.isTraveling &&
@@ -18800,6 +19132,8 @@ export class FjordfallEngine {
         npc.id !== 'gunnar' &&
         npc.id !== 'earl_hakon' &&
         npc.id !== 'captain_olaf' &&
+        !(npc.id === 'ingrid' && this.save.townWelcomeStage === 'ingrid_visit') &&
+        !(npc.id === 'maren' && this.save.townWelcomeStage === 'maren_call') &&
         !(npc.id === 'halvor' && this.save.tutorialStage === 'dock_elder')
       ) {
         const dest = isEvening
@@ -18946,6 +19280,31 @@ export class FjordfallEngine {
               this.tutorialArrow.position.set(ing.pos.x, ing.pos.y + 3.4 + bob, ing.pos.z);
               showArrow = true;
             }
+          } else if (twArrow === 'torvald_visit' || twArrow === 'torvald_timber') {
+            const t = this.npcRigs.find((n) => n.id === 'torvald');
+            if (t) {
+              this.tutorialArrow.position.set(t.pos.x, t.pos.y + 3.4 + bob, t.pos.z);
+              showArrow = true;
+            }
+          } else if (twArrow === 'maren_call') {
+            const m = this.npcRigs.find((n) => n.id === 'maren');
+            if (m) {
+              this.tutorialArrow.position.set(m.pos.x, m.pos.y + 3.4 + bob, m.pos.z);
+              showArrow = true;
+            }
+          } else if (twArrow === 'orik_dock_meet') {
+            const o = this.npcRigs.find((n) => n.id === 'orik');
+            if (o) {
+              this.tutorialArrow.position.set(o.pos.x, o.pos.y + 3.4 + bob, o.pos.z);
+              showArrow = true;
+            }
+          } else if (twArrow === 'ale_wagon' && this.aleWagonGroup) {
+            this.tutorialArrow.position.set(this.aleWagonPos.x, this.aleWagonPos.y + 3.8 + bob, this.aleWagonPos.z);
+            showArrow = true;
+          } else if (twArrow === 'driving_ale_wagon') {
+            const ty = skagen ? walkSurfaceHeightAt(skagen, this.tavernDeliverPos.x, this.tavernDeliverPos.z) : 0;
+            this.tutorialArrow.position.set(this.tavernDeliverPos.x, ty + 4.8 + bob, this.tavernDeliverPos.z);
+            showArrow = true;
           }
         }
       }
@@ -19547,6 +19906,46 @@ export class FjordfallEngine {
       );
       if (dDist <= 10.5 || this.bramWagonPos.z >= 175) {
         this.completeBramWagonDelivery();
+      }
+    } else if (this.drivingAleWagon && this.aleWagonGroup && !this.insideHouse && !this.insideEarlHall && !this.insideTavern) {
+      const steerDir = moveF < -0.1 ? -0.65 : 1.0;
+      this.aleWagonYaw -= moveR * 1.6 * steerDir * dt;
+      const spd = moveF > 0.05 ? 11.2 * moveF : moveF < -0.05 ? 4.4 * moveF : 0;
+      const fx = Math.sin(this.aleWagonYaw);
+      const fz = Math.cos(this.aleWagonYaw);
+      this.aleWagonPos.x += fx * spd * dt;
+      this.aleWagonPos.z += fz * spd * dt;
+      this.resolveSolidCollision(this.aleWagonPos, 1.35);
+      const skagenDrive = this.islands[0]?.def;
+      if (skagenDrive) {
+        this.aleWagonPos.y = walkSurfaceHeightAt(skagenDrive, this.aleWagonPos.x, this.aleWagonPos.z);
+      }
+      this.aleWagonGroup.position.copy(this.aleWagonPos);
+      this.aleWagonGroup.rotation.y = this.aleWagonYaw;
+      if (Math.abs(spd) > 0.2) {
+        for (const w of this.aleWagonWheels) w.rotation.x += spd * dt * 1.45;
+      }
+      if (this.aleWagonOx) {
+        animateHorseGait(
+          this.aleWagonOx,
+          this.elapsed * (Math.abs(spd) > 0.4 ? 6.4 : 1.2),
+          Math.abs(spd) > 0.4 ? 'trot' : 'idle',
+          this.elapsed,
+          Math.abs(spd),
+        );
+      }
+      this.playerPos.set(
+        this.aleWagonPos.x + fx * 1.55,
+        this.aleWagonPos.y + 0.45,
+        this.aleWagonPos.z + fz * 1.55,
+      );
+      this.playerYaw = this.aleWagonYaw;
+      const tDist = Math.hypot(
+        this.aleWagonPos.x - this.tavernDeliverPos.x,
+        this.aleWagonPos.z - this.tavernDeliverPos.z,
+      );
+      if (tDist <= 9.8) {
+        this.completeAleWagonDelivery();
       }
     } else if (this.drivingWagon && this.getHitchedHorseIds().length > 0 && !this.insideHouse && !this.insideEarlHall && !this.insideTavern) {
       const HITCH_DIST = 4.05;
@@ -22297,6 +22696,14 @@ export class FjordfallEngine {
                 shortLabel: 'Drive Wagon',
                 action: 'drive_bram_wagon',
               };
+            } else if (data.action === 'drive_ale_wagon') {
+              if (this.save.townWelcomeStage !== 'ale_wagon' || this.drivingAleWagon) continue;
+              primary = {
+                key: 'Tap',
+                label: '1-Ox Ale Wagon (4 Barrels) — Drive to Tavern',
+                shortLabel: 'Drive Ale Wagon',
+                action: 'drive_ale_wagon',
+              };
             } else if (data.action === 'mount_runaway_horse') {
               if (this.save.olafHorseQuestStage !== 'fetch_horse' || this.ridingRunawayHorse) continue;
               primary = {
@@ -23273,7 +23680,13 @@ export class FjordfallEngine {
       ridingRunawayHorse: this.ridingRunawayHorse,
       townWelcomeStage: this.save.townWelcomeStage ?? 'not_started',
       drivingBramWagon: this.drivingBramWagon,
+      drivingAleWagon: this.drivingAleWagon,
       blessedSand: this.save.blessedSand ?? 0,
+      torvaldIntroDone: Boolean(this.save.torvaldIntroDone),
+      torvaldFirstWeaponDiscountUsed: Boolean(this.save.torvaldFirstWeaponDiscountUsed),
+      marenIntroDone: Boolean(this.save.marenIntroDone),
+      orikUnlocked: Boolean(this.save.orikUnlocked),
+      orikIntroDone: Boolean(this.save.orikIntroDone),
       welcomeDialogSpeaker: this.welcomeDialogSpeaker,
       fatherNoteOwned: Boolean(this.save.fatherNoteOwned),
       fatherNoteDecoded: Boolean(this.save.fatherNoteDecoded),
@@ -23376,6 +23789,24 @@ export class FjordfallEngine {
           if (twSt === 'ingrid_visit') {
             const ing = this.npcRigs.find((n) => n.id === 'ingrid');
             return ing ? { x: ing.pos.x, z: ing.pos.z, label: 'Ingrid (Bakery)' } : { x: 20, z: 96, label: 'Ingrid' };
+          }
+          if (twSt === 'torvald_visit' || twSt === 'torvald_timber') {
+            const t = this.npcRigs.find((n) => n.id === 'torvald');
+            return t ? { x: t.pos.x, z: t.pos.z, label: 'Torvald (Forge)' } : { x: 26, z: 79, label: 'Torvald' };
+          }
+          if (twSt === 'maren_call') {
+            const m = this.npcRigs.find((n) => n.id === 'maren');
+            return m ? { x: m.pos.x, z: m.pos.z, label: 'Maren (Tavern)' } : { x: -35, z: 98, label: 'Maren' };
+          }
+          if (twSt === 'orik_dock_meet') {
+            const o = this.npcRigs.find((n) => n.id === 'orik');
+            return o ? { x: o.pos.x, z: o.pos.z, label: 'Orik (Docks)' } : { x: -23, z: 168, label: 'Orik' };
+          }
+          if (twSt === 'ale_wagon') {
+            return { x: this.aleWagonPos.x, z: this.aleWagonPos.z, label: 'Ale Wagon (4 Barrels)' };
+          }
+          if (twSt === 'driving_ale_wagon') {
+            return { x: this.tavernDeliverPos.x, z: this.tavernDeliverPos.z, label: 'Tavern Delivery' };
           }
           return null;
         })(),

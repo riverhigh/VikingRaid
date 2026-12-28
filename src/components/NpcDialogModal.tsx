@@ -34,6 +34,9 @@ import {
   MERCHANT_STAPLE_ITEMS,
   NpcId,
   SILVER_PER_GOLD,
+  SMITH_APPRENTICESHIP_COST,
+  SMITH_APPRENTICESHIP_FULL_COST,
+  TORVALD_TIMBER_QTY,
   VILLAGE_NPCS,
   WEAPON_RARITY_DEFS,
   WORKER_BROKER_NPC_ID,
@@ -104,6 +107,9 @@ interface NpcDialogModalProps {
   onAcceptOlafHorseTask?: () => void;
   onAcceptBramWagonTask?: () => void;
   onClaimIngridGift?: (itemId: BakeryItemId) => void;
+  onDeliverTorvaldTimber?: () => void;
+  onAcceptMarenAleTask?: () => void;
+  onAcceptOrikAleWagon?: () => void;
 }
 
 export function NpcDialogModal({
@@ -141,6 +147,9 @@ export function NpcDialogModal({
   onAcceptOlafHorseTask,
   onAcceptBramWagonTask,
   onClaimIngridGift,
+  onDeliverTorvaldTimber,
+  onAcceptMarenAleTask,
+  onAcceptOrikAleWagon,
 }: NpcDialogModalProps) {
   const [selectedKit, setSelectedKit] = useState<EnlistKitId>('sword');
   const [bakeryMsg, setBakeryMsg] = useState<{ text: string; ok: boolean } | null>(null);
@@ -244,7 +253,13 @@ export function NpcDialogModal({
                   ? 'Over here, newcomer! I’m Bjorn the Butcher — if you ever like to hunt, bring any raw meat straight to my stall and I’ll buy it from you. And if you want proper weapons for the hunt, go see Torvald at the Blacksmith forge.'
                   : npcId === 'ingrid' && hud.welcomeDialogSpeaker === 'ingrid_intro'
                     ? 'So you’re the new face in town! I really liked your dad — he was always kind to everyone at the bakery. Welcome to Skagen! Pick ANY baked good you like and I’ll give you 20 of them on the house!'
-                    : npc.greeting;
+                    : npcId === 'torvald' && hud.welcomeDialogSpeaker === 'torvald_intro'
+                      ? `Welcome to Skagen’s forge, lad! I knew your father well — good man. Bring me ${TORVALD_TIMBER_QTY} Timbers to stoke the furnace, and as a welcome gift I’ll take 30% off your first weapon purchase. I’ll also teach you blacksmithing for ${SMITH_APPRENTICESHIP_COST.toLocaleString()}g instead of ${SMITH_APPRENTICESHIP_FULL_COST.toLocaleString()}g because I knew your dad.`
+                      : npcId === 'maren' && hud.welcomeDialogSpeaker === 'maren_intro'
+                        ? 'Hey there, newcomer! I’m Maren — I run the Skagen Tavern. Drop by for warm ale and hearty food anytime! Could you help me with a favor? Go meet Orik at the Docks and collect 4 barrels of ale. He’ll load them onto a wagon with 1 ox to haul straight back here.'
+                        : npcId === 'orik' && hud.welcomeDialogSpeaker === 'orik_intro'
+                          ? 'Ah — you must be his boy. I’m Orik, the sea merchant. I’m truly sorry about your father… he was a very good friend of mine. Listen well to the tide of the ocean: if you want rare, valuable fish, sail out into the deep ocean. The fish swimming right around these shallow docks fetch far lesser value. Now then, I’ve loaded 4 barrels of ale for Maren onto that 1-ox wagon right beside the pier!'
+                          : npc.greeting;
 
   return (
     <div
@@ -368,6 +383,76 @@ export function NpcDialogModal({
               </div>
             </div>
           )}
+          {npcId === 'torvald' && hud.townWelcomeStage === 'torvald_timber' && (
+            <div className="p-3.5 rounded border border-amber-400/45 bg-amber-950/25 space-y-2.5 text-xs text-amber-100">
+              <div className="font-display text-sm font-bold text-amber-200">
+                Task: Deliver {TORVALD_TIMBER_QTY} Timbers to Torvald
+              </div>
+              <p className="text-[11px] text-stone-200 leading-relaxed">
+                Progress: <strong className="text-amber-300 tabular-nums">{Math.min(hud.inventory.wood, TORVALD_TIMBER_QTY)}/{TORVALD_TIMBER_QTY} Wood</strong> · Reward: <span className="text-emerald-300 font-semibold">+25g &amp; +150 Rep</span>
+              </p>
+              <div className="text-[11px] text-emerald-200">
+                Welcome Perks: <strong>-30% off</strong> your first weapon · Apprenticeship <strong>{SMITH_APPRENTICESHIP_COST.toLocaleString()}g</strong> (was {SMITH_APPRENTICESHIP_FULL_COST.toLocaleString()}g)
+              </div>
+              <button
+                type="button"
+                disabled={hud.inventory.wood < TORVALD_TIMBER_QTY}
+                onClick={() => {
+                  onDeliverTorvaldTimber?.();
+                  onClose();
+                }}
+                className={`w-full py-2 rounded font-bold text-xs cursor-pointer ${
+                  hud.inventory.wood >= TORVALD_TIMBER_QTY
+                    ? 'bg-amber-400 hover:bg-amber-300 text-stone-950'
+                    : 'bg-white/10 text-stone-500 cursor-not-allowed'
+                }`}
+              >
+                {hud.inventory.wood >= TORVALD_TIMBER_QTY
+                  ? `Turn In ${TORVALD_TIMBER_QTY} Timber`
+                  : `Need ${TORVALD_TIMBER_QTY - hud.inventory.wood} More Wood`}
+              </button>
+            </div>
+          )}
+          {npcId === 'maren' && hud.welcomeDialogSpeaker === 'maren_intro' && (
+            <div className="p-3.5 rounded border border-amber-400/45 bg-amber-950/25 space-y-2.5 text-xs text-amber-100">
+              <div className="font-display text-sm font-bold text-amber-200">
+                Task: Collect 4 Barrels of Ale from Orik
+              </div>
+              <p className="text-[11px] text-stone-200 leading-relaxed">
+                Meet <strong className="text-amber-200">Orik</strong> down at the <strong className="text-amber-200">Docks</strong> for his first visit, collect <strong>4 barrels of ale</strong> loaded on a <strong>1-ox wagon</strong>, and drive them back to the Tavern.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  onAcceptMarenAleTask?.();
+                  onClose();
+                }}
+                className="w-full py-2 rounded bg-amber-400 hover:bg-amber-300 text-stone-950 font-bold text-xs cursor-pointer"
+              >
+                Accept · Meet Orik at the Docks
+              </button>
+            </div>
+          )}
+          {npcId === 'orik' && hud.welcomeDialogSpeaker === 'orik_intro' && (
+            <div className="p-3.5 rounded border border-teal-400/45 bg-teal-950/30 space-y-2.5 text-xs text-teal-100">
+              <div className="font-display text-sm font-bold text-teal-200">
+                Ocean Tide Tip &amp; Ale Wagon Ready
+              </div>
+              <p className="text-[11px] text-stone-200 leading-relaxed">
+                Shore/pier fish fetch lesser value. Sail out into the <strong className="text-teal-200">deep ocean</strong> with the tide to catch rare, high-value fish!
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  onAcceptOrikAleWagon?.();
+                  onClose();
+                }}
+                className="w-full py-2 rounded bg-amber-400 hover:bg-amber-300 text-stone-950 font-bold text-xs cursor-pointer"
+              >
+                Load &amp; Take 1-Ox Ale Wagon to Tavern
+              </button>
+            </div>
+          )}
           {npcId === 'earl_wife' && hud.welcomeDialogSpeaker === 'earl_wife' && (
             <div className="p-3 rounded border border-amber-400/45 bg-amber-950/25 flex items-center gap-2.5 text-xs text-amber-100">
               <Coins className="w-4 h-4 text-amber-300 shrink-0" />
@@ -409,7 +494,7 @@ export function NpcDialogModal({
           )}
 
           {/* INGRID: East-Road Village Bakery (6 Freshly Baked Goods) */}
-          {npcId === 'ingrid' && (() => {
+          {npcId === 'ingrid' && hud.welcomeDialogSpeaker !== 'ingrid_intro' && (() => {
             const totalPurseSilver = hud.gold * SILVER_PER_GOLD + hud.silver;
             const slotsFull = hud.inventorySlotsUsed >= hud.inventorySlotsMax;
             return (

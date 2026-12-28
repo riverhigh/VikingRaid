@@ -433,7 +433,7 @@ export default function App() {
                   />
                 </div>
               )}
-              {hud.contextPrompt && !hud.placingFurniture && !hud.drivingWagon && !hud.drivingBramWagon && !hud.mounted && (
+              {hud.contextPrompt && !hud.placingFurniture && !hud.drivingWagon && !hud.drivingBramWagon && !hud.drivingAleWagon && !hud.mounted && (
                 <div
                   className="mt-3 px-3 py-1.5 rounded text-center border border-amber-400/35 max-w-[82vw]"
                   style={{ backgroundColor: 'rgba(12, 16, 22, 0.9)' }}
@@ -526,7 +526,19 @@ export default function App() {
                                           ? 'Speak with Bjorn the Butcher'
                                           : hud.townWelcomeStage === 'ingrid_visit'
                                             ? 'Visit Ingrid at the Bakery (+20 free baked goods)'
-                                            : null;
+                                            : hud.townWelcomeStage === 'torvald_visit'
+                                              ? 'Visit Torvald at the Blacksmith forge'
+                                              : hud.townWelcomeStage === 'torvald_timber'
+                                                ? `Bring 50 Timbers to Torvald (${Math.min(hud.inventory.wood, 50)}/50)`
+                                                : hud.townWelcomeStage === 'maren_call'
+                                                  ? 'Meet Maren at the Tavern'
+                                                  : hud.townWelcomeStage === 'orik_dock_meet'
+                                                    ? 'Meet Orik at the Docks (4 ale barrels)'
+                                                    : hud.townWelcomeStage === 'ale_wagon'
+                                                      ? 'Board the 1-ox ale wagon at the Docks'
+                                                      : hud.townWelcomeStage === 'driving_ale_wagon'
+                                                        ? 'Drive 4 barrels of ale to the Tavern'
+                                                        : null;
             return (
           <div className="absolute top-0 left-0 right-0 z-20 w-full max-w-[100vw] box-border overflow-x-hidden pt-[max(0.75rem,calc(env(safe-area-inset-top)+0.5rem))] pl-[max(0.625rem,env(safe-area-inset-left))] pr-[max(0.625rem,env(safe-area-inset-right))] pb-2 sm:pt-[max(0.75rem,calc(env(safe-area-inset-top)+0.5rem))] sm:px-3 flex flex-col gap-2 pointer-events-none">
             <div className="flex items-start justify-between gap-2 w-full min-w-0">
@@ -629,7 +641,7 @@ export default function App() {
                     {/* Health / Hull Bar */}
                     <div className="mt-1.5">
                       <div className="flex justify-between text-[10px] text-stone-300 mb-0.5 tabular-nums">
-                        <span>{hud.mode === 'sail' ? 'Hull HP' : hud.earlChallengeActive ? "Earl's Garrison" : hud.insideEarlHall ? "Earl's Hall" : hud.drivingWagon || hud.drivingBramWagon ? 'Driving Wagon' : hud.mounted ? 'Mounted' : 'Health'}</span>
+                        <span>{hud.mode === 'sail' ? 'Hull HP' : hud.earlChallengeActive ? "Earl's Garrison" : hud.insideEarlHall ? "Earl's Hall" : hud.drivingWagon || hud.drivingBramWagon || hud.drivingAleWagon ? 'Driving Wagon' : hud.mounted ? 'Mounted' : 'Health'}</span>
                         <span>{hud.mode === 'sail' ? `${hud.shipHp}/${hud.shipMaxHp}` : `${hud.hp}/${hud.maxHp}`}</span>
                       </div>
                       <div className="h-1.5 rounded-sm bg-black/55 overflow-hidden">
@@ -1326,7 +1338,7 @@ export default function App() {
                 </button>
                 </div>
               </div>
-            ) : hud.drivingWagon || hud.drivingBramWagon ? (
+            ) : hud.drivingWagon || hud.drivingBramWagon || hud.drivingAleWagon ? (
               /* Streamlined Wagon Driving Controls: Step Down, Lead (Rope), and compact Weapon Dial */
               <div className="flex flex-col items-end gap-2">
                 {canSwitchWeapons && (
@@ -1354,12 +1366,12 @@ export default function App() {
                   />
                 )}
                 <div className="flex flex-wrap items-center justify-end gap-2">
-                  {hud.drivingBramWagon ? (
+                  {hud.drivingBramWagon || hud.drivingAleWagon ? (
                     <div
                       className="px-3 py-1.5 rounded-lg border border-amber-300/40 text-amber-100 text-[11px] font-semibold tabular-nums shadow"
                       style={{ backgroundColor: 'rgba(20, 18, 12, 0.9)' }}
                     >
-                      4 Oxen · 6 Big Cows → Docks
+                      {hud.drivingAleWagon ? '1 Ox · 4 Ale Barrels → Tavern' : '4 Oxen · 6 Big Cows → Docks'}
                     </div>
                   ) : (
                     <>
@@ -2040,6 +2052,9 @@ export default function App() {
           onAcceptOlafHorseTask={() => engineRef.current?.acceptOlafHorseTask()}
           onAcceptBramWagonTask={() => engineRef.current?.acceptBramWagonTask()}
           onClaimIngridGift={(itemId) => engineRef.current?.claimIngridGift(itemId)}
+          onDeliverTorvaldTimber={() => engineRef.current?.deliverTorvaldTimber()}
+          onAcceptMarenAleTask={() => engineRef.current?.acceptMarenAleTask()}
+          onAcceptOrikAleWagon={() => engineRef.current?.acceptOrikAleWagon()}
         />
       )}
 
