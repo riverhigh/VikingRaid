@@ -7614,76 +7614,165 @@ export function buildStableBuilding(textures: GameTextures): LitBuildingResult {
   const windowMats: THREE.MeshStandardMaterial[] = [];
   const lanternLights: THREE.PointLight[] = [];
 
-  const wood = makeMat(0x6e4b2b, 0.9, 0.02, { map: textures.wood });
-  const darkWood = makeMat(0x472f1c, 0.9, 0.02);
-  const roofMat = makeMat(0x5b4630, 0.88, 0.02);
-  const hayMat = makeMat(0xd6b860, 0.95, 0);
+  const stone = makeMat(0x69645b, 0.95, 0.02);
+  const wood = makeMat(0x6e4b2b, 0.88, 0.02, { map: textures.wood });
+  const darkWood = makeMat(0x402a18, 0.9, 0.02);
+  const roofMat = makeMat(0x5b422a, 0.86, 0.03);
+  const hayMat = makeMat(0xd9b85b, 0.95, 0);
+  const metal = makeMat(0x5b6066, 0.42, 0.78);
+  const winMat = makeMat(0x3a3228, 0.25, 0.05, { emissive: 0xffa638, emissiveIntensity: 0.15 });
+  windowMats.push(winMat);
 
-  const plinth = new THREE.Mesh(new THREE.BoxGeometry(10.5, 0.3, 7.2), makeMat(0x69645b, 0.95, 0));
-  plinth.position.y = 0.15;
+  // Expanded raised stone foundation (16.0 x 10.6)
+  const plinth = new THREE.Mesh(new THREE.BoxGeometry(16.0, 0.48, 10.6), stone);
+  plinth.position.y = 0.24;
+  plinth.receiveShadow = true;
   group.add(plinth);
 
-  const backWall = new THREE.Mesh(new THREE.BoxGeometry(9.6, 3.6, 0.4), wood);
-  backWall.position.set(0, 2.0, -3.0);
-  const sideL = new THREE.Mesh(new THREE.BoxGeometry(0.4, 3.6, 6.2), wood);
-  sideL.position.set(-4.6, 2.0, 0);
-  const sideR = sideL.clone();
-  sideR.position.x = 4.6;
-  group.add(backWall, sideL, sideR);
+  // Front timber porch deck extending toward the courtyard
+  const porchDeck = new THREE.Mesh(new THREE.BoxGeometry(15.2, 0.22, 2.8), darkWood);
+  porchDeck.position.set(0, 0.34, 4.1);
+  porchDeck.receiveShadow = true;
+  group.add(porchDeck);
 
-  // Open timber shelter posts & pitched roof
-  for (const px of [-4.4, -1.5, 1.5, 4.4]) {
-    const post = new THREE.Mesh(new THREE.BoxGeometry(0.32, 3.7, 0.32), darkWood);
-    post.position.set(px, 2.05, 2.8);
+  // Main expanded Horse Dealer Lodge body
+  const backWall = new THREE.Mesh(new THREE.BoxGeometry(14.8, 4.4, 0.46), wood);
+  backWall.position.set(0, 2.68, -3.95);
+  backWall.castShadow = true;
+  backWall.receiveShadow = true;
+  const sideL = new THREE.Mesh(new THREE.BoxGeometry(0.46, 4.4, 7.6), wood);
+  sideL.position.set(-7.17, 2.68, -0.35);
+  sideL.castShadow = true;
+  const sideR = sideL.clone();
+  sideR.position.x = 7.17;
+
+  // Front wall split around wide double trading doors
+  const frontL = new THREE.Mesh(new THREE.BoxGeometry(5.6, 4.4, 0.44), wood);
+  frontL.position.set(-4.6, 2.68, 3.22);
+  frontL.castShadow = true;
+  const frontR = frontL.clone();
+  frontR.position.x = 4.6;
+  const frontHeader = new THREE.Mesh(new THREE.BoxGeometry(4.0, 1.35, 0.46), wood);
+  frontHeader.position.set(0, 4.2, 3.22);
+
+  // Recessed double timber barn doors with iron strap hinges
+  const doorL = new THREE.Mesh(new THREE.BoxGeometry(1.75, 2.95, 0.16), darkWood);
+  doorL.position.set(-0.92, 1.95, 3.16);
+  const doorR = doorL.clone();
+  doorR.position.x = 0.92;
+  const doorTrim = new THREE.Mesh(new THREE.BoxGeometry(3.9, 0.24, 0.56), darkWood);
+  doorTrim.position.set(0, 3.48, 3.24);
+  for (const hx of [-1.25, 1.25]) {
+    const hinge = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.12, 0.08), metal);
+    hinge.position.set(hx, 2.5, 3.28);
+    group.add(hinge);
+  }
+  group.add(backWall, sideL, sideR, frontL, frontR, frontHeader, doorL, doorR, doorTrim);
+
+  // Glowing timber-framed windows on front & sides
+  const winPositions: [number, number, number, number][] = [
+    [-4.6, 2.75, 3.46, 0],
+    [4.6, 2.75, 3.46, 0],
+    [-7.42, 2.75, -0.35, Math.PI * 0.5],
+    [7.42, 2.75, -0.35, Math.PI * 0.5],
+  ];
+  for (const [wx, wy, wz, wry] of winPositions) {
+    const wFrame = new THREE.Group();
+    const pane = new THREE.Mesh(new THREE.BoxGeometry(1.7, 1.2, 0.08), winMat);
+    const frameTop = new THREE.Mesh(new THREE.BoxGeometry(1.94, 0.16, 0.16), darkWood);
+    frameTop.position.y = 0.64;
+    const frameBot = frameTop.clone();
+    frameBot.position.y = -0.64;
+    const mullionV = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.24, 0.12), darkWood);
+    wFrame.add(pane, frameTop, frameBot, mullionV);
+    wFrame.position.set(wx, wy, wz);
+    wFrame.rotation.y = wry;
+    group.add(wFrame);
+  }
+
+  // Covered front porch posts & beam
+  for (const px of [-6.9, -2.8, 2.8, 6.9]) {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.34, 3.9, 0.34), darkWood);
+    post.position.set(px, 2.38, 5.15);
     post.castShadow = true;
     group.add(post);
   }
-  const stableAngle = 0.42;
-  const stableRun = 2.02;
-  const roofL = new THREE.Mesh(new THREE.BoxGeometry(11.2, 0.28, 4.55), roofMat);
-  roofL.position.set(0, 4.55, -stableRun);
+  const porchBeam = new THREE.Mesh(new THREE.BoxGeometry(14.8, 0.32, 0.36), darkWood);
+  porchBeam.position.set(0, 4.35, 5.15);
+  group.add(porchBeam);
+
+  // Steep grand gabled roof with hayloft overhang
+  const stableAngle = 0.48;
+  const halfSlope = 3.25;
+  const stableRun = halfSlope * Math.cos(stableAngle);
+  const roofL = new THREE.Mesh(new THREE.BoxGeometry(16.4, 0.32, halfSlope * 2), roofMat);
+  roofL.position.set(0, 6.18, -stableRun + 0.1);
   roofL.rotation.x = -stableAngle;
   roofL.castShadow = true;
   roofL.receiveShadow = true;
-  const roofR = new THREE.Mesh(new THREE.BoxGeometry(11.2, 0.28, 4.55), roofMat);
-  roofR.position.set(0, 4.55, stableRun);
+  const roofR = new THREE.Mesh(new THREE.BoxGeometry(16.4, 0.32, halfSlope * 2 + 0.8), roofMat);
+  roofR.position.set(0, 6.08, stableRun + 0.25);
   roofR.rotation.x = stableAngle;
   roofR.castShadow = true;
   roofR.receiveShadow = true;
-  const stableRidge = new THREE.Mesh(new THREE.BoxGeometry(11.4, 0.26, 0.34), darkWood);
-  stableRidge.position.set(0, 5.48, 0);
+  const stableRidge = new THREE.Mesh(new THREE.BoxGeometry(16.8, 0.32, 0.42), darkWood);
+  stableRidge.position.set(0, 7.62, 0.05);
+
   const sGableShape = new THREE.Shape();
-  sGableShape.moveTo(-3.1, 0);
-  sGableShape.lineTo(3.1, 0);
-  sGableShape.lineTo(0, 1.65);
+  sGableShape.moveTo(-4.15, 0);
+  sGableShape.lineTo(4.15, 0);
+  sGableShape.lineTo(0, 2.75);
   sGableShape.closePath();
-  const sGableGeo = new THREE.ExtrudeGeometry(sGableShape, { depth: 9.5, bevelEnabled: false });
+  const sGableGeo = new THREE.ExtrudeGeometry(sGableShape, { depth: 14.8, bevelEnabled: false });
   sGableGeo.rotateY(Math.PI / 2);
-  sGableGeo.translate(-4.75, 0, 0);
+  sGableGeo.translate(-7.4, 0, 0);
   sGableGeo.computeVertexNormals();
   const sGable = new THREE.Mesh(sGableGeo, wood);
-  sGable.position.set(0, 3.76, 0);
+  sGable.position.set(0, 4.82, -0.35);
   group.add(sGable, roofL, roofR, stableRidge);
 
-  // Hay bales & parked cart wheel sign
-  for (const [hx, hz] of [[-3.1, -1.5], [-2.0, -1.8], [3.2, -1.5]]) {
-    const bale = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.72, 0.85), hayMat);
-    bale.position.set(hx, 0.66, hz);
+  // Decorative wagon-wheel & golden horseshoe signboard above the entrance
+  const wheelSign = new THREE.Mesh(new THREE.TorusGeometry(0.78, 0.12, 6, 14), darkWood);
+  wheelSign.position.set(0, 4.9, 3.6);
+  const horseshoe = new THREE.Mesh(
+    new THREE.TorusGeometry(0.42, 0.08, 6, 10, Math.PI * 1.4),
+    makeMat(0xc9963b, 0.42, 0.72),
+  );
+  horseshoe.rotation.z = -Math.PI * 1.2;
+  horseshoe.position.set(0, 4.9, 3.72);
+  group.add(wheelSign, horseshoe);
+
+  // Stone chimney rising on rear roof slope
+  const chimney = new THREE.Mesh(new THREE.BoxGeometry(1.1, 3.6, 1.1), stone);
+  chimney.position.set(-4.6, 6.9, -2.5);
+  chimney.castShadow = true;
+  group.add(chimney);
+
+  // Hay bales, feed barrels, and tack crates along the porch
+  for (const [hx, hz] of [[-5.6, 4.2], [-4.4, 4.35], [5.4, 4.2]]) {
+    const bale = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.78, 0.85), hayMat);
+    bale.position.set(hx, 0.82, hz);
+    bale.castShadow = true;
     group.add(bale);
   }
-  const wheelSign = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.1, 6, 12), darkWood);
-  wheelSign.position.set(0, 3.3, 3.02);
-  group.add(wheelSign);
+  for (const bx of [3.8, 4.65]) {
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.32, 0.92, 8), darkWood);
+    barrel.position.set(bx, 0.88, 4.35);
+    barrel.castShadow = true;
+    group.add(barrel);
+  }
 
-  // Hanging lantern
-  const lanMat = makeMat(0xffd27a, 0.3, 0, { emissive: 0xff9b33, emissiveIntensity: 0.2 });
-  const lan = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.46, 0.36), lanMat);
-  lan.position.set(3.8, 3.0, 3.0);
-  const light = new THREE.PointLight(0xffb85c, 0, 14, 1.4);
-  light.position.set(3.8, 3.0, 3.3);
-  group.add(lan, light);
+  // Dual hanging porch lanterns
+  const lanMat = makeMat(0xffd27a, 0.3, 0, { emissive: 0xff9b33, emissiveIntensity: 0.25 });
+  for (const lx of [-2.8, 2.8]) {
+    const lan = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.46, 0.36), lanMat);
+    lan.position.set(lx, 3.6, 5.15);
+    const light = new THREE.PointLight(0xffb85c, 0, 15, 1.4);
+    light.position.set(lx, 3.6, 5.55);
+    group.add(lan, light);
+    lanternLights.push(light);
+  }
   windowMats.push(lanMat);
-  lanternLights.push(light);
 
   return { group, windowMats, lanternLights };
 }

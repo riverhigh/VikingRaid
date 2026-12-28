@@ -953,6 +953,19 @@ export default function App() {
                     <span className="leading-snug">Earl Hakon Summons You · 1,000g Gift</span>
                   </div>
                 )}
+                {hud.skagenRaidActive && (
+                  <div
+                    className="pointer-events-none flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-red-400/70 text-red-100 text-[10.5px] font-bold shadow-lg max-w-[46vw] sm:max-w-[260px]"
+                    style={{ backgroundColor: 'rgba(48, 14, 14, 0.94)' }}
+                  >
+                    <Swords className="w-3.5 h-3.5 text-red-300 shrink-0" />
+                    <span className="leading-snug tabular-nums">
+                      {hud.skagenRaidPhase === 'approaching'
+                        ? 'Bandit Raid Incoming'
+                        : `Skagen Raid · ${hud.skagenRaidBanditsLeft ?? 0} left`}
+                    </span>
+                  </div>
+                )}
                 {hud.banner && (
                   <div
                     key={hud.banner.id}

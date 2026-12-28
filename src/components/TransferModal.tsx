@@ -496,9 +496,9 @@ export function TransferModal({
     TRANSFER_ITEMS.some(({ id }) => (hud.inventory[id] ?? 0) > 0) ||
     CROP_TYPES_LIST.some((ct) => (hud.inventory.seedsByCrop?.[ct] ?? 0) > 0);
 
-  // Fill remaining rows smoothly so both grids read as real row×column storage slots
-  const bagEmptyCount = Math.max(0, Math.max(25, Math.min(hud.inventorySlotsMax, 60)) - bagSlots.length);
-  const targetEmptyCount = Math.max(0, Math.max(25, Math.min(targetMax, 60)) - targetSlots.length);
+  // Render the exact row×column dimensions matching each container's true slot capacity
+  const bagEmptyCount = Math.max(0, hud.inventorySlotsMax - bagSlots.length);
+  const targetEmptyCount = Math.max(0, targetMax - targetSlots.length);
 
   return (
     <div
@@ -524,7 +524,7 @@ export function TransferModal({
             </h2>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
-            {hud.wagonTier > 0 && (
+            {hud.wagonTier > 0 && hud.nearHomeHouse && (
               <div className="flex rounded-lg overflow-hidden border border-white/15 text-[11px] font-semibold">
                 <button
                   type="button"

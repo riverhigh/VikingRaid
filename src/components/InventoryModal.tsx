@@ -904,7 +904,7 @@ export function InventoryModal({
             </div>
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            {hud.insideHouse && onOpenTransfer && (
+            {hud.nearHomeHouse && onOpenTransfer && (
               <button
                 type="button"
                 onClick={() => onOpenTransfer('chest')}

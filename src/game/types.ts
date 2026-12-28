@@ -7256,6 +7256,10 @@ export interface HudSnapshot {
   fishingState: FishingState;
   insideHouse: boolean;
   insideEarlHall: boolean;
+  nearHomeHouse?: boolean;
+  skagenRaidActive?: boolean;
+  skagenRaidBanditsLeft?: number;
+  skagenRaidPhase?: 'idle' | 'approaching' | 'fighting' | 'retreating';
   houseGoldVault: number;
   houseItems: HouseItemSave[];
   ownedHouseFurniture: HouseFurnitureType[];

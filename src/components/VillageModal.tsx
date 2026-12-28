@@ -2410,17 +2410,17 @@ export function VillageModal(props: VillageModalProps) {
               </div>
 
               <div className="divide-y divide-white/8 border-t border-b border-white/10">
-                {STASH_ITEMS.map(({ id, label, weight }) => {
+                {STASH_ITEMS.map(({ id, label }) => {
                   const inBag = hud.inventory[id] ?? 0;
                   const inStash = hud.safeHouse[id] ?? 0;
-                  const canStore = inBag > 0 && hud.safeHouseUsed + weight <= hud.safeHouseMax;
-                  const canTake = inStash > 0 && hud.cargoUsed + weight <= hud.cargoMax;
+                  const canStore = inBag > 0 && (inStash > 0 || hud.safeHouseUsed < hud.safeHouseMax);
+                  const canTake = inStash > 0 && (inBag > 0 || hud.inventorySlotsUsed < hud.inventorySlotsMax);
                   return (
                     <div key={id} className="flex items-center justify-between py-2.5 gap-3">
                       <div className="min-w-0 text-sm">
                         <span className="font-medium">{label}</span>
                         <span className="text-xs text-stone-400 ml-2 tabular-nums">
-                          Bag {inBag} · Chest {inStash} · {weight} wt
+                          Bag {inBag} · Chest {inStash}
                         </span>
                       </div>
                       <div className="flex flex-wrap items-center justify-end gap-1 shrink-0">
@@ -2468,21 +2468,21 @@ export function VillageModal(props: VillageModalProps) {
                 })}
               </div>
 
-              <div className="pt-2 text-xs font-semibold text-emerald-300">Crop Seeds ({SEED_WEIGHT} wt each)</div>
+              <div className="pt-2 text-xs font-semibold text-emerald-300">Crop Seeds</div>
               <div className="divide-y divide-white/8 border-t border-b border-white/10">
                 {CROP_TYPES_LIST.map((ct) => {
                   const inBag = hud.inventory.seedsByCrop?.[ct] ?? 0;
                   const inStash = hud.safeHouse.seedsByCrop?.[ct] ?? 0;
                   const canStore =
-                    inBag > 0 && hud.safeHouseUsed + SEED_WEIGHT <= hud.safeHouseMax + 0.001 && Boolean(props.onDepositSeed);
+                    inBag > 0 && (inStash > 0 || hud.safeHouseUsed < hud.safeHouseMax) && Boolean(props.onDepositSeed);
                   const canTake =
-                    inStash > 0 && hud.cargoUsed + SEED_WEIGHT <= hud.cargoMax + 0.001 && Boolean(props.onWithdrawSeed);
+                    inStash > 0 && (inBag > 0 || hud.inventorySlotsUsed < hud.inventorySlotsMax) && Boolean(props.onWithdrawSeed);
                   return (
                     <div key={`hseed_${ct}`} className="flex items-center justify-between py-2 gap-3">
                       <div className="min-w-0 text-sm">
                         <span className="font-medium">{CROP_DEFS[ct].seedName}</span>
                         <span className="text-xs text-stone-400 ml-2 tabular-nums">
-                          Bag {inBag} · Chest {inStash} · {SEED_WEIGHT} wt
+                          Bag {inBag} · Chest {inStash}
                         </span>
                       </div>
                       <div className="flex flex-wrap items-center justify-end gap-1 shrink-0">
@@ -2532,17 +2532,17 @@ export function VillageModal(props: VillageModalProps) {
 
               <div className="pt-2 text-xs font-semibold text-amber-300">Misc &amp; Exotics</div>
               <div className="divide-y divide-white/8 border-t border-b border-white/10">
-                {MISC_STASH_ITEMS.map(({ key, label, weight }) => {
+                {MISC_STASH_ITEMS.map(({ key, label }) => {
                   const inBag = hud[key] ?? 0;
                   const inStash = hud.safeHouse[key] ?? 0;
-                  const canStore = inBag > 0 && hud.safeHouseUsed + weight <= hud.safeHouseMax + 0.001 && Boolean(props.onDepositMisc);
-                  const canTake = inStash > 0 && hud.cargoUsed + weight <= hud.cargoMax + 0.001 && Boolean(props.onWithdrawMisc);
+                  const canStore = inBag > 0 && (inStash > 0 || hud.safeHouseUsed < hud.safeHouseMax) && Boolean(props.onDepositMisc);
+                  const canTake = inStash > 0 && (inBag > 0 || hud.inventorySlotsUsed < hud.inventorySlotsMax) && Boolean(props.onWithdrawMisc);
                   return (
                     <div key={`hmisc_${key}`} className="flex items-center justify-between py-2 gap-3">
                       <div className="min-w-0 text-sm">
                         <span className="font-medium">{label}</span>
                         <span className="text-xs text-stone-400 ml-2 tabular-nums">
-                          Bag {inBag} · Chest {inStash} · {weight} wt
+                          Bag {inBag} · Chest {inStash}
                         </span>
                       </div>
                       <div className="flex flex-wrap items-center justify-end gap-1 shrink-0">
@@ -2590,19 +2590,19 @@ export function VillageModal(props: VillageModalProps) {
                 })}
               </div>
 
-              <div className="pt-2 text-xs font-semibold text-sky-300">Pond Fry / Fingerlings (0 wt · frees bag slots)</div>
+              <div className="pt-2 text-xs font-semibold text-sky-300">Pond Fry / Fingerlings</div>
               <div className="divide-y divide-white/8 border-t border-b border-white/10">
                 {FISH_SPECIES_LIST.map((sp) => {
                   const inBag = hud.inventory.fingerlingsBySpecies?.[sp] ?? 0;
                   const inStash = hud.safeHouse.fingerlingsBySpecies?.[sp] ?? 0;
-                  const canStore = inBag > 0 && Boolean(props.onDepositFry);
-                  const canTake = inStash > 0 && hud.inventorySlotsUsed < hud.inventorySlotsMax && Boolean(props.onWithdrawFry);
+                  const canStore = inBag > 0 && (inStash > 0 || hud.safeHouseUsed < hud.safeHouseMax) && Boolean(props.onDepositFry);
+                  const canTake = inStash > 0 && (inBag > 0 || hud.inventorySlotsUsed < hud.inventorySlotsMax) && Boolean(props.onWithdrawFry);
                   return (
                     <div key={`hfry_${sp}`} className="flex items-center justify-between py-2 gap-3">
                       <div className="min-w-0 text-sm">
                         <span className="font-medium">{FISH_DEFS[sp].fingerlingName}</span>
                         <span className="text-xs text-stone-400 ml-2 tabular-nums">
-                          Bag {inBag} · Chest {inStash} · 0 wt
+                          Bag {inBag} · Chest {inStash}
                         </span>
                       </div>
                       <div className="flex flex-wrap items-center justify-end gap-1 shrink-0">

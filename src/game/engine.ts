@@ -615,6 +615,11 @@ interface UnitEntity {
   burnTickTimer?: number;
   burnFlame?: EntityFlameRig;
   frozenTimer?: number;
+  isSkagenRaidGuard?: boolean;
+  isSkagenRaidBandit?: boolean;
+  isMountedOlaf?: boolean;
+  homePos?: THREE.Vector3;
+  homeYaw?: number;
 }
 
 interface TowerStructure {
@@ -933,6 +938,9 @@ export class FjordfallEngine {
   private runicWardTimer = 0;
   private earlIndoorRig: NpcRig | null = null;
   private earlWifeIndoorRig: NpcRig | null = null;
+  private earlIndoorSword: THREE.Group | null = null;
+  private earlWifeIndoorSword: THREE.Group | null = null;
+  private earlWifeIndoorShield: THREE.Group | null = null;
   private welcomeDialogSpeaker:
     | 'earl_hakon'
     | 'earl_wife'
@@ -951,6 +959,15 @@ export class FjordfallEngine {
   private olafPatrolYaw = 0;
   private olafPatrolProxy: THREE.Mesh | null = null;
   private olafPatrolApproached = false;
+  // Skagen Monthly Bandit Raid War Mode state
+  private skagenRaidActive = false;
+  private skagenRaidPhase: 'idle' | 'approaching' | 'fighting' | 'retreating' = 'idle';
+  private skagenRaidTimer = 0;
+  private skagenRaidPlayerHelped = false;
+  private skagenRaidShips: { rig: LongshipRig; pos: THREE.Vector3; yaw: number; landed: boolean; exiting: boolean }[] = [];
+  private skagenTownGuardStatics: { group: THREE.Group; pos: THREE.Vector3; yaw: number; isHarbor: boolean }[] = [];
+  private towerArcherEntries: { rig: StickmanRig; pos: THREE.Vector3; baseYaw: number; fireTimer: number }[] = [];
+  private dealerStableHorses: { rig: HorseRig; phase: number }[] = [];
   private runawayHorseRig: HorseRig | null = null;
   private runawayHorseProxy: THREE.Mesh | null = null;
   private runawayHorsePos = new THREE.Vector3(2.5, 0, 184);
@@ -2699,24 +2716,43 @@ export class FjordfallEngine {
           tmp.offsetHSL(0.015 * tint, 0, tint * 0.65);
         }
 
-        // Wide enlarged Viking coastal trading town dirt road network (Harbor Markets -> Craft Zone -> Earl's Compound -> Forest!)
+        // Wide enlarged Viking coastal trading town dirt road network (Harbor Markets -> Craft Zone -> Earl's Compound -> Extended Upper King's Road!)
         if (def.isHome && h >= 1.15) {
-          const onMainHarborRoad = Math.abs(lx) < 12.6 && lz > -56 && lz < def.radius * 0.94;
+          const onMainHarborRoad = Math.abs(lx) < 12.6 && lz > -186 && lz < def.radius * 0.94;
           const onWestKingsroadPlaza = lx > -35.5 && lx < 12.6 && lz > -24.5 && lz < 86.5;
-          const onForestTrail = Math.abs(lx) < 7.2 && lz > -182 && lz < -56;
+          const onForestTrail = Math.abs(lx) < 7.2 && lz > -192 && lz < -56;
+          const onUpperNorthPlaza = Math.abs(lx) < 18.0 && lz > -186 && lz < -170;
+          const onUpperSpurMid = Math.abs(lz + 142) < 3.6 && lx > -48 && lx < 50;
+          const onUpperSpurHigh = Math.abs(lz + 166) < 3.4 && lx > -54 && lx < 52;
           const onWestHomesteadRoad = Math.abs(lz - 20) < 4.2 && lx > -95 && lx < 12;
           const onHarborMarketPlaza = Math.abs(lz - 152) < 10 && lx > -61 && lx < 79;
           const onHarborSquare = Math.abs(lz - 136) < 6 && lx > -31 && lx < 31;
           const onEastCraftRoad = Math.abs(lz - 78) < 4.0 && lx > 6 && lx < 95;
-          const onHarborCross = Math.abs(lz - 118) < 3.8 && lx > -55 && lx < 59;
+          const onHarborCross = Math.abs(lz - 118) < 3.8 && lx > -55 && lx < 78;
+          const onDealerYard = lx > 33 && lx < 78 && lz > 103 && lz < 133;
           const onBarracksCourt = lx > -69 && lx < -32 && lz > -38 && lz < -8;
           const onEarlCourt = Math.abs(lx) < 33 && lz > -76 && lz < -22;
-          if (onMainHarborRoad || onWestKingsroadPlaza || onForestTrail || onWestHomesteadRoad || onHarborMarketPlaza || onHarborSquare || onEastCraftRoad || onHarborCross || onBarracksCourt || onEarlCourt) {
+          if (
+            onMainHarborRoad ||
+            onWestKingsroadPlaza ||
+            onForestTrail ||
+            onUpperNorthPlaza ||
+            onUpperSpurMid ||
+            onUpperSpurHigh ||
+            onWestHomesteadRoad ||
+            onHarborMarketPlaza ||
+            onHarborSquare ||
+            onEastCraftRoad ||
+            onHarborCross ||
+            onDealerYard ||
+            onBarracksCourt ||
+            onEarlCourt
+          ) {
             tmp.copy(dirtColor);
           }
-          // Slightly deeper moss inside the far northern hunting woods
-          if (lz < -92 && h >= 1.4 && !onForestTrail) {
-            tmp.lerp(new THREE.Color(0x3a5d2e), 0.35);
+          // Slightly deeper moss inside the far northern hunting woods (outside the extended upper town road)
+          if (lz < -118 && h >= 1.4 && !onMainHarborRoad && !onForestTrail && !onUpperNorthPlaza && !onUpperSpurMid && !onUpperSpurHigh) {
+            tmp.lerp(new THREE.Color(0x3a5d2e), 0.28);
           }
         }
 
@@ -3213,7 +3249,7 @@ export class FjordfallEngine {
     this.skagenTownGroup.add(this.smithRig.group);
     this.smithPos.y = bsY;
 
-    // Horse & Wagon Stable (36, 118)
+    // Expanded Horse Dealer Cabin (43, 118) + 3 Farm-Style Horse Stables populated with 9 horses!
     const stY = islandHeightAt(skagen, this.stablePos.x, this.stablePos.z);
     const stableBuild = buildStableBuilding(this.textures);
     stableBuild.group.position.set(this.stablePos.x, stY - 0.08, this.stablePos.z);
@@ -3222,6 +3258,48 @@ export class FjordfallEngine {
     this.stablePos.y = stY;
     this.nightWindowMats.push(...stableBuild.windowMats);
     this.nightLights.push(...stableBuild.lanternLights);
+
+    this.dealerStableHorses = [];
+    const dealerStableConfigs: { x: number; z: number; ry: number; coats: number[] }[] = [
+      { x: 60, z: 108.5, ry: 0, coats: [0x6e4728, 0x382a20, 0x8d8e91] },
+      { x: 60, z: 127.5, ry: Math.PI, coats: [0x8b4a26, 0xb89660, 0x26221f] },
+      { x: 74, z: 118, ry: -Math.PI * 0.5, coats: [0x5c3e26, 0xcab286, 0x4b4e54] },
+    ];
+    for (const dsc of dealerStableConfigs) {
+      const sy = islandHeightAt(skagen, dsc.x, dsc.z);
+      const dStable = buildPlayerHorseStable(this.textures);
+      dStable.setBuilt(true);
+      dStable.setLevels(92, 90);
+      dStable.group.position.set(dsc.x, sy - 0.08, dsc.z);
+      dStable.group.rotation.y = dsc.ry;
+      this.skagenTownGroup.add(dStable.group);
+
+      const cosR = Math.cos(dsc.ry);
+      const sinR = Math.sin(dsc.ry);
+      // Back wall collider matching farm stable footprint
+      const bwX = dsc.x + (-3.1) * sinR;
+      const bwZ = dsc.z + (-3.1) * cosR;
+      addSolidRect(
+        bwX,
+        bwZ,
+        Math.abs(11.4 * cosR) + Math.abs(0.8 * sinR),
+        Math.abs(11.4 * sinR) + Math.abs(0.8 * cosR),
+      );
+      // Populate 3 horses inside each 4-stall farm-style stable
+      const stallLocalXs = [-4.1, -1.35, 1.4];
+      dsc.coats.forEach((coat, hIdx) => {
+        const lx = stallLocalXs[hIdx];
+        const lz = -0.3;
+        const wx = dsc.x + lx * cosR + lz * sinR;
+        const wz = dsc.z - lx * sinR + lz * cosR;
+        const hy = islandHeightAt(skagen, wx, wz) + 0.22;
+        const horse = buildHorse(this.textures, coat);
+        horse.group.position.set(wx, hy, wz);
+        horse.group.rotation.y = dsc.ry;
+        this.skagenTownGroup.add(horse.group);
+        this.dealerStableHorses.push({ rig: horse, phase: this.dealerStableHorses.length * 1.17 });
+      });
+    }
 
     // Ownable Mead Hall Tavern (-36, 98)
     const tvY = islandHeightAt(skagen, this.tavernPos.x, this.tavernPos.z);
@@ -3243,6 +3321,7 @@ export class FjordfallEngine {
     this.nightLights.push(...earlHallBuild.lanternLights);
 
     // 6 UNIFIED TOWN GUARD SOLDIERS stationed outside widened Earl's Compound Gate & Town House Doors
+    this.skagenTownGuardStatics = [];
     const outerGuardPositions: [number, number, number][] = [
       [-15.6, -22.2, 0],
       [15.6, -22.2, 0],
@@ -3260,6 +3339,12 @@ export class FjordfallEngine {
       guard.group.position.set(gx, gy, gz);
       guard.group.rotation.y = gyaw;
       this.skagenTownGroup.add(guard.group);
+      this.skagenTownGuardStatics.push({
+        group: guard.group,
+        pos: new THREE.Vector3(gx, gy, gz),
+        yaw: gyaw,
+        isHarbor: false,
+      });
     }
 
     // 6 UNIFIED SKAGEN HARBOR GUARDS stationed along the pier gate, docks & market square
@@ -3278,6 +3363,12 @@ export class FjordfallEngine {
       guard.group.position.set(gx, gy, gz);
       guard.group.rotation.y = gyaw;
       this.skagenTownGroup.add(guard.group);
+      this.skagenTownGuardStatics.push({
+        group: guard.group,
+        pos: new THREE.Vector3(gx, gy, gz),
+        yaw: gyaw,
+        isHarbor: true,
+      });
     }
 
     // 3B. ENLARGED SKAGEN BARRACKS & DRILLING GARRISON INSIDE JOINED EARL COMPOUND (-45, -52)
@@ -3590,10 +3681,19 @@ export class FjordfallEngine {
           hasShield: false,
           scale: 0.96,
         });
-        archer.group.position.set(posRef.x + slot.x, baseY + tb.platformY, posRef.z + slot.z);
+        const ax = posRef.x + slot.x;
+        const ay = baseY + tb.platformY;
+        const az = posRef.z + slot.z;
+        archer.group.position.set(ax, ay, az);
         archer.group.rotation.y = slot.yaw;
         this.skagenTownGroup.add(archer.group);
         this.towerArchers.push(archer);
+        this.towerArcherEntries.push({
+          rig: archer,
+          pos: new THREE.Vector3(ax, ay, az),
+          baseYaw: slot.yaw,
+          fireTimer: 0.4 + Math.random() * 1.4,
+        });
       }
 
       return tb;
@@ -3688,7 +3788,43 @@ export class FjordfallEngine {
       [-68, 166, Math.PI * 0.5, 0x3b4f6e],  // SW Harbor Lane family cottage (Magnus, Runa & kid)
       [76, 162, -Math.PI * 0.5, 0x6e5435],  // SE Harbor Lane family cottage (Stig, Birgit & kids)
       [74, 96, -Math.PI * 0.5, 0x4f3b5c],   // East Mid-Town family cottage (Arne, Liv & kids)
+      // 10 additional organic NPC houses along the extended northern King's Road!
+      [-21, -138, 1.42, 0x5c3e32],
+      [22, -135, -1.68, 0x3b586e],
+      [-44, -144, 0.95, 0x4c5d45],
+      [46, -146, -1.25, 0x7a5130],
+      [-24, -158, 1.72, 0x6e372c],
+      [25, -162, -1.42, 0x4f3b5c],
+      [-52, -166, 0.72, 0x365b4c],
+      [50, -172, -1.92, 0x5c4a38],
+      [-19, -179, 1.18, 0x6e5435],
+      [18, -182, -1.05, 0x3b4f6e],
     ];
+    // Roadside lantern posts along the extended northern King's Road
+    const lampPostMat = new THREE.MeshStandardMaterial({ color: 0x3e2a19, roughness: 0.9 });
+    const lampGlowMat = new THREE.MeshStandardMaterial({
+      color: 0xffd27a,
+      emissive: 0xff9b33,
+      emissiveIntensity: 0.35,
+      roughness: 0.25,
+    });
+    this.nightWindowMats.push(lampGlowMat);
+    for (const lz of [-124, -142, -160, -178]) {
+      for (const lx of [-13.2, 13.2]) {
+        const ly = islandHeightAt(skagen, lx, lz);
+        const post = new THREE.Group();
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 3.8, 6), lampPostMat);
+        pole.position.y = 1.9;
+        pole.castShadow = true;
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.12, 0.12), lampPostMat);
+        arm.position.set(lx < 0 ? 0.3 : -0.3, 3.65, 0);
+        const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.4, 0.32), lampGlowMat);
+        lamp.position.set(lx < 0 ? 0.56 : -0.56, 3.42, 0);
+        post.add(pole, arm, lamp);
+        post.position.set(lx, ly - 0.04, lz);
+        this.skagenTownGroup.add(post);
+      }
+    }
     for (const [hx, hz, ry, roofCol] of housePlacements) {
       const hy = islandHeightAt(skagen, hx, hz);
       const vh = buildVillagerHouse(this.textures, roofCol);
@@ -4317,10 +4453,10 @@ export class FjordfallEngine {
     addFence(50, 62, 50, 88);
     addFence(26, 88, 50, 88);
 
-    // Gunnar's Stable yard fence
-    addFence(31, 108, 55, 108);
-    addFence(55, 108, 55, 128);
-    addFence(31, 128, 55, 128);
+    // Expanded Gunnar's Horse Dealer & 3-Stable yard fence
+    addFence(31, 102, 80, 102);
+    addFence(80, 102, 80, 134);
+    addFence(31, 134, 80, 134);
 
     // Outer harbor shoreline fence linking wide Kingsroad edge cleanly
     addFence(-14.0, 192, -59, 186);
@@ -4342,7 +4478,7 @@ export class FjordfallEngine {
     addSolidRect(this.playerHorseStablePos.x, this.playerHorseStablePos.z, 10.6, 6.4);
     addSolidRect(this.coopPos.x, this.coopPos.z, 6.4, 4.8);
     addSolidRect(this.tavernPos.x, this.tavernPos.z, 11.6, 8.6);
-    addSolidRect(this.stablePos.x, this.stablePos.z, 8.2, 6.0);
+    addSolidRect(this.stablePos.x, this.stablePos.z, 10.6, 15.6);
     addSolidRect(this.smithPos.x + 0.6, this.smithPos.z, 10.6, 14.2);
     addSolidRect(this.earlHallPos.x, this.earlHallPos.z - 0.6, 20.5, 11.8); // Earl's Hall walls (front door porch +6.4 stays open!)
     addSolidRect(this.barracksPos.x, this.barracksPos.z - 6.5, 24.4, 10.4); // Enlarged Barracks hall (parade yard stays open!)
@@ -4543,12 +4679,60 @@ export class FjordfallEngine {
       this.earlHallInterior.earlWifeHit,
       this.earlHallInterior.feastHit,
     ];
-    // Place indoor Earl Hakon + Earl's Wife (Lv. 680) on the recessed royal dais + 2 ARMED GUARDS!
+    // Place indoor Earl Hakon + Earl's Wife (Lv. 680 Shieldmaiden) on the recessed royal dais + 2 ARMED GUARDS!
+    const buildRoyalSword = (goldTrim: number): THREE.Group => {
+      const sw = new THREE.Group();
+      const blade = new THREE.Mesh(
+        new THREE.BoxGeometry(0.08, 0.96, 0.03),
+        new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.25, metalness: 0.88 }),
+      );
+      blade.position.y = 0.56;
+      const guard = new THREE.Mesh(
+        new THREE.BoxGeometry(0.32, 0.06, 0.07),
+        new THREE.MeshStandardMaterial({ color: goldTrim, roughness: 0.35, metalness: 0.82 }),
+      );
+      guard.position.y = 0.08;
+      const hilt = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.035, 0.04, 0.24, 6),
+        new THREE.MeshStandardMaterial({ color: 0x3b2416, roughness: 0.8 }),
+      );
+      hilt.position.y = -0.05;
+      sw.add(blade, guard, hilt);
+      sw.position.set(0, -0.56, 0.14);
+      sw.rotation.x = Math.PI * 0.42;
+      sw.visible = false;
+      return sw;
+    };
+    const buildShieldmaidenShield = (): THREE.Group => {
+      const sh = new THREE.Group();
+      const disc = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.46, 0.46, 0.06, 14),
+        new THREE.MeshStandardMaterial({ color: 0x5b1f4f, roughness: 0.65, metalness: 0.15 }),
+      );
+      disc.rotation.x = Math.PI * 0.5;
+      const rim = new THREE.Mesh(
+        new THREE.TorusGeometry(0.45, 0.04, 6, 14),
+        new THREE.MeshStandardMaterial({ color: 0xd9a83c, roughness: 0.32, metalness: 0.82 }),
+      );
+      const boss = new THREE.Mesh(
+        new THREE.SphereGeometry(0.11, 8, 6),
+        new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.28, metalness: 0.88 }),
+      );
+      boss.position.z = 0.05;
+      sh.add(disc, rim, boss);
+      sh.position.set(-0.14, -0.45, 0.22);
+      sh.rotation.y = -0.25;
+      sh.visible = false;
+      return sh;
+    };
     const earlIndoorDef = VILLAGE_NPCS.find((n) => n.id === 'earl_hakon');
     if (earlIndoorDef) {
       const earlIndoorRig = buildNpcCharacter(earlIndoorDef);
       earlIndoorRig.group.position.set(-1.35, 0.52, -7.8);
       earlIndoorRig.group.rotation.y = 0;
+      const eSword = buildRoyalSword(0xd4a442);
+      earlIndoorRig.armR.add(eSword);
+      this.earlIndoorSword = eSword;
       this.earlHallInterior.group.add(earlIndoorRig.group);
       this.earlIndoorRig = earlIndoorRig;
     }
@@ -4557,6 +4741,12 @@ export class FjordfallEngine {
       const earlWifeRig = buildNpcCharacter(earlWifeDef);
       earlWifeRig.group.position.set(1.55, 0.52, -7.8);
       earlWifeRig.group.rotation.y = 0;
+      const wSword = buildRoyalSword(0xe0b54c);
+      earlWifeRig.armR.add(wSword);
+      this.earlWifeIndoorSword = wSword;
+      const wShield = buildShieldmaidenShield();
+      earlWifeRig.armL.add(wShield);
+      this.earlWifeIndoorShield = wShield;
       this.earlHallInterior.group.add(earlWifeRig.group);
       this.earlWifeIndoorRig = earlWifeRig;
     }
@@ -4742,12 +4932,12 @@ export class FjordfallEngine {
       action: 'butcher',
       maxDist: 8.5,
     });
-    addHitProxy(this.stablePos.x, this.stablePos.y, this.stablePos.z, 8.6, 3.8, 6.2, {
+    addHitProxy(this.stablePos.x, this.stablePos.y, this.stablePos.z, 11.4, 5.2, 16.4, {
       key: 'Tap',
       label: 'Horse & Wagon Stable',
       shortLabel: 'Stable',
       action: 'stable',
-      maxDist: 10.5,
+      maxDist: 13.5,
     });
     addHitProxy(this.tavernPos.x, this.tavernPos.y, this.tavernPos.z, 12.6, 5.0, 9.0, {
       key: 'Tap',
@@ -5557,6 +5747,235 @@ export class FjordfallEngine {
     });
   }
 
+  public startSkagenBanditRaid(month: number = this.save.taxMonth ?? 1): void {
+    if (this.skagenRaidActive) return;
+    const skagen = this.islands[0]?.def;
+    if (!skagen) return;
+
+    this.skagenRaidActive = true;
+    this.skagenRaidPhase = 'approaching';
+    this.skagenRaidTimer = 0;
+    this.skagenRaidPlayerHelped = false;
+
+    // Close any open non-combatant trading dialog
+    if (this.talkingNpcId && this.talkingNpcId !== 'earl_hakon' && this.talkingNpcId !== 'earl_wife' && this.talkingNpcId !== 'captain_olaf') {
+      this.talkingNpcId = null;
+    }
+
+    // Spawn 2 bandit longships approaching Skagen Harbour from the south
+    for (const old of this.skagenRaidShips) {
+      this.scene.remove(old.rig.group);
+    }
+    this.skagenRaidShips = [];
+    const shipOffsets = [-12, 12];
+    shipOffsets.forEach((sx, idx) => {
+      const rig = buildLongship(this.textures, false, 6);
+      const startZ = 278 + idx * 14;
+      rig.group.position.set(sx, 0, startZ);
+      rig.group.rotation.y = Math.PI;
+      this.scene.add(rig.group);
+      this.skagenRaidShips.push({
+        rig,
+        pos: new THREE.Vector3(sx, 0, startZ),
+        yaw: Math.PI,
+        landed: false,
+        exiting: false,
+      });
+    });
+
+    // Switch all town guards into War Mode (hide static posts, spawn charging combat guards)
+    const guardLv = 65;
+    const guardBaseHp = 110;
+    const guardBaseDmg = 12;
+    for (const sg of this.skagenTownGuardStatics) {
+      sg.group.visible = false;
+      const gUnit = this.createUnit('player', 'shield', sg.pos.x, sg.pos.z, 'skagen', {
+        level: guardLv,
+        labelName: sg.isHarbor ? 'Harbor Guard' : 'Town Guard',
+      });
+      gUnit.isSkagenRaidGuard = true;
+      gUnit.hp = guardBaseHp;
+      gUnit.maxHp = guardBaseHp;
+      gUnit.damage = guardBaseDmg;
+      gUnit.speed = 5.4;
+      gUnit.homePos = sg.pos.clone();
+      gUnit.homeYaw = sg.yaw;
+    }
+
+    // Spawn 2 mounted town patrol riders charging to the harbour
+    for (const mx of [-6.8, 6.8]) {
+      const rider = this.createUnit('player', 'horseman', mx, 64, 'skagen', {
+        level: 78,
+        labelName: 'Mounted Guard',
+      });
+      rider.isSkagenRaidGuard = true;
+      rider.hp = 135;
+      rider.maxHp = 135;
+      rider.damage = 14;
+      rider.speed = 7.4;
+    }
+
+    // Spawn Mounted Captain Olaf riding down from Earl's Hall to the Harbour!
+    const olaf = this.createUnit('player', 'horseman', -10, -18, 'skagen', {
+      level: getNpcLevel('captain_olaf'),
+      labelName: 'Captain Olaf',
+    });
+    olaf.isSkagenRaidGuard = true;
+    olaf.isMountedOlaf = true;
+    olaf.hp = 340;
+    olaf.maxHp = 340;
+    olaf.damage = 24;
+    olaf.speed = 8.4;
+
+    this.audio.playWarHorn();
+    this.showBanner(`Month ${month} Bandit Raid! Raider ships approaching Skagen Harbour!`, 'danger', 5.0);
+    this.emitHud();
+  }
+
+  private updateSkagenBanditRaid(dt: number): void {
+    if (!this.skagenRaidActive && this.skagenRaidPhase === 'idle') return;
+    this.skagenRaidTimer += dt;
+
+    if (this.skagenRaidPhase === 'approaching') {
+      let allLanded = true;
+      for (let i = 0; i < this.skagenRaidShips.length; i++) {
+        const rs = this.skagenRaidShips[i];
+        if (!rs.landed) {
+          const targetZ = 208 + (i % 2) * 3;
+          const dz = targetZ - rs.pos.z;
+          if (Math.abs(dz) > 1.2) {
+            allLanded = false;
+            const speed = 10.5;
+            rs.pos.z += Math.sign(dz) * Math.min(Math.abs(dz), speed * dt);
+            rs.yaw = Math.PI;
+            rs.rig.group.position.copy(rs.pos);
+            rs.rig.group.rotation.y = rs.yaw;
+            this.animateShipBob(rs.rig, rs.pos.x, rs.pos.z, 0.85);
+          } else {
+            rs.landed = true;
+            this.animateShipBob(rs.rig, rs.pos.x, rs.pos.z, 0.08);
+          }
+        } else {
+          this.animateShipBob(rs.rig, rs.pos.x, rs.pos.z, 0.08);
+        }
+      }
+      if (allLanded) {
+        // Disembark 6–8 raiding bandits — 80% STRONGER than standard town guards!
+        const month = this.save.taxMonth ?? 1;
+        const count = Math.min(9, 6 + Math.floor(month / 3));
+        const guardBaseHp = 110;
+        const guardBaseDmg = 12;
+        for (let i = 0; i < count; i++) {
+          const bx = ((i % 4) - 1.5) * 3.4 + (Math.random() - 0.5) * 1.4;
+          const bz = 195 + Math.floor(i / 4) * 3.5;
+          const stronger = Math.random() < 0.8;
+          const bType: MercType = stronger ? (i % 3 === 0 ? 'berserker' : 'shield') : 'shield';
+          const bLv = stronger
+            ? Math.max(82, Math.min(180, Math.round(65 * (1.28 + Math.random() * 0.2))))
+            : 54 + Math.floor(Math.random() * 10);
+          const bandit = this.createUnit('raider', bType, bx, bz, 'skagen', {
+            level: bLv,
+            labelName: stronger ? (bType === 'berserker' ? 'Strong Raider' : 'Bandit Brute') : 'Raider',
+          });
+          bandit.isSkagenRaidBandit = true;
+          if (stronger) {
+            bandit.maxHp = Math.round(guardBaseHp * (1.45 + Math.random() * 0.3));
+            bandit.hp = bandit.maxHp;
+            bandit.damage = Math.round(guardBaseDmg * (1.42 + Math.random() * 0.3));
+          } else {
+            bandit.maxHp = 85 + Math.floor(Math.random() * 16);
+            bandit.hp = bandit.maxHp;
+            bandit.damage = 9 + Math.floor(Math.random() * 3);
+          }
+          bandit.speed = stronger ? 5.2 : 4.7;
+        }
+        this.skagenRaidPhase = 'fighting';
+        this.audio.playWarHorn();
+        this.showBanner('Bandits are landing at the docks! Defend Skagen Harbour!', 'danger', 4.5);
+        this.emitHud();
+      }
+      return;
+    }
+
+    if (this.skagenRaidPhase === 'fighting') {
+      for (const rs of this.skagenRaidShips) {
+        this.animateShipBob(rs.rig, rs.pos.x, rs.pos.z, 0.08);
+      }
+      let banditsAlive = 0;
+      for (const u of this.units) {
+        if (u.isSkagenRaidBandit && !u.dead) banditsAlive++;
+      }
+      if (banditsAlive === 0 || this.skagenRaidTimer > 210) {
+        this.resolveSkagenBanditRaid();
+      }
+      return;
+    }
+
+    if (this.skagenRaidPhase === 'retreating') {
+      let remaining = 0;
+      for (let i = this.skagenRaidShips.length - 1; i >= 0; i--) {
+        const rs = this.skagenRaidShips[i];
+        rs.exiting = true;
+        rs.yaw = 0;
+        rs.pos.z += 12 * dt;
+        rs.rig.group.position.copy(rs.pos);
+        rs.rig.group.rotation.y = rs.yaw;
+        this.animateShipBob(rs.rig, rs.pos.x, rs.pos.z, 0.9);
+        if (rs.pos.z > 315) {
+          this.scene.remove(rs.rig.group);
+          this.skagenRaidShips.splice(i, 1);
+        } else {
+          remaining++;
+        }
+      }
+      if (remaining === 0) {
+        this.skagenRaidPhase = 'idle';
+      }
+    }
+  }
+
+  private resolveSkagenBanditRaid(): void {
+    // Remove all temporary raid guard & fleeing bandit combat entities
+    for (let i = this.units.length - 1; i >= 0; i--) {
+      if (this.units[i].isSkagenRaidGuard || this.units[i].isSkagenRaidBandit) {
+        this.removeUnitAt(i);
+      }
+    }
+    // Restore static town guards & normal town patrol visibility
+    for (const sg of this.skagenTownGuardStatics) {
+      sg.group.visible = true;
+    }
+    for (const p of this.mountedPatrols) {
+      p.horse.group.visible = true;
+    }
+    // Return all civilians, market vendors, and static Captain Olaf back to their stalls/posts
+    for (const npc of this.npcRigs) {
+      if (npc.isTraveling && !this.merchantHere) continue;
+      npc.pos.copy(npc.basePos);
+      npc.rig.group.position.copy(npc.pos);
+      npc.rig.group.visible = true;
+      npc.rig.setWalkAnim(false, this.elapsed);
+      const proxy = this.npcProxyById.get(npc.id) ?? this.interactables.find((o) => o.userData.npcId === npc.id);
+      if (proxy) {
+        proxy.position.set(npc.pos.x, npc.pos.y + 1.2, npc.pos.z);
+        proxy.visible = true;
+      }
+    }
+    this.skagenRaidActive = false;
+    this.skagenRaidPhase = 'retreating';
+    this.skagenRaidTimer = 0;
+    this.audio.playVictoryFanfare();
+    if (this.skagenRaidPlayerHelped) {
+      this.save.gold += 75;
+      this.addReputation(120, 'Repelled Bandit Raid at Skagen Harbour');
+      this.showBanner('Raid Repelled! (+75g · +120 Rep)', 'gold', 4.8);
+      this.persistSave();
+    } else {
+      this.showBanner('Raid Repelled! Town guards & Captain Olaf drove the bandits back to sea.', 'gold', 4.8);
+    }
+    this.emitHud();
+  }
+
   private spawnParticles(pos: THREE.Vector3, color: number, count: number, speed = 7, scale = 1): void {
     const maxParticles = 90;
     const allowed = Math.max(0, Math.min(count, maxParticles - this.particles.length));
@@ -6338,7 +6757,7 @@ export class FjordfallEngine {
     } else if (prompt.action === 'pickup_furniture' && prompt.targetId) {
       this.pickupHouseFurniture(prompt.targetId);
     } else if (prompt.action === 'stash') {
-      this.openVillage('skagen', 'stash');
+      window.dispatchEvent(new CustomEvent('fjordfall:open-transfer', { detail: 'chest' }));
     } else if (prompt.action === 'wagon_storage') {
       window.dispatchEvent(new CustomEvent('fjordfall:open-transfer', { detail: 'wagon' }));
     } else if (prompt.action === 'pickup_bundle' && prompt.targetId) {
@@ -8387,7 +8806,7 @@ export class FjordfallEngine {
       this.showBanner('Bought Saffron & Silk Dyes luxury cargo!', 'gold', 2.6);
     }
 
-    this.addReputation(350, `Exotic trade: ${def.name}`);
+    this.addOrikTradeReputation(cost, `Orik trade: ${def.name}`);
     this.persistSave();
     this.emitHud();
     return true;
@@ -8425,6 +8844,7 @@ export class FjordfallEngine {
       this.showBanner('Bought Voyage Rations (×2 Roasted Meat)!', 'gold', 2.4);
     }
     this.audio.playCoin();
+    this.addOrikTradeReputation(cost, `Orik trade: ${def.name}`);
     this.persistSave();
     this.emitHud();
     return true;
@@ -8442,6 +8862,7 @@ export class FjordfallEngine {
     this.merchantStock.oreBundleSold = true;
     this.audio.playCoin();
     this.showBanner(`Bought Iron Ore bundle (+${this.merchantStock.oreBundleQty} Ore)!`, 'gold', 2.6);
+    this.addOrikTradeReputation(cost, 'Orik trade: Iron Ore bundle');
     this.persistSave();
     this.emitHud();
     return true;
@@ -8476,6 +8897,7 @@ export class FjordfallEngine {
     this.save.craftedWeapons.unshift(item);
     this.audio.playVictoryFanfare();
     this.showBanner(`Bought ${item.name} (${item.damage} DMG)!`, 'gold', 3.2);
+    this.addOrikTradeReputation(cost, `Orik trade: ${item.name}`);
     this.persistSave();
     this.emitHud();
     return true;
@@ -8512,6 +8934,7 @@ export class FjordfallEngine {
       'gold',
       3.4,
     );
+    this.addOrikTradeReputation(cost, `Orik trade: ${bp.name} blueprint`);
     this.persistSave();
     this.emitHud();
     return true;
@@ -8528,6 +8951,7 @@ export class FjordfallEngine {
       this.save.gold += earn;
       this.audio.playCoin();
       this.showBanner(`Sold ${qty} Saffron & Silk Dyes for +${earn}g`, 'gold', 2.6);
+      this.addOrikTradeReputation(earn, 'Orik trade: Saffron & Silk Dyes');
       this.persistSave();
       this.emitHud();
       return true;
@@ -8543,7 +8967,7 @@ export class FjordfallEngine {
     this.save.gold += earn;
     this.audio.playCoin();
     this.showBanner(`Sold ${count} exotic plunder to Orik for +${earn}g`, 'gold', 2.6);
-    this.addReputation(350, 'Exotic plunder sold to Orik');
+    this.addOrikTradeReputation(earn, 'Exotic plunder sold to Orik');
     this.persistSave();
     this.emitHud();
     return true;
@@ -8562,6 +8986,7 @@ export class FjordfallEngine {
     this.save.gold += GOD_SEED_ORIK_SELL_GOLD;
     this.audio.playVictoryFanfare();
     this.showBanner(`Sold the God-Given Seed to Orik for ${GOD_SEED_ORIK_SELL_GOLD}g!`, 'gold', 3.6);
+    this.addOrikTradeReputation(GOD_SEED_ORIK_SELL_GOLD, 'Sold God-Given Seed to Orik');
     this.persistSave();
     this.emitHud();
     return true;
@@ -8956,6 +9381,15 @@ export class FjordfallEngine {
   }
 
   public talkToNpc(npcId: NpcId): void {
+    if (
+      this.skagenRaidActive &&
+      npcId !== 'earl_hakon' &&
+      npcId !== 'earl_wife' &&
+      npcId !== 'captain_olaf'
+    ) {
+      this.showBanner('Skagen is under bandit attack! Help repel the raiders at the Harbour!', 'danger', 2.6);
+      return;
+    }
     this.talkingNpcId = npcId;
     this.audio.unlock();
     if (npcId === 'halvor' && this.save.tutorialStage === 'dock_elder') {
@@ -9470,6 +9904,33 @@ export class FjordfallEngine {
     this.persistSave();
     this.emitHud();
     return true;
+  }
+
+  /** Caps Reputation earned per Orik trade strictly between 1 and 5 Rep. */
+  private addOrikTradeReputation(goldValue: number, source: string): void {
+    const gained = Math.max(1, Math.min(5, Math.round(goldValue / 100) || 1));
+    this.save.reputation = (this.save.reputation ?? 0) + gained;
+    if (
+      this.save.fatherNoteOwned &&
+      !this.save.fatherNoteDecoded &&
+      !this.save.fatherNoteRevealPending &&
+      this.save.reputation >= FATHER_LETTER_SECRET_REVEAL_REP
+    ) {
+      this.save.fatherNoteRevealPending = true;
+      this.showBanner(
+        "At 500,000 Reputation, a sudden memory strikes—re-examine your father's letter in your Journal!",
+        'gold',
+        6.0,
+      );
+    }
+    if (!Array.isArray(this.save.reputationLog)) this.save.reputationLog = [];
+    this.save.reputationLog.unshift({
+      id: `rep_${Date.now()}_${Math.floor(Math.random() * 9999)}`,
+      source,
+      amount: gained,
+      day: this.save.totalDaysPassed ?? 1,
+    });
+    if (this.save.reputationLog.length > 12) this.save.reputationLog.length = 12;
   }
 
   public addReputation(baseAmount: number, source: string): void {
@@ -13429,6 +13890,10 @@ export class FjordfallEngine {
         if (!silent) {
           this.showBanner(`Month ${calNow.month} Livestock Market shifted! Check Freya's trend arrows.`, 'neutral', 4.0);
         }
+        // Trigger Monthly Bandit Raid on Skagen Harbour!
+        if (!silent && !this.skagenRaidActive && this.save.tutorialStage === 'done') {
+          this.startSkagenBanditRaid(nextMonth);
+        }
 
         // 1) Earl Taxes / Skagen Tribute
         if (this.save.ownsSkagenTitle) {
@@ -16298,6 +16763,9 @@ export class FjordfallEngine {
     opts?: { armorPen?: number; isHeavy?: boolean; isHeadshot?: boolean; sourceWeapon?: WeaponId; bleed?: boolean },
   ): void {
     if (target.dead) return;
+    if (target.isSkagenRaidBandit && opts?.sourceWeapon) {
+      this.skagenRaidPlayerHelped = true;
+    }
     // White-label threat scaling: significantly stronger player defeats weak foes in 1 hit!
     if (target.faction !== 'player' && getThreatColorInfo(this.getPlayerBattleLevel(), target.level).tier === 'easy') {
       amount = Math.max(amount * 5, target.maxHp);
@@ -16857,6 +17325,7 @@ export class FjordfallEngine {
         this.updateStreamedNpcs(dt);
         this.updateAnimals(dt);
       }
+      this.updateSkagenBanditRaid(dt);
       this.updateProjectiles(dt);
       if (this.inCave) this.updateCave(dt);
       this.updateMjolnirAndFx(dt);
@@ -16882,11 +17351,64 @@ export class FjordfallEngine {
       this.swordComboResetTimer -= dt;
       if (this.swordComboResetTimer <= 0) this.swordComboStep = 0;
     }
-    // Gentle watchtower archer head/bow scanning idle animation
-    for (let i = 0; i < this.towerArchers.length; i++) {
-      const ar = this.towerArchers[i];
-      ar.body.rotation.y = Math.sin(this.elapsed * 0.55 + i * 1.9) * 0.22;
-      ar.armR.rotation.x = -0.35 + Math.sin(this.elapsed * 1.2 + i) * 0.05;
+    // Watchtower archers: gently scan during peace, actively fire arrows at approaching raider ships & bandits in War Mode!
+    if (this.towerArcherEntries.length > 0) {
+      for (let i = 0; i < this.towerArcherEntries.length; i++) {
+        const entry = this.towerArcherEntries[i];
+        const ar = entry.rig;
+        if (this.skagenRaidActive && !indoors && this.phase === 'playing') {
+          let bestPos: THREE.Vector3 | null = null;
+          let bestDist = 78;
+          for (const u of this.units) {
+            if (!u.isSkagenRaidBandit || u.dead) continue;
+            const d = entry.pos.distanceTo(u.pos);
+            if (d < bestDist) {
+              bestDist = d;
+              bestPos = u.pos;
+            }
+          }
+          if (!bestPos) {
+            for (const rs of this.skagenRaidShips) {
+              if (rs.exiting) continue;
+              const d = entry.pos.distanceTo(rs.pos);
+              if (d < bestDist) {
+                bestDist = d;
+                bestPos = rs.pos;
+              }
+            }
+          }
+          if (bestPos) {
+            const dx = bestPos.x - entry.pos.x;
+            const dz = bestPos.z - entry.pos.z;
+            const targetYaw = Math.atan2(dx, dz);
+            ar.group.rotation.y += angleDiff(ar.group.rotation.y, targetYaw) * Math.min(1, dt * 6);
+            ar.body.rotation.y = 0;
+            ar.armR.rotation.x = -1.25 + Math.sin(this.elapsed * 6 + i) * 0.08;
+            ar.armL.rotation.x = -1.1;
+            entry.fireTimer -= dt;
+            if (entry.fireTimer <= 0) {
+              entry.fireTimer = 1.85 + Math.random() * 0.9;
+              const origin = entry.pos.clone().add(new THREE.Vector3(0, 1.5, 0));
+              const aim = bestPos.clone().add(new THREE.Vector3(0, 1.2, 0));
+              const dir = aim.sub(origin);
+              const dist = dir.length();
+              dir.y += Math.max(1.2, dist * 0.06);
+              dir.normalize();
+              this.spawnArrow(origin, dir.multiplyScalar(32), 'player', 14);
+            }
+            continue;
+          }
+        }
+        ar.group.rotation.y += angleDiff(ar.group.rotation.y, entry.baseYaw) * Math.min(1, dt * 4);
+        ar.body.rotation.y = Math.sin(this.elapsed * 0.55 + i * 1.9) * 0.22;
+        ar.armR.rotation.x = -0.35 + Math.sin(this.elapsed * 1.2 + i) * 0.05;
+      }
+    } else {
+      for (let i = 0; i < this.towerArchers.length; i++) {
+        const ar = this.towerArchers[i];
+        ar.body.rotation.y = Math.sin(this.elapsed * 0.55 + i * 1.9) * 0.22;
+        ar.armR.rotation.x = -0.35 + Math.sin(this.elapsed * 1.2 + i) * 0.05;
+      }
     }
     if (this.sleepFadeHold > 0) {
       this.sleepFadeHold = Math.max(0, this.sleepFadeHold - dt);
@@ -18899,11 +19421,17 @@ export class FjordfallEngine {
         h.neck.rotation.x = Math.sin(this.elapsed * 0.9 + i * 1.3) * 0.08;
         h.tail.rotation.z = Math.sin(this.elapsed * 2.2 + i) * 0.14;
       }
+      for (const dh of this.dealerStableHorses) {
+        dh.rig.neck.rotation.x = Math.sin(this.elapsed * 0.95 + dh.phase) * 0.09;
+        dh.rig.tail.rotation.z = Math.sin(this.elapsed * 2.1 + dh.phase) * 0.15;
+      }
       for (const th of this.npcTiedHorses) {
         th.rig.neck.rotation.x = Math.sin(this.elapsed * 1.05 + th.phase) * 0.1;
         th.rig.tail.rotation.z = Math.sin(this.elapsed * 2.4 + th.phase) * 0.16;
       }
       for (const p of this.mountedPatrols) {
+        p.horse.group.visible = !this.skagenRaidActive;
+        if (this.skagenRaidActive) continue;
         const [tx, tz] = p.waypoints[p.wpIndex];
         const dx = tx - p.pos.x;
         const dz = tz - p.pos.z;
@@ -18922,9 +19450,12 @@ export class FjordfallEngine {
         }
       }
 
-      // 4C. Captain Olaf Mounted Patrol & Runaway Horse Quest
+      // 4C. Captain Olaf Mounted Patrol & Runaway Horse Quest (paused while Olaf leads raid defense on horseback)
       const olafStage = this.save.olafHorseQuestStage ?? 'not_started';
-      if (olafStage === 'approach' && this.olafPatrolHorse && !this.insideEarlHall && !this.insideHouse && !this.insideTavern) {
+      if (this.skagenRaidActive) {
+        if (this.olafPatrolHorse) this.olafPatrolHorse.group.visible = false;
+        if (this.olafPatrolProxy) this.olafPatrolProxy.visible = false;
+      } else if (olafStage === 'approach' && this.olafPatrolHorse && !this.insideEarlHall && !this.insideHouse && !this.insideTavern) {
         this.olafPatrolHorse.group.visible = true;
         if (this.olafPatrolProxy) this.olafPatrolProxy.visible = true;
         const dx = this.playerPos.x - this.olafPatrolPos.x;
@@ -19118,9 +19649,50 @@ export class FjordfallEngine {
 
     for (let i = 0; i < this.npcRigs.length; i++) {
       const npc = this.npcRigs[i];
-      const visible = !npc.isTraveling || this.merchantHere;
-      npc.rig.group.visible = visible;
-      if (!visible) continue;
+      const baseVisible = !npc.isTraveling || this.merchantHere;
+      if (!baseVisible) {
+        npc.rig.group.visible = false;
+        continue;
+      }
+      // During Bandit Raid: ALL civilians & market vendors (Astrid, Bjorn, Ingrid, Freya, Orik, etc.) flee & hide indoors!
+      const isNonCombatant = npc.id !== 'earl_hakon' && npc.id !== 'earl_wife' && npc.id !== 'captain_olaf';
+      if (this.skagenRaidActive && isNonCombatant && skagen) {
+        let proxy = this.npcProxyById.get(npc.id);
+        if (!proxy) {
+          proxy = this.interactables.find((o) => o.userData.npcId === npc.id);
+          if (proxy) this.npcProxyById.set(npc.id, proxy);
+        }
+        const shelter = npc.isTraveling
+          ? _vecC.set(this.tavernPos.x, this.tavernPos.y, this.tavernPos.z)
+          : npc.homePos;
+        const dx = shelter.x - npc.pos.x;
+        const dz = shelter.z - npc.pos.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist <= 2.4) {
+          npc.rig.group.visible = false;
+          if (proxy) proxy.visible = false;
+        } else {
+          npc.rig.group.visible = true;
+          if (proxy) proxy.visible = false;
+          npc.pos.x += (dx / dist) * 6.8 * dt;
+          npc.pos.z += (dz / dist) * 6.8 * dt;
+          npc.pos.y = walkSurfaceHeightAt(skagen, npc.pos.x, npc.pos.z);
+          npc.rig.group.position.copy(npc.pos);
+          npc.rig.group.rotation.y += angleDiff(npc.rig.group.rotation.y, Math.atan2(dx, dz)) * Math.min(1, dt * 10);
+          npc.rig.setWalkAnim(true, this.elapsed + i * 0.7, 1.45);
+        }
+        continue;
+      }
+      // Hide static Captain Olaf while he rides out on horseback during the raid
+      if (this.skagenRaidActive && npc.id === 'captain_olaf') {
+        npc.rig.group.visible = false;
+        const proxy = this.npcProxyById.get(npc.id) ?? this.interactables.find((o) => o.userData.npcId === npc.id);
+        if (proxy) proxy.visible = false;
+        continue;
+      }
+      npc.rig.group.visible = true;
+      const restoreProxy = this.npcProxyById.get(npc.id) ?? this.interactables.find((o) => o.userData.npcId === npc.id);
+      if (restoreProxy) restoreProxy.visible = true;
       let moving = false;
       // Subtle evening movement toward tavern or cottage porch (shop keepers, captain & quest NPCs stay accessible)
       if (
@@ -19182,6 +19754,38 @@ export class FjordfallEngine {
       const wifeLv = getNpcLevel('earl_wife');
       const tc = getThreatColorInfo(this.getPlayerBattleLevel(), wifeLv);
       updateLevelLabelSprite(this.earlWifeIndoorRig.levelSprite, wifeLv, tc.hex, 'Lady Freydis');
+    }
+    // Earl Hakon & Lady Freydis (Lv. 680 Shieldmaiden): battle-ready inside the Hall during raids, calm on thrones otherwise
+    const earlReady = this.skagenRaidActive;
+    if (this.earlIndoorSword) this.earlIndoorSword.visible = earlReady;
+    if (this.earlWifeIndoorSword) this.earlWifeIndoorSword.visible = earlReady;
+    if (this.earlWifeIndoorShield) this.earlWifeIndoorShield.visible = earlReady;
+    if (this.earlIndoorRig) {
+      const targetZ = earlReady ? -6.1 : -7.8;
+      this.earlIndoorRig.group.position.z = THREE.MathUtils.damp(this.earlIndoorRig.group.position.z, targetZ, 4, dt);
+      if (earlReady) {
+        this.earlIndoorRig.armR.rotation.x = -0.95 + Math.sin(this.elapsed * 3.0) * 0.06;
+        this.earlIndoorRig.armL.rotation.x = -0.35;
+        this.earlIndoorRig.body.position.y = Math.sin(this.elapsed * 3.2) * 0.025;
+      } else {
+        this.earlIndoorRig.armR.rotation.x = THREE.MathUtils.damp(this.earlIndoorRig.armR.rotation.x, 0, 5, dt);
+        this.earlIndoorRig.armL.rotation.x = THREE.MathUtils.damp(this.earlIndoorRig.armL.rotation.x, 0, 5, dt);
+        this.earlIndoorRig.body.position.y = 0;
+      }
+    }
+    if (this.earlWifeIndoorRig) {
+      const targetZ = earlReady ? -6.1 : -7.8;
+      this.earlWifeIndoorRig.group.position.z = THREE.MathUtils.damp(this.earlWifeIndoorRig.group.position.z, targetZ, 4, dt);
+      if (earlReady) {
+        // Shieldmaiden stance: shield raised high guarding the hall doors, sword at the ready!
+        this.earlWifeIndoorRig.armL.rotation.x = -1.25 + Math.sin(this.elapsed * 2.8) * 0.04;
+        this.earlWifeIndoorRig.armR.rotation.x = -1.05 + Math.sin(this.elapsed * 3.2 + 0.6) * 0.06;
+        this.earlWifeIndoorRig.body.position.y = Math.sin(this.elapsed * 3.4) * 0.028;
+      } else {
+        this.earlWifeIndoorRig.armL.rotation.x = THREE.MathUtils.damp(this.earlWifeIndoorRig.armL.rotation.x, 0, 5, dt);
+        this.earlWifeIndoorRig.armR.rotation.x = THREE.MathUtils.damp(this.earlWifeIndoorRig.armR.rotation.x, 0, 5, dt);
+        this.earlWifeIndoorRig.body.position.y = 0;
+      }
     }
     if (this.insideEarlHall && this.earlHallInterior) {
       const feastOn = isWeekendFeastActive(this.save.totalDaysPassed ?? 1, this.save.timeOfDay ?? 0.34);
@@ -19314,10 +19918,27 @@ export class FjordfallEngine {
       }
     }
 
-    // Animate Skagen's 5 family households (men, women in gowns, and kids playing in front yards)
+    // Animate Skagen's 5 family households (flee indoors & hide during Bandit Raid!)
     if (skagen && this.skagenTownGroup.visible) {
       for (let i = 0; i < this.familyNpcs.length; i++) {
         const fn = this.familyNpcs[i];
+        if (this.skagenRaidActive) {
+          const dx = fn.homeX - fn.rig.group.position.x;
+          const dz = fn.homeZ - fn.rig.group.position.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist <= 1.2) {
+            fn.rig.group.visible = false;
+          } else {
+            fn.rig.group.visible = true;
+            const nx = fn.rig.group.position.x + (dx / dist) * (fn.isChild ? 6.8 : 5.8) * dt;
+            const nz = fn.rig.group.position.z + (dz / dist) * (fn.isChild ? 6.8 : 5.8) * dt;
+            fn.rig.group.position.set(nx, walkSurfaceHeightAt(skagen, nx, nz), nz);
+            fn.rig.group.rotation.y += angleDiff(fn.rig.group.rotation.y, Math.atan2(dx, dz)) * Math.min(1, dt * 10);
+            fn.rig.setWalkAnim(true, this.elapsed + fn.phase, 1.5);
+          }
+          continue;
+        }
+        fn.rig.group.visible = true;
         if (isEvening) {
           const dx = fn.homeX - fn.rig.group.position.x;
           const dz = fn.homeZ - fn.rig.group.position.z;
@@ -19343,11 +19964,11 @@ export class FjordfallEngine {
         }
       }
 
-      // Animate 10 staggered King's Road family strollers (each family walks together during its own time-of-day window)
+      // Animate 10 staggered King's Road family strollers (all hide indoors during Bandit Raid!)
       const currentHour = tod * 24;
       for (let i = 0; i < this.roadStrollers.length; i++) {
         const rs = this.roadStrollers[i];
-        const active = currentHour >= rs.startHour && currentHour <= rs.endHour;
+        const active = !this.skagenRaidActive && currentHour >= rs.startHour && currentHour <= rs.endHour;
         rs.rig.group.visible = active;
         if (!active) continue;
         const span = rs.zMax - rs.zMin;
@@ -20744,7 +21365,16 @@ export class FjordfallEngine {
 
       let moveGoal: THREE.Vector3 | null = null;
       let isRouting = false;
-      if (u.faction === 'player' && this.mode === 'land') {
+      if (u.isSkagenRaidGuard) {
+        // War Mode guards & Mounted Captain Olaf charge straight toward the harbour/raiders (never follow player!)
+        if (targetPos) {
+          moveGoal = targetPos;
+        } else {
+          const rallyX = u.isMountedOlaf ? 0 : ((u.id % 5) - 2) * 3.6;
+          const rallyZ = u.isMountedOlaf ? 186 : 182 + (u.id % 3) * 3.5;
+          moveGoal = _vecTmp.set(rallyX, u.pos.y, rallyZ).clone();
+        }
+      } else if (u.faction === 'player' && this.mode === 'land') {
         let slotX = this.playerPos.x;
         let slotZ = this.playerPos.z;
         const isRanged = u.type === 'archer';
@@ -23384,6 +24014,19 @@ export class FjordfallEngine {
       fishingState: this.fishingState,
       insideHouse: this.insideHouse,
       insideEarlHall: this.insideEarlHall,
+      nearHomeHouse:
+        this.insideHouse ||
+        (this.mode === 'land' &&
+          this.activeIslandId === 'skagen' &&
+          !this.insideEarlHall &&
+          !this.insideTavern &&
+          !this.inCave &&
+          Math.hypot(this.playerPos.x - this.safeHousePos.x, this.playerPos.z - this.safeHousePos.z) <= 20),
+      skagenRaidActive: this.skagenRaidActive,
+      skagenRaidPhase: this.skagenRaidPhase,
+      skagenRaidBanditsLeft: this.skagenRaidActive
+        ? this.units.filter((u) => u.isSkagenRaidBandit && !u.dead).length
+        : 0,
       houseGoldVault: this.save.houseGoldVault ?? 0,
       houseItems: (this.save.houseItems ?? []).map((i) => ({ ...i })),
       ownedHouseFurniture: [...(this.save.ownedHouseFurniture ?? [])],
