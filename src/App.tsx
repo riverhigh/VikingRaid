@@ -1196,6 +1196,24 @@ export default function App() {
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
+                    onClick={() => engineRef.current?.commandEagleAttackHunt()}
+                    className="px-3.5 py-2.5 rounded-full border border-red-400/75 text-red-100 font-bold text-xs shadow-lg active:scale-95 cursor-pointer whitespace-nowrap"
+                    style={{ backgroundColor: 'rgba(54, 14, 14, 0.92)' }}
+                  >
+                    Attack / Hunt
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.landEagle()}
+                    className="px-3.5 py-2.5 rounded-full border border-emerald-400/70 text-emerald-100 font-bold text-xs shadow-lg active:scale-95 cursor-pointer whitespace-nowrap"
+                    style={{ backgroundColor: 'rgba(12, 34, 24, 0.92)' }}
+                  >
+                    Land
+                  </button>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
                     onPointerDown={(e) => {
                       e.stopPropagation();
                       engineRef.current?.setEagleClimbHeld(true);

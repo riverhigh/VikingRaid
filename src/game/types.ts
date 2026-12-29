@@ -6303,7 +6303,7 @@ export interface RaidSpoilsReport {
   targetName: string;
   tierLabel: RaidTierLabel;
   mode: 'personal' | 'earl';
-  playerSharePct: 60 | 15;
+  playerSharePct: 100 | 60 | 15;
   deductedLabel: string;
   defendersTotal: number;
   defendersSlain: number;

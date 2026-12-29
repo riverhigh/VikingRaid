@@ -108,6 +108,7 @@ import {
   buildCaveChamber,
   buildCaveEntrance,
   buildEaglePostMesh,
+  buildRoofBirdPostMesh,
   buildEntityFlameGroup,
   buildFireTorchMesh,
   buildGoldenEagleRig,
@@ -654,6 +655,13 @@ interface UnitEntity {
   isMountedOlaf?: boolean;
   homePos?: THREE.Vector3;
   homeYaw?: number;
+  deathFallPitch?: number;
+  deathFallRoll?: number;
+  deathFallProgress?: number;
+  strafeDir?: number;
+  strafeTimer?: number;
+  windupTimer?: number;
+  shieldPauseTimer?: number;
 }
 
 interface TowerStructure {
@@ -759,9 +767,19 @@ function detectSoftwareWebGL(): boolean {
 function islandHeightAt(def: IslandDef, wx: number, wz: number): number {
   const dx = wx - def.x;
   const dz = wz - def.z;
-  const dist = Math.sqrt(dx * dx + dz * dz);
-  if (dist >= def.radius + 4) return -2.2;
-  const t = Math.max(0, Math.min(1, dist / def.radius));
+  let distNorm: number;
+  if (def.isHome) {
+    // Expand Skagen east/west (±270) and north forest (-295) while keeping south harbor shore flush at z = 212
+    const rx = 270;
+    const rz = dz < 0 ? 295 : 212;
+    distNorm = Math.hypot(dx / rx, dz / rz);
+    if (distNorm >= 1.02) return -2.2;
+  } else {
+    const dist = Math.sqrt(dx * dx + dz * dz);
+    if (dist >= def.radius + 4) return -2.2;
+    distNorm = dist / def.radius;
+  }
+  const t = Math.max(0, Math.min(1, distNorm));
   const angle = Math.atan2(dz, dx);
   const wobble =
     Math.sin(angle * 3 + def.x * 0.1) * 0.06 + Math.cos(angle * 5 + def.z * 0.1) * 0.04;
@@ -771,6 +789,7 @@ function islandHeightAt(def: IslandDef, wx: number, wz: number): number {
   const terrace = eff > 0.78 ? (1 - eff) / 0.22 : 1;
   const h = -0.75 + def.maxHeight * (plateau * 0.6 + terrace * 0.4);
   // Keep starter Skagen center flatter for clean farm plots & market stall
+  const dist = Math.sqrt(dx * dx + dz * dz);
   const microScale = def.isHome && dist < 24 ? 0.12 : 0.3;
   const micro = Math.sin(wx * 0.16) * Math.cos(wz * 0.16) * microScale * (1 - t);
   return Math.max(-1.8, h + micro);
@@ -967,6 +986,22 @@ export class FjordfallEngine {
   private eagleCarryingPrey: string | null = null;
   private eagleWingPhase = 0;
   private eagleReturnToastShown = false;
+  private eagleAutoLanding = false;
+  private eagleAutoLandTarget = new THREE.Vector3();
+  private eagleAutoLandIsPerch = false;
+  private eagleHuntTarget: { kind: 'animal' | 'unit'; id: number | string; pos: THREE.Vector3 } | null = null;
+  private roofBirdPostMesh: THREE.Group | null = null;
+  private townShoppers: {
+    rig: NpcRig;
+    pos: THREE.Vector3;
+    yaw: number;
+    targetX: number;
+    targetZ: number;
+    waitTimer: number;
+    shopIdx: number;
+    phase: number;
+    speed: number;
+  }[] = [];
   private islandPeaceful = new Map<string, boolean>();
   private arrivalChoiceIslandId: string | null = null;
   private earlChallengeActive = false;
@@ -1201,7 +1236,7 @@ export class FjordfallEngine {
     intensity: number;
   }[] = [];
   private lightPoolLastUpdate = -1;
-  private readonly skyColNight = new THREE.Color(0x050912);
+  private readonly skyColNight = new THREE.Color(0x0d1526);
   private readonly skyColDawn = new THREE.Color(0xc98b63);
   private readonly skyColDay = new THREE.Color(0x6fa8d1);
   private readonly skyColGolden = new THREE.Color(0xc9a074);
@@ -2767,11 +2802,12 @@ export class FjordfallEngine {
       const saveIsland = this.save.islands[def.id];
       const group = new THREE.Group();
 
-      // Clean flat-shaded low-poly grass surface
-      const segs = def.isHome ? 44 : 26;
-      const size = (def.radius + 10) * 2;
+      // Clean flat-shaded low-poly grass surface (expanded Skagen terrain spans ±290 EW and -310..225 NS)
+      const segs = def.isHome ? 56 : 26;
+      const size = def.isHome ? 620 : (def.radius + 10) * 2;
       const geo = new THREE.PlaneGeometry(size, size, segs, segs);
       geo.rotateX(-Math.PI / 2);
+      if (def.isHome) geo.translate(0, 0, -40);
       const pos = geo.attributes.position;
       const colors = new Float32Array(pos.count * 3);
       const grassCol = new THREE.Color(def.color);
@@ -2937,6 +2973,11 @@ export class FjordfallEngine {
         const safeHouseBuilding = buildLonghouse(this.textures, 'player');
         safeHouseBuilding.position.set(-95, islandHeightAt(def, -95, 18) - 0.15, 18);
         safeHouseBuilding.rotation.y = Math.PI * 0.5;
+        // Physical wooden Bird Post / Perch mounted squarely on top of the Farmhouse roof ridge
+        const roofBirdPost = buildRoofBirdPostMesh();
+        roofBirdPost.position.set(0, 5.14, 0);
+        safeHouseBuilding.add(roofBirdPost);
+        this.roofBirdPostMesh = roofBirdPost;
         this.skagenTownGroup.add(safeHouseBuilding);
 
         // Long wooden harbor jetty + quay along south shore (z = 194..218)
@@ -2978,17 +3019,17 @@ export class FjordfallEngine {
           return false;
         };
 
-        // 132 dense interactive low-poly pine trees pushed north behind palisade (z: -118..-190)
+        // 230 dense interactive low-poly pine trees across the expanded northern forest (z: -118..-268, x: -220..220)
         this.forestTrees = [];
         let placedTrees = 0;
-        for (let t = 0; t < 340 && placedTrees < 132; t++) {
+        for (let t = 0; t < 620 && placedTrees < 230; t++) {
           const h1 = Math.sin(t * 127.1 + 311.7) * 43758.5453;
           const h2 = Math.sin(t * 269.5 + 183.3) * 43758.5453;
           const u = h1 - Math.floor(h1);
           const v = h2 - Math.floor(h2);
-          const fx = -152 + u * 304;
-          const fz = -118 - v * 72;
-          if (Math.hypot(fx, fz) > 196) continue;
+          const fx = -220 + u * 440;
+          const fz = -118 - v * 150;
+          if (Math.hypot(fx / 248, fz / 276) > 0.96) continue;
           if (inClearing(fx, fz)) continue;
           const ty = islandHeightAt(def, fx, fz);
           if (ty < 1.15) continue;
@@ -3892,17 +3933,17 @@ export class FjordfallEngine {
       [-68, 166, Math.PI * 0.5, 0x3b4f6e],  // SW Harbor Lane family cottage (Magnus, Runa & kid)
       [76, 162, -Math.PI * 0.5, 0x6e5435],  // SE Harbor Lane family cottage (Stig, Birgit & kids)
       [74, 96, -Math.PI * 0.5, 0x4f3b5c],   // East Mid-Town family cottage (Arne, Liv & kids)
-      // 10 additional organic NPC houses along the extended northern King's Road!
-      [-21, -138, 1.42, 0x5c3e32],
-      [22, -135, -1.68, 0x3b586e],
-      [-44, -144, 0.95, 0x4c5d45],
-      [46, -146, -1.25, 0x7a5130],
-      [-24, -158, 1.72, 0x6e372c],
-      [25, -162, -1.42, 0x4f3b5c],
-      [-52, -166, 0.72, 0x365b4c],
-      [50, -172, -1.92, 0x5c4a38],
-      [-19, -179, 1.18, 0x6e5435],
-      [18, -182, -1.05, 0x3b4f6e],
+      // 10 villager houses relocated out of the northern forest and clustered naturally close to the Tavern (-43, 98)!
+      [-64, 72, 0.0, 0x5c3e32],
+      [-76, 72, 0.0, 0x3b586e],
+      [-88, 72, 0.0, 0x4c5d45],
+      [-24, 72, Math.PI, 0x7a5130],
+      [-24, 60, -Math.PI * 0.5, 0x6e372c],
+      [-64, 114, Math.PI * 0.5, 0x4f3b5c],
+      [-78, 116, Math.PI * 0.5, 0x365b4c],
+      [-64, 84, Math.PI * 0.5, 0x5c4a38],
+      [-28, 120, -Math.PI * 0.5, 0x6e5435],
+      [-28, 132, -Math.PI * 0.5, 0x3b4f6e],
     ];
     // Roadside lantern posts along the extended northern King's Road
     const lampPostMat = new THREE.MeshStandardMaterial({ color: 0x3e2a19, roughness: 0.9 });
@@ -5585,7 +5626,7 @@ export class FjordfallEngine {
     this.eagleClearingPos.y = eClearY;
     const injRig = buildGoldenEagleRig();
     injRig.group.position.set(this.eagleClearingPos.x, eClearY + 0.04, this.eagleClearingPos.z);
-    injRig.group.scale.setScalar(1.22);
+    injRig.group.scale.setScalar(1.45);
     injRig.wingL.rotation.set(0.18, -0.14, 0.46);
     injRig.wingR.rotation.set(0.18, 0.14, -0.46);
     injRig.group.visible = false;
@@ -5601,7 +5642,7 @@ export class FjordfallEngine {
     this.eaglePostMesh = postMesh;
 
     const compRig = buildGoldenEagleRig();
-    compRig.group.scale.setScalar(1.12);
+    compRig.group.scale.setScalar(1.72); // Taller & bigger Golden Eagle companion
     compRig.group.visible = false;
     this.scene.add(compRig.group);
     this.companionEagleRig = compRig;
@@ -5612,6 +5653,54 @@ export class FjordfallEngine {
     this.eagleBoarMesh = boarMesh;
 
     this.syncEagleVisuals();
+
+    // 20 additional lively town NPCs strolling Kingsroad and stopping to buy at Blacksmith, Bakery, Butcher, and Astrid
+    this.townShoppers = [];
+    const shopperTunics = [0x6e3a2d, 0x36556e, 0x4b6342, 0x7c5c2e, 0x5d3d64, 0x80423c, 0x3f5b55, 0x6e543a, 0x515f73, 0x7b5636];
+    const shopperCloaks = [0x3d2e24, 0x263848, 0x2f3c2c, 0x4f3524, 0x3e2d3f, 0x4d3c2b];
+    const shopperHair = [0x593a20, 0x8c6230, 0x2b221c, 0xa87638, 0x6e3d28, 0x3c342e];
+    const shopStops: [number, number][] = [
+      [29.5, 75.0],  // Blacksmith (Torvald)
+      [22.0, 96.0],  // Bakery (Ingrid)
+      [60.5, 154.0], // Butcher
+      [29.5, 152.0], // Astrid's Market
+    ];
+    for (let si = 0; si < 20; si++) {
+      const startX = -7 + (si % 5) * 3.4;
+      const startZ = 22 + si * 7.1;
+      const sy = walkSurfaceHeightAt(skagen, startX, startZ);
+      const isFemale = si % 2 === 1;
+      const sRig = buildNpcCharacter({
+        id: `town_shopper_${si}`,
+        name: `Townsfolk ${si + 1}`,
+        role: 'Townsfolk',
+        x: startX,
+        z: startZ,
+        rotY: Math.PI,
+        tunicColor: shopperTunics[si % shopperTunics.length],
+        cloakColor: shopperCloaks[si % shopperCloaks.length],
+        hairColor: shopperHair[si % shopperHair.length],
+        gender: isFemale ? 'female' : 'male',
+        hasBeard: !isFemale && si % 3 === 0,
+        greeting: '',
+        hideRing: true,
+      });
+      sRig.group.position.set(startX, sy, startZ);
+      this.skagenTownGroup.add(sRig.group);
+      const initShop = si % shopStops.length;
+      const toShop = si % 3 === 0;
+      this.townShoppers.push({
+        rig: sRig,
+        pos: new THREE.Vector3(startX, sy, startZ),
+        yaw: 0,
+        targetX: toShop ? shopStops[initShop][0] + ((si % 3) - 1) * 1.4 : ((si % 3) - 1) * 4.5,
+        targetZ: toShop ? shopStops[initShop][1] + ((si % 2) * 1.6 - 0.8) : 24 + ((si * 37) % 140),
+        waitTimer: (si % 4) * 1.2,
+        shopIdx: initShop,
+        phase: si * 0.91,
+        speed: 2.0 + (si % 4) * 0.25,
+      });
+    }
   }
 
   private buildSeaRocks(): void {
@@ -8886,7 +8975,7 @@ export class FjordfallEngine {
 
     this.save.gold += task.rewardGold;
     this.save.renown = (this.save.renown ?? 0) + Math.round(task.rewardRep * 0.5);
-    this.addReputation(task.rewardRep, `Earl Task: ${task.title}`);
+    this.addReputation(task.rewardRep, `Earl Task: ${task.title}`, true);
     this.save.completedEarlTaskIds = [...(this.save.completedEarlTaskIds ?? []), task.id];
     this.save.activeEarlTaskId = null;
     this.save.earlTaskStartCount = 0;
@@ -10061,7 +10150,7 @@ export class FjordfallEngine {
         }
       }
       this.save.gold += 1000;
-      this.addReputation(2000, 'Cave Conquest Commendation from Earl Hakon');
+      this.addReputation(2000, 'Cave Conquest Commendation from Earl Hakon', true);
       this.audio.playVictoryFanfare();
       this.showBanner('Earl Hakon honors your cave victory! +1,000g Gift & +2,000 Reputation!', 'gold', 5.5);
       this.persistSave();
@@ -10266,7 +10355,7 @@ export class FjordfallEngine {
     }
     this.save.inventory.wood -= TORVALD_TIMBER_QTY;
     this.save.gold += 25;
-    this.addReputation(150, 'Delivered 50 Timber to Torvald the Blacksmith');
+    this.addReputation(150, 'Delivered 50 Timber to Torvald the Blacksmith', true);
     this.save.townWelcomeStage = 'maren_call';
     this.marenIntroOpened = false;
     this.welcomeDialogSpeaker = null;
@@ -10374,7 +10463,7 @@ export class FjordfallEngine {
     this.save.gold += 45;
     this.save.feastAles = (this.save.feastAles ?? 0) + ALE_WAGON_BARREL_COUNT;
     this.save.tavernAle = (this.save.tavernAle ?? 0) + ALE_WAGON_BARREL_COUNT;
-    this.addReputation(250, 'Delivered 4 Ale Barrels from Orik to Maren');
+    this.addReputation(250, 'Delivered 4 Ale Barrels from Orik to Maren', true);
     this.save.townWelcomeStage = 'done';
     this.spawnParticles(new THREE.Vector3(this.tavernDeliverPos.x, this.playerPos.y + 1.8, this.tavernDeliverPos.z), 0xfbbf24, 22, 8.0, 1.1);
     this.audio.playVictoryFanfare();
@@ -10519,7 +10608,7 @@ export class FjordfallEngine {
 
     this.save.gold += req.rewardGold;
     this.save.renown += req.rewardRenown;
-    this.addReputation(1800, `Fulfilled request: ${req.title}`);
+    this.addReputation(1800, `Fulfilled request: ${req.title}`, true);
     this.save.activeRequest = null;
     this.save.nextRequestCooldown = 120 + Math.random() * 90;
     this.audio.playVictoryFanfare();
@@ -10557,8 +10646,10 @@ export class FjordfallEngine {
     if (this.save.reputationLog.length > 12) this.save.reputationLog.length = 12;
   }
 
-  public addReputation(baseAmount: number, source: string): void {
-    const gained = Math.max(1, Math.round(baseAmount * REPUTATION_GAIN_MULT));
+  public addReputation(baseAmount: number, source: string, isFixedMission = false): void {
+    const raw = Math.max(1, Math.round(baseAmount * REPUTATION_GAIN_MULT));
+    // Non-mission reputation gains are slow and strictly capped at 200 per event
+    const gained = isFixedMission ? raw : Math.min(200, raw);
     this.save.reputation = (this.save.reputation ?? 0) + gained;
     if (
       this.save.fatherNoteOwned &&
@@ -12176,8 +12267,11 @@ export class FjordfallEngine {
     const profile = getOffshoreRaidProfile(earlTier, earlIslandId);
     const defendersTotal =
       profile.defendersMin + Math.floor(Math.random() * (profile.defendersMax - profile.defendersMin + 1));
-    const totalGold =
-      profile.poolGoldMin + Math.floor(Math.random() * (profile.poolGoldMax - profile.poolGoldMin + 1));
+    // Earl's Raid minimum total gold haul is 3,000g (player receives 15% = at least 450g)
+    const totalGold = Math.max(
+      3000,
+      profile.poolGoldMin + Math.floor(Math.random() * (profile.poolGoldMax - profile.poolGoldMin + 1)),
+    );
     const totalSilver =
       profile.poolSilverMin + Math.floor(Math.random() * (profile.poolSilverMax - profile.poolSilverMin + 1));
     const totalLivestock =
@@ -17159,16 +17253,18 @@ export class FjordfallEngine {
     const totalPlunder =
       profile.poolPlunderMin + Math.floor(Math.random() * (profile.poolPlunderMax - profile.poolPlunderMin + 1));
 
-    // Strict Personal Raid split: Player receives EXACTLY 60%, Crew receives 40%
-    const playerGold = Math.round(totalGold * 0.6);
-    const playerSilver = Math.round(totalSilver * 0.6);
-    const playerLivestock = Math.max(1, Math.round(totalLivestock * 0.6));
-    const playerFood = Math.max(1, Math.round(totalFood * 0.6));
-    const playerAle = Math.max(1, Math.round(totalAle * 0.6));
-    const playerPlunder = Math.max(1, Math.round(totalPlunder * 0.6));
+    // Personal Raid split: 100% if raiding solo (no crew), otherwise 60% player / 40% crew
+    const isSoloRaid = this.getTotalCrew() <= 0;
+    const shareMult = isSoloRaid ? 1.0 : 0.6;
+    const playerGold = Math.round(totalGold * shareMult);
+    const playerSilver = Math.round(totalSilver * shareMult);
+    const playerLivestock = Math.max(1, Math.round(totalLivestock * shareMult));
+    const playerFood = Math.max(1, Math.round(totalFood * shareMult));
+    const playerAle = Math.max(1, Math.round(totalAle * shareMult));
+    const playerPlunder = Math.max(1, Math.round(totalPlunder * shareMult));
 
     const totalSeeds = 5 + isl.def.tier * 4 + Math.floor(Math.random() * 5);
-    const playerSeeds = Math.max(1, Math.round(totalSeeds * 0.6));
+    const playerSeeds = Math.max(1, Math.round(totalSeeds * shareMult));
     const seedPool: CropType[] = ['wheat', 'carrot', 'barley', 'tomato', 'pumpkin'];
     const seedKey = seedPool[Math.floor(Math.random() * seedPool.length)];
     if (!this.save.inventory.seedsByCrop) {
@@ -17176,7 +17272,7 @@ export class FjordfallEngine {
     }
     this.save.inventory.seedsByCrop[seedKey] = (this.save.inventory.seedsByCrop[seedKey] ?? 0) + playerSeeds;
     this.syncSeedTotals();
-    const seedsNote = `+${playerSeeds} ${CROP_DEFS[seedKey].seedName} (60% of ${totalSeeds})`;
+    const seedsNote = `+${playerSeeds} ${CROP_DEFS[seedKey].seedName} (${isSoloRaid ? '100%' : '60%'} of ${totalSeeds})`;
 
     const prevTier = computeTier(this.save);
     s.owner = 'player';
@@ -17210,8 +17306,8 @@ export class FjordfallEngine {
       targetName: isl.def.name,
       tierLabel: profile.tierLabel,
       mode: 'personal',
-      playerSharePct: 60,
-      deductedLabel: 'Crew Share (40%)',
+      playerSharePct: isSoloRaid ? 100 : 60,
+      deductedLabel: isSoloRaid ? 'Solo Raid (100% Kept)' : 'Crew Share (40%)',
       defendersTotal,
       defendersSlain,
       totalGold,
@@ -17241,9 +17337,9 @@ export class FjordfallEngine {
     if (newTier !== prevTier) {
       this.recomputePlayerStats();
       this.playerHp = this.playerMaxHp;
-      this.showBanner(`Promoted to ${newTier}! ${isl.def.name} claimed (+${playerGold.toLocaleString()}g, +${playerSeeds} seeds 60% cut)`, 'gold', 4.4);
+      this.showBanner(`Promoted to ${newTier}! ${isl.def.name} claimed (+${playerGold.toLocaleString()}g, +${playerSeeds} seeds ${isSoloRaid ? '100% solo' : '60% cut'})`, 'gold', 4.4);
     } else {
-      this.showBanner(`${isl.def.name} is yours! Your 60% cut: +${playerGold.toLocaleString()}g, +${playerSeeds} seeds`, 'gold', 3.8);
+      this.showBanner(`${isl.def.name} is yours! Your ${isSoloRaid ? '100% solo haul' : '60% cut'}: +${playerGold.toLocaleString()}g, +${playerSeeds} seeds`, 'gold', 3.8);
     }
     if (newTier === 'King' && !this.save.kingAchieved) {
       this.save.kingAchieved = true;
@@ -18013,12 +18109,13 @@ export class FjordfallEngine {
       target.dead = true;
       target.looted = false;
       target.ragdollTime = 0;
-      target.vel.set(knockDir.x * knockForce, 5.2 + knockForce * 0.28, knockDir.z * knockForce);
-      target.ragdollRotVel.set(
-        (Math.random() - 0.5) * 14,
-        (Math.random() - 0.5) * 10,
-        (Math.random() - 0.5) * 14,
-      );
+      target.deathFallProgress = 0;
+      // Pick varied natural collapse pose: forward, backward, or sideways slump flat on ground
+      const fallMode = Math.floor(Math.random() * 4);
+      target.deathFallPitch = fallMode === 0 ? Math.PI * 0.49 : fallMode === 1 ? -Math.PI * 0.49 : (Math.random() - 0.5) * 0.35;
+      target.deathFallRoll = fallMode === 2 ? Math.PI * 0.48 : fallMode === 3 ? -Math.PI * 0.48 : (Math.random() - 0.5) * 0.25;
+      target.vel.set(knockDir.x * Math.min(4.2, knockForce * 0.38), 0, knockDir.z * Math.min(4.2, knockForce * 0.38));
+      target.ragdollRotVel.set(0, 0, 0);
       if (target.hpBar) target.hpBar.visible = false;
 
       const islDef = target.islandId ? this.islands.find((x) => x.def.id === target.islandId)?.def ?? null : null;
@@ -18767,16 +18864,16 @@ export class FjordfallEngine {
         this.keyLight.intensity = THREE.MathUtils.lerp(1.65, 0.28, nightFactor);
       } else {
         this.keyLight.position.set(-sunX * 68, Math.max(28, -sunY * 78), 32);
-        this.keyLight.color.setHex(0x637fa8);
-        this.keyLight.intensity = 0.16;
+        this.keyLight.color.setHex(0x6e8cb8);
+        this.keyLight.intensity = 0.21;
       }
     }
     if (this.hemiLight) {
-      this.hemiLight.intensity = THREE.MathUtils.lerp(0.62, 0.12, nightFactor);
-      this.hemiLight.color.setHex(nightFactor > 0.5 ? 0x263754 : 0xd2e7ff);
+      this.hemiLight.intensity = THREE.MathUtils.lerp(0.62, 0.17, nightFactor);
+      this.hemiLight.color.setHex(nightFactor > 0.5 ? 0x2d4163 : 0xd2e7ff);
     }
     if (this.rimLight) {
-      this.rimLight.intensity = THREE.MathUtils.lerp(0.38, 0.08, nightFactor);
+      this.rimLight.intensity = THREE.MathUtils.lerp(0.38, 0.13, nightFactor);
     }
 
     // Twinkling starfield fades in at dusk/night
@@ -21065,6 +21162,57 @@ export class FjordfallEngine {
         arm.rotation.x = -0.85 - Math.max(0, wave) * 0.95;
       }
     }
+    // Animate 20 ambient town shoppers walking Kingsroad and stopping at Blacksmith, Bakery, Butcher, and Astrid
+    if (this.townShoppers.length > 0 && skagen && this.skagenTownGroup.visible && !this.insideHouse && !this.insideEarlHall && !this.insideTavern) {
+      const shopStops: [number, number][] = [
+        [29.5, 75.0],  // Blacksmith
+        [22.0, 96.0],  // Bakery
+        [60.5, 154.0], // Butcher
+        [29.5, 152.0], // Astrid
+      ];
+      for (let si = 0; si < this.townShoppers.length; si++) {
+        const sp = this.townShoppers[si];
+        if (this.skagenRaidActive) {
+          sp.rig.group.visible = false;
+          continue;
+        }
+        sp.rig.group.visible = true;
+        if (sp.waitTimer > 0) {
+          sp.waitTimer -= dt;
+          sp.rig.setWalkAnim(false, this.elapsed + sp.phase, 0.85);
+          if (sp.waitTimer <= 0) {
+            if (Math.random() < 0.45) {
+              // Visit one of the 4 shops
+              const nextShop = Math.floor(Math.random() * shopStops.length);
+              sp.shopIdx = nextShop;
+              sp.targetX = shopStops[nextShop][0] + (Math.random() - 0.5) * 2.2;
+              sp.targetZ = shopStops[nextShop][1] + (Math.random() - 0.5) * 2.2;
+            } else {
+              // Stroll along Kingsroad
+              sp.targetX = (Math.random() - 0.5) * 14;
+              sp.targetZ = 18 + Math.random() * 146;
+            }
+          }
+        } else {
+          const dx = sp.targetX - sp.pos.x;
+          const dz = sp.targetZ - sp.pos.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist < 1.1) {
+            sp.waitTimer = 3.5 + Math.random() * 5.5;
+            sp.rig.setWalkAnim(false, this.elapsed + sp.phase, 0.85);
+          } else {
+            sp.pos.x += (dx / dist) * sp.speed * dt;
+            sp.pos.z += (dz / dist) * sp.speed * dt;
+            this.resolveSolidCollision(sp.pos, 0.52);
+            sp.pos.y = walkSurfaceHeightAt(skagen, sp.pos.x, sp.pos.z);
+            sp.rig.group.position.copy(sp.pos);
+            sp.yaw += angleDiff(sp.yaw, Math.atan2(dx, dz)) * Math.min(1, dt * 8);
+            sp.rig.group.rotation.y = sp.yaw;
+            sp.rig.setWalkAnim(true, this.elapsed + sp.phase, 0.95);
+          }
+        }
+      }
+    }
     // Floating golden tutorial arrow guiding new players through Docks -> Farm -> Bed -> Chest -> Earl
     if (this.tutorialArrow) {
       const stage = this.save.tutorialStage ?? 'done';
@@ -21864,10 +22012,20 @@ export class FjordfallEngine {
       const hdxI = this.hitchedHorsePos.x - isl.def.x;
       const hdzI = this.hitchedHorsePos.z - isl.def.z;
       const hdistI = Math.hypot(hdxI, hdzI);
-      const wMaxR = isl.def.radius * 0.87;
-      if (hdistI > wMaxR && hdistI > 0.001) {
-        this.hitchedHorsePos.x = isl.def.x + (hdxI / hdistI) * wMaxR;
-        this.hitchedHorsePos.z = isl.def.z + (hdzI / hdistI) * wMaxR;
+      if (isl.def.isHome) {
+        const rx = 242;
+        const rz = hdzI < 0 ? 268 : 190;
+        const norm = Math.hypot(hdxI / rx, hdzI / rz);
+        if (norm > 1 && norm > 0.001) {
+          this.hitchedHorsePos.x = isl.def.x + hdxI / norm;
+          this.hitchedHorsePos.z = isl.def.z + hdzI / norm;
+        }
+      } else {
+        const wMaxR = isl.def.radius * 0.87;
+        if (hdistI > wMaxR && hdistI > 0.001) {
+          this.hitchedHorsePos.x = isl.def.x + (hdxI / hdistI) * wMaxR;
+          this.hitchedHorsePos.z = isl.def.z + (hdzI / hdistI) * wMaxR;
+        }
       }
       if (isl.def.isHome) {
         for (const obs of this.homesteadObstacles) {
@@ -22144,10 +22302,22 @@ export class FjordfallEngine {
           const dx = this.playerPos.x - isl.def.x;
           const dz = this.playerPos.z - isl.def.z;
           const dist = Math.sqrt(dx * dx + dz * dz);
-          const maxR = isl.def.radius * 0.9;
-          if (!onSkagenPier && dist > maxR && dist > 0.001) {
-            this.playerPos.x = isl.def.x + (dx / dist) * maxR;
-            this.playerPos.z = isl.def.z + (dz / dist) * maxR;
+          if (!onSkagenPier) {
+            if (isl.def.isHome) {
+              const rx = 246;
+              const rz = dz < 0 ? 272 : 196;
+              const norm = Math.hypot(dx / rx, dz / rz);
+              if (norm > 1 && norm > 0.001) {
+                this.playerPos.x = isl.def.x + dx / norm;
+                this.playerPos.z = isl.def.z + dz / norm;
+              }
+            } else {
+              const maxR = isl.def.radius * 0.9;
+              if (dist > maxR && dist > 0.001) {
+                this.playerPos.x = isl.def.x + (dx / dist) * maxR;
+                this.playerPos.z = isl.def.z + (dz / dist) * maxR;
+              }
+            }
           }
 
           const groundY = walkSurfaceHeightAt(isl.def, this.playerPos.x, this.playerPos.z);
@@ -22548,19 +22718,28 @@ export class FjordfallEngine {
 
       if (u.dead) {
         u.ragdollTime += dt;
-        u.vel.y -= 20 * dt;
-        u.pos.addScaledVector(u.vel, dt);
-        const gy = isl ? islandHeightAt(isl.def, u.pos.x, u.pos.z) : 0;
-        if (u.pos.y < gy + 0.35) {
-          u.pos.y = gy + 0.35;
-          u.vel.y *= -0.35;
-          u.vel.x *= 0.72;
-          u.vel.z *= 0.72;
-          u.ragdollRotVel.multiplyScalar(0.8);
-        }
+        // Stop active bobbing/floating immediately; slide slightly to a rest and collapse flat onto exact surface height
+        u.vel.x = THREE.MathUtils.damp(u.vel.x, 0, 7.5, dt);
+        u.vel.z = THREE.MathUtils.damp(u.vel.z, 0, 7.5, dt);
+        u.pos.x += u.vel.x * dt;
+        u.pos.z += u.vel.z * dt;
+        const gy = isl ? walkSurfaceHeightAt(isl.def, u.pos.x, u.pos.z) : 0;
+        u.pos.y = gy + 0.09; // Strict surface snap — corpses never float on slopes, stairs, or raised docks
         root.position.copy(u.pos);
-        u.rig.body.rotation.x += u.ragdollRotVel.x * dt;
-        u.rig.body.rotation.z += u.ragdollRotVel.z * dt;
+        u.deathFallProgress = Math.min(1, (u.deathFallProgress ?? 0) + dt * 3.4);
+        const p = u.deathFallProgress;
+        const ease = 1 - Math.pow(1 - p, 2);
+        const fallPitch = u.deathFallPitch ?? Math.PI * 0.49;
+        const fallRoll = u.deathFallRoll ?? 0;
+        u.rig.body.rotation.x = fallPitch * ease;
+        u.rig.body.rotation.z = fallRoll * ease;
+        u.rig.armR.rotation.x = -0.35 * ease;
+        u.rig.armL.rotation.x = -0.25 * ease;
+        u.rig.legL.rotation.x = 0.08 * ease;
+        u.rig.legR.rotation.x = -0.06 * ease;
+        if (u.horseRig) {
+          u.horseRig.group.rotation.z = Math.PI * 0.46 * ease;
+        }
 
         // Auto-loot fallen non-raid enemy corpses for hack-silver; raid bandits use explicit "Loot Bandit" FPV prompt!
         if (
@@ -22819,29 +22998,68 @@ export class FjordfallEngine {
         if (d > stopDist) {
           moving = true;
           const arriveScale = !targetPos ? Math.min(1, Math.max(0.28, (d - stopDist) / 1.8)) : 1;
-          u.vel.x = THREE.MathUtils.damp(u.vel.x, (dx / d) * effSpeed * arriveScale, 8, dt);
-          u.vel.z = THREE.MathUtils.damp(u.vel.z, (dz / d) * effSpeed * arriveScale, 8, dt);
+          // Organic slight lateral flank drift during skirmish approach so fighters don't march in robotic straight lines
+          const flankOffset = !isRouting && targetPos === moveGoal && u.type !== 'archer' && d > 3.2
+            ? ((u.id % 3) - 1) * 0.32
+            : 0;
+          const nx = dx / d;
+          const nz = dz / d;
+          const rx = -nz;
+          const rz = nx;
+          u.vel.x = THREE.MathUtils.damp(u.vel.x, (nx + rx * flankOffset) * effSpeed * arriveScale, 8, dt);
+          u.vel.z = THREE.MathUtils.damp(u.vel.z, (nz + rz * flankOffset) * effSpeed * arriveScale, 8, dt);
+        } else if (!isRouting && targetPos === moveGoal && u.type !== 'archer') {
+          // Subtle side-step strafe & shield-raise pause during melee pacing
+          u.strafeTimer = (u.strafeTimer ?? 0) - dt;
+          if ((u.strafeTimer ?? 0) <= 0) {
+            u.strafeTimer = 0.8 + Math.random() * 1.1;
+            u.strafeDir = Math.random() < 0.35 ? 0 : Math.random() < 0.5 ? -1 : 1;
+          }
+          const nx = dx / Math.max(0.01, d);
+          const nz = dz / Math.max(0.01, d);
+          const rx = -nz;
+          const rz = nx;
+          const strafeSpd = (u.strafeDir ?? 0) * effSpeed * 0.34;
+          u.vel.x = THREE.MathUtils.damp(u.vel.x, rx * strafeSpd, 10, dt);
+          u.vel.z = THREE.MathUtils.damp(u.vel.z, rz * strafeSpd, 10, dt);
         } else {
           u.vel.x = THREE.MathUtils.damp(u.vel.x, 0, 12, dt);
           u.vel.z = THREE.MathUtils.damp(u.vel.z, 0, 12, dt);
         }
 
+        // Natural wind-up telegraph before melee strike connects
         if (!isRouting && targetPos === moveGoal && d <= u.range + 0.5 && u.attackTimer <= 0) {
-          u.attackTimer = u.attackCd;
-          u.swingAnim = 1.0;
-          if (u.type === 'archer') {
+          if (u.type !== 'archer' && (u.windupTimer ?? 0) <= 0) {
+            u.windupTimer = 0.24 + Math.random() * 0.14;
+            u.swingAnim = 0.95;
+          }
+          if (u.type !== 'archer' && (u.windupTimer ?? 0) > 0) {
+            u.windupTimer = (u.windupTimer ?? 0) - dt;
+            if ((u.windupTimer ?? 0) > 0) {
+              // Hold telegraph wind-up before strike lands
+            } else {
+              u.attackTimer = u.attackCd * (0.9 + Math.random() * 0.32);
+              u.swingAnim = 1.0;
+              if (targetingPlayer) {
+                this.audio.playHit(u.type === 'berserker' || u.type === 'boss');
+                this.damagePlayer(u.damage, u.type === 'boss' ? 'a rival Jarl' : 'enemy raiders', u, false);
+              } else if (targetUnit) {
+                this.audio.playHit(false);
+                this.spawnParticles(targetUnit.pos.clone().add(new THREE.Vector3(0, 1.25, 0)), 0xd6cfc2, 4, 4.2, 0.45);
+                this.damageUnit(
+                  targetUnit,
+                  u.damage,
+                  new THREE.Vector3(dx, 0.25, dz).normalize(),
+                  u.type === 'berserker' || u.type === 'boss' ? 12 : 6,
+                  u.type === 'berserker' || u.type === 'boss',
+                );
+              }
+            }
+          } else {
+            u.attackTimer = u.attackCd * (0.92 + Math.random() * 0.25);
+            u.swingAnim = 1.0;
             const dir = new THREE.Vector3(dx, 1.4 + d * 0.08, dz).normalize();
             this.spawnArrow(u.pos.clone().add(new THREE.Vector3(0, 1.7, 0)), dir.multiplyScalar(27), u.faction, u.damage);
-          } else if (targetingPlayer) {
-            this.damagePlayer(u.damage, u.type === 'boss' ? 'a rival Jarl' : 'enemy raiders', u, false);
-          } else if (targetUnit) {
-            this.damageUnit(
-              targetUnit,
-              u.damage,
-              new THREE.Vector3(dx, 0.25, dz).normalize(),
-              u.type === 'berserker' || u.type === 'boss' ? 12 : 6,
-              u.type === 'berserker' || u.type === 'boss',
-            );
           }
         }
       } else {
@@ -22898,9 +23116,10 @@ export class FjordfallEngine {
         const sx = u.pos.x - o.pos.x;
         const sz = u.pos.z - o.pos.z;
         const sdSq = sx * sx + sz * sz;
-        if (sdSq < 2.25 && sdSq > 0.001) {
+        // Stronger spatial separation (2.2m) so raid fighters spread into natural skirmish lines instead of clumping
+        if (sdSq < 4.84 && sdSq > 0.001) {
           const sd = Math.sqrt(sdSq);
-          const push = (1.5 - sd) * 3.5 * dt;
+          const push = (2.2 - sd) * 5.2 * dt;
           u.pos.x += (sx / sd) * push;
           u.pos.z += (sz / sd) * push;
           o.pos.x -= (sx / sd) * push;
@@ -22916,9 +23135,19 @@ export class FjordfallEngine {
         const dist = Math.sqrt(dx * dx + dz * dz);
         const maxR = isl.def.radius * 0.85;
         const unitOnPier = isl.def.isHome && skagenPierDeckY(u.pos.x, u.pos.z) !== null;
-        if (!unitOnPier && dist > maxR && dist > 0.001) {
-          u.pos.x = isl.def.x + (dx / dist) * maxR;
-          u.pos.z = isl.def.z + (dz / dist) * maxR;
+        if (!unitOnPier) {
+          if (isl.def.isHome) {
+            const rx = 240;
+            const rz = dz < 0 ? 266 : 192;
+            const norm = Math.hypot(dx / rx, dz / rz);
+            if (norm > 1 && norm > 0.001) {
+              u.pos.x = isl.def.x + dx / norm;
+              u.pos.z = isl.def.z + dz / norm;
+            }
+          } else if (dist > maxR && dist > 0.001) {
+            u.pos.x = isl.def.x + (dx / dist) * maxR;
+            u.pos.z = isl.def.z + (dz / dist) * maxR;
+          }
         }
         this.resolveSolidCollision(u.pos, u.horseRig ? 0.92 : 0.55);
         u.pos.y = walkSurfaceHeightAt(isl.def, u.pos.x, u.pos.z);
@@ -28094,11 +28323,13 @@ export class FjordfallEngine {
 
   private getEaglePerchTopPos(): THREE.Vector3 {
     if (this.save.eaglePostBuilt) {
-      return new THREE.Vector3(this.eaglePostPos.x, this.eaglePostPos.y + 4.42, this.eaglePostPos.z);
+      // Exact top surface of yard buildEaglePostMesh pad (local 4.56 - 0.05 base offset = +4.51)
+      return new THREE.Vector3(this.eaglePostPos.x, this.eaglePostPos.y + 4.51, this.eaglePostPos.z);
     }
     const skagen = this.islands.find((i) => i.def.id === 'skagen')?.def;
     const roofBase = skagen ? islandHeightAt(skagen, -95, 18) : 2.0;
-    return new THREE.Vector3(-95, roofBase + 6.3, 18);
+    // Exact top surface of physical roof Bird Post mounted on safeHouseBuilding ridge (roofBase - 0.15 + 5.14 + 1.15)
+    return new THREE.Vector3(-95, roofBase + 6.14, 18);
   }
 
   private getEagleBoarDropPos(): THREE.Vector3 {
@@ -28129,8 +28360,10 @@ export class FjordfallEngine {
         this.companionEagleRig.group.visible = true;
         this.companionEagleRig.group.position.copy(this.getEaglePerchTopPos());
         this.companionEagleRig.group.rotation.set(0, Math.PI * 0.4, 0);
-        this.companionEagleRig.wingL.rotation.set(0.24, -0.18, 1.02);
-        this.companionEagleRig.wingR.rotation.set(0.24, 0.18, -1.02);
+        // Properly folded wings neatly against torso when perched on the wooden Bird Post
+        this.companionEagleRig.wingL.rotation.set(0.34, -0.42, 1.28);
+        this.companionEagleRig.wingR.rotation.set(0.34, 0.42, -1.28);
+        this.companionEagleRig.tail.rotation.x = -0.22;
         this.companionEagleRig.carriedPrey.visible = false;
       } else {
         this.companionEagleRig.group.visible = false;
@@ -28300,11 +28533,73 @@ export class FjordfallEngine {
 
   public setEagleClimbHeld(held: boolean): void {
     this.eagleClimbHeld = held;
+    if (held) this.eagleAutoLanding = false;
     if (held && this.eagleInFlight) this.audio.playWingbeat();
   }
 
   public setEagleDiveHeld(held: boolean): void {
     this.eagleDiveHeld = held;
+    if (held) this.eagleAutoLanding = false;
+  }
+
+  public landEagle(): void {
+    if (!this.eagleInFlight) return;
+    this.eagleHuntTarget = null;
+    this.eagleClimbHeld = false;
+    this.eagleDiveHeld = false;
+    this.eagleAutoLanding = true;
+    const perch = this.getEaglePerchTopPos();
+    const dPerch = Math.hypot(this.eagleFlyPos.x - perch.x, this.eagleFlyPos.z - perch.z);
+    if (dPerch < 28) {
+      this.eagleAutoLandTarget.copy(perch);
+      this.eagleAutoLandIsPerch = true;
+      this.showBanner('Descending to perch on the Bird Post...', 'neutral', 2.0);
+    } else {
+      const skagen = this.islands.find((i) => i.def.id === this.activeIslandId)?.def;
+      const gY = skagen ? Math.max(0.2, walkSurfaceHeightAt(skagen, this.eagleFlyPos.x, this.eagleFlyPos.z)) : 0.2;
+      this.eagleAutoLandTarget.set(this.eagleFlyPos.x, gY, this.eagleFlyPos.z);
+      this.eagleAutoLandIsPerch = false;
+      this.showBanner('Descending to land cleanly...', 'neutral', 1.8);
+    }
+  }
+
+  public commandEagleAttackHunt(): void {
+    if (!this.eagleInFlight) return;
+    this.eagleAutoLanding = false;
+    let bestAnimal: (typeof this.animals)[number] | null = null;
+    let bestDist = 110;
+    for (const a of this.animals) {
+      if (a.dead) continue;
+      const d = Math.hypot(this.eagleFlyPos.x - a.pos.x, this.eagleFlyPos.z - a.pos.z);
+      if (d < bestDist) {
+        bestDist = d;
+        bestAnimal = a;
+      }
+    }
+    if (bestAnimal && !this.eagleCarryingPrey) {
+      this.eagleHuntTarget = { kind: 'animal', id: bestAnimal.id, pos: bestAnimal.pos.clone() };
+      this.audio.playEagleCry();
+      this.showBanner(`Eagle swoops to hunt ${bestAnimal.kind.toUpperCase()}!`, 'gold', 2.4);
+      return;
+    }
+    let bestUnit: UnitEntity | null = null;
+    bestDist = 110;
+    for (const u of this.units) {
+      if (u.dead || u.faction === 'player') continue;
+      const d = Math.hypot(this.eagleFlyPos.x - u.pos.x, this.eagleFlyPos.z - u.pos.z);
+      if (d < bestDist) {
+        bestDist = d;
+        bestUnit = u;
+      }
+    }
+    if (bestUnit) {
+      this.eagleHuntTarget = { kind: 'unit', id: bestUnit.id, pos: bestUnit.pos.clone() };
+      this.audio.playEagleCry();
+      this.showBanner(`Eagle dives to strike ${bestUnit.labelName}!`, 'gold', 2.4);
+      return;
+    }
+    this.audio.playEagleCry();
+    this.showBanner('No prey or enemies within hunting range.', 'neutral', 2.0);
   }
 
   private getEagleScoutHint(): string | null {
@@ -28384,7 +28679,7 @@ export class FjordfallEngine {
     // 2. Injured eagle breathing/distress idle animation
     if (this.injuredEagleRig?.group.visible) {
       const breath = Math.sin(this.elapsed * 2.4) * 0.025;
-      this.injuredEagleRig.group.scale.set(1.22 + breath * 0.4, 1.22 - breath * 0.7, 1.22);
+      this.injuredEagleRig.group.scale.set(1.45 + breath * 0.4, 1.45 - breath * 0.7, 1.45);
       this.injuredEagleRig.head.rotation.set(Math.sin(this.elapsed * 1.1) * 0.06, Math.sin(this.elapsed * 0.7) * 0.22, Math.sin(this.elapsed * 1.4) * 0.12);
       this.injuredEagleRig.wingL.rotation.set(0.18, -0.14, 0.44 + breath * 1.8);
       this.injuredEagleRig.wingR.rotation.set(0.18, 0.14, -(0.44 + breath * 1.8));
@@ -28454,13 +28749,114 @@ export class FjordfallEngine {
       const climb = this.eagleClimbHeld || this.keys.has('Space');
       const dive = this.eagleDiveHeld || this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
 
+      const activeIslDef = this.islands.find((i) => i.def.id === this.activeIslandId)?.def;
+      const surfaceY = activeIslDef
+        ? Math.max(0.2, walkSurfaceHeightAt(activeIslDef, this.eagleFlyPos.x, this.eagleFlyPos.z))
+        : 0.2;
+      const perchPos = this.getEaglePerchTopPos();
+      const overHouseRoof = Math.hypot(this.eagleFlyPos.x - -95, this.eagleFlyPos.z - 18) < 5.5;
+      const floorClampY = overHouseRoof ? Math.max(surfaceY, perchPos.y) : surfaceY;
+
+      if (this.eagleAutoLanding) {
+        const tgt = this.eagleAutoLandTarget;
+        const dx = tgt.x - this.eagleFlyPos.x;
+        const dy = tgt.y - this.eagleFlyPos.y;
+        const dz = tgt.z - this.eagleFlyPos.z;
+        const dist = Math.hypot(dx, dy, dz);
+        if (dist < 0.75) {
+          this.eagleAutoLanding = false;
+          this.eagleFlyPos.copy(tgt);
+          this.companionEagleRig.group.position.copy(tgt);
+          this.companionEagleRig.wingL.rotation.set(0.34, -0.42, 1.28);
+          this.companionEagleRig.wingR.rotation.set(0.34, 0.42, -1.28);
+          this.exitEagleView();
+          return;
+        }
+        const step = Math.min(dist, 22 * dt);
+        this.eagleFlyPos.x += (dx / dist) * step;
+        this.eagleFlyPos.y += (dy / dist) * step;
+        this.eagleFlyPos.z += (dz / dist) * step;
+        this.eagleFlyYaw = Math.atan2(dx, dz);
+        this.eagleWingPhase += dt * 7.2;
+        const flap = Math.sin(this.eagleWingPhase) * 0.28;
+        this.companionEagleRig.group.position.copy(this.eagleFlyPos);
+        this.companionEagleRig.group.rotation.order = 'YXZ';
+        this.companionEagleRig.group.rotation.set(0.18, this.eagleFlyYaw, 0);
+        this.companionEagleRig.wingL.rotation.set(0, 0, flap);
+        this.companionEagleRig.wingR.rotation.set(0, 0, -flap);
+        return;
+      }
+
+      if (this.eagleHuntTarget) {
+        const ht = this.eagleHuntTarget;
+        let alive = false;
+        if (ht.kind === 'animal') {
+          const a = this.animals.find((x) => x.id === ht.id && !x.dead);
+          if (a) { ht.pos.copy(a.pos).add(new THREE.Vector3(0, 0.9, 0)); alive = true; }
+        } else {
+          const u = this.units.find((x) => x.id === ht.id && !x.dead);
+          if (u) { ht.pos.copy(u.pos).add(new THREE.Vector3(0, 1.2, 0)); alive = true; }
+        }
+        if (!alive) {
+          this.eagleHuntTarget = null;
+        } else {
+          const dx = ht.pos.x - this.eagleFlyPos.x;
+          const dy = ht.pos.y - this.eagleFlyPos.y;
+          const dz = ht.pos.z - this.eagleFlyPos.z;
+          const dist = Math.hypot(dx, dy, dz);
+          const step = Math.min(dist, 38 * dt);
+          this.eagleFlyPos.x += (dx / dist) * step;
+          this.eagleFlyPos.y = Math.max(surfaceY + 0.9, this.eagleFlyPos.y + (dy / dist) * step);
+          this.eagleFlyPos.z += (dz / dist) * step;
+          this.eagleFlyYaw = Math.atan2(dx, dz);
+          this.companionEagleRig.group.position.copy(this.eagleFlyPos);
+          this.companionEagleRig.group.rotation.order = 'YXZ';
+          this.companionEagleRig.group.rotation.set(0.38, this.eagleFlyYaw, 0);
+          this.companionEagleRig.wingL.rotation.set(0, 0, -0.35);
+          this.companionEagleRig.wingR.rotation.set(0, 0, 0.35);
+          if (dist < 2.8) {
+            if (ht.kind === 'animal') {
+              const a = this.animals.find((x) => x.id === ht.id && !x.dead);
+              if (a) {
+                a.dead = true;
+                a.respawnTimer = 28;
+                a.rig.group.visible = false;
+                this.eagleCarryingPrey = a.kind === 'boar' ? 'Wild Boar' : a.kind === 'deer' ? 'Stag' : 'Wolf';
+                this.spawnParticles(a.pos.clone().add(new THREE.Vector3(0, 1.0, 0)), 0xfbbf24, 12, 6.0, 0.7);
+                this.showBanner(`Golden Eagle snatched ${this.eagleCarryingPrey}! Return near your Bird Post.`, 'gold', 3.2);
+              }
+            } else {
+              const u = this.units.find((x) => x.id === ht.id && !x.dead);
+              if (u) {
+                this.audio.playHit(true);
+                this.damageUnit(u, 45, new THREE.Vector3(dx, 0.2, dz).normalize(), 11, true);
+                this.showBanner(`Eagle talon strike! (-45 dmg to ${u.labelName})`, 'gold', 2.4);
+              }
+            }
+            this.audio.playEagleCry();
+            this.eagleHuntTarget = null;
+            this.eagleFlyPos.y = Math.max(this.eagleFlyPos.y + 8, surfaceY + 10);
+            this.emitHud();
+          }
+          return;
+        }
+      }
+
       this.eagleFlyYaw += turn * dt * 2.1;
       this.eagleBank = THREE.MathUtils.damp(this.eagleBank, THREE.MathUtils.clamp(-turn * 0.55, -0.55, 0.55), 6, dt);
       const speed = dive ? 42 : 24 + Math.max(0, throttle) * 14 - Math.max(0, -throttle) * 10;
       this.eagleFlyPos.x += Math.sin(this.eagleFlyYaw) * speed * dt;
       this.eagleFlyPos.z += Math.cos(this.eagleFlyYaw) * speed * dt;
       const vSpeed = climb ? 18 : dive ? -22 : 0;
-      this.eagleFlyPos.y = THREE.MathUtils.clamp(this.eagleFlyPos.y + vSpeed * dt, 2.2, 130);
+      const minClearY = floorClampY + 0.95;
+      const nextY = this.eagleFlyPos.y + vSpeed * dt;
+      // Strict ground/roof collision clamp + auto-land if descending cleanly onto terrain/roof!
+      if (dive && nextY <= floorClampY + 1.4) {
+        this.eagleFlyPos.y = minClearY;
+        this.landEagle();
+        return;
+      }
+      this.eagleFlyPos.y = THREE.MathUtils.clamp(nextY, minClearY, 130);
 
       // Keep over ocean/islands world radius safely
       const distHome = Math.hypot(this.eagleFlyPos.x, this.eagleFlyPos.z);

@@ -13025,6 +13025,47 @@ export function buildEaglePostMesh(): THREE.Group {
   return g;
 }
 
+/** Physical carved wooden Bird Post / Perch mounted directly onto the Farmhouse roof ridge (top pad at local Y = 1.15). */
+export function buildRoofBirdPostMesh(): THREE.Group {
+  const g = new THREE.Group();
+  const woodMat = new THREE.MeshStandardMaterial({ color: 0x56371e, roughness: 0.88, flatShading: true });
+  const darkWoodMat = new THREE.MeshStandardMaterial({ color: 0x3b2413, roughness: 0.9, flatShading: true });
+  const ropeMat = new THREE.MeshStandardMaterial({ color: 0xc2a36b, roughness: 0.9 });
+  const ironMat = new THREE.MeshStandardMaterial({ color: 0x4b525a, roughness: 0.45, metalness: 0.72 });
+
+  // Straddling saddle bracket gripping the triangular roof ridge
+  const saddleBase = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.24, 0.62), darkWoodMat);
+  saddleBase.position.y = 0.08;
+  saddleBase.castShadow = true;
+  const strapL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.56, 0.52), ironMat);
+  strapL.position.set(-0.36, -0.14, 0);
+  strapL.rotation.z = 0.68;
+  const strapR = strapL.clone();
+  strapR.position.x = 0.36;
+  strapR.rotation.z = -0.68;
+
+  // Vertical post shaft rising cleanly above the roof ridge
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 1.02, 7), woodMat);
+  post.position.y = 0.56;
+  post.castShadow = true;
+
+  // Rope wraps near the crossbeam
+  const rope = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.032, 6, 10), ropeMat);
+  rope.rotation.x = Math.PI * 0.5;
+  rope.position.y = 0.96;
+
+  // Horizontal crossbeam T-perch & flat landing pad (exact top Y = 1.15)
+  const cross = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.14, 0.28), woodMat);
+  cross.position.y = 1.02;
+  cross.castShadow = true;
+  const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.4, 0.08, 8), ropeMat);
+  pad.position.y = 1.11;
+  pad.castShadow = true;
+
+  g.add(saddleBase, strapL, strapR, post, rope, cross, pad);
+  return g;
+}
+
 /** Astrid's Shop outdoor produce floor props (pumpkins & tomatoes right outside the stall). */
 export function buildAstridShopProps(): THREE.Group {
   const group = new THREE.Group();
