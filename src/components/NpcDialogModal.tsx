@@ -32,6 +32,7 @@ import {
   MAX_DAILY_TRAINING_TOTAL,
   MAX_MERCHANT_BLUEPRINTS,
   MERCHANT_STAPLE_ITEMS,
+  migrateWeaponRarity,
   NpcId,
   SILVER_PER_GOLD,
   SMITH_APPRENTICESHIP_COST,
@@ -110,6 +111,8 @@ interface NpcDialogModalProps {
   onDeliverTorvaldTimber?: () => void;
   onAcceptMarenAleTask?: () => void;
   onAcceptOrikAleWagon?: () => void;
+  onBuyTimber?: (qty: number) => void;
+  onSellTimber?: (qty: number) => void;
 }
 
 export function NpcDialogModal({
@@ -150,6 +153,8 @@ export function NpcDialogModal({
   onDeliverTorvaldTimber,
   onAcceptMarenAleTask,
   onAcceptOrikAleWagon,
+  onBuyTimber,
+  onSellTimber,
 }: NpcDialogModalProps) {
   const [selectedKit, setSelectedKit] = useState<EnlistKitId>('sword');
   const [bakeryMsg, setBakeryMsg] = useState<{ text: string; ok: boolean } | null>(null);
@@ -1196,7 +1201,7 @@ export function NpcDialogModal({
                   <div className="divide-y divide-white/8 border-t border-b border-white/10">
                     {hud.merchantStock.gearOffers.map((offer) => {
                       const cost = Math.max(40, Math.round(offer.costGold * (1.35 - hud.merchantPriceMult * 0.35)));
-                      const rDef = WEAPON_RARITY_DEFS[offer.rarity];
+                      const rDef = WEAPON_RARITY_DEFS[migrateWeaponRarity(offer.rarity)] ?? WEAPON_RARITY_DEFS.Common;
                       const canBuy = !offer.sold && hud.gold >= cost;
                       return (
                         <div key={offer.id} className="flex items-center justify-between gap-2 py-2">
@@ -1505,6 +1510,63 @@ export function NpcDialogModal({
                   })}
                 </div>
               )}
+            </div>
+          )}
+
+          {/* Forest-Edge Lumberjack Cabin: Erik & Tord — Buy & Sell Timber */}
+          {(npcId === 'lumber_erik' || npcId === 'lumber_tord') && (
+            <div className="pt-3 border-t border-white/10 space-y-2.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-amber-300">Timber &amp; Logging Yard</span>
+                <span className="text-stone-400 tabular-nums">
+                  Your Timber: {hud.inventory.wood ?? 0}
+                </span>
+              </div>
+              <p className="text-[11px] text-stone-300 leading-relaxed">
+                Seasoned pine &amp; oak logs hauled from the northern forest edge. Buy timber here directly (Blacksmith Torvald only buys timber—he doesn’t sell it).
+              </p>
+              <div className="grid grid-cols-3 gap-2">
+                {[1, 5, 10].map((qty) => {
+                  const totalCost = MARKET_PRICES.woodBuy * qty;
+                  const purseSilver = hud.gold * SILVER_PER_GOLD + hud.silver;
+                  const canAfford = purseSilver >= totalCost;
+                  return (
+                    <button
+                      key={`buy_wood_${qty}`}
+                      type="button"
+                      disabled={!canAfford}
+                      onClick={() => onBuyTimber?.(qty)}
+                      className={`py-2 px-2 rounded text-[11px] font-bold tabular-nums cursor-pointer ${
+                        canAfford
+                          ? 'bg-emerald-500 hover:bg-emerald-400 text-stone-950'
+                          : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                      }`}
+                    >
+                      Buy {qty} · {formatMoney(totalCost)}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {[1, 5].map((qty) => {
+                  const canSell = (hud.inventory.wood ?? 0) >= qty;
+                  return (
+                    <button
+                      key={`sell_wood_${qty}`}
+                      type="button"
+                      disabled={!canSell}
+                      onClick={() => onSellTimber?.(qty)}
+                      className={`py-1.5 px-2 rounded text-[11px] font-semibold tabular-nums cursor-pointer ${
+                        canSell
+                          ? 'bg-amber-500/85 hover:bg-amber-400 text-stone-950'
+                          : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                      }`}
+                    >
+                      Sell {qty} · +{formatMoney(MARKET_PRICES.woodSell * qty)}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           )}
         </div>

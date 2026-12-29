@@ -74,6 +74,7 @@ import {
   buildWatchtower,
   buildAstridShopProps,
   buildShipyardYard,
+  buildLumberjackCabin,
   buildTutorialArrow,
   buildWell,
   buildWoodpile,
@@ -1042,6 +1043,15 @@ export class FjordfallEngine {
   private drivingAleWagon = false;
   private readonly tavernDeliverPos = new THREE.Vector3(-32, 0, 98);
   private shipyardRig: ShipyardYardRig | null = null;
+  private lumberjackCabinPos = new THREE.Vector3(19, 0, -124);
+  private feastGuests: {
+    rig: NpcRig;
+    role: 'eat' | 'drink' | 'dance';
+    baseX: number;
+    baseZ: number;
+    baseYaw: number;
+    phase: number;
+  }[] = [];
   private tutorialArrow: THREE.Group | null = null;
   private playerHorseStableRig!: PlayerHorseStableRig;
   private smithRig: BlacksmithCompoundRig | null = null;
@@ -1847,7 +1857,12 @@ export class FjordfallEngine {
       }
       if (typeof parsed.inventory.eggs !== 'number') parsed.inventory.eggs = 0;
       if (typeof parsed.safeHouse.eggs !== 'number') parsed.safeHouse.eggs = 0;
-      if (!parsed.selectedSeed) parsed.selectedSeed = 'wheat';
+      if (!parsed.selectedSeed || !(parsed.selectedSeed in CROP_DEFS)) parsed.selectedSeed = 'wheat';
+      if (typeof parsed.shipLevel !== 'number' || !Number.isFinite(parsed.shipLevel)) {
+        parsed.shipLevel = 1;
+      } else {
+        parsed.shipLevel = Math.max(1, Math.min(SHIP_TIERS.length, Math.floor(parsed.shipLevel)));
+      }
       if (typeof parsed.wagonTier !== 'number') parsed.wagonTier = 0;
       if (!Array.isArray(parsed.ownedWagons)) {
         parsed.ownedWagons = parsed.wagonTier === 1 || parsed.wagonTier === 2 ? [parsed.wagonTier] : [];
@@ -2410,7 +2425,8 @@ export class FjordfallEngine {
 
     // Player ship moored at Skagen south harbor pier (visible even before purchase)
     this.playerShip = buildLongship(this.textures, true, Math.max(0, this.getTotalCrew()));
-    const shipScale = this.save.hasShip ? SHIP_TIERS[this.save.shipLevel - 1].scale : 0.78;
+    const safeShipIdx = Math.max(0, Math.min(SHIP_TIERS.length - 1, (this.save.shipLevel ?? 1) - 1));
+    const shipScale = this.save.hasShip ? SHIP_TIERS[safeShipIdx].scale : 0.78;
     this.playerShip.group.scale.setScalar(shipScale);
     this.playerShip.updateShipUpgrades(
       this.save.shipLevel,
@@ -2795,6 +2811,20 @@ export class FjordfallEngine {
           const onDealerYard = lx > 33 && lx < 78 && lz > 103 && lz < 133;
           const onBarracksCourt = lx > -69 && lx < -32 && lz > -38 && lz < -8;
           const onEarlCourt = Math.abs(lx) < 33 && lz > -90 && lz < -22;
+          // Direct Farm-to-Tavern walking path (between player farm south gate and tavern north gate)
+          const onFarmToTavernPath = Math.abs(lx + 42.5) < 3.6 && lz > 47 && lz < 91;
+          // Slightly narrower secondary Rear Farm Connector Road:
+          // runs from back of player farm between farm & Earl's land, west around farm, directly to Shipmaker's yard (-44, 166)
+          const onRearFarmNorth = Math.abs(lz + 21) < 2.8 && lx > -115 && lx < -32;
+          const onRearFarmWest = Math.abs(lx + 114) < 2.8 && lz > -22 && lz < 129;
+          const onRearFarmToShipyard = (() => {
+            const ax = -114, az = 128, bx = -44, bz = 166;
+            const abx = bx - ax, abz = bz - az;
+            const t = Math.max(0, Math.min(1, ((lx - ax) * abx + (lz - az) * abz) / (abx * abx + abz * abz)));
+            const px = ax + t * abx, pz = az + t * abz;
+            return Math.hypot(lx - px, lz - pz) < 2.9;
+          })();
+          const onRearFarmRoad = onRearFarmNorth || onRearFarmWest || onRearFarmToShipyard;
           if (
             onMainHarborRoad ||
             onWestKingsroadPlaza ||
@@ -2809,7 +2839,9 @@ export class FjordfallEngine {
             onHarborCross ||
             onDealerYard ||
             onBarracksCourt ||
-            onEarlCourt
+            onEarlCourt ||
+            onFarmToTavernPath ||
+            onRearFarmRoad
           ) {
             tmp.copy(dirtColor);
           }
@@ -2935,6 +2967,7 @@ export class FjordfallEngine {
         const forestClearings: [number, number, number][] = [
           [0, -148, 13], [-36, -144, 9], [34, -144, 9], [-14, -168, 9], [-24, -128, 8], [26, -128, 8], [-48, -156, 9], [42, -158, 9],
           [-45, -120, 14], // Hunter's Cabin rear trail opening into the north forest
+          [19, -124, 13.5], // Forest-edge Lumberjack Cabin clearing (keeps cabin visible & unobstructed)
         ];
         const inClearing = (fx: number, fz: number) => {
           if (Math.abs(fx) < 8.0 && fz > -186) return true; // Main hunting trail
@@ -4227,9 +4260,11 @@ export class FjordfallEngine {
       this.solidRects.push({ minX, maxX, minZ, maxZ });
     };
 
-    // Dedicated ENCLOSED Player Homestead Fence (x: [-107, -35], z: [-18, 52], East Gate z = 14..26)
-    addFence(-107, -18, -35, -18);
-    addFence(-107, 52, -35, 52);
+    // Dedicated ENCLOSED Player Homestead Fence (x: [-107, -35], z: [-18, 52], East Gate z = 14..26, Rear North Gate x = -93..-86, South Tavern Gate x = -46..-39)
+    addFence(-107, -18, -93, -18);
+    addFence(-86, -18, -35, -18);
+    addFence(-107, 52, -46, 52);
+    addFence(-39, 52, -35, 52);
     addFence(-107, -18, -107, 52);
     addFence(-35, -18, -35, 14);
     addFence(-35, 26, -35, 52);
@@ -4238,8 +4273,53 @@ export class FjordfallEngine {
     addFence(-14.0, 192, -14.0, 162);
     addFence(-14.0, 142, -14.0, 124);
     addFence(-14.0, 112, -14.0, 104);
-    addFence(-35, -24, -35, -18);
+    // Corridor between player farm (z = -18) and Earl's land (z = -24) stays open eastward to Kingsroad
     addFence(-35, 52, -35, 86);
+
+    // Ground-conforming dirt & cobble path strips for Farm-to-Tavern path and secondary Rear Farm Connector road to Shipmaker's yard
+    {
+      const pathDirtMat = new THREE.MeshStandardMaterial({ color: 0x8f7752, roughness: 0.96, metalness: 0.0 });
+      const cobbleMat = new THREE.MeshStandardMaterial({ color: 0x7a766d, roughness: 0.92, metalness: 0.04 });
+      const addPathSegment = (x1: number, z1: number, x2: number, z2: number, width: number, addCobbles: boolean) => {
+        const dx = x2 - x1;
+        const dz = z2 - z1;
+        const len = Math.hypot(dx, dz);
+        const steps = Math.max(1, Math.ceil(len / 8));
+        const yaw = Math.atan2(dx, dz);
+        for (let i = 0; i < steps; i++) {
+          const t0 = i / steps;
+          const t1 = (i + 1) / steps;
+          const sx = x1 + dx * ((t0 + t1) * 0.5);
+          const sz = z1 + dz * ((t0 + t1) * 0.5);
+          const segLen = len / steps + 0.35;
+          const sy = islandHeightAt(skagen, sx, sz);
+          const strip = new THREE.Mesh(new THREE.BoxGeometry(width, 0.08, segLen), pathDirtMat);
+          strip.position.set(sx, sy + 0.015, sz);
+          strip.rotation.y = yaw;
+          strip.receiveShadow = true;
+          this.skagenTownGroup.add(strip);
+          if (addCobbles) {
+            const count = Math.max(2, Math.floor(segLen / 2.2));
+            for (let c = 0; c < count; c++) {
+              const along = ((c + 0.5) / count - 0.5) * segLen * 0.85;
+              const side = (c % 2 === 0 ? -1 : 1) * (width * 0.18);
+              const px = sx + Math.sin(yaw) * along + Math.cos(yaw) * side;
+              const pz = sz + Math.cos(yaw) * along - Math.sin(yaw) * side;
+              const stone = new THREE.Mesh(new THREE.CylinderGeometry(0.42 + (c % 2) * 0.12, 0.48, 0.09, 6), cobbleMat);
+              stone.position.set(px, islandHeightAt(skagen, px, pz) + 0.025, pz);
+              stone.receiveShadow = true;
+              this.skagenTownGroup.add(stone);
+            }
+          }
+        }
+      };
+      // 1. Direct Farm-to-Tavern cobble/dirt walking path
+      addPathSegment(-42.5, 48, -42.5, 89, 4.6, true);
+      // 2. Slightly narrower secondary Rear Farm Connector road -> between farm & Earl's land -> west flank -> Shipmaker's yard
+      addPathSegment(-32, -21, -114, -21, 3.2, false);
+      addPathSegment(-114, -21, -114, 128, 3.2, false);
+      addPathSegment(-114, 128, -44, 166, 3.2, true);
+    }
     addFence(14.0, 192, 14.0, 162);
     addFence(14.0, 142, 14.0, 124);
     addFence(14.0, 112, 14.0, 100);
@@ -4490,6 +4570,20 @@ export class FjordfallEngine {
       addSolidRect(hcX - 5.35 * hcScale, hcZ, 1.3 * hcScale, 2.9 * hcScale); // Flipped firewood & stump (west side)
     }
 
+    // Forest-Edge Timber & Lumberjack Cabin (19, -124) — right along outer edge of northern pine woods
+    {
+      const lcX = this.lumberjackCabinPos.x;
+      const lcZ = this.lumberjackCabinPos.z;
+      const lcY = islandHeightAt(skagen, lcX, lcZ);
+      const lumberCabin = buildLumberjackCabin(this.textures);
+      lumberCabin.group.position.set(lcX, lcY - 0.08, lcZ);
+      this.skagenTownGroup.add(lumberCabin.group);
+      this.lumberjackCabinPos.y = lcY;
+      this.nightWindowMats.push(...lumberCabin.windowMats);
+      this.nightLights.push(...lumberCabin.lanternLights);
+      addSolidRect(lcX, lcZ, 7.2, 5.4);
+    }
+
     // Wide stone parade apron across the expanded Earl compound courtyard
     const courtyardMat = new THREE.MeshStandardMaterial({ color: 0x7b756c, roughness: 0.94, map: this.textures.stone });
     const earlApron = new THREE.Mesh(new THREE.BoxGeometry(118, 0.1, 40), courtyardMat);
@@ -4514,8 +4608,9 @@ export class FjordfallEngine {
     gateBeam.castShadow = true;
     this.skagenTownGroup.add(gateBeam);
 
-    // Tavern yard fence (West Mid-Town)
-    addFence(-57, 86, -27, 86);
+    // Tavern yard fence (West Mid-Town, north gate opened x = -46..-39 for Farm-to-Tavern path)
+    addFence(-57, 86, -46, 86);
+    addFence(-39, 86, -27, 86);
     addFence(-57, 86, -57, 110);
     addFence(-57, 110, -27, 110);
 
@@ -4562,11 +4657,14 @@ export class FjordfallEngine {
     addSolidRect(this.livestockMarketPos.x, this.livestockMarketPos.z, 3.4, 2.6);
     addSolidRect(this.livestockDisplayPenPos.x, this.livestockDisplayPenPos.z, 10.4, 9.2);
     addSolidRect(this.butcherPos.x, this.butcherPos.z, 4.8, 3.6);
+    // Enclosed Shipmaker & Carpenter workshop + 40%-built ship skeleton hull cradle at (-44, 166) rot 0.25
+    addSolidRect(-49.3, 168.8, 6.2, 5.2);
+    addSolidRect(-40.8, 164.7, 3.8, 8.2);
 
     // 9. MINEABLE IRON ORE & WOODPILES (north nodes moved beyond z = -112 palisade!)
     this.oreNodes = [];
     const oreCoords: [number, number][] = [
-      [-32, -124], [26, -122], [62, -134], [-64, -128], [88, -124],
+      [-32, -124], [38, -124], [62, -134], [-64, -128], [88, -124],
     ];
     oreCoords.forEach(([ox, oz], idx) => {
       const oy = islandHeightAt(skagen, ox, oz);
@@ -4579,7 +4677,7 @@ export class FjordfallEngine {
 
     this.woodNodes = [];
     const woodCoords: [number, number][] = [
-      [-47, -4], [18, -122],
+      [-47, -4], [27.5, -121.0],
     ];
     woodCoords.forEach(([wx2, wz2], idx) => {
       const wy2 = islandHeightAt(skagen, wx2, wz2);
@@ -4669,10 +4767,10 @@ export class FjordfallEngine {
       return { group: grp, baseX: cfg.x, baseZ: cfg.z, phase: cfg.phase, amp: cfg.amp };
     });
 
-    // NAMED VILLAGE NPCs & TRAVELING MERCHANT CART (Skip earl_hakon outdoors — Earl stays strictly inside!)
+    // NAMED VILLAGE NPCs & TRAVELING MERCHANT CART (Skip earl_hakon & earl_wife outdoors — both stay strictly inside Earl's Hall!)
     this.npcRigs = [];
     for (const npc of VILLAGE_NPCS) {
-      if (npc.id === 'earl_hakon') continue;
+      if (npc.id === 'earl_hakon' || npc.id === 'earl_wife') continue;
       const rig = buildNpcCharacter(npc);
       if (npc.id.startsWith('hunter_')) {
         const bowMat = new THREE.MeshStandardMaterial({ color: 0x6b4423, roughness: 0.8 });
@@ -4683,6 +4781,24 @@ export class FjordfallEngine {
         quiver.position.set(0.14, 1.36, -0.3);
         quiver.rotation.z = -0.35;
         rig.group.add(bow, quiver);
+      }
+      if (npc.id === 'lumber_erik' || npc.id === 'lumber_tord') {
+        // Attach woodcutter axe in right hand for rhythmic chopping / wood-cutting animation
+        const axe = new THREE.Group();
+        const haft = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.028, 0.032, 0.92, 6),
+          new THREE.MeshStandardMaterial({ color: 0x6b4423, roughness: 0.85 }),
+        );
+        haft.position.y = 0.24;
+        const blade = new THREE.Mesh(
+          new THREE.BoxGeometry(0.05, 0.24, 0.28),
+          new THREE.MeshStandardMaterial({ color: 0x8b95a2, roughness: 0.36, metalness: 0.78 }),
+        );
+        blade.position.set(0, 0.56, 0.14);
+        axe.add(haft, blade);
+        axe.position.set(0, -0.55, 0.08);
+        axe.rotation.x = Math.PI * 0.45;
+        rig.armR.add(axe);
       }
       const ny = walkSurfaceHeightAt(skagen, npc.x, npc.z);
       rig.group.position.set(npc.x, ny, npc.z);
@@ -4831,6 +4947,86 @@ export class FjordfallEngine {
     innerGuardR.group.position.set(4.0, 0.52, -7.2);
     innerGuardR.group.rotation.y = -0.18;
     this.earlHallInterior.group.add(innerGuardR.group);
+
+    // Populate 26 animated feast guests (eating, drinking, dancing) inside Earl's Hall during weekend feasts
+    this.feastGuests = [];
+    const guestTunics = [0x6e3a2d, 0x36556e, 0x4b6342, 0x7c5c2e, 0x5d3d64, 0x80423c, 0x3f5b55, 0x6e543a];
+    const guestCloaks = [0x3d2e24, 0x263848, 0x2f3c2c, 0x4f3524, 0x3e2d3f, 0x4d3c2b];
+    const guestHair = [0x593a20, 0x8c6230, 0x2b221c, 0xa87638, 0x6e3d28, 0x3c342e];
+    const guestSpots: { x: number; z: number; yaw: number; role: 'eat' | 'drink' | 'dance' }[] = [
+      // West banquet table outer flank (eating & drinking)
+      { x: -6.35, z: -1.4, yaw: Math.PI * 0.5, role: 'eat' },
+      { x: -6.35, z: 0.1, yaw: Math.PI * 0.5, role: 'drink' },
+      { x: -6.35, z: 1.6, yaw: Math.PI * 0.5, role: 'eat' },
+      { x: -6.35, z: 3.1, yaw: Math.PI * 0.5, role: 'drink' },
+      { x: -6.35, z: 4.6, yaw: Math.PI * 0.5, role: 'eat' },
+      { x: -6.35, z: 6.0, yaw: Math.PI * 0.5, role: 'drink' },
+      // West banquet table inner flank
+      { x: -3.15, z: -1.0, yaw: -Math.PI * 0.5, role: 'eat' },
+      { x: -3.15, z: 0.7, yaw: -Math.PI * 0.5, role: 'drink' },
+      { x: -3.15, z: 2.5, yaw: -Math.PI * 0.5, role: 'eat' },
+      { x: -3.15, z: 4.4, yaw: -Math.PI * 0.5, role: 'drink' },
+      // East banquet table outer flank
+      { x: 6.35, z: -1.4, yaw: -Math.PI * 0.5, role: 'drink' },
+      { x: 6.35, z: 0.1, yaw: -Math.PI * 0.5, role: 'eat' },
+      { x: 6.35, z: 1.6, yaw: -Math.PI * 0.5, role: 'drink' },
+      { x: 6.35, z: 3.1, yaw: -Math.PI * 0.5, role: 'eat' },
+      { x: 6.35, z: 4.6, yaw: -Math.PI * 0.5, role: 'drink' },
+      { x: 6.35, z: 6.0, yaw: -Math.PI * 0.5, role: 'eat' },
+      // East banquet table inner flank
+      { x: 3.15, z: -0.9, yaw: Math.PI * 0.5, role: 'eat' },
+      { x: 3.15, z: 0.8, yaw: Math.PI * 0.5, role: 'drink' },
+      { x: 3.15, z: 2.6, yaw: Math.PI * 0.5, role: 'drink' },
+      { x: 3.15, z: 4.5, yaw: Math.PI * 0.5, role: 'eat' },
+      // Dancing villagers around the hearth & rear floor (keeps center doorway aisle clear)
+      { x: -2.0, z: -2.9, yaw: 0.7, role: 'dance' },
+      { x: 2.0, z: -2.9, yaw: -0.7, role: 'dance' },
+      { x: -2.1, z: 5.7, yaw: 1.4, role: 'dance' },
+      { x: 2.1, z: 5.7, yaw: -1.4, role: 'dance' },
+      { x: -2.0, z: 7.4, yaw: 2.2, role: 'dance' },
+      { x: 2.0, z: 7.4, yaw: -2.2, role: 'dance' },
+    ];
+    const tankardMat = new THREE.MeshStandardMaterial({ color: 0x8e6b42, roughness: 0.55, metalness: 0.1 });
+    const meatBitMat = new THREE.MeshStandardMaterial({ color: 0xb55e28, roughness: 0.62, metalness: 0.04 });
+    guestSpots.forEach((spot, idx) => {
+      const isFemale = idx % 3 === 1;
+      const gRig = buildNpcCharacter({
+        id: `feast_guest_${idx}`,
+        name: `Guest ${idx + 1}`,
+        role: 'Feast Guest',
+        x: spot.x,
+        z: spot.z,
+        rotY: spot.yaw,
+        tunicColor: guestTunics[idx % guestTunics.length],
+        cloakColor: guestCloaks[idx % guestCloaks.length],
+        hairColor: guestHair[idx % guestHair.length],
+        gender: isFemale ? 'female' : 'male',
+        hasBeard: !isFemale && idx % 2 === 0,
+        greeting: '',
+        hideRing: true,
+      });
+      if (spot.role === 'drink') {
+        const mug = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.055, 0.19, 7), tankardMat);
+        mug.position.set(0, -0.58, 0.1);
+        gRig.armR.add(mug);
+      } else if (spot.role === 'eat') {
+        const bite = new THREE.Mesh(new THREE.SphereGeometry(0.085, 7, 6), meatBitMat);
+        bite.scale.set(1.3, 0.85, 0.85);
+        bite.position.set(0, -0.58, 0.09);
+        gRig.armR.add(bite);
+      }
+      gRig.group.position.set(spot.x, 0, spot.z);
+      gRig.group.rotation.y = spot.yaw;
+      this.earlHallInterior.feastGuestsGroup.add(gRig.group);
+      this.feastGuests.push({
+        rig: gRig,
+        role: spot.role,
+        baseX: spot.x,
+        baseZ: spot.z,
+        baseYaw: spot.yaw,
+        phase: idx * 0.77,
+      });
+    });
 
     // Floating golden guidance arrow for the New Game tutorial sequence
     this.tutorialArrow = buildTutorialArrow();
@@ -5570,7 +5766,8 @@ export class FjordfallEngine {
       const crewCount = Math.max(0, this.getTotalCrew());
       this.playerShip.updateShieldCount(Math.min(12, crewCount));
       this.playerShip.updateCrewCount(crewCount);
-      const scale = this.save.hasShip ? SHIP_TIERS[this.save.shipLevel - 1].scale : 0.78;
+      const safeShipIdx = Math.max(0, Math.min(SHIP_TIERS.length - 1, (this.save.shipLevel ?? 1) - 1));
+      const scale = this.save.hasShip ? SHIP_TIERS[safeShipIdx].scale : 0.78;
       this.playerShip.group.scale.setScalar(scale);
       this.playerShip.updateShipUpgrades(
         this.save.shipLevel,
@@ -6189,8 +6386,8 @@ export class FjordfallEngine {
     if (goldGain > 0) parts.push(`+${goldGain}g`);
     parts.push(`+${silverGain}s`);
 
-    // Roll weapon matching bandit's tier & type
-    const dropWeaponChance = isCapt ? 0.95 : 0.42;
+    // Strict 8% weapon drop chance on raids (focus on gold, silver, food, ale, seeds & supplies)
+    const dropWeaponChance = 0.08;
     if (Math.random() < dropWeaponChance) {
       const wType: 'sword' | 'axe' | 'bow' =
         u.type === 'archer' ? 'bow' : u.type === 'berserker' ? 'axe' : 'sword';
@@ -6201,7 +6398,7 @@ export class FjordfallEngine {
         : Math.random() < 0.35
           ? 'Uncommon'
           : 'Common';
-      const rDef = WEAPON_RARITY_DEFS[rarity];
+      const rDef = WEAPON_RARITY_DEFS[rarity] ?? WEAPON_RARITY_DEFS.Common;
       const baseDmg = wType === 'axe' ? 28 : wType === 'bow' ? 22 : 24;
       const dmg = Math.round((baseDmg + (isCapt ? 18 : 6)) * rDef.dmgMult);
       const wName =
@@ -6234,14 +6431,14 @@ export class FjordfallEngine {
       parts.push(wName);
     }
 
-    // Roll armor upgrade if not already owned
+    // Roll armor upgrade rarely on captains
     const armorRoll: ArmorId | null = isCapt
-      ? Math.random() < 0.45
+      ? Math.random() < 0.16
         ? 'mail'
-        : 'leather'
-      : Math.random() < 0.16
-        ? 'leather'
-        : null;
+        : Math.random() < 0.2
+          ? 'leather'
+          : null
+      : null;
     if (armorRoll) {
       if (!Array.isArray(this.save.ownedArmors)) this.save.ownedArmors = ['none'];
       if (!this.save.ownedArmors.includes(armorRoll)) {
@@ -6253,17 +6450,39 @@ export class FjordfallEngine {
       }
     }
 
-    // Occasional supplies (arrows, meat, ore, or wood)
-    if (u.type === 'archer' || Math.random() < 0.45) {
+    // Primary grounded raid supplies: Food, Ale, Seeds; Secondary: Hides, Cloth/Plunder, Arrows
+    const roll = Math.random();
+    if (roll < 0.34) {
+      const foodGain = isCapt ? 3 : 1 + Math.floor(Math.random() * 2);
+      this.save.inventory.meat += foodGain;
+      parts.push(`+${foodGain} Food`);
+    } else if (roll < 0.56) {
+      const aleGain = isCapt ? 2 : 1;
+      this.save.tavernAle = (this.save.tavernAle ?? 0) + aleGain;
+      parts.push(`+${aleGain} Ale`);
+    } else if (roll < 0.78) {
+      const seedPool: CropType[] = ['wheat', 'carrot', 'barley', 'tomato', 'pumpkin'];
+      const seedKey = seedPool[Math.floor(Math.random() * seedPool.length)];
+      const seedGain = isCapt ? 4 : 2;
+      if (!this.save.inventory.seedsByCrop) {
+        this.save.inventory.seedsByCrop = { wheat: 0, carrot: 0, barley: 0, tomato: 0, pumpkin: 0 };
+      }
+      this.save.inventory.seedsByCrop[seedKey] = (this.save.inventory.seedsByCrop[seedKey] ?? 0) + seedGain;
+      this.syncSeedTotals();
+      parts.push(`+${seedGain} ${CROP_DEFS[seedKey].seedName}`);
+    } else {
+      const hides = isCapt ? 3 : 1 + Math.floor(Math.random() * 2);
+      this.save.inventory.hides = (this.save.inventory.hides ?? 0) + hides;
+      parts.push(`+${hides} Hide`);
+    }
+    if (u.type === 'archer' || Math.random() < 0.35) {
       const arrows = isCapt ? 10 : 4 + Math.floor(Math.random() * 5);
       this.save.inventory.arrows = Math.min(MAX_ARROWS, (this.save.inventory.arrows ?? 0) + arrows);
       parts.push(`+${arrows} arrows`);
-    } else if (Math.random() < 0.5) {
-      this.save.inventory.meat += 1;
-      parts.push('+1 Meat');
-    } else {
-      this.save.inventory.ore += 1;
-      parts.push('+1 Ore');
+    } else if (Math.random() < 0.35) {
+      const goods = isCapt ? 2 : 1;
+      this.save.inventory.plunder = (this.save.inventory.plunder ?? 0) + goods;
+      parts.push(`+${goods} Cloth/Goods`);
     }
 
     this.audio.playCoin();
@@ -10464,10 +10683,12 @@ export class FjordfallEngine {
     this.playerYaw = Math.PI;
     this.fpvPitch = -0.04;
     if (this.earlHallInterior) {
-      this.earlHallInterior.feastGroup.visible = isWeekendFeastActive(
+      const feastOn = isWeekendFeastActive(
         this.save.totalDaysPassed ?? 1,
         this.save.timeOfDay ?? 0.34,
       );
+      this.earlHallInterior.feastGroup.visible = feastOn;
+      this.earlHallInterior.feastGuestsGroup.visible = feastOn;
     }
     this.audio.playHit(false);
     this.showBanner("Entered Earl Hakon's Great Hall", 'neutral', 2.2);
@@ -11976,6 +12197,17 @@ export class FjordfallEngine {
     const playerAle = Math.max(1, Math.round(totalAle * 0.15));
     const playerPlunder = Math.max(1, Math.round(totalPlunder * 0.15));
 
+    const totalSeeds = 6 + earlTier * 4 + Math.floor(Math.random() * 6);
+    const playerSeeds = Math.max(1, Math.round(totalSeeds * 0.15));
+    const seedPool: CropType[] = ['wheat', 'carrot', 'barley', 'tomato', 'pumpkin'];
+    const seedKey = seedPool[Math.floor(Math.random() * seedPool.length)];
+    if (!this.save.inventory.seedsByCrop) {
+      this.save.inventory.seedsByCrop = { wheat: 0, carrot: 0, barley: 0, tomato: 0, pumpkin: 0 };
+    }
+    this.save.inventory.seedsByCrop[seedKey] = (this.save.inventory.seedsByCrop[seedKey] ?? 0) + playerSeeds;
+    this.syncSeedTotals();
+    const seedsNote = `+${playerSeeds} ${CROP_DEFS[seedKey].seedName} (15% of ${totalSeeds})`;
+
     const ore = 3 + earlTier * 2 + Math.floor(Math.random() * 4);
     const hides = 3 + earlTier * 2 + Math.floor(Math.random() * 3);
     const repGain = Math.round((7500 + Math.random() * 4500) * (1 + Math.min(1.2, raidCount * 0.16)));
@@ -12076,10 +12308,10 @@ export class FjordfallEngine {
       deductedFood: totalFood - playerFood,
       deductedAle: totalAle - playerAle,
       deductedPlunder: totalPlunder - playerPlunder,
-      livestockNote: exoticFound ? `${livestockNote ? `${livestockNote} · ` : ''}Bonus: ${exoticFound}` : livestockNote,
+      livestockNote: [livestockNote, seedsNote, exoticFound ? `Bonus: ${exoticFound}` : ''].filter(Boolean).join(' · '),
     };
     this.audio.playVictoryFanfare();
-    this.showBanner(`Returned from ${targetName} (${daysTaken}d)! Your 15% cut: +${playerGold.toLocaleString()}g, +${playerFood} food, +${playerAle} ale`, 'gold', 5.0);
+    this.showBanner(`Returned from ${targetName} (${daysTaken}d)! Your 15% cut: +${playerGold.toLocaleString()}g, +${playerFood} food, +${playerAle} ale, +${playerSeeds} seeds`, 'gold', 5.0);
     this.persistSave();
     this.emitHud();
   }
@@ -14849,7 +15081,11 @@ export class FjordfallEngine {
     return true;
   }
 
-  public buyMaterial(kind: 'ore' | 'wood', qty = 1): boolean {
+  public buyMaterial(kind: 'ore' | 'wood', qty = 1, fromLumberjack = false): boolean {
+    if (kind === 'wood' && !fromLumberjack) {
+      this.showBanner("Blacksmith doesn't sell timber — visit Erik & Tord at the Forest-Edge Lumberjack Cabin!", 'danger', 2.8);
+      return false;
+    }
     const priceSilver = (kind === 'ore' ? MARKET_PRICES.oreBuy : MARKET_PRICES.woodBuy) * qty;
     if (this.getTotalSilver() < priceSilver) {
       this.showBanner(`Need ${formatMoney(priceSilver)} for ${qty} ${kind}`, 'danger', 2.0);
@@ -15951,12 +16187,14 @@ export class FjordfallEngine {
     const totalNames: string[] = [];
     const playerNames: string[] = [];
     const weaponTypes: ('sword' | 'axe' | 'bow')[] = ['sword', 'axe', 'bow'];
-    const totalItems = profile.tierLabel === 'Fortified Stronghold' ? 4 : profile.tierLabel === 'Mid-Sized Market Town' ? 2 : 1;
+    const totalItems = profile.tierLabel === 'Fortified Stronghold' ? 3 : profile.tierLabel === 'Mid-Sized Market Town' ? 2 : 1;
     for (let i = 0; i < totalItems; i++) {
+      // Strict 8% weapon chance per raid cache roll (bulk of loot is livestock, gold, food, ale & seeds)
+      if (Math.random() >= 0.08) continue;
       const wType = weaponTypes[(i + Math.floor(Math.random() * 3)) % 3];
       const isRare = Math.random() < profile.rareGearChance;
       const rarity: WeaponRarity = isRare ? (Math.random() < 0.35 ? 'Unique' : 'Rare') : 'Uncommon';
-      const rDef = WEAPON_RARITY_DEFS[rarity];
+      const rDef = WEAPON_RARITY_DEFS[rarity] ?? WEAPON_RARITY_DEFS.Common;
       const baseDmg = wType === 'axe' ? 32 : wType === 'bow' ? 26 : 28;
       const name =
         wType === 'axe'
@@ -15965,25 +16203,22 @@ export class FjordfallEngine {
             ? isRare ? 'Jarls Yew Longbow' : 'Watchtower Recurve'
             : isRare ? 'Alderman Steel Blade' : 'Garrison Iron Sword';
       totalNames.push(name);
-      // Player receives first item on small raids or ~half of stronghold cache
-      if (i === 0 || Math.random() < 0.5) {
-        const cw: CraftedWeaponItem = {
-          id: `raid_gear_${Date.now()}_${i}_${Math.floor(Math.random() * 9999)}`,
-          blueprintId: wType,
-          name,
-          weaponType: wType,
-          quality: isRare ? 'Masterwork' : 'Standard',
-          rarity,
-          damage: Math.round((baseDmg + (isRare ? 20 : 8)) * rDef.dmgMult),
-          sellValue: isRare ? 95 : 42,
-          weight: 3,
-          durability: rDef.durability,
-          maxDurability: rDef.durability,
-          origin: `${origin} Raid`,
-        };
-        this.save.craftedWeapons.unshift(cw);
-        playerNames.push(name);
-      }
+      const cw: CraftedWeaponItem = {
+        id: `raid_gear_${Date.now()}_${i}_${Math.floor(Math.random() * 9999)}`,
+        blueprintId: wType,
+        name,
+        weaponType: wType,
+        quality: isRare ? 'Masterwork' : 'Standard',
+        rarity,
+        damage: Math.round((baseDmg + (isRare ? 20 : 8)) * rDef.dmgMult),
+        sellValue: isRare ? 95 : 42,
+        weight: 3,
+        durability: rDef.durability,
+        maxDurability: rDef.durability,
+        origin: `${origin} Raid`,
+      };
+      this.save.craftedWeapons.unshift(cw);
+      playerNames.push(name);
     }
     return { totalNames, playerNames };
   }
@@ -16932,6 +17167,17 @@ export class FjordfallEngine {
     const playerAle = Math.max(1, Math.round(totalAle * 0.6));
     const playerPlunder = Math.max(1, Math.round(totalPlunder * 0.6));
 
+    const totalSeeds = 5 + isl.def.tier * 4 + Math.floor(Math.random() * 5);
+    const playerSeeds = Math.max(1, Math.round(totalSeeds * 0.6));
+    const seedPool: CropType[] = ['wheat', 'carrot', 'barley', 'tomato', 'pumpkin'];
+    const seedKey = seedPool[Math.floor(Math.random() * seedPool.length)];
+    if (!this.save.inventory.seedsByCrop) {
+      this.save.inventory.seedsByCrop = { wheat: 0, carrot: 0, barley: 0, tomato: 0, pumpkin: 0 };
+    }
+    this.save.inventory.seedsByCrop[seedKey] = (this.save.inventory.seedsByCrop[seedKey] ?? 0) + playerSeeds;
+    this.syncSeedTotals();
+    const seedsNote = `+${playerSeeds} ${CROP_DEFS[seedKey].seedName} (60% of ${totalSeeds})`;
+
     const prevTier = computeTier(this.save);
     s.owner = 'player';
     this.save.raidsWon++;
@@ -16988,16 +17234,16 @@ export class FjordfallEngine {
       deductedFood: totalFood - playerFood,
       deductedAle: totalAle - playerAle,
       deductedPlunder: totalPlunder - playerPlunder,
-      livestockNote,
+      livestockNote: [livestockNote, seedsNote].filter(Boolean).join(' · '),
     };
 
     const newTier = computeTier(this.save);
     if (newTier !== prevTier) {
       this.recomputePlayerStats();
       this.playerHp = this.playerMaxHp;
-      this.showBanner(`Promoted to ${newTier}! ${isl.def.name} claimed (+${playerGold.toLocaleString()}g 60% cut)`, 'gold', 4.4);
+      this.showBanner(`Promoted to ${newTier}! ${isl.def.name} claimed (+${playerGold.toLocaleString()}g, +${playerSeeds} seeds 60% cut)`, 'gold', 4.4);
     } else {
-      this.showBanner(`${isl.def.name} is yours! Your 60% cut: +${playerGold.toLocaleString()}g`, 'gold', 3.8);
+      this.showBanner(`${isl.def.name} is yours! Your 60% cut: +${playerGold.toLocaleString()}g, +${playerSeeds} seeds`, 'gold', 3.8);
     }
     if (newTier === 'King' && !this.save.kingAchieved) {
       this.save.kingAchieved = true;
@@ -20683,6 +20929,8 @@ export class FjordfallEngine {
         npc.id !== 'gunnar' &&
         npc.id !== 'earl_hakon' &&
         npc.id !== 'captain_olaf' &&
+        npc.id !== 'lumber_erik' &&
+        npc.id !== 'lumber_tord' &&
         !(npc.id === 'ingrid' && this.save.townWelcomeStage === 'ingrid_visit') &&
         !(npc.id === 'maren' && this.save.townWelcomeStage === 'maren_call') &&
         !(npc.id === 'halvor' && this.save.tutorialStage === 'dock_elder')
@@ -20713,7 +20961,15 @@ export class FjordfallEngine {
           if (proxy) proxy.position.set(npc.pos.x, npc.pos.y + 1.2, npc.pos.z);
         }
       }
-      npc.rig.setWalkAnim(moving, this.elapsed + i * 0.85, 0.92);
+      if (npc.id === 'lumber_erik' || npc.id === 'lumber_tord') {
+        const chop = Math.sin(this.elapsed * 4.2 + (npc.id === 'lumber_erik' ? 0 : 1.9));
+        npc.rig.armR.rotation.x = -0.85 - Math.max(0, chop) * 1.15;
+        npc.rig.armL.rotation.x = -0.45 - Math.max(0, chop) * 0.45;
+        npc.rig.body.rotation.x = Math.max(0, chop) * 0.14;
+      } else {
+        npc.rig.body.rotation.x = 0;
+        npc.rig.setWalkAnim(moving, this.elapsed + i * 0.85, 0.92);
+      }
       npc.rig.setHasRequest(npc.id === activeReqNpc);
       if (npc.rig.levelSprite) {
         const tc = getThreatColorInfo(this.getPlayerBattleLevel(), npc.level);
@@ -20769,10 +21025,37 @@ export class FjordfallEngine {
     if (this.insideEarlHall && this.earlHallInterior) {
       const feastOn = isWeekendFeastActive(this.save.totalDaysPassed ?? 1, this.save.timeOfDay ?? 0.34);
       this.earlHallInterior.feastGroup.visible = feastOn;
+      this.earlHallInterior.feastGuestsGroup.visible = feastOn;
       if (feastOn) {
         this.earlHallInterior.roastPigPivot.rotation.z = Math.sin(this.elapsed * 0.55) * 0.14;
         const flick = 0.88 + Math.sin(this.elapsed * 9.5) * 0.1 + Math.cos(this.elapsed * 15.2) * 0.08;
         this.earlHallInterior.feastFlame.scale.set(0.95, flick, 0.95);
+        for (let gi = 0; gi < this.feastGuests.length; gi++) {
+          const g = this.feastGuests[gi];
+          const t = this.elapsed + g.phase;
+          if (g.role === 'eat') {
+            g.rig.armR.rotation.x = -1.25 - Math.max(0, Math.sin(t * 2.4)) * 0.55;
+            g.rig.armL.rotation.x = -0.35;
+            g.rig.body.position.y = Math.sin(t * 2.2) * 0.018;
+            g.rig.body.rotation.x = Math.sin(t * 2.4) * 0.08;
+          } else if (g.role === 'drink') {
+            const toast = Math.max(0, Math.sin(t * 1.45));
+            g.rig.armR.rotation.x = -0.95 - toast * 1.1;
+            g.rig.armL.rotation.x = -0.25 - toast * 0.25;
+            g.rig.body.rotation.z = Math.sin(t * 1.6) * 0.05;
+            g.rig.body.rotation.x = -toast * 0.1;
+          } else {
+            // Lively dancing step, sway & raised arms
+            g.rig.group.position.x = g.baseX + Math.sin(t * 2.2) * 0.28;
+            g.rig.group.position.z = g.baseZ + Math.cos(t * 2.2) * 0.22;
+            g.rig.group.rotation.y = g.baseYaw + Math.sin(t * 1.8) * 0.7;
+            g.rig.body.position.y = Math.abs(Math.sin(t * 4.4)) * 0.11;
+            g.rig.armR.rotation.x = -1.2 + Math.sin(t * 4.4) * 0.65;
+            g.rig.armL.rotation.x = -1.2 - Math.sin(t * 4.4) * 0.65;
+            g.rig.legL.rotation.x = Math.sin(t * 4.4) * 0.35;
+            g.rig.legR.rotation.x = -Math.sin(t * 4.4) * 0.35;
+          }
+        }
       }
     }
     if (this.shipyardRig && this.skagenTownGroup.visible && !this.insideHouse && !this.insideEarlHall && !this.insideTavern) {
@@ -21951,21 +22234,38 @@ export class FjordfallEngine {
         chest.group.visible = false;
         this.save.islands[isl.def.id].chestsLeft = Math.max(0, this.save.islands[isl.def.id].chestsLeft - 1);
         const amount = isl.def.chestGold;
-        const oreGain = 1 + isl.def.tier;
+        const silverGain = 20 + isl.def.tier * 22 + Math.floor(Math.random() * 25);
+        const foodGain = 2 + Math.floor(isl.def.tier * 0.8);
+        const aleGain = 1 + Math.floor(isl.def.tier * 0.6);
+        const seedPool: CropType[] = ['wheat', 'carrot', 'barley', 'tomato', 'pumpkin'];
+        const seedKey = seedPool[Math.floor(Math.random() * seedPool.length)];
+        const seedGain = 2 + isl.def.tier;
+        const hideGain = 1 + Math.floor(isl.def.tier * 0.6);
         const plunderGain = 1 + Math.floor(isl.def.tier * 0.6);
+        const arrowGain = 4 + isl.def.tier * 2;
         this.save.gold += amount;
-        this.save.inventory.ore = (this.save.inventory.ore ?? 0) + oreGain;
+        this.addSilver(silverGain);
+        this.save.inventory.meat = (this.save.inventory.meat ?? 0) + foodGain;
+        this.save.tavernAle = (this.save.tavernAle ?? 0) + aleGain;
+        if (!this.save.inventory.seedsByCrop) {
+          this.save.inventory.seedsByCrop = { wheat: 0, carrot: 0, barley: 0, tomato: 0, pumpkin: 0 };
+        }
+        this.save.inventory.seedsByCrop[seedKey] = (this.save.inventory.seedsByCrop[seedKey] ?? 0) + seedGain;
+        this.syncSeedTotals();
+        this.save.inventory.hides = (this.save.inventory.hides ?? 0) + hideGain;
         this.save.inventory.plunder = (this.save.inventory.plunder ?? 0) + plunderGain;
+        this.save.inventory.arrows = Math.min(MAX_ARROWS, (this.save.inventory.arrows ?? 0) + arrowGain);
         this.save.renown += 15 + isl.def.tier * 4;
         const matDrop = this.grantRareMythicMaterials(isl.def.tier);
         this.audio.playCoin();
         this.spawnParticles(chest.pos.clone().add(new THREE.Vector3(0, 1.0, 0)), 0xf2c14e, 14, 7.5, 0.9);
         this.showBanner(
-          `Plundered ${amount}g, ${oreGain} Ore & ${plunderGain} Plunder${matDrop ? ` + ${matDrop}` : ''}!`,
+          `Plundered ${amount}g, ${silverGain}s, ${foodGain} Food, ${aleGain} Ale, ${seedGain} ${CROP_DEFS[seedKey].seedName}${matDrop ? ` + ${matDrop}` : ''}!`,
           'gold',
-          3.2,
+          3.4,
         );
-        if (Math.random() < 0.35 + isl.def.tier * 0.06) {
+        // Strict 8% weapon find chance from raid chests
+        if (Math.random() < 0.08) {
           this.tryGrantUniqueWorldFind('Raid Chest');
         }
         this.tryDropReplacementGodSeed('raid chest');
@@ -25041,7 +25341,8 @@ export class FjordfallEngine {
     const underAttackIsl = this.islands.find((i) => i.underAttack)?.def.name ?? null;
     const { primary, secondary } = this.getContextPrompts();
     const windAlignment = Math.cos(angleDiff(this.playerShipYaw, this.windAngle));
-    const shipDef = this.save.hasShip ? SHIP_TIERS[this.save.shipLevel - 1] : null;
+    const safeShipIdx = Math.max(0, Math.min(SHIP_TIERS.length - 1, (this.save.shipLevel ?? 1) - 1));
+    const shipDef = this.save.hasShip ? SHIP_TIERS[safeShipIdx] : null;
 
     const cal = formatCalendarDate(this.save.totalDaysPassed ?? 1);
     const seasonIdx = Math.min(3, Math.floor(((cal.month - 1) / 13) * 4));

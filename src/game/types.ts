@@ -195,7 +195,9 @@ export type NpcId =
   | 'hunter_sven'
   | 'hunter_signe'
   | 'hunter_birk'
-  | 'hunter_rolf';
+  | 'hunter_rolf'
+  | 'lumber_erik'
+  | 'lumber_tord';
 export type FishingState = 'idle' | 'casting' | 'bite';
 export type HouseFurnitureType =
   | 'chest'
@@ -653,6 +655,38 @@ export const VILLAGE_NPCS: NpcDef[] = [
     cloakColor: 0x4c4034,
     hairColor: 0x3a2c22,
     greeting: 'The outpost archers right above our cabin watch our backs from the wall while we sweep the treeline for boars, bears, and stray raiders.',
+  },
+  {
+    id: 'lumber_erik',
+    name: 'Erik',
+    role: 'Head Lumberjack',
+    level: 38,
+    x: 15.2,
+    z: -120.2,
+    homeX: 17.5,
+    homeZ: -122.5,
+    rotY: -0.65,
+    tunicColor: 0x6e4429,
+    cloakColor: 0x3b4d34,
+    hasBeard: true,
+    hairColor: 0x7c4a26,
+    greeting: 'Fresh seasoned oak straight off the forest edge! Torvald the Blacksmith doesn’t sell timber—come to Tord and me whenever you need logs or planks.',
+  },
+  {
+    id: 'lumber_tord',
+    name: 'Tord',
+    role: 'Sawyer & Woodcutter',
+    level: 32,
+    x: 23.0,
+    z: -120.5,
+    homeX: 21.0,
+    homeZ: -122.5,
+    rotY: 0.72,
+    tunicColor: 0x4b5842,
+    cloakColor: 0x5c3c24,
+    hasBeard: true,
+    hairColor: 0x423024,
+    greeting: 'From ship keel beams to homestead fences, we fell and saw every stick in Skagen right here at the cabin. Need timber? Pick how many logs you want.',
   },
 ];
 

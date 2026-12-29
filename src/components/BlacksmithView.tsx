@@ -476,50 +476,64 @@ export function BlacksmithView({
             </div>
           </section>
 
-          {/* Raw Materials */}
+          {/* Raw Materials (Iron Ore buy/sell; Timber is BUY-only from player — sold by Lumberjacks at the forest edge!) */}
           <section className="space-y-1.5">
             <div className="text-[10.5px] font-semibold uppercase tracking-wider text-stone-400 px-0.5">
               Materials
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {([
-                ['ore', 'Iron Ore', MARKET_PRICES.oreBuy, MARKET_PRICES.oreSell, CARGO_WEIGHTS.ore, ore],
-                ['wood', 'Timber Wood', MARKET_PRICES.woodBuy, MARKET_PRICES.woodSell, CARGO_WEIGHTS.wood, wood],
-              ] as const).map(([kind, label, buyP, sellP, wt, have]) => (
-                <div
-                  key={kind}
-                  className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-white/10 bg-white/[0.03]"
-                >
-                  <div>
-                    <div className="text-xs font-semibold text-stone-100">{label}</div>
-                    <div className="text-[10.5px] text-stone-400 tabular-nums">Have {have} · {wt} wt</div>
-                  </div>
-                  <div className="flex gap-1">
-                    <button
-                      onClick={() => onBuyMaterial(kind, 1)}
-                      disabled={getTotalSilver(hud) < buyP || hud.cargoUsed + wt > hud.cargoMax}
-                      className={`px-2 py-1 rounded text-[10.5px] font-bold tabular-nums cursor-pointer ${
-                        getTotalSilver(hud) >= buyP && hud.cargoUsed + wt <= hud.cargoMax
-                          ? 'bg-emerald-500 text-stone-950 hover:bg-emerald-400'
-                          : 'bg-white/5 text-stone-500 cursor-not-allowed'
-                      }`}
-                    >
-                      +{formatMoney(buyP)}
-                    </button>
-                    <button
-                      onClick={() => onSellMaterial(kind, 1)}
-                      disabled={have < 1}
-                      className={`px-2 py-1 rounded text-[10.5px] font-bold tabular-nums cursor-pointer ${
-                        have >= 1
-                          ? 'bg-amber-500/85 text-stone-950 hover:bg-amber-400'
-                          : 'bg-white/5 text-stone-500 cursor-not-allowed'
-                      }`}
-                    >
-                      -{formatMoney(sellP)}
-                    </button>
+              <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-white/10 bg-white/[0.03]">
+                <div>
+                  <div className="text-xs font-semibold text-stone-100">Iron Ore</div>
+                  <div className="text-[10.5px] text-stone-400 tabular-nums">Have {ore} · {CARGO_WEIGHTS.ore} wt</div>
+                </div>
+                <div className="flex gap-1">
+                  <button
+                    onClick={() => onBuyMaterial('ore', 1)}
+                    disabled={getTotalSilver(hud) < MARKET_PRICES.oreBuy || hud.cargoUsed + CARGO_WEIGHTS.ore > hud.cargoMax}
+                    className={`px-2 py-1 rounded text-[10.5px] font-bold tabular-nums cursor-pointer ${
+                      getTotalSilver(hud) >= MARKET_PRICES.oreBuy && hud.cargoUsed + CARGO_WEIGHTS.ore <= hud.cargoMax
+                        ? 'bg-emerald-500 text-stone-950 hover:bg-emerald-400'
+                        : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                    }`}
+                  >
+                    +{formatMoney(MARKET_PRICES.oreBuy)}
+                  </button>
+                  <button
+                    onClick={() => onSellMaterial('ore', 1)}
+                    disabled={ore < 1}
+                    className={`px-2 py-1 rounded text-[10.5px] font-bold tabular-nums cursor-pointer ${
+                      ore >= 1
+                        ? 'bg-amber-500/85 text-stone-950 hover:bg-amber-400'
+                        : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                    }`}
+                  >
+                    -{formatMoney(MARKET_PRICES.oreSell)}
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-white/10 bg-white/[0.03]">
+                <div>
+                  <div className="text-xs font-semibold text-stone-100">Timber Wood</div>
+                  <div className="text-[10.5px] text-stone-400 tabular-nums">
+                    Have {wood} · Buying only (visit Lumberjack Cabin to buy)
                   </div>
                 </div>
-              ))}
+                <div className="flex gap-1">
+                  <button
+                    onClick={() => onSellMaterial('wood', 1)}
+                    disabled={wood < 1}
+                    className={`px-2 py-1 rounded text-[10.5px] font-bold tabular-nums cursor-pointer ${
+                      wood >= 1
+                        ? 'bg-amber-500/85 text-stone-950 hover:bg-amber-400'
+                        : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                    }`}
+                  >
+                    Sell {formatMoney(MARKET_PRICES.woodSell)}
+                  </button>
+                </div>
+              </div>
             </div>
           </section>
         </div>

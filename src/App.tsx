@@ -2077,6 +2077,8 @@ export default function App() {
           onDeliverTorvaldTimber={() => engineRef.current?.deliverTorvaldTimber()}
           onAcceptMarenAleTask={() => engineRef.current?.acceptMarenAleTask()}
           onAcceptOrikAleWagon={() => engineRef.current?.acceptOrikAleWagon()}
+          onBuyTimber={(qty) => engineRef.current?.buyMaterial('wood', qty, true)}
+          onSellTimber={(qty) => engineRef.current?.sellMaterial('wood', qty)}
         />
       )}
 

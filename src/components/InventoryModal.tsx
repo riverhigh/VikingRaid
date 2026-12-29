@@ -1037,7 +1037,8 @@ export function InventoryModal({
             <div className="flex-1 min-h-0 overflow-y-auto viking-scroll pr-0.5 space-y-2">
               <div className="grid grid-cols-5 gap-1.5 sm:gap-2">
                 {items.map((item) => {
-                  const rDef = WEAPON_RARITY_DEFS[item.rarity];
+                  const safeRarity = migrateWeaponRarity(item.rarity);
+                  const rDef = WEAPON_RARITY_DEFS[safeRarity] ?? WEAPON_RARITY_DEFS.Common;
                   const isSel = selectedKey === item.key;
                   return (
                     <button
@@ -1111,14 +1112,17 @@ export function InventoryModal({
                   <Trash2 className="w-4 h-4" />
                 </div>
               </div>
-            ) : (
-              <div className={`p-3 rounded-lg border shrink-0 space-y-2 ${WEAPON_RARITY_DEFS[selected.rarity].borderClass} bg-black/45`}>
+            ) : (() => {
+              const selRarity = migrateWeaponRarity(selected.rarity);
+              const selDef = WEAPON_RARITY_DEFS[selRarity] ?? WEAPON_RARITY_DEFS.Common;
+              return (
+              <div className={`p-3 rounded-lg border shrink-0 space-y-2 ${selDef.borderClass} bg-black/45`}>
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5 text-sm font-bold" style={{ color: WEAPON_RARITY_DEFS[selected.rarity].color }}>
+                    <div className="flex flex-wrap items-center gap-1.5 text-sm font-bold" style={{ color: selDef.color }}>
                       <span>{selected.name}</span>
-                      <span className={`px-1.5 py-0.5 rounded border text-[9px] uppercase ${WEAPON_RARITY_DEFS[selected.rarity].badgeClass}`}>
-                        {selected.rarity} · {WEAPON_RARITY_DEFS[selected.rarity].rankGate}
+                      <span className={`px-1.5 py-0.5 rounded border text-[9px] uppercase ${selDef.badgeClass}`}>
+                        {selRarity} · {selDef.rankGate}
                       </span>
                     </div>
                     <div className="flex flex-wrap gap-x-3 gap-y-0.5 mt-0.5 text-[11px] text-stone-300 tabular-nums">
@@ -1239,7 +1243,8 @@ export function InventoryModal({
                   )}
                 </div>
               </div>
-            )}
+              );
+            })()}
           </div>
         </div>
       </div>

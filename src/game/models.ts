@@ -9593,12 +9593,17 @@ export function buildEarlTownHouse(textures: GameTextures): LitBuildingResult {
     group.add(col);
   }
 
-  // Grand double doorway & glowing arched windows
-  const door = new THREE.Mesh(new THREE.BoxGeometry(3.4, 3.6, 0.35), darkMat);
-  door.position.set(0, 2.9, 5.72);
-  const doorTrim = new THREE.Mesh(new THREE.BoxGeometry(3.9, 0.35, 0.42), goldMat);
-  doorTrim.position.set(0, 4.75, 5.74);
-  group.add(door, doorTrim);
+  // Open grand double doorway archway (NO door slab!) & glowing arched windows
+  const doorOpeningMat = makeMat(0x16100a, 0.98, 0.0);
+  const doorOpening = new THREE.Mesh(new THREE.BoxGeometry(3.4, 3.6, 0.2), doorOpeningMat);
+  doorOpening.position.set(0, 2.9, 5.66);
+  const frameL = new THREE.Mesh(new THREE.BoxGeometry(0.32, 3.8, 0.44), darkMat);
+  frameL.position.set(-1.82, 2.9, 5.74);
+  const frameR = frameL.clone();
+  frameR.position.x = 1.82;
+  const doorTrim = new THREE.Mesh(new THREE.BoxGeometry(4.1, 0.36, 0.46), goldMat);
+  doorTrim.position.set(0, 4.82, 5.75);
+  group.add(doorOpening, frameL, frameR, doorTrim);
 
   for (const wx of [-6.4, -4.4, 4.4, 6.4]) {
     const win = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.35, 0.2), winMat);
@@ -9681,6 +9686,7 @@ export interface EarlHallInteriorRig {
   earlWifeHit: THREE.Mesh;
   ledgerHit: THREE.Mesh;
   feastGroup: THREE.Group;
+  feastGuestsGroup: THREE.Group;
   feastHit: THREE.Mesh;
   roastPigPivot: THREE.Group;
   feastFlame: THREE.Group;
@@ -9931,8 +9937,36 @@ export function buildEarlHallInterior(textures: GameTextures): EarlHallInteriorR
     feastGroup.add(bBody, bNeck);
   }
 
+  // Flanking long banquet trestle tables packed with food platters & ale tankards for the 20-30 feast guests!
+  const benchMat = makeMat(0x5b3c22, 0.88, 0.03);
+  const foodMat = makeMat(0xb8662c, 0.65, 0.04);
+  const mugMat = makeMat(0x8e6b42, 0.6, 0.1);
+  for (const tx of [-4.6, 4.6]) {
+    const bTable = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.82, 8.6), benchMat);
+    bTable.position.set(tx, 0.41, 2.2);
+    feastGroup.add(bTable);
+    const bench = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.44, 8.4), darkWoodMat);
+    bench.position.set(tx + (tx < 0 ? -1.15 : 1.15), 0.22, 2.2);
+    feastGroup.add(bench);
+    for (let pi = 0; pi < 4; pi++) {
+      const pz = -0.8 + pi * 2.1;
+      const dish = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.28, 0.06, 9), makeMat(0x9a734a, 0.72, 0.05));
+      dish.position.set(tx, 0.85, pz);
+      const roast = new THREE.Mesh(new THREE.SphereGeometry(0.18, 7, 6), foodMat);
+      roast.scale.set(1.2, 0.7, 0.9);
+      roast.position.set(tx, 0.94, pz);
+      const mug = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.055, 0.16, 6), mugMat);
+      mug.position.set(tx + (tx < 0 ? 0.42 : -0.42), 0.9, pz + 0.36);
+      feastGroup.add(dish, roast, mug);
+    }
+  }
+
   feastGroup.visible = false;
   group.add(feastGroup);
+
+  const feastGuestsGroup = new THREE.Group();
+  feastGuestsGroup.visible = false;
+  group.add(feastGuestsGroup);
 
   // Small hearth light
   const fireLight = new THREE.PointLight(0xffb347, 36, 22, 1.2);
@@ -9960,10 +9994,19 @@ export function buildEarlHallInterior(textures: GameTextures): EarlHallInteriorR
     group.add(tL, tR);
   }
 
-  // Exit door at +Z (extended hall back edge)
-  const door = new THREE.Mesh(new THREE.BoxGeometry(2.6, 3.2, 0.25), darkWoodMat);
-  door.position.set(0, 1.6, 10.72);
-  group.add(door);
+  // Open framed exit archway at +Z (NO door slab — matches open exterior entrance!)
+  const archL = new THREE.Mesh(new THREE.BoxGeometry(0.34, 3.6, 0.45), darkWoodMat);
+  archL.position.set(-1.5, 1.8, 10.72);
+  const archR = archL.clone();
+  archR.position.x = 1.5;
+  const archTop = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.34, 0.48), goldMat);
+  archTop.position.set(0, 3.6, 10.72);
+  const archBackdrop = new THREE.Mesh(
+    new THREE.BoxGeometry(2.68, 3.45, 0.12),
+    new THREE.MeshBasicMaterial({ color: 0x99bcd4 }),
+  );
+  archBackdrop.position.set(0, 1.72, 10.82);
+  group.add(archL, archR, archTop, archBackdrop);
 
   const exitDoorHit = new THREE.Mesh(new THREE.BoxGeometry(3.4, 3.6, 1.5), new THREE.MeshBasicMaterial({ visible: false }));
   exitDoorHit.position.set(0, 1.8, 10.2);
@@ -9984,7 +10027,7 @@ export function buildEarlHallInterior(textures: GameTextures): EarlHallInteriorR
   amb2.position.set(0, 4.6, 6.2);
   group.add(amb, amb2);
 
-  return { group, exitDoorHit, earlHit, earlWifeHit, ledgerHit, feastGroup, feastHit, roastPigPivot, feastFlame };
+  return { group, exitDoorHit, earlHit, earlWifeHit, ledgerHit, feastGroup, feastGuestsGroup, feastHit, roastPigPivot, feastFlame };
 }
 
 // ---- LUNAR PHASE TEXTURE (Half -> Full -> Waning -> New -> Half across 28 days) ----
@@ -13046,107 +13089,366 @@ export interface ShipyardYardRig {
   workerHammerArms: THREE.Object3D[];
 }
 
-/** Shipbuilder & Carpenter stall near the docks with an unfinished ship skeleton on scaffolding & hammering workers. */
+/** Helper: painted Norse wooden signboard canvas texture. */
+function makeWoodSignTexture(title: string, subtitle?: string): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#3c2616';
+    ctx.fillRect(0, 0, c.width, c.height);
+    ctx.strokeStyle = '#d4a442';
+    ctx.lineWidth = 8;
+    ctx.strokeRect(8, 8, c.width - 16, c.height - 16);
+    ctx.fillStyle = '#f6ebd4';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold 34px Georgia, serif';
+    ctx.fillText(title, c.width * 0.5, subtitle ? 48 : 64);
+    if (subtitle) {
+      ctx.fillStyle = '#e0b868';
+      ctx.font = 'bold 20px sans-serif';
+      ctx.fillText(subtitle, c.width * 0.5, 88);
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/** Proper enclosed Shipmaker & Carpenter workshop near the docks with timber racks, workbenches, tools, signage, and a ~40% complete ship skeleton on scaffolding & ladders. */
 export function buildShipyardYard(textures: GameTextures): ShipyardYardRig {
   const group = new THREE.Group();
   const woodMat = makeMat(0x7c5330, 0.88, 0.03, { map: textures.wood });
+  const plankMat = makeMat(0x91643a, 0.85, 0.02, { map: textures.wood });
   const darkWoodMat = makeMat(0x4b321d, 0.9, 0.04);
   const rawTimberMat = makeMat(0xb68952, 0.84, 0.02);
-  const roofMat = makeMat(0x3a4d5c, 0.86, 0.05);
-  const ironMat = makeMat(0x474c52, 0.45, 0.75);
+  const roofMat = makeMat(0x2e404f, 0.88, 0.05, { map: textures.wood });
+  const stoneMat = makeMat(0x6b7075, 0.94, 0.02, { map: textures.stone });
+  const ironMat = makeMat(0x474c52, 0.42, 0.78);
   const clothMat = makeMat(0xc4b59b, 0.92, 0.0);
+  const winMat = makeMat(0xffc978, 0.45, 0.08, { emissive: 0xffa840, emissiveIntensity: 0.45 });
 
-  // 1. Carpenter Stall (front-right facing docks)
-  const stall = new THREE.Group();
-  stall.position.set(-4.2, 0, 2.2);
-  const counter = new THREE.Mesh(new THREE.BoxGeometry(3.8, 1.05, 1.25), woodMat);
-  counter.position.y = 0.52;
-  counter.castShadow = true;
-  stall.add(counter);
-  for (const [px, pz, h] of [[-1.75, -0.55, 2.6], [1.75, -0.55, 2.6], [-1.75, 0.55, 2.3], [1.75, 0.55, 2.3]]) {
-    const post = new THREE.Mesh(new THREE.BoxGeometry(0.16, h, 0.16), darkWoodMat);
-    post.position.set(px, h * 0.5, pz);
-    stall.add(post);
+  // 1. ENCLOSED SHIPMAKER & CARPENTER WORKSHOP BUILDING (left side of yard)
+  const workshop = new THREE.Group();
+  workshop.position.set(-5.8, 0, 1.4);
+
+  // Stone foundation plinth
+  const plinth = new THREE.Mesh(new THREE.BoxGeometry(8.2, 0.45, 6.2), stoneMat);
+  plinth.position.y = 0.22;
+  plinth.castShadow = true;
+  plinth.receiveShadow = true;
+  workshop.add(plinth);
+
+  // Wooden floor deck
+  const floorDeck = new THREE.Mesh(new THREE.BoxGeometry(7.8, 0.14, 5.8), darkWoodMat);
+  floorDeck.position.y = 0.48;
+  floorDeck.receiveShadow = true;
+  workshop.add(floorDeck);
+
+  // Enclosed timber walls (back, left, right, front with open framed doorway)
+  const backWall = new THREE.Mesh(new THREE.BoxGeometry(7.8, 3.6, 0.26), woodMat);
+  backWall.position.set(0, 2.3, -2.78);
+  backWall.castShadow = true;
+  backWall.receiveShadow = true;
+  const sideWallL = new THREE.Mesh(new THREE.BoxGeometry(0.26, 3.6, 5.8), woodMat);
+  sideWallL.position.set(-3.78, 2.3, 0);
+  sideWallL.castShadow = true;
+  const sideWallR = new THREE.Mesh(new THREE.BoxGeometry(0.26, 3.6, 5.8), woodMat);
+  sideWallR.position.set(3.78, 2.3, 0);
+  sideWallR.castShadow = true;
+  const frontWallL = new THREE.Mesh(new THREE.BoxGeometry(2.65, 3.6, 0.26), woodMat);
+  frontWallL.position.set(-2.55, 2.3, 2.78);
+  frontWallL.castShadow = true;
+  const frontWallR = new THREE.Mesh(new THREE.BoxGeometry(2.65, 3.6, 0.26), woodMat);
+  frontWallR.position.set(2.55, 2.3, 2.78);
+  frontWallR.castShadow = true;
+  const frontHeader = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.9, 0.26), woodMat);
+  frontHeader.position.set(0, 3.65, 2.78);
+  // Corner framing posts & doorway posts
+  for (const [px, pz] of [
+    [-3.78, -2.78], [3.78, -2.78], [-3.78, 2.78], [3.78, 2.78], [-1.22, 2.78], [1.22, 2.78],
+  ]) {
+    const col = new THREE.Mesh(new THREE.BoxGeometry(0.32, 3.8, 0.32), darkWoodMat);
+    col.position.set(px, 2.35, pz);
+    col.castShadow = true;
+    workshop.add(col);
   }
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.18, 2.4), roofMat);
-  roof.position.set(0, 2.58, 0);
-  roof.rotation.x = 0.16;
-  roof.castShadow = true;
-  stall.add(roof);
-  // Coiled rope & stacked repair planks beside stall
-  const plankStack = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.36, 0.85), rawTimberMat);
-  plankStack.position.set(-0.6, 0.18, 1.65);
-  const ropeCoil = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.09, 6, 12), clothMat);
+  // Glowing workshop windows on front & sides
+  for (const [wx, wy, wz, ry] of [
+    [-2.55, 2.45, 2.93, 0],
+    [2.55, 2.45, 2.93, 0],
+    [3.93, 2.45, 0, Math.PI * 0.5],
+    [-3.93, 2.45, 0, Math.PI * 0.5],
+  ]) {
+    const win = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.95, 0.08), winMat);
+    win.position.set(wx, wy, wz);
+    win.rotation.y = ry;
+    workshop.add(win);
+  }
+  workshop.add(backWall, sideWallL, sideWallR, frontWallL, frontWallR, frontHeader);
+
+  // Pitched shingle gable roof with overhanging eaves & ridge beam
+  const rHalfSpan = 3.55;
+  const rRise = 2.05;
+  const rSlope = Math.hypot(rHalfSpan, rRise);
+  const rAng = Math.atan2(rRise, rHalfSpan);
+  const roofBack = new THREE.Mesh(new THREE.BoxGeometry(8.9, 0.24, rSlope), roofMat);
+  roofBack.position.set(0, 4.1 + rRise * 0.5, -rHalfSpan * 0.5);
+  roofBack.rotation.x = -rAng;
+  roofBack.castShadow = true;
+  const roofFront = new THREE.Mesh(new THREE.BoxGeometry(8.9, 0.24, rSlope), roofMat);
+  roofFront.position.set(0, 4.1 + rRise * 0.5, rHalfSpan * 0.5);
+  roofFront.rotation.x = rAng;
+  roofFront.castShadow = true;
+  const ridge = new THREE.Mesh(new THREE.BoxGeometry(9.2, 0.3, 0.3), darkWoodMat);
+  ridge.position.set(0, 4.1 + rRise + 0.08, 0);
+  // Gable triangles
+  const gShape = new THREE.Shape();
+  gShape.moveTo(-2.9, 0);
+  gShape.lineTo(2.9, 0);
+  gShape.lineTo(0, rRise);
+  gShape.closePath();
+  const gGeo = new THREE.ExtrudeGeometry(gShape, { depth: 0.24, bevelEnabled: false });
+  gGeo.rotateY(Math.PI * 0.5);
+  gGeo.computeVertexNormals();
+  const gL = new THREE.Mesh(gGeo, woodMat);
+  gL.position.set(-3.9, 4.05, 0);
+  const gR = new THREE.Mesh(gGeo, woodMat);
+  gR.position.set(3.66, 4.05, 0);
+  workshop.add(roofBack, roofFront, ridge, gL, gR);
+
+  // Visible painted wooden signage mounted above the front doorway
+  const signTex = makeWoodSignTexture('SHIPMAKER & CARPENTER', 'Hulls · Masts · Repairs');
+  const signBoard = new THREE.Mesh(
+    new THREE.BoxGeometry(4.6, 1.05, 0.14),
+    [darkWoodMat, darkWoodMat, darkWoodMat, darkWoodMat, new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.72 }), darkWoodMat],
+  );
+  signBoard.position.set(0, 4.15, 3.05);
+  signBoard.castShadow = true;
+  workshop.add(signBoard);
+
+  // Front lean-to workbench porch with tools (saw, mallet, plane, nails)
+  const bench = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.92, 1.05), plankMat);
+  bench.position.set(-1.95, 0.85, 3.9);
+  bench.castShadow = true;
+  const malletHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.42, 6), darkWoodMat);
+  malletHandle.position.set(-2.5, 1.38, 3.9);
+  malletHandle.rotation.z = Math.PI * 0.45;
+  const malletHead = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.14, 0.14), rawTimberMat);
+  malletHead.position.set(-2.72, 1.4, 3.9);
+  const sawBlade = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.03, 0.16), ironMat);
+  sawBlade.position.set(-1.25, 1.34, 3.85);
+  sawBlade.rotation.y = 0.25;
+  const sawHandle = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.08, 0.14), darkWoodMat);
+  sawHandle.position.set(-0.88, 1.36, 3.94);
+  workshop.add(bench, malletHandle, malletHead, sawBlade, sawHandle);
+
+  // Indoor visible workbench + tool shelf inside doorway
+  const inBench = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.95, 1.1), rawTimberMat);
+  inBench.position.set(0, 1.02, -1.5);
+  workshop.add(inBench);
+
+  // Outdoor timber racks stacked with oak planks & keel beams
+  const rackGroup = new THREE.Group();
+  rackGroup.position.set(2.4, 0, 4.1);
+  for (const rx of [-1.2, 1.2]) {
+    const rPost = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.8, 0.18), darkWoodMat);
+    rPost.position.set(rx, 0.9, -0.45);
+    const rPost2 = rPost.clone();
+    rPost2.position.z = 0.45;
+    rackGroup.add(rPost, rPost2);
+  }
+  for (let tier = 0; tier < 3; tier++) {
+    const cross = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.12, 1.0), darkWoodMat);
+    cross.position.set(0, 0.35 + tier * 0.56, 0);
+    const plank = new THREE.Mesh(new THREE.BoxGeometry(3.3, 0.16, 0.72), tier % 2 === 0 ? rawTimberMat : plankMat);
+    plank.position.set(0, 0.49 + tier * 0.56, 0);
+    plank.castShadow = true;
+    rackGroup.add(cross, plank);
+  }
+  workshop.add(rackGroup);
+
+  // Coiled anchor rope & pitch/tar barrel outside door
+  const tarBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.34, 0.92, 10), darkWoodMat);
+  tarBarrel.position.set(1.9, 0.46, 3.3);
+  tarBarrel.castShadow = true;
+  const ropeCoil = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.1, 6, 12), clothMat);
   ropeCoil.rotation.x = Math.PI * 0.5;
-  ropeCoil.position.set(1.2, 0.09, 1.35);
-  stall.add(plankStack, ropeCoil);
-  group.add(stall);
+  ropeCoil.position.set(-0.2, 0.1, 3.85);
+  // Warm porch lantern
+  const lantern = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.34, 0.24), winMat);
+  lantern.position.set(1.5, 3.25, 3.1);
+  workshop.add(tarBarrel, ropeCoil, lantern);
+  group.add(workshop);
 
-  // 2. Unfinished Ship Skeleton on wooden scaffolding
+  // 2. ~40%-COMPLETE SHIP SKELETON ON STOCKS (reinforced keel, 15 curved ribs, partial clinker planking, deck crossbeams, partial decking, scaffolding & ladders!)
   const hull = new THREE.Group();
-  hull.position.set(2.8, 0, -0.6);
+  hull.position.set(3.4, 0, -0.5);
 
-  // Keel timber resting on cradle blocks
-  const keel = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.36, 9.6), darkWoodMat);
-  keel.position.set(0, 0.72, 0);
+  // Reinforced heavy keel + inner keelson + cradle blocks & bilge shores
+  const keel = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.48, 11.4), darkWoodMat);
+  keel.position.set(0, 0.74, 0);
   keel.castShadow = true;
-  hull.add(keel);
-  for (const bz of [-3.4, -1.2, 1.2, 3.4]) {
-    const block = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.54, 0.52), woodMat);
-    block.position.set(0, 0.27, bz);
+  const keelson = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.28, 9.8), rawTimberMat);
+  keelson.position.set(0, 1.06, 0);
+  keelson.castShadow = true;
+  hull.add(keel, keelson);
+  for (const bz of [-4.4, -2.2, 0, 2.2, 4.4]) {
+    const block = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.52, 0.56), woodMat);
+    block.position.set(0, 0.26, bz);
+    block.castShadow = true;
     hull.add(block);
   }
-
-  // Curved bow stem & stern post
-  for (const [sz, dir] of [[-4.8, -1], [4.8, 1]]) {
-    const stem = new THREE.Mesh(new THREE.BoxGeometry(0.28, 2.6, 0.34), darkWoodMat);
-    stem.position.set(0, 1.75, sz + dir * 0.35);
-    stem.rotation.x = dir * 0.32;
-    hull.add(stem);
+  // Angled bilge shore props bracing the hull flanks
+  for (const sz of [-3.0, 0, 3.0]) {
+    for (const dir of [-1, 1]) {
+      const shore = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.65, 0.14), darkWoodMat);
+      shore.position.set(dir * 1.48, 0.76, sz);
+      shore.rotation.z = dir * 0.48;
+      hull.add(shore);
+    }
   }
 
-  // Exposed rib frames spaced down the keel
-  for (let i = -4; i <= 4; i++) {
-    const rz = i * 0.98;
-    const widthScale = Math.max(0.45, 1 - Math.pow(i / 5.0, 2) * 0.65);
+  // Tall curved bow stem & stern post with inner apron knees
+  for (const [sz, dir] of [[-5.6, -1], [5.6, 1]]) {
+    const stemLow = new THREE.Mesh(new THREE.BoxGeometry(0.34, 2.2, 0.4), darkWoodMat);
+    stemLow.position.set(0, 1.6, sz + dir * 0.28);
+    stemLow.rotation.x = dir * 0.26;
+    const stemHigh = new THREE.Mesh(new THREE.BoxGeometry(0.28, 1.85, 0.34), darkWoodMat);
+    stemHigh.position.set(0, 3.15, sz + dir * 0.72);
+    stemHigh.rotation.x = dir * 0.46;
+    const knee = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.9, 1.1), rawTimberMat);
+    knee.position.set(0, 1.18, sz - dir * 0.45);
+    hull.add(stemLow, stemHigh, knee);
+  }
+
+  // 15 closely spaced curved wooden ribs/frames along the entire keel
+  for (let i = -7; i <= 7; i++) {
+    const rz = i * 0.74;
+    const t = i / 7.5;
+    const widthScale = Math.max(0.34, 1 - t * t * 0.72);
     const rib = new THREE.Mesh(
-      new THREE.TorusGeometry(1.55 * widthScale, 0.085, 6, 12, Math.PI),
-      rawTimberMat,
+      new THREE.TorusGeometry(1.78 * widthScale, 0.095, 6, 14, Math.PI),
+      i % 2 === 0 ? rawTimberMat : plankMat,
     );
-    rib.position.set(0, 2.1, rz);
+    rib.position.set(0, 2.38, rz);
     rib.rotation.z = Math.PI;
-    rib.scale.set(1.05, 0.85, 1);
+    rib.scale.set(1.08, 0.92, 1);
     rib.castShadow = true;
     hull.add(rib);
+
+    // Every second rib gets a heavy horizontal floor timber crossing the keel
+    if (i % 2 === 0) {
+      const floorBeam = new THREE.Mesh(new THREE.BoxGeometry(2.1 * widthScale, 0.14, 0.16), darkWoodMat);
+      floorBeam.position.set(0, 1.16, rz);
+      hull.add(floorBeam);
+    }
   }
 
-  // Partial lower hull planking strakes on one side to show active construction
-  for (const [sx, ry, rotZ] of [[-1.32, 1.2, -0.58], [1.32, 1.15, 0.58]]) {
-    const strake = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.55, 6.8), woodMat);
-    strake.position.set(sx, ry, 0.2);
-    strake.rotation.z = rotZ;
+  // Partial outer clinker/lapstrake hull planking (~40% complete on both port & starboard sides!)
+  const strakeConfigs: Array<[number, number, number, number, number]> = [
+    // [sideX, y, zCenter, length, tiltZ]
+    [-1.16, 1.15, 0.0, 9.4, -0.35],
+    [1.16, 1.15, 0.0, 9.4, 0.35],
+    [-1.56, 1.48, 0.25, 8.6, -0.58],
+    [1.56, 1.48, -0.25, 8.6, 0.58],
+    [-1.84, 1.88, 0.55, 7.6, -0.92],
+    [1.84, 1.88, -0.35, 7.2, 0.92],
+    [-1.94, 2.3, 0.9, 5.8, -1.28],
+    [1.94, 2.3, -0.8, 4.9, 1.28],
+  ];
+  for (const [sx, sy, sz, len, rz] of strakeConfigs) {
+    const strake = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.42, len), woodMat);
+    strake.position.set(sx, sy, sz);
+    strake.rotation.z = rz;
+    strake.castShadow = true;
     hull.add(strake);
   }
+  // Upper gunwale / sheer clamp timber tying the midship ribs together
+  for (const dir of [-1, 1]) {
+    const clamp = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 8.2), darkWoodMat);
+    clamp.position.set(dir * 1.9, 2.58, 0);
+    clamp.castShadow = true;
+    hull.add(clamp);
+    // Longitudinal iron bolt studs along hull
+    for (let bz = -3.2; bz <= 3.2; bz += 1.6) {
+      const bolt = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.08), ironMat);
+      bolt.position.set(dir * 1.96, 2.58, bz);
+      hull.add(bolt);
+    }
+  }
 
-  // Wooden scaffolding platforms on both sides of the ship skeleton
-  for (const scX of [-2.45, 2.45]) {
-    for (const scZ of [-2.6, 2.6]) {
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.4, 0.16), darkWoodMat);
-      leg.position.set(scX, 1.2, scZ);
+  // Deck crossbeams (thwarts) & partial laid stern/midship planking
+  for (const tz of [-3.6, -2.4, -1.2, 0, 1.2, 2.4, 3.6]) {
+    const bw = 3.6 * Math.max(0.45, 1 - Math.pow(tz / 5.4, 2) * 0.6);
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(bw, 0.16, 0.24), rawTimberMat);
+    beam.position.set(0, 2.42, tz);
+    beam.castShadow = true;
+    hull.add(beam);
+  }
+  // Longitudinal deck carlings
+  for (const cx of [-0.65, 0.65]) {
+    const carling = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 5.2), darkWoodMat);
+    carling.position.set(cx, 2.46, 0.4);
+    hull.add(carling);
+  }
+  // Partial laid plank deck section amidships
+  for (let px = -1.1; px <= 1.1; px += 0.44) {
+    const dPlank = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.07, 2.8), plankMat);
+    dPlank.position.set(px, 2.54, 1.5);
+    dPlank.receiveShadow = true;
+    hull.add(dPlank);
+  }
+
+  // Multi-level wooden scaffolding + cross-bracing + angled ladders on both flanks
+  for (const scX of [-2.85, 2.85]) {
+    for (const scZ of [-3.4, 0, 3.4]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.18, 3.3, 0.18), darkWoodMat);
+      leg.position.set(scX, 1.65, scZ);
+      leg.castShadow = true;
       hull.add(leg);
     }
-    const deck = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.14, 6.2), rawTimberMat);
-    deck.position.set(scX, 1.45, 0);
-    deck.castShadow = true;
-    hull.add(deck);
+    const lowerDeck = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.14, 7.6), rawTimberMat);
+    lowerDeck.position.set(scX, 1.48, 0);
+    lowerDeck.castShadow = true;
+    const upperDeck = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.12, 4.4), plankMat);
+    upperDeck.position.set(scX, 2.68, -1.2);
+    upperDeck.castShadow = true;
+    hull.add(lowerDeck, upperDeck);
+
+    // X-brace poles
+    for (const sgn of [-1, 1]) {
+      const brace = new THREE.Mesh(new THREE.BoxGeometry(0.09, 2.3, 0.09), darkWoodMat);
+      brace.position.set(scX + (scX < 0 ? -0.45 : 0.45), 1.4, sgn * 1.7);
+      brace.rotation.x = sgn * 0.65;
+      hull.add(brace);
+    }
+
+    // Angled wooden ladder leaning up to the scaffolding deck
+    const lad = new THREE.Group();
+    lad.position.set(scX + (scX < 0 ? -0.78 : 0.78), 0, 2.9);
+    lad.rotation.z = scX < 0 ? -0.34 : 0.34;
+    for (const rz of [-0.26, 0.26]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.07, 2.85, 0.07), darkWoodMat);
+      rail.position.set(0, 1.35, rz);
+      lad.add(rail);
+    }
+    for (let r = 0; r < 7; r++) {
+      const rung = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.56), rawTimberMat);
+      rung.position.set(0, 0.35 + r * 0.38, 0);
+      lad.add(rung);
+    }
+    hull.add(lad);
   }
   group.add(hull);
 
-  // 3. Two animated shipwright workers actively nailing & hammering
+  // 3. Two animated shipwright workers actively nailing & hammering on the scaffolding
   const workerHammerArms: THREE.Object3D[] = [];
   const workerConfigs: [number, number, number, number, number][] = [
-    [0.35, 1.52, -0.9, Math.PI * 0.5, 0x4e677a],
-    [5.25, 1.52, 0.8, -Math.PI * 0.5, 0x7c5138],
+    [0.55, 1.56, -0.8, Math.PI * 0.5, 0x4e677a],
+    [6.25, 1.56, 0.85, -Math.PI * 0.5, 0x7c5138],
   ];
   for (const [wx, wy, wz, rotY, tunicColor] of workerConfigs) {
     const worker = new THREE.Group();
@@ -13179,6 +13481,143 @@ export function buildShipyardYard(textures: GameTextures): ShipyardYardRig {
   }
 
   return { group, workerHammerArms };
+}
+
+/** Forest-edge Timber & Lumberjack Cabin with stacked log piles, chopping block with embedded axe, saw horse, and painted signage. */
+export function buildLumberjackCabin(textures: GameTextures): LitBuildingResult {
+  const group = new THREE.Group();
+  const logMat = makeMat(0x6e4a2b, 0.9, 0.02, { map: textures.wood });
+  const cutLogMat = makeMat(0xc49a64, 0.85, 0.02);
+  const darkWoodMat = makeMat(0x3f2918, 0.92, 0.03);
+  const roofMat = makeMat(0x3b4932, 0.92, 0.02, { map: textures.wood });
+  const stoneMat = makeMat(0x666b6e, 0.95, 0.02, { map: textures.stone });
+  const ironMat = makeMat(0x4a5058, 0.42, 0.78);
+  const winMat = new THREE.MeshStandardMaterial({ color: 0x3b352c, emissive: 0xffb347, emissiveIntensity: 0, roughness: 0.4, metalness: 0.1 });
+  const windowMats: THREE.MeshStandardMaterial[] = [winMat];
+  const lanternLights: THREE.PointLight[] = [];
+
+  // Stone base plinth
+  const plinth = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.42, 5.4), stoneMat);
+  plinth.position.y = 0.21;
+  plinth.receiveShadow = true;
+  plinth.castShadow = true;
+  group.add(plinth);
+
+  // Main cabin log body
+  const body = new THREE.Mesh(new THREE.BoxGeometry(6.8, 3.2, 4.9), logMat);
+  body.position.y = 2.0;
+  body.castShadow = true;
+  body.receiveShadow = true;
+  group.add(body);
+
+  // Front porch & door frame
+  const porch = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.22, 1.8), darkWoodMat);
+  porch.position.set(0, 0.28, 3.3);
+  const door = new THREE.Mesh(new THREE.BoxGeometry(1.35, 2.3, 0.16), darkWoodMat);
+  door.position.set(0, 1.55, 2.48);
+  for (const px of [-1.4, 1.4]) {
+    const pPost = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.5, 0.18), darkWoodMat);
+    pPost.position.set(px, 1.55, 4.0);
+    group.add(pPost);
+  }
+  const porchRoof = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.16, 2.1), roofMat);
+  porchRoof.position.set(0, 2.82, 3.32);
+  porchRoof.rotation.x = 0.2;
+  porchRoof.castShadow = true;
+  group.add(porch, door, porchRoof);
+
+  // Glowing front & side windows
+  for (const [wx, wy, wz, ry] of [
+    [-2.1, 2.05, 2.48, 0],
+    [2.1, 2.05, 2.48, 0],
+    [3.44, 2.05, 0, Math.PI * 0.5],
+  ]) {
+    const win = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.85, 0.1), winMat);
+    win.position.set(wx, wy, wz);
+    win.rotation.y = ry;
+    group.add(win);
+  }
+
+  // Steep pitched cabin roof + stone chimney
+  const halfSpan = 3.1;
+  const rise = 2.05;
+  const slopeLen = Math.hypot(halfSpan, rise);
+  const ang = Math.atan2(rise, halfSpan);
+  const roofL = new THREE.Mesh(new THREE.BoxGeometry(7.7, 0.24, slopeLen), roofMat);
+  roofL.position.set(0, 3.55 + rise * 0.5, -halfSpan * 0.5);
+  roofL.rotation.x = -ang;
+  roofL.castShadow = true;
+  const roofR = new THREE.Mesh(new THREE.BoxGeometry(7.7, 0.24, slopeLen), roofMat);
+  roofR.position.set(0, 3.55 + rise * 0.5, halfSpan * 0.5);
+  roofR.rotation.x = ang;
+  roofR.castShadow = true;
+  const ridge = new THREE.Mesh(new THREE.BoxGeometry(8.0, 0.26, 0.26), darkWoodMat);
+  ridge.position.set(0, 3.55 + rise + 0.08, 0);
+  const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.85, 2.8, 0.85), stoneMat);
+  chimney.position.set(-2.3, 4.9, -1.1);
+  chimney.castShadow = true;
+  group.add(roofL, roofR, ridge, chimney);
+
+  // Visible painted wooden sign: LUMBERJACK & TIMBER
+  const signTex = makeWoodSignTexture('LUMBERJACK & TIMBER', 'Logs · Planks · Firewood');
+  const signBoard = new THREE.Mesh(
+    new THREE.BoxGeometry(3.8, 0.9, 0.14),
+    [darkWoodMat, darkWoodMat, darkWoodMat, darkWoodMat, new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.72 }), darkWoodMat],
+  );
+  signBoard.position.set(0, 3.2, 4.18);
+  signBoard.castShadow = true;
+  group.add(signBoard);
+
+  // Stacked log piles outside left side of cabin
+  for (let row = 0; row < 3; row++) {
+    const count = 4 - row;
+    for (let li = 0; li < count; li++) {
+      const log = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 3.2, 8), logMat);
+      log.rotation.z = Math.PI * 0.5;
+      log.position.set(-4.6, 0.24 + row * 0.41, -0.6 + (li - (count - 1) * 0.5) * 0.52);
+      log.castShadow = true;
+      group.add(log);
+    }
+  }
+  // Round chopping block + embedded woodcutter axe (front-left)
+  const block = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.46, 0.68, 10), [logMat, cutLogMat, cutLogMat]);
+  block.position.set(-3.4, 0.34, 3.2);
+  block.castShadow = true;
+  const axeHaft = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.035, 0.85, 6), darkWoodMat);
+  axeHaft.position.set(-3.2, 0.98, 3.2);
+  axeHaft.rotation.z = -0.55;
+  const axeHead = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.16, 0.05), ironMat);
+  axeHead.position.set(-3.42, 0.74, 3.2);
+  axeHead.rotation.z = -0.55;
+  group.add(block, axeHaft, axeHead);
+
+  // Wooden saw horse + fresh sawn plank (front-right)
+  const shGroup = new THREE.Group();
+  shGroup.position.set(3.8, 0, 2.9);
+  const shTop = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.14, 0.22), darkWoodMat);
+  shTop.position.y = 0.86;
+  shGroup.add(shTop);
+  for (const lx of [-0.72, 0.72]) {
+    for (const sgn of [-1, 1]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.98, 0.1), darkWoodMat);
+      leg.position.set(lx, 0.45, sgn * 0.22);
+      leg.rotation.x = -sgn * 0.28;
+      shGroup.add(leg);
+    }
+  }
+  const plank = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.1, 0.48), cutLogMat);
+  plank.position.set(0.1, 0.98, 0);
+  plank.castShadow = true;
+  shGroup.add(plank);
+  group.add(shGroup);
+
+  // Warm porch lantern light
+  const porchLight = new THREE.PointLight(0xffb85c, 16, 16, 1.5);
+  porchLight.position.set(0, 2.55, 4.1);
+  group.add(porchLight);
+  lanternLights.push(porchLight);
+
+  return { group, windowMats, lanternLights };
 }
 
 /** Floating golden guidance arrow for the New Game tutorial sequence. */
