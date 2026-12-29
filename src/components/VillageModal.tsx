@@ -92,6 +92,10 @@ import {
   PEN_UPGRADES,
   POND_BUILD_COST,
   POND_UPGRADES,
+  BASE_FARM_PLOTS,
+  MAX_FARM_PLOTS,
+  FARM_PLOTS_PER_UPGRADE,
+  getFarmPlotUpgradeCostGold,
   SEED_WEIGHT,
   SHIP_TIERS,
   SHIP_UPGRADE_DEFS,
@@ -219,6 +223,8 @@ interface VillageModalProps {
   onUpgradePond?: () => void;
   onHarvestPond?: () => void;
   onStockPond?: () => void;
+  onStockCaughtFish?: (species?: FishSpecies) => void;
+  onUpgradeFarmPlots?: () => void;
   onFeedPond?: () => void;
   onDepositGold: (amount: number) => void;
   onWithdrawGold: (amount: number) => void;
@@ -703,6 +709,15 @@ export function VillageModal(props: VillageModalProps) {
                           </span>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
+                          {hud.pondBuilt && qty > 0 && hud.pondFish.length < hud.pondMaxFish && props.onStockCaughtFish && (
+                            <button
+                              type="button"
+                              onClick={() => props.onStockCaughtFish?.(sp)}
+                              className="px-2.5 py-1.5 rounded text-xs font-semibold bg-sky-500/20 hover:bg-sky-500/35 text-sky-200 border border-sky-400/35 cursor-pointer whitespace-nowrap"
+                            >
+                              Put in Pond
+                            </button>
+                          )}
                           <span className="px-2 py-1 text-[10px] text-amber-300/80 whitespace-nowrap">
                             Cook to Eat
                           </span>
@@ -993,9 +1008,20 @@ export function VillageModal(props: VillageModalProps) {
                           onClick={props.onStockPond}
                           className="px-2.5 py-1.5 rounded text-xs font-semibold bg-sky-400 hover:bg-sky-300 text-stone-950 cursor-pointer whitespace-nowrap"
                         >
-                          Stock
+                          Stock Fry
                         </button>
                       )}
+                      {FISH_SPECIES_LIST.some((sp) => (hud.inventory.fishBySpecies?.[sp] ?? 0) > 0) &&
+                        hud.pondFish.length < hud.pondMaxFish &&
+                        props.onStockCaughtFish && (
+                          <button
+                            type="button"
+                            onClick={() => props.onStockCaughtFish?.()}
+                            className="px-2.5 py-1.5 rounded text-xs font-semibold bg-teal-400 hover:bg-teal-300 text-stone-950 cursor-pointer whitespace-nowrap"
+                          >
+                            Add Catch
+                          </button>
+                        )}
                       {(hud.inventory.feed ?? 0) > 0 && hud.pondFeed < hud.pondBarrelMax - 10 && props.onFeedPond && (
                         <button
                           type="button"
@@ -3543,9 +3569,44 @@ export function VillageModal(props: VillageModalProps) {
                 )}
                 {isPondS && (
                   <>
-                    <div>Fish Capacity: <span className="font-semibold text-sky-200">{hud.pondMaxFish}</span></div>
+                    <div>Fish Capacity: <span className="font-semibold text-sky-200">{hud.pondFish.length} / {hud.pondMaxFish}</span></div>
                     <div>Growth Speed: <span className="font-semibold text-sky-200">{hud.pondGrowthMult}x</span></div>
                     <div>Feed Barrel Max: <span className="font-semibold text-sky-200">{hud.pondBarrelMax}%</span></div>
+                    {hud.pondBuilt && hud.pondFish.length < hud.pondMaxFish && props.onStockCaughtFish && (
+                      <div className="pt-2 mt-2 border-t border-white/10 space-y-1.5">
+                        <div className="text-[11px] font-semibold text-sky-200">
+                          Release Caught Fish (Ocean &amp; Fresh) into Pond
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {FISH_SPECIES_LIST.filter((sp) => (hud.inventory.fishBySpecies?.[sp] ?? 0) > 0).length === 0 ? (
+                            <span className="text-[11px] text-stone-400">
+                              No caught fish in bag yet. Catch ocean fish while sailing or off the pier.
+                            </span>
+                          ) : (
+                            FISH_SPECIES_LIST.filter((sp) => (hud.inventory.fishBySpecies?.[sp] ?? 0) > 0).map((sp) => {
+                              const def = FISH_DEFS[sp];
+                              const count = hud.inventory.fishBySpecies?.[sp] ?? 0;
+                              const isOcean = OCEAN_FISH_SPECIES.includes(sp);
+                              return (
+                                <button
+                                  key={sp}
+                                  type="button"
+                                  onClick={() => props.onStockCaughtFish?.(sp)}
+                                  className={`px-2 py-1 rounded text-[11px] font-semibold cursor-pointer flex items-center gap-1 border ${
+                                    isOcean
+                                      ? 'bg-sky-500/20 hover:bg-sky-500/35 text-sky-100 border-sky-400/45'
+                                      : 'bg-teal-500/20 hover:bg-teal-500/35 text-teal-100 border-teal-400/40'
+                                  }`}
+                                >
+                                  <span>{def.name} (×{count})</span>
+                                  {isOcean && <span className="text-[9.5px] text-amber-200">Ocean</span>}
+                                </button>
+                              );
+                            })
+                          )}
+                        </div>
+                      </div>
+                    )}
                   </>
                 )}
                 {!isPenS && !isPondS && (
@@ -3555,6 +3616,38 @@ export function VillageModal(props: VillageModalProps) {
                     <div>Feed &amp; Water Barrels: <span className="font-semibold text-amber-200">{hud.coopBarrelMax}%</span></div>
                   </>
                 )}
+                {(() => {
+                  const plotCount = hud.farmPlotCount ?? BASE_FARM_PLOTS;
+                  const maxPlots = hud.maxFarmPlots ?? MAX_FARM_PLOTS;
+                  const plotCostGold = getFarmPlotUpgradeCostGold(plotCount);
+                  const canExpand = plotCount < maxPlots && totalPurseSilver >= plotCostGold * SILVER_PER_GOLD;
+                  return (
+                    <div className="pt-2 mt-2 border-t border-white/10 flex items-center justify-between gap-2">
+                      <div>
+                        <div className="text-[11px] text-stone-200 font-semibold tabular-nums">
+                          Farm Crop Plots: {plotCount} / {maxPlots}
+                        </div>
+                        <div className="text-[10px] text-stone-400">
+                          Every upgrade adds +{FARM_PLOTS_PER_UPGRADE} plots (max {maxPlots})
+                        </div>
+                      </div>
+                      {props.onUpgradeFarmPlots && plotCount < maxPlots && (
+                        <button
+                          type="button"
+                          disabled={!canExpand}
+                          onClick={props.onUpgradeFarmPlots}
+                          className={`px-2.5 py-1.5 rounded text-[11px] font-bold whitespace-nowrap cursor-pointer ${
+                            canExpand
+                              ? 'bg-emerald-400 hover:bg-emerald-300 text-stone-950'
+                              : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                          }`}
+                        >
+                          +{Math.min(FARM_PLOTS_PER_UPGRADE, maxPlots - plotCount)} Plots · {plotCostGold}g
+                        </button>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
               {nextDef && nextTier ? (
                 <div className="rounded-lg border border-amber-400/25 bg-amber-950/20 p-3.5 space-y-2.5">
@@ -3563,6 +3656,9 @@ export function VillageModal(props: VillageModalProps) {
                   </div>
                   <p className="text-[11px] text-stone-300 leading-relaxed">
                     {nextDef.description}
+                    {(hud.farmPlotCount ?? BASE_FARM_PLOTS) < (hud.maxFarmPlots ?? MAX_FARM_PLOTS)
+                      ? ` · Also unlocks +${FARM_PLOTS_PER_UPGRADE} farm plots (up to ${hud.maxFarmPlots ?? MAX_FARM_PLOTS}).`
+                      : ''}
                   </p>
                   <div className="flex items-center justify-between pt-1">
                     <span className="text-xs font-bold tabular-nums" style={{ color: '#FFD700' }}>

@@ -246,6 +246,10 @@ import {
   getMaxCrew,
   getMaxPenAnimals,
   getMaxPondFish,
+  BASE_FARM_PLOTS,
+  MAX_FARM_PLOTS,
+  FARM_PLOTS_PER_UPGRADE,
+  getFarmPlotUpgradeCostGold,
   getPenBarrelMax,
   getPenTier,
   getPondBarrelMax,
@@ -856,6 +860,7 @@ export class FjordfallEngine {
   private seaRocks: SeaRock[] = [];
   private enemyShips: EnemyShip[] = [];
   private farmPlots: FarmPlotRuntime[] = [];
+  private farmPlotProxies: THREE.Mesh[] = [];
   private wellPos = new THREE.Vector3(-85, 0, 4);
   private harborWellPos = new THREE.Vector3(-21, 0, 136);
   private homesteadCampfirePos = new THREE.Vector3(-77, 0, 18);
@@ -2084,7 +2089,12 @@ export class FjordfallEngine {
           if (typeof parsed.inventory.fingerlingsBySpecies[sp] !== 'number') parsed.inventory.fingerlingsBySpecies[sp] = 0;
         }
       }
-      parsed.farmPlots = parsed.farmPlots.map((fp) => ({ ...fp, cropType: fp.cropType ?? 'wheat' }));
+      parsed.farmPlots = parsed.farmPlots
+        .slice(0, MAX_FARM_PLOTS)
+        .map((fp) => ({ ...fp, cropType: fp.cropType ?? 'wheat' }));
+      while (parsed.farmPlots.length < BASE_FARM_PLOTS) {
+        parsed.farmPlots.push({ stage: 'empty', progress: 0, cropType: 'wheat' });
+      }
       if (typeof parsed.enlisted !== 'boolean') parsed.enlisted = false;
       if (!parsed.stats) parsed.stats = { ...INITIAL_COMBAT_STATS };
       else {
@@ -2312,6 +2322,7 @@ export class FjordfallEngine {
       this.save.farmPlots.forEach((p, idx) => {
         this.farmPlots[idx]?.rig.setStage(p.stage, p.progress, p.cropType ?? 'wheat');
       });
+      this.syncFarmPlotVisibility();
       this.syncLivestockMeshes();
       this.syncBirdMeshes();
       this.rebuildPlayerRig();
@@ -2850,11 +2861,11 @@ export class FjordfallEngine {
           // Direct Farm-to-Tavern walking path (between player farm south gate and tavern north gate)
           const onFarmToTavernPath = Math.abs(lx + 42.5) < 3.6 && lz > 47 && lz < 91;
           // Slightly narrower secondary Rear Farm Connector Road:
-          // runs from back of player farm between farm & Earl's land, west around farm, directly to Shipmaker's yard (-44, 166)
-          const onRearFarmNorth = Math.abs(lz + 21) < 2.8 && lx > -115 && lx < -32;
-          const onRearFarmWest = Math.abs(lx + 114) < 2.8 && lz > -22 && lz < 129;
+          // runs from back of player farm between farm & Earl's land, west around expanded farm, directly to Shipmaker's yard (-44, 166)
+          const onRearFarmNorth = Math.abs(lz + 21) < 2.8 && lx > -122 && lx < -32;
+          const onRearFarmWest = Math.abs(lx + 121) < 2.8 && lz > -22 && lz < 129;
           const onRearFarmToShipyard = (() => {
-            const ax = -114, az = 128, bx = -44, bz = 166;
+            const ax = -121, az = 128, bx = -44, bz = 166;
             const abx = bx - ax, abz = bz - az;
             const t = Math.max(0, Math.min(1, ((lx - ax) * abx + (lz - az) * abz) / (abx * abx + abz * abz)));
             const px = ax + t * abx, pz = az + t * abz;
@@ -3212,17 +3223,31 @@ export class FjordfallEngine {
       this.solidRects.push({ minX: cx - w * 0.5, maxX: cx + w * 0.5, minZ: cz - d * 0.5, maxZ: cz + d * 0.5 });
     };
 
-    // 1. PLAYER'S ENCLOSED HOMESTEAD — West of widened Kingsroad (x: -107..-35, z: -18..52)
+    // 1. PLAYER'S EXPANDED ENCLOSED HOMESTEAD — West of widened Kingsroad (x: -114..-35, z: -18..58)
+    // First 6 plots are starter plots; upgrades unlock +3 at a time up to MAX_FARM_PLOTS (20).
     const plotCoords: [number, number][] = [
+      // Starter 6 (0..5)
       [-79, 0], [-75, 0], [-79, 4], [-75, 4], [-79, 8], [-75, 8],
+      // Expansion +3 (6..8)
+      [-79, -4], [-75, -4], [-71, -4],
+      // Expansion +3 (9..11)
+      [-79, -8], [-75, -8], [-71, -8],
+      // Expansion +3 (12..14)
+      [-79, -12], [-75, -12], [-71, -12],
+      // Expansion +3 (15..17)
+      [-83, -4], [-83, -8], [-83, -12],
+      // Final +2 to max 20 (18..19)
+      [-79, 12], [-75, 12],
     ];
     this.farmPlots = [];
     plotCoords.forEach(([px, pz], idx) => {
       const py = islandHeightAt(skagen, px, pz);
       const rig = buildFarmPlot();
+      const unlocked = idx < this.save.farmPlots.length;
       const state = this.save.farmPlots[idx] ?? { stage: 'empty', progress: 0, cropType: 'wheat' };
       rig.setStage(state.stage, state.progress, state.cropType ?? 'wheat');
       rig.group.position.set(px, py - 0.04, pz);
+      rig.group.visible = unlocked;
       this.skagenTownGroup.add(rig.group);
       this.farmPlots.push({ index: idx, rig, pos: new THREE.Vector3(px, py, pz) });
     });
@@ -4301,21 +4326,21 @@ export class FjordfallEngine {
       this.solidRects.push({ minX, maxX, minZ, maxZ });
     };
 
-    // Dedicated ENCLOSED Player Homestead Fence (x: [-107, -35], z: [-18, 52], East Gate z = 14..26, Rear North Gate x = -93..-86, South Tavern Gate x = -46..-39)
-    addFence(-107, -18, -93, -18);
+    // Dedicated EXPANDED ENCLOSED Player Homestead Fence (x: [-114, -35], z: [-18, 58], East Gate z = 14..26, Rear North Gate x = -93..-86, South Tavern Gate x = -46..-39)
+    addFence(-114, -18, -93, -18);
     addFence(-86, -18, -35, -18);
-    addFence(-107, 52, -46, 52);
-    addFence(-39, 52, -35, 52);
-    addFence(-107, -18, -107, 52);
+    addFence(-114, 58, -46, 58);
+    addFence(-39, 58, -35, 58);
+    addFence(-114, -18, -114, 58);
     addFence(-35, -18, -35, 14);
-    addFence(-35, 26, -35, 52);
+    addFence(-35, 26, -35, 58);
 
     // Wide KINGSROAD expanded westward to the Homestead & Tavern line (x: -35..14, z: -24..86)
     addFence(-14.0, 192, -14.0, 162);
     addFence(-14.0, 142, -14.0, 124);
     addFence(-14.0, 112, -14.0, 104);
     // Corridor between player farm (z = -18) and Earl's land (z = -24) stays open eastward to Kingsroad
-    addFence(-35, 52, -35, 86);
+    addFence(-35, 58, -35, 86);
 
     // Ground-conforming dirt & cobble path strips for Farm-to-Tavern path and secondary Rear Farm Connector road to Shipmaker's yard
     {
@@ -4355,11 +4380,11 @@ export class FjordfallEngine {
         }
       };
       // 1. Direct Farm-to-Tavern cobble/dirt walking path
-      addPathSegment(-42.5, 48, -42.5, 89, 4.6, true);
+      addPathSegment(-42.5, 54, -42.5, 89, 4.6, true);
       // 2. Slightly narrower secondary Rear Farm Connector road -> between farm & Earl's land -> west flank -> Shipmaker's yard
-      addPathSegment(-32, -21, -114, -21, 3.2, false);
-      addPathSegment(-114, -21, -114, 128, 3.2, false);
-      addPathSegment(-114, 128, -44, 166, 3.2, true);
+      addPathSegment(-32, -21, -121, -21, 3.2, false);
+      addPathSegment(-121, -21, -121, 128, 3.2, false);
+      addPathSegment(-121, 128, -44, 166, 3.2, true);
     }
     addFence(14.0, 192, 14.0, 162);
     addFence(14.0, 142, 14.0, 124);
@@ -5124,9 +5149,10 @@ export class FjordfallEngine {
       return m;
     };
 
-    // Farm plot proxies
+    // Farm plot proxies (visibility synced with unlocked save.farmPlots count, up to 20)
+    this.farmPlotProxies = [];
     this.farmPlots.forEach((fp) => {
-      addHitProxy(fp.pos.x, fp.pos.y, fp.pos.z, 2.8, 1.35, 2.8, {
+      const proxy = addHitProxy(fp.pos.x, fp.pos.y, fp.pos.z, 2.8, 1.35, 2.8, {
         key: 'Tap',
         label: 'Tend Crop',
         shortLabel: 'Crop',
@@ -5134,6 +5160,8 @@ export class FjordfallEngine {
         plotIndex: fp.index,
         maxDist: 6.2,
       });
+      proxy.visible = fp.index < this.save.farmPlots.length;
+      this.farmPlotProxies.push(proxy);
     });
 
     addHitProxy(this.wellPos.x, this.wellPos.y, this.wellPos.z, 2.4, 2.3, 2.4, {
@@ -6874,6 +6902,7 @@ export class FjordfallEngine {
       (fp.rig.group.userData as { isGodSeed?: boolean }).isGodSeed = Boolean(s.isGodSeed);
       fp.rig.setStage(s.stage, s.progress, s.cropType ?? 'wheat');
     });
+    this.syncFarmPlotVisibility();
     for (const isl of this.islands) {
       const s = this.save.islands[isl.def.id];
       isl.banner.setOwner(s.owner);
@@ -7331,6 +7360,10 @@ export class FjordfallEngine {
       this.upgradeFishPond();
     } else if (prompt.action === 'stock_pond') {
       this.stockFishPond();
+    } else if (prompt.action === 'stock_caught_pond') {
+      this.stockCaughtFishInPond();
+    } else if (prompt.action === 'upgrade_farm_plots') {
+      this.upgradeFarmPlots();
     } else if (prompt.action === 'feed_pond') {
       this.feedFishPond();
     } else if (prompt.action === 'harvest_pond') {
@@ -7474,9 +7507,11 @@ export class FjordfallEngine {
     this.troughsRig?.setTier(nextTier);
     this.troughsRig?.setLevels(this.save.penWater, this.save.penFeed, def.barrelCapacityPct);
     this.lastPenTier = nextTier;
+    const addedPlots = this.addFarmPlots(FARM_PLOTS_PER_UPGRADE);
     this.spawnParticles(this.penPos.clone().add(new THREE.Vector3(0, 1.8, 0)), 0xf2c14e, 24, 8, 1.0);
     this.audio.playVictoryFanfare();
-    this.showBanner(`Upgraded Pen → Tier ${nextTier}: ${def.name} (${def.capacity} livestock · ${def.barrelCapacityPct}% barrels)!`, 'gold', 3.6);
+    const plotNote = addedPlots > 0 ? ` · +${addedPlots} farm plots (${this.save.farmPlots.length}/${MAX_FARM_PLOTS})` : '';
+    this.showBanner(`Upgraded Pen → Tier ${nextTier}: ${def.name} (${def.capacity} livestock · ${def.barrelCapacityPct}% barrels)${plotNote}!`, 'gold', 3.8);
     this.persistSave();
     this.emitHud();
     return true;
@@ -9960,9 +9995,62 @@ export class FjordfallEngine {
     this.save.pondTier = nextTier;
     this.pondRig?.setTier(nextTier);
     this.lastPondTier = nextTier;
+    const addedPlots = this.addFarmPlots(FARM_PLOTS_PER_UPGRADE);
     this.spawnParticles(this.pondPos.clone().add(new THREE.Vector3(0, 1.4, 0)), 0x5db6db, 24, 7.5, 1.0);
     this.audio.playVictoryFanfare();
-    this.showBanner(`Upgraded Pond → Tier ${nextTier}: ${def.name} (${def.capacity} fish · ${def.bonus}x growth · ${def.barrelCapacityPct}% barrel)!`, 'gold', 3.6);
+    const plotNote = addedPlots > 0 ? ` · +${addedPlots} farm plots (${this.save.farmPlots.length}/${MAX_FARM_PLOTS})` : '';
+    this.showBanner(`Upgraded Pond → Tier ${nextTier}: ${def.name} (${def.capacity} fish · ${def.bonus}x growth · ${def.barrelCapacityPct}% barrel)${plotNote}!`, 'gold', 3.8);
+    this.persistSave();
+    this.emitHud();
+    return true;
+  }
+
+  private syncFarmPlotVisibility(): void {
+    const count = Math.min(MAX_FARM_PLOTS, Math.max(BASE_FARM_PLOTS, this.save.farmPlots.length));
+    for (let i = 0; i < this.farmPlots.length; i++) {
+      const unlocked = i < count;
+      this.farmPlots[i].rig.group.visible = unlocked;
+      const p = this.farmPlotProxies[i];
+      if (p) p.visible = unlocked;
+    }
+  }
+
+  private addFarmPlots(delta = FARM_PLOTS_PER_UPGRADE): number {
+    const before = this.save.farmPlots.length;
+    const target = Math.min(MAX_FARM_PLOTS, before + Math.max(0, Math.floor(delta)));
+    while (this.save.farmPlots.length < target) {
+      this.save.farmPlots.push({ stage: 'empty', progress: 0, cropType: 'wheat' });
+    }
+    const added = this.save.farmPlots.length - before;
+    if (added > 0) {
+      this.syncFarmPlotVisibility();
+      for (let i = before; i < this.save.farmPlots.length; i++) {
+        const fp = this.farmPlots[i];
+        if (fp) {
+          fp.rig.setStage('empty', 0, 'wheat');
+          this.spawnParticles(fp.pos.clone().add(new THREE.Vector3(0, 0.5, 0)), 0xd4a43a, 10, 5, 0.8);
+        }
+      }
+    }
+    return added;
+  }
+
+  public upgradeFarmPlots(): boolean {
+    const cur = this.save.farmPlots.length;
+    if (cur >= MAX_FARM_PLOTS) {
+      this.showBanner(`Your farm is already at maximum size (${MAX_FARM_PLOTS}/${MAX_FARM_PLOTS} plots)!`, 'neutral', 2.4);
+      return false;
+    }
+    const costGold = getFarmPlotUpgradeCostGold(cur);
+    const costSilver = costGold * 100;
+    if (this.getTotalSilver() < costSilver) {
+      this.showBanner(`Need ${costGold.toLocaleString()}g to clear and expand +${Math.min(FARM_PLOTS_PER_UPGRADE, MAX_FARM_PLOTS - cur)} farm plots`, 'danger', 2.8);
+      return false;
+    }
+    this.spendSilver(costSilver);
+    const added = this.addFarmPlots(FARM_PLOTS_PER_UPGRADE);
+    this.audio.playVictoryFanfare();
+    this.showBanner(`Farm expanded! +${added} new crop plots (${this.save.farmPlots.length}/${MAX_FARM_PLOTS})`, 'gold', 3.4);
     this.persistSave();
     this.emitHud();
     return true;
@@ -9996,6 +10084,48 @@ export class FjordfallEngine {
     this.showBanner(`Stocked a ${FISH_DEFS[chosen].fingerlingName} (${this.save.pondFish.length}/${maxFish})`, 'gold', 2.4);
     this.persistSave();
     this.emitHud();
+  }
+
+  public stockCaughtFishInPond(species?: FishSpecies): boolean {
+    if (!this.save.pondBuilt) {
+      this.showBanner('Build your Fish Pond on the farm first!', 'danger', 2.4);
+      return false;
+    }
+    const maxFish = getMaxPondFish(this.save);
+    if (this.save.pondFish.length >= maxFish) {
+      this.showBanner(`Pond is full (${this.save.pondFish.length}/${maxFish})! Upgrade your pond for more capacity`, 'neutral', 2.4);
+      return false;
+    }
+    const stockOrder: FishSpecies[] = [
+      ...OCEAN_FISH_SPECIES,
+      ...FISH_SPECIES_LIST.filter((s) => !OCEAN_FISH_SPECIES.includes(s)),
+    ];
+    const chosen =
+      species && (this.save.inventory.fishBySpecies?.[species] ?? 0) > 0
+        ? species
+        : stockOrder.find((s) => (this.save.inventory.fishBySpecies?.[s] ?? 0) > 0);
+    if (!chosen) {
+      this.showBanner('No caught fish in your bag! Catch fish off the pier or in the deep ocean.', 'danger', 2.6);
+      return false;
+    }
+    this.save.inventory.fishBySpecies[chosen] = Math.max(0, (this.save.inventory.fishBySpecies[chosen] ?? 0) - 1);
+    this.syncFishTotals();
+    this.save.pondFish.push({
+      id: `pfish_${Date.now()}_${Math.floor(Math.random() * 999)}`,
+      species: chosen,
+      progress: 1,
+      ageDays: 10,
+      breedCooldown: 2,
+      stage: 'grown',
+    });
+    this.pondRig?.setPondFish(this.save.pondFish);
+    this.spawnParticles(this.pondPos.clone().add(new THREE.Vector3(0, 0.8, 0)), FISH_DEFS[chosen].bodyColor, 12, 4.8, 0.8);
+    this.audio.playSplash();
+    const tag = OCEAN_FISH_SPECIES.includes(chosen) ? 'rare ocean ' : '';
+    this.showBanner(`Released a ${tag}${FISH_DEFS[chosen].name} into your pond (${this.save.pondFish.length}/${maxFish})!`, 'gold', 2.8);
+    this.persistSave();
+    this.emitHud();
+    return true;
   }
 
   public feedFishPond(): void {
@@ -13438,9 +13568,11 @@ export class FjordfallEngine {
     this.coopRig?.setTier(nextTier);
     this.coopRig?.setState(this.save.coopWater, this.save.coopFeed, this.save.coopEggs, def.barrelCapacityPct);
     this.lastCoopTier = nextTier;
+    const addedPlots = this.addFarmPlots(FARM_PLOTS_PER_UPGRADE);
     this.spawnParticles(this.coopPos.clone().add(new THREE.Vector3(0, 1.8, 0)), 0xf7d87c, 22, 7.5, 1.0);
     this.audio.playVictoryFanfare();
-    this.showBanner(`Upgraded Coop → Tier ${nextTier}: ${def.name} (${def.capacity} birds · ${def.barrelCapacityPct}% barrels)!`, 'gold', 3.6);
+    const plotNote = addedPlots > 0 ? ` · +${addedPlots} farm plots (${this.save.farmPlots.length}/${MAX_FARM_PLOTS})` : '';
+    this.showBanner(`Upgraded Coop → Tier ${nextTier}: ${def.name} (${def.capacity} birds · ${def.barrelCapacityPct}% barrels)${plotNote}!`, 'gold', 3.8);
     this.persistSave();
     this.emitHud();
     return true;
@@ -25136,8 +25268,22 @@ export class FjordfallEngine {
                 const pondDetail = next
                   ? `T${pTier} · ${this.save.pondFish.length}/${pMax} fish (${pMult}x) · Next: T${next.tier} ${next.costGold.toLocaleString()}g`
                   : `T4 Max · ${this.save.pondFish.length}/${pMax} fish (${pMult}x growth)`;
+                const hasOceanFish = OCEAN_FISH_SPECIES.some((sp) => (this.save.inventory.fishBySpecies?.[sp] ?? 0) > 0);
+                const hasAnyCaughtFish = FISH_SPECIES_LIST.some((sp) => (this.save.inventory.fishBySpecies?.[sp] ?? 0) > 0);
                 if (this.save.pondFish.some((f) => f.stage === 'grown')) {
                   primary = { key: 'Tap', label: 'Harvest Grown Fish', inspectDetail: pondDetail, shortLabel: 'Harvest Fish', action: 'harvest_pond' };
+                  secondary =
+                    hasAnyCaughtFish && this.save.pondFish.length < pMax
+                      ? { key: 'F', label: hasOceanFish ? 'Put Ocean Fish in Pond' : 'Put Caught Fish in Pond', shortLabel: hasOceanFish ? 'Add Ocean Fish' : 'Add Fish', action: 'stock_caught_pond' }
+                      : { key: 'M', label: `Manage Pond · T${pTier}`, shortLabel: 'Manage Pond', action: 'manage_pond' };
+                } else if (hasAnyCaughtFish && this.save.pondFish.length < pMax) {
+                  primary = {
+                    key: 'Tap',
+                    label: hasOceanFish ? 'Put Ocean Fish in Pond' : 'Put Caught Fish in Pond',
+                    inspectDetail: pondDetail,
+                    shortLabel: hasOceanFish ? 'Add Ocean Fish' : 'Add Fish',
+                    action: 'stock_caught_pond',
+                  };
                   secondary = { key: 'M', label: `Manage Pond · T${pTier}`, shortLabel: 'Manage Pond', action: 'manage_pond' };
                 } else if ((this.save.inventory.fingerlings ?? 0) > 0 && this.save.pondFish.length < pMax) {
                   primary = { key: 'Tap', label: 'Stock Fingerling Fish', inspectDetail: pondDetail, shortLabel: 'Stock Fish', action: 'stock_pond' };
@@ -25242,8 +25388,17 @@ export class FjordfallEngine {
               : { key: 'Tap', label: 'Shipyard (5,000g)', shortLabel: 'Shipyard', action: 'dock', targetId: isl.def.id };
           } else if (isl.def.isHome && this.save.pondBuilt && this.playerPos.distanceTo(this.pondPos) < 9.5) {
             const pMax = getMaxPondFish(this.save);
+            const hasOceanFish = OCEAN_FISH_SPECIES.some((sp) => (this.save.inventory.fishBySpecies?.[sp] ?? 0) > 0);
+            const hasAnyCaughtFish = FISH_SPECIES_LIST.some((sp) => (this.save.inventory.fishBySpecies?.[sp] ?? 0) > 0);
             if (this.save.pondFish.some((f) => f.stage === 'grown')) {
               primary = { key: 'Tap', label: 'Harvest Grown Fish', shortLabel: 'Harvest Fish', action: 'harvest_pond' };
+            } else if (hasAnyCaughtFish && this.save.pondFish.length < pMax) {
+              primary = {
+                key: 'Tap',
+                label: hasOceanFish ? 'Put Ocean Fish in Pond' : 'Put Caught Fish in Pond',
+                shortLabel: hasOceanFish ? 'Add Ocean Fish' : 'Add Fish',
+                action: 'stock_caught_pond',
+              };
             } else if ((this.save.inventory.fingerlings ?? 0) > 0 && this.save.pondFish.length < pMax) {
               primary = { key: 'Tap', label: 'Stock Fingerling Fish', shortLabel: 'Stock Fish', action: 'stock_pond' };
             } else if ((this.save.inventory.feed ?? 0) > 0 && this.save.pondFeed < 90) {
@@ -25764,6 +25919,8 @@ export class FjordfallEngine {
       pondFeed: Math.round(this.save.pondFeed ?? 0),
       pondBarrelMax: getPondBarrelMax(this.save),
       pondFish: (this.save.pondFish ?? []).map((f) => ({ ...f })),
+      farmPlotCount: Math.min(MAX_FARM_PLOTS, this.save.farmPlots.length),
+      maxFarmPlots: MAX_FARM_PLOTS,
       fishingState: this.fishingState,
       insideHouse: this.insideHouse,
       insideEarlHall: this.insideEarlHall,

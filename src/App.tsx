@@ -3,6 +3,7 @@ import {
   Anchor,
   Axe,
   Backpack,
+  BookOpen,
   ChevronDown,
   ChevronUp,
   Coins,
@@ -87,6 +88,7 @@ export default function App() {
   const [runEnabled, setRunEnabled] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [characterOpen, setCharacterOpen] = useState(false);
+  const [characterTab, setCharacterTab] = useState<'stats' | 'journal'>('stats');
   const [inventoryOpen, setInventoryOpen] = useState(false);
   const [craftOpen, setCraftOpen] = useState(false);
   const [transferTarget, setTransferTarget] = useState<'chest' | 'wagon' | null>(null);
@@ -758,7 +760,10 @@ export default function App() {
                           {hud.fatherNoteRevealPending && !hud.fatherNoteDecoded && (
                             <button
                               type="button"
-                              onClick={() => setCharacterOpen(true)}
+                              onClick={() => {
+                                setCharacterTab('journal');
+                                setCharacterOpen(true);
+                              }}
                               className="mt-1 px-1.5 py-0.5 rounded bg-amber-400 text-stone-950 hover:bg-amber-300 text-[9.5px] font-bold cursor-pointer"
                             >
                               Re-read Father&apos;s Letter
@@ -854,7 +859,30 @@ export default function App() {
                     <Backpack className="w-4 h-4" />
                   </button>
                   <button
-                    onClick={() => setCharacterOpen(true)}
+                    onClick={() => {
+                      setCharacterTab('journal');
+                      setCharacterOpen(true);
+                    }}
+                    className={`relative flex items-center gap-1 px-2 py-1.5 rounded border transition-colors cursor-pointer shrink-0 ${
+                      hud.fatherNoteRevealPending && !hud.fatherNoteDecoded
+                        ? 'border-amber-300 text-amber-200 hover:bg-amber-500/25'
+                        : 'border-amber-400/35 text-amber-200 hover:bg-amber-500/20'
+                    }`}
+                    style={{ backgroundColor: 'rgba(12, 16, 22, 0.9)' }}
+                    aria-label="Open player journal"
+                    title="Player Journal & Key Items"
+                  >
+                    <BookOpen className="w-4 h-4 shrink-0" />
+                    <span className="hidden sm:inline text-[11px] font-semibold tracking-wide">Journal</span>
+                    {hud.fatherNoteRevealPending && !hud.fatherNoteDecoded && (
+                      <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse" />
+                    )}
+                  </button>
+                  <button
+                    onClick={() => {
+                      setCharacterTab('stats');
+                      setCharacterOpen(true);
+                    }}
                     className={`relative p-1.5 rounded border transition-colors cursor-pointer shrink-0 ${
                       (hud.statPoints ?? 0) > 0
                         ? 'border-amber-300 text-amber-200 bg-amber-500/15 hover:bg-amber-500/25'
@@ -1935,6 +1963,8 @@ export default function App() {
           onUpgradePond={() => engineRef.current?.upgradeFishPond()}
           onHarvestPond={() => engineRef.current?.harvestFishPond()}
           onStockPond={() => engineRef.current?.stockFishPond()}
+          onStockCaughtFish={(sp) => engineRef.current?.stockCaughtFishInPond(sp)}
+          onUpgradeFarmPlots={() => engineRef.current?.upgradeFarmPlots()}
           onFeedPond={() => engineRef.current?.feedFishPond()}
           onDepositGold={(amt) => engineRef.current?.depositGoldToVault(amt)}
           onWithdrawGold={(amt) => engineRef.current?.withdrawGoldFromVault(amt)}
@@ -2304,6 +2334,7 @@ export default function App() {
       {hud && characterOpen && (
         <CharacterModal
           hud={hud}
+          initialTab={characterTab}
           onBuyOrEquipGear={(slot, id) => engineRef.current?.buyOrEquipGear(slot, id)}
           onAllocateStat={(stat, amount) => engineRef.current?.allocateStatPoint(stat, amount)}
           onCastRitual={(ritualId) => engineRef.current?.castNorseRitual(ritualId)}

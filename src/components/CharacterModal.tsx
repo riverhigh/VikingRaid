@@ -1,7 +1,10 @@
+import { useEffect, useState } from 'react';
 import { BookOpen, Check, Coins, Crown, Flame, Shield, Sparkles, Swords, X } from 'lucide-react';
 import { CoinDisplay } from './CoinDisplay';
 import {
   ARMOR_DEFS,
+  BASE_FARM_PLOTS,
+  MAX_FARM_PLOTS,
   ARMOR_STAT_BONUSES,
   BOOTS_DEFS,
   BootsId,
@@ -39,6 +42,7 @@ import {
 
 interface CharacterModalProps {
   hud: HudSnapshot;
+  initialTab?: 'stats' | 'journal';
   onBuyOrEquipGear: (slot: 'helmet' | 'boots' | 'gauntlets', id: string) => void;
   onAllocateStat: (stat: CombatStatKey, amount?: number) => void;
   onCastRitual: (ritualId: NorseRitualId) => void;
@@ -48,12 +52,17 @@ interface CharacterModalProps {
 
 export function CharacterModal({
   hud,
+  initialTab = 'stats',
   onBuyOrEquipGear,
   onAllocateStat,
   onCastRitual,
   onDecodeFatherNote,
   onClose,
 }: CharacterModalProps) {
+  const [activeTab, setActiveTab] = useState<'stats' | 'journal'>(initialTab);
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
   const totalStats = {
     str: hud.stats.str + hud.statBonuses.str,
     def: hud.stats.def + hud.statBonuses.def,
@@ -154,7 +163,40 @@ export function CharacterModal({
           </div>
         </div>
 
-        <div className="p-5 space-y-5 max-h-[75vh] overflow-y-auto viking-scroll">
+        {/* Clean 2-tab bar so Journal is unmistakable */}
+        <div className="flex border-b border-white/10 bg-black/25 px-3 pt-2 gap-1.5">
+          <button
+            type="button"
+            onClick={() => setActiveTab('stats')}
+            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-t text-xs font-semibold transition-colors cursor-pointer ${
+              activeTab === 'stats'
+                ? 'bg-[#10161d] text-amber-200 border border-b-0 border-white/15'
+                : 'text-stone-400 hover:text-stone-200'
+            }`}
+          >
+            <Shield className="w-3.5 h-3.5" />
+            <span>Stats &amp; Gear</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('journal')}
+            className={`relative flex items-center gap-1.5 px-3.5 py-2 rounded-t text-xs font-semibold transition-colors cursor-pointer ${
+              activeTab === 'journal'
+                ? 'bg-[#10161d] text-amber-200 border border-b-0 border-white/15'
+                : 'text-stone-400 hover:text-stone-200'
+            }`}
+          >
+            <BookOpen className="w-3.5 h-3.5" />
+            <span>Journal &amp; Key Items</span>
+            {hud.fatherNoteRevealPending && !hud.fatherNoteDecoded && (
+              <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
+            )}
+          </button>
+        </div>
+
+        <div className="p-5 space-y-5 max-h-[72vh] overflow-y-auto viking-scroll">
+          {activeTab === 'stats' && (
+          <>
           {/* Viking Rank Progression */}
           <div className="p-3.5 rounded-md border border-amber-400/30 bg-amber-500/[0.06] space-y-2.5">
             <div className="flex items-start justify-between gap-2">
@@ -605,13 +647,59 @@ export function CharacterModal({
               </div>
             ))}
           </div>
+          </>
+          )}
 
           {/* Journal & Key Items (permanently stored, cannot discard or sell) */}
-          <div className="pt-4 mt-2 border-t border-white/10 space-y-3">
+          {activeTab === 'journal' && (
+          <div className="space-y-3.5">
             <div className="flex items-center gap-2">
               <BookOpen className="w-4 h-4 text-amber-300" />
               <h3 className="font-display text-sm font-bold text-amber-200 tracking-wide">Journal &amp; Key Items</h3>
             </div>
+
+            {/* Homestead & Journey Summary */}
+            <div className="grid grid-cols-2 gap-2 text-xs">
+              <div className="p-2.5 rounded border border-white/10 bg-black/25">
+                <div className="text-[10px] text-stone-400 uppercase tracking-wider">Farm Crop Plots</div>
+                <div className="font-bold text-emerald-200 mt-0.5 tabular-nums">
+                  {hud.farmPlotCount ?? BASE_FARM_PLOTS} / {hud.maxFarmPlots ?? MAX_FARM_PLOTS}
+                </div>
+              </div>
+              <div className="p-2.5 rounded border border-white/10 bg-black/25">
+                <div className="text-[10px] text-stone-400 uppercase tracking-wider">Fish Pond</div>
+                <div className="font-bold text-sky-200 mt-0.5 tabular-nums">
+                  {hud.pondBuilt ? `T${hud.pondTier} · ${hud.pondFish.length}/${hud.pondMaxFish} fish` : 'Not built yet'}
+                </div>
+              </div>
+              <div className="p-2.5 rounded border border-white/10 bg-black/25">
+                <div className="text-[10px] text-stone-400 uppercase tracking-wider">Reputation / Renown</div>
+                <div className="font-bold text-amber-200 mt-0.5 tabular-nums">
+                  {Math.round(hud.reputation ?? 0)}
+                </div>
+              </div>
+              <div className="p-2.5 rounded border border-white/10 bg-black/25">
+                <div className="text-[10px] text-stone-400 uppercase tracking-wider">Calendar</div>
+                <div className="font-bold text-stone-100 mt-0.5 tabular-nums">
+                  {`Day ${hud.calendarDay} · Mo ${hud.calendarMonth} · Yr ${hud.calendarYear}`}
+                </div>
+              </div>
+            </div>
+
+            {hud.activeRequest && (
+              <div className="p-3 rounded border border-amber-400/30 bg-amber-950/20 text-xs space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-amber-200">Active Request · {hud.activeRequest.npcName}</span>
+                  <span className="text-[10px] text-amber-300 tabular-nums">
+                    {hud.activeRequest.progress}/{hud.activeRequest.target}
+                  </span>
+                </div>
+                <div className="text-[11px] text-stone-200">{hud.activeRequest.title}</div>
+                <div className="text-[10px] text-stone-400 tabular-nums">
+                  Reward: {hud.activeRequest.rewardGold}g · +{hud.activeRequest.rewardRenown} rep
+                </div>
+              </div>
+            )}
 
             {((hud.xpBoostDaysLeft ?? 0) > 0 || (hud.aleBoostHoursLeft ?? 0) > 0) && (
               <div className="flex flex-wrap gap-2">
@@ -701,6 +789,7 @@ export function CharacterModal({
               <p className="text-[11px] text-stone-400">No key letters or notes recorded yet.</p>
             )}
           </div>
+          )}
         </div>
 
         <div className="px-5 py-3 border-t border-white/10 flex justify-end">

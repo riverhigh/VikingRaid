@@ -1681,6 +1681,16 @@ export function getPondBarrelMax(save: { pondTier?: number }): number {
   return POND_UPGRADES[getPondTier(save)].barrelCapacityPct;
 }
 
+export const BASE_FARM_PLOTS = 6;
+export const MAX_FARM_PLOTS = 20;
+export const FARM_PLOTS_PER_UPGRADE = 3;
+
+export function getFarmPlotUpgradeCostGold(currentPlots: number): number {
+  const added = Math.max(0, currentPlots - BASE_FARM_PLOTS);
+  const step = Math.floor(added / FARM_PLOTS_PER_UPGRADE);
+  return 120 + step * 140;
+}
+
 export const EXTRA_CHEST_COST = 800;
 export const BASE_CHEST_STORAGE = 300;
 export const EXTRA_CHEST_BONUS = 120;
@@ -7386,8 +7396,10 @@ export interface ContextPrompt {
     | 'upgrade_pond'
     | 'manage_pond'
     | 'stock_pond'
+    | 'stock_caught_pond'
     | 'feed_pond'
     | 'harvest_pond'
+    | 'upgrade_farm_plots'
     | 'cast_fish'
     | 'reel_fish'
     | 'smith'
@@ -7603,6 +7615,8 @@ export interface HudSnapshot {
   pondFeed: number;
   pondBarrelMax: number;
   pondFish: PondFishSave[];
+  farmPlotCount?: number;
+  maxFarmPlots?: number;
   fishingState: FishingState;
   insideHouse: boolean;
   insideEarlHall: boolean;
