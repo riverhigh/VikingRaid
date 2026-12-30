@@ -38,9 +38,9 @@ export function Minimap({ data }: MinimapProps) {
 
     if (isIslandView) {
       // Focused Skagen map: elongated north-south layout including the extended harbor road
-      scale = 0.21;
+      scale = 0.23;
       toX = (wx: number) => w * 0.5 + wx * scale;
-      toY = (wz: number) => h * 0.44 + (wz - SKAGEN_HARBOR_SHIFT_Z * 0.28) * scale;
+      toY = (wz: number) => h * 0.45 + (wz - SKAGEN_HARBOR_SHIFT_Z * 0.25) * scale;
     } else {
       // Full open-sea archipelago: roughly [-896..868] x [-1188..640]
       scale = 0.068;
@@ -162,7 +162,7 @@ export function Minimap({ data }: MinimapProps) {
         ctx.lineTo(toX(95), toY(78));
         ctx.stroke();
 
-        // Dedicated homestead property fence shifted west of Kingsroad (x: -107..-35, z: -18..52, East Gate z: 14..26)
+        // Dedicated enlarged homestead property fence shifted west of Kingsroad (x: -162..-35, z: -18..62, East Gate z: 14..26)
         // plus connecting west Kingsroad boundary edges to Earl's south wall (-24) and Tavern north fence (86)
         ctx.save();
         ctx.strokeStyle = 'rgba(232, 196, 132, 0.85)';
@@ -172,9 +172,9 @@ export function Minimap({ data }: MinimapProps) {
         ctx.moveTo(toX(-35), toY(14));
         ctx.lineTo(toX(-35), toY(-24));
         ctx.moveTo(toX(-35), toY(-18));
-        ctx.lineTo(toX(-107), toY(-18));
-        ctx.lineTo(toX(-107), toY(52));
-        ctx.lineTo(toX(-35), toY(52));
+        ctx.lineTo(toX(-162), toY(-18));
+        ctx.lineTo(toX(-162), toY(62));
+        ctx.lineTo(toX(-35), toY(62));
         ctx.moveTo(toX(-35), toY(86));
         ctx.lineTo(toX(-35), toY(26));
         ctx.stroke();

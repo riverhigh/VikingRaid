@@ -8998,8 +8998,9 @@ export function buildFenceSegment(length: number, textures: GameTextures): THREE
   for (let i = 0; i < count; i++) {
     const px = -length / 2 + (i / (count - 1)) * length;
     const h = 1.42 + ((i * 17) % 5) * 0.07;
-    dummy.position.set(px, h / 2 - 0.08, 0);
-    dummy.scale.set(1, h, 1);
+    const totalH = h + 0.55;
+    dummy.position.set(px, h - totalH * 0.5 - 0.08, 0);
+    dummy.scale.set(1, totalH, 1);
     dummy.updateMatrix();
     logInst.setMatrixAt(i, dummy.matrix);
     dummy.position.set(px, h + 0.1, 0);
@@ -9032,8 +9033,9 @@ export function buildPalisadeWall(length: number, textures: GameTextures): THREE
   for (let i = 0; i < count; i++) {
     const px = -length / 2 + (i / (count - 1)) * length;
     const h = 3.25 + ((i * 17) % 5) * 0.12;
-    dummy.position.set(px, h / 2 - 0.1, 0);
-    dummy.scale.set(1, h, 1);
+    const totalH = h + 0.7;
+    dummy.position.set(px, h - totalH * 0.5 - 0.1, 0);
+    dummy.scale.set(1, totalH, 1);
     dummy.updateMatrix();
     logInst.setMatrixAt(i, dummy.matrix);
     dummy.position.set(px, h + 0.24, 0);

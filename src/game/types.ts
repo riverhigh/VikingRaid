@@ -234,7 +234,7 @@ export interface NpcDef {
   hideRing?: boolean;
 }
 
-export const SKAGEN_HARBOR_SHIFT_Z = 240;
+export const SKAGEN_HARBOR_SHIFT_Z = 130;
 
 export const VILLAGE_NPCS: NpcDef[] = [
   {

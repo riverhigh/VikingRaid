@@ -776,11 +776,15 @@ function islandHeightAt(def: IslandDef, wx: number, wz: number): number {
   const dx = wx - def.x;
   const dz = wz - def.z;
   let distNorm: number;
+  let effDz = dz;
   if (def.isHome) {
-    // Expand Skagen east/west (±270) and north forest (-295) while keeping south harbor shore flush at z = 212
+    // Expand Skagen east/west (±270) and north forest (-295), and extend the south Kingsroad plateau
+    // piecewise so the ENTIRE harbor district, market, pens, cottages & shoreline stay at full dry elevation!
+    const hz = SKAGEN_HARBOR_SHIFT_Z;
+    effDz = dz < 0 ? dz : dz <= 115 ? dz : dz <= 115 + hz ? 115 : dz - hz;
     const rx = 270;
-    const rz = dz < 0 ? 295 : 212 + SKAGEN_HARBOR_SHIFT_Z;
-    distNorm = Math.hypot(dx / rx, dz / rz);
+    const rz = effDz < 0 ? 295 : 212;
+    distNorm = Math.hypot(dx / rx, effDz / rz);
     if (distNorm >= 1.02) return -2.2;
   } else {
     const dist = Math.sqrt(dx * dx + dz * dz);
@@ -788,7 +792,7 @@ function islandHeightAt(def: IslandDef, wx: number, wz: number): number {
     distNorm = dist / def.radius;
   }
   const t = Math.max(0, Math.min(1, distNorm));
-  const angle = Math.atan2(dz, dx);
+  const angle = Math.atan2(effDz, dx);
   const wobble =
     Math.sin(angle * 3 + def.x * 0.1) * 0.06 + Math.cos(angle * 5 + def.z * 0.1) * 0.04;
   const eff = Math.max(0, t - wobble);
@@ -882,8 +886,8 @@ export class FjordfallEngine {
   private smithPos = new THREE.Vector3(36, 0, 75);
   private earlHallPos = new THREE.Vector3(0, 0, -76);
   private barracksPos = new THREE.Vector3(-45, 0, -52);
-  private watchtowerPos = new THREE.Vector3(40, 0, 178 + SKAGEN_HARBOR_SHIFT_Z);
-  private harborWatchtowerWestPos = new THREE.Vector3(-38, 0, 178 + SKAGEN_HARBOR_SHIFT_Z);
+  private watchtowerPos = new THREE.Vector3(38, 0, 172 + SKAGEN_HARBOR_SHIFT_Z);
+  private harborWatchtowerWestPos = new THREE.Vector3(-34, 0, 168 + SKAGEN_HARBOR_SHIFT_Z);
   private earlWatchtowerPos = new THREE.Vector3(-57.5, 0, -32.5);
   private forestOutpostPos = new THREE.Vector3(-58, 0, -90.5);
   private huntersCabinPos = new THREE.Vector3(-58, 0, -99.2);
@@ -2879,11 +2883,11 @@ export class FjordfallEngine {
           // Direct Farm-to-Tavern walking path (between player farm south gate and tavern north gate)
           const onFarmToTavernPath = Math.abs(lx + 42.5) < 3.6 && lz > 47 && lz < 91;
           // Slightly narrower secondary Rear Farm Connector Road:
-          // runs from back of player farm between farm & Earl's land, west around expanded farm, directly to Shipmaker's yard (-44, 166 + HZ)
-          const onRearFarmNorth = Math.abs(lz + 21) < 2.8 && lx > -122 && lx < -32;
-          const onRearFarmWest = Math.abs(lx + 121) < 2.8 && lz > -22 && lz < 129;
+          // runs from back of player farm between farm & Earl's land, west around expanded farm (-168), directly to Shipmaker's yard (-44, 166 + HZ)
+          const onRearFarmNorth = Math.abs(lz + 21) < 2.8 && lx > -169 && lx < -32;
+          const onRearFarmWest = Math.abs(lx + 168) < 2.8 && lz > -22 && lz < 129;
           const onRearFarmToShipyard = (() => {
-            const ax = -121, az = 128, bx = -44, bz = 166 + SKAGEN_HARBOR_SHIFT_Z;
+            const ax = -168, az = 128, bx = -44, bz = 166 + SKAGEN_HARBOR_SHIFT_Z;
             const abx = bx - ax, abz = bz - az;
             const t = Math.max(0, Math.min(1, ((lx - ax) * abx + (lz - az) * abz) / (abx * abx + abz * abz)));
             const px = ax + t * abx, pz = az + t * abz;
@@ -4332,41 +4336,56 @@ export class FjordfallEngine {
       this.skagenTownGroup.add(herbBox, herbFoliage, apAwning, vat);
     }
 
-    // 6. COMPLETE CONNECTED WOODEN FENCES (with solid wall collision rects!)
+    // 6. COMPLETE CONNECTED WOODEN FENCES (strictly for houses & landowner yards, never extending to the harbour docks!)
+    // Subdivided into short segments clamped flush to terrain height; skips water/shoreline/harbour clearance zone.
+    const harborFenceLimitZ = 136;
     const addFence = (x1: number, z1: number, x2: number, z2: number) => {
       const dx = x2 - x1;
       const dz = z2 - z1;
-      const len = Math.hypot(dx, dz);
-      if (len < 1.5) return;
-      const mxF = (x1 + x2) * 0.5;
-      const mzF = (z1 + z2) * 0.5;
-      const f = buildFenceSegment(len, this.textures);
-      f.position.set(mxF, islandHeightAt(skagen, mxF, mzF) - 0.05, mzF);
-      f.rotation.y = -Math.atan2(dz, dx);
-      this.skagenTownGroup.add(f);
-      // Add axis-aligned solid wall box for fence collision (no phasing through fences!)
-      const minX = Math.min(x1, x2) - 0.38;
-      const maxX = Math.max(x1, x2) + 0.38;
-      const minZ = Math.min(z1, z2) - 0.38;
-      const maxZ = Math.max(z1, z2) + 0.38;
-      this.solidRects.push({ minX, maxX, minZ, maxZ });
+      const totalLen = Math.hypot(dx, dz);
+      if (totalLen < 1.5) return;
+      const segCount = Math.max(1, Math.ceil(totalLen / 7.5));
+      for (let i = 0; i < segCount; i++) {
+        const t0 = i / segCount;
+        const t1 = (i + 1) / segCount;
+        const ax = x1 + dx * t0;
+        const az = z1 + dz * t0;
+        const bx = x1 + dx * t1;
+        const bz = z1 + dz * t1;
+        const mxF = (ax + bx) * 0.5;
+        const mzF = (az + bz) * 0.5;
+        if (az > harborFenceLimitZ || bz > harborFenceLimitZ || mzF > harborFenceLimitZ) continue;
+        const yA = islandHeightAt(skagen, ax, az);
+        const yB = islandHeightAt(skagen, bx, bz);
+        const yM = islandHeightAt(skagen, mxF, mzF);
+        // Exclude water, beaches & low shoreline slopes
+        if (Math.min(yA, yB, yM) <= 0.75) continue;
+        const segLen = Math.hypot(bx - ax, bz - az);
+        const f = buildFenceSegment(segLen, this.textures);
+        f.position.set(mxF, Math.min(yA, yB, yM) - 0.14, mzF);
+        f.rotation.y = -Math.atan2(bz - az, bx - ax);
+        this.skagenTownGroup.add(f);
+        const minX = Math.min(ax, bx) - 0.38;
+        const maxX = Math.max(ax, bx) + 0.38;
+        const minZ = Math.min(az, bz) - 0.38;
+        const maxZ = Math.max(az, bz) + 0.38;
+        this.solidRects.push({ minX, maxX, minZ, maxZ });
+      }
     };
 
-    // Dedicated EXPANDED ENCLOSED Player Homestead Fence (x: [-114, -35], z: [-18, 58], East Gate z = 14..26, Rear North Gate x = -93..-86, South Tavern Gate x = -46..-39)
-    addFence(-114, -18, -93, -18);
+    // Dedicated ENLARGED ENCLOSED Player Homestead Fence (x: [-162, -35], z: [-18, 62], East Gate z = 14..26, Rear North Gate x = -93..-86, South Tavern Gate x = -46..-39)
+    addFence(-162, -18, -93, -18);
     addFence(-86, -18, -35, -18);
-    addFence(-114, 58, -46, 58);
-    addFence(-39, 58, -35, 58);
-    addFence(-114, -18, -114, 58);
+    addFence(-162, 62, -46, 62);
+    addFence(-39, 62, -35, 62);
+    addFence(-162, -18, -162, 62);
     addFence(-35, -18, -35, 14);
-    addFence(-35, 26, -35, 58);
+    addFence(-35, 26, -35, 62);
 
-    // Wide KINGSROAD expanded westward to the Homestead & Tavern line (x: -35..14, z: -24..86)
-    addFence(-14.0, 192 + SKAGEN_HARBOR_SHIFT_Z, -14.0, 162 + SKAGEN_HARBOR_SHIFT_Z);
-    addFence(-14.0, 142 + SKAGEN_HARBOR_SHIFT_Z, -14.0, 124);
+    // Mid-town Kingsroad yard boundary along the Tavern only (keeps road & harbour approach completely open!)
     addFence(-14.0, 112, -14.0, 104);
     // Corridor between player farm (z = -18) and Earl's land (z = -24) stays open eastward to Kingsroad
-    addFence(-35, 58, -35, 86);
+    addFence(-35, 62, -35, 86);
 
     // Ground-conforming dirt & cobble path strips for Farm-to-Tavern path and secondary Rear Farm Connector road to Shipmaker's yard
     {
@@ -4406,14 +4425,13 @@ export class FjordfallEngine {
         }
       };
       // 1. Direct Farm-to-Tavern cobble/dirt walking path
-      addPathSegment(-42.5, 54, -42.5, 89, 4.6, true);
-      // 2. Slightly narrower secondary Rear Farm Connector road -> between farm & Earl's land -> west flank -> Shipmaker's yard
-      addPathSegment(-32, -21, -121, -21, 3.2, false);
-      addPathSegment(-121, -21, -121, 128, 3.2, false);
-      addPathSegment(-121, 128, -44, 166 + SKAGEN_HARBOR_SHIFT_Z, 3.2, true);
+      addPathSegment(-42.5, 58, -42.5, 89, 4.6, true);
+      // 2. Slightly narrower secondary Rear Farm Connector road -> between farm & Earl's land -> west flank (-168) -> Shipmaker's yard
+      addPathSegment(-32, -21, -168, -21, 3.2, false);
+      addPathSegment(-168, -21, -168, 128, 3.2, false);
+      addPathSegment(-168, 128, -44, 166 + SKAGEN_HARBOR_SHIFT_Z, 3.2, true);
     }
-    addFence(14.0, 192 + SKAGEN_HARBOR_SHIFT_Z, 14.0, 162 + SKAGEN_HARBOR_SHIFT_Z);
-    addFence(14.0, 142 + SKAGEN_HARBOR_SHIFT_Z, 14.0, 124);
+    // East Kingsroad property-line fences along the landowners' yards only (no fencing extending to the docks!)
     addFence(14.0, 112, 14.0, 100);
     addFence(14.0, 92, 14.0, 84);
     addFence(14.0, 72, 14.0, 26);
@@ -4586,19 +4604,31 @@ export class FjordfallEngine {
     const addCompoundWall = (x1: number, z1: number, x2: number, z2: number) => {
       const dx = x2 - x1;
       const dz = z2 - z1;
-      const len = Math.hypot(dx, dz);
-      if (len < 1.5) return;
-      const mxW = (x1 + x2) * 0.5;
-      const mzW = (z1 + z2) * 0.5;
-      const pw = buildPalisadeWall(len + 0.6, this.textures);
-      pw.position.set(mxW, islandHeightAt(skagen, mxW, mzW) - 0.12, mzW);
-      pw.rotation.y = -Math.atan2(dz, dx);
-      this.skagenTownGroup.add(pw);
-      const minX = Math.min(x1, x2) - 0.72;
-      const maxX = Math.max(x1, x2) + 0.72;
-      const minZ = Math.min(z1, z2) - 0.72;
-      const maxZ = Math.max(z1, z2) + 0.72;
-      this.solidRects.push({ minX, maxX, minZ, maxZ });
+      const totalLen = Math.hypot(dx, dz);
+      if (totalLen < 1.5) return;
+      const segCount = Math.max(1, Math.ceil(totalLen / 10));
+      for (let i = 0; i < segCount; i++) {
+        const ax = x1 + dx * (i / segCount);
+        const az = z1 + dz * (i / segCount);
+        const bx = x1 + dx * ((i + 1) / segCount);
+        const bz = z1 + dz * ((i + 1) / segCount);
+        const mxW = (ax + bx) * 0.5;
+        const mzW = (az + bz) * 0.5;
+        const yA = islandHeightAt(skagen, ax, az);
+        const yB = islandHeightAt(skagen, bx, bz);
+        const yM = islandHeightAt(skagen, mxW, mzW);
+        if (Math.min(yA, yB, yM) <= 0.75) continue;
+        const len = Math.hypot(bx - ax, bz - az);
+        const pw = buildPalisadeWall(len + 0.4, this.textures);
+        pw.position.set(mxW, Math.min(yA, yB, yM) - 0.18, mzW);
+        pw.rotation.y = -Math.atan2(bz - az, bx - ax);
+        this.skagenTownGroup.add(pw);
+        const minX = Math.min(ax, bx) - 0.72;
+        const maxX = Math.max(ax, bx) + 0.72;
+        const minZ = Math.min(az, bz) - 0.72;
+        const maxZ = Math.max(az, bz) + 0.72;
+        this.solidRects.push({ minX, maxX, minZ, maxZ });
+      }
     };
     // North wall split around Barracks Back Doorway (x = -48.6 .. -41.4, z = -96)
     addCompoundWall(-86, -96, -48.6, -96);
@@ -4716,19 +4746,26 @@ export class FjordfallEngine {
     addFence(80, 102, 80, 134);
     addFence(31, 134, 80, 134);
 
-    // Outer harbor shoreline fence linking wide Kingsroad edge cleanly
-    addFence(-14.0, 192 + SKAGEN_HARBOR_SHIFT_Z, -59, 186 + SKAGEN_HARBOR_SHIFT_Z);
-    addFence(14.0, 192 + SKAGEN_HARBOR_SHIFT_Z, 59, 186 + SKAGEN_HARBOR_SHIFT_Z);
+    // Harbour waterfront & approach kept completely open — NO perimeter/shoreline fences near docks or beach!
 
     // 7. OUTER TIMBER PALISADE WALLS pushed north to z = -112 (open clearing at x = -67..-34 in front of Hunter's Cabin & Barracks Back Gate!)
     const palSegments: [number, number, number][] = [
       [-126, -112, 48], [-84, -112, 34], [-22, -112, 24], [34, -112, 48], [78, -112, 48], [126, -112, 48],
     ];
     for (const [px, pz, len] of palSegments) {
-      const pw = buildPalisadeWall(len, this.textures);
-      pw.position.set(px, islandHeightAt(skagen, px, pz) - 0.15, pz);
-      this.skagenTownGroup.add(pw);
-      addSolidRect(px, pz, len, 1.35);
+      const segs = Math.max(1, Math.ceil(len / 12));
+      const subLen = len / segs;
+      for (let i = 0; i < segs; i++) {
+        const sx = px - len * 0.5 + (i + 0.5) * subLen;
+        const yL = islandHeightAt(skagen, sx - subLen * 0.5, pz);
+        const yR = islandHeightAt(skagen, sx + subLen * 0.5, pz);
+        const yM = islandHeightAt(skagen, sx, pz);
+        if (Math.min(yL, yR, yM) <= 0.75) continue;
+        const pw = buildPalisadeWall(subLen + 0.25, this.textures);
+        pw.position.set(sx, Math.min(yL, yR, yM) - 0.2, pz);
+        this.skagenTownGroup.add(pw);
+        addSolidRect(sx, pz, subLen, 1.35);
+      }
     }
 
     // 8. SOLID BUILDING WALL COLLIDERS (Safe House & Earl's Hall leave doorway porch cleanly open!)
@@ -4818,8 +4855,6 @@ export class FjordfallEngine {
       [-12.8, 158 + hz], [12.8, 158 + hz], [-12.8, 128], [12.8, 128],
       [-12.8, 160], [12.8, 160], [-12.8, 190], [12.8, 190],
       [-12.8, 220], [12.8, 220], [-12.8, 250], [12.8, 250],
-      [-12.8, 280], [12.8, 280], [-12.8, 310], [12.8, 310],
-      [-12.8, 340], [12.8, 340],
       [-12.8, 106], [12.8, 92], [-33.2, 82], [-33.2, 52], [12.8, 52],
       [-33.2, 28], [-33.2, 12], [12.8, 10], [-33.2, -18],
       [-12.8, -20], [12.8, -20], [-56, 18], [-72, 18], [-85, 20],
