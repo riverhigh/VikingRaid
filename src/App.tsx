@@ -511,49 +511,49 @@ export default function App() {
               : null;
             const missionText =
               hud.tutorialStage === 'dock_elder'
-                ? 'Speak with Elder Halvor at the docks'
+                ? 'Talk to Elder Halvor'
                 : hud.tutorialStage === 'go_farm'
-                  ? 'Follow the golden arrow to your Farmhouse'
+                  ? 'Go to Farmhouse'
                   : hud.tutorialStage === 'sleep_bed'
-                    ? 'Sleep in the Farmhouse Bed until morning'
+                    ? 'Sleep in Farmhouse Bed'
                     : hud.tutorialStage === 'open_chest'
-                      ? "Open your Father's Chest inside the cabin"
+                      ? "Open Father's Chest"
                       : hud.tutorialStage === 'earl_summon'
                         ? !hud.earlIntroCompleted
-                          ? 'Report to Earl Hakon at the Great Hall'
-                          : 'Speak with Lady Freydis for her welcome gift'
+                          ? 'Meet Earl Hakon'
+                          : 'Talk to Lady Freydis'
                         : activeEarlTask
-                          ? `Commission: ${activeEarlTask.title}`
+                          ? activeEarlTask.title
                           : hud.olafHorseQuestStage === 'approach'
-                            ? "Meet Captain Olaf outside Earl's Hall"
+                            ? 'Meet Captain Olaf'
                             : hud.olafHorseQuestStage === 'fetch_horse'
-                              ? 'Find & mount the runaway horse at the Docks'
+                              ? 'Get horse · Docks'
                               : hud.olafHorseQuestStage === 'return_horse'
-                                ? "Ride the horse back to the Earl's Stable"
+                                ? 'Return horse · Stable'
                                 : hud.townWelcomeStage === 'bram_approach'
-                                  ? 'Speak with Bram the farmer outside the compound'
+                                  ? 'Talk to Bram'
                                   : hud.townWelcomeStage === 'bram_wagon'
-                                    ? "Mount Bram's 4-ox cow wagon"
+                                    ? 'Board cow wagon'
                                     : hud.townWelcomeStage === 'driving_ox_wagon'
-                                      ? 'Drive the 4 cows down to the Docks'
+                                      ? 'Cow wagon → Docks'
                                       : hud.townWelcomeStage === 'astrid_call'
-                                        ? 'Speak with Astrid at the Market Stall'
+                                        ? 'Talk to Astrid · Market'
                                         : hud.townWelcomeStage === 'bjorn_call'
-                                          ? 'Speak with Bjorn the Butcher'
+                                          ? 'Talk to Bjorn · Butcher'
                                           : hud.townWelcomeStage === 'ingrid_visit'
-                                            ? 'Visit Ingrid at the Bakery (+20 free baked goods)'
+                                            ? 'Visit Ingrid · Bakery'
                                             : hud.townWelcomeStage === 'torvald_visit'
-                                              ? 'Visit Torvald at the Blacksmith forge'
+                                              ? 'Visit Torvald · Forge'
                                               : hud.townWelcomeStage === 'torvald_timber'
-                                                ? `Bring 50 Timbers to Torvald (${Math.min(hud.inventory.wood, 50)}/50)`
+                                                ? `Timber → Torvald (${Math.min(hud.inventory.wood, 50)}/50)`
                                                 : hud.townWelcomeStage === 'maren_call'
-                                                  ? 'Meet Maren at the Tavern'
+                                                  ? 'Talk to Maren · Tavern'
                                                   : hud.townWelcomeStage === 'orik_dock_meet'
-                                                    ? 'Meet Orik at the Docks (4 ale barrels)'
+                                                    ? 'Talk to Orik · Docks'
                                                     : hud.townWelcomeStage === 'ale_wagon'
-                                                      ? 'Board the 1-ox ale wagon at the Docks'
+                                                      ? 'Board ale wagon'
                                                       : hud.townWelcomeStage === 'driving_ale_wagon'
-                                                        ? 'Drive 4 barrels of ale to the Tavern'
+                                                        ? 'Ale wagon → Tavern'
                                                         : null;
             return (
           <div className="absolute top-0 left-0 right-0 z-20 w-full box-border pt-[max(0.45rem,env(safe-area-inset-top))] pl-[max(0.625rem,env(safe-area-inset-left))] pr-[max(0.625rem,env(safe-area-inset-right))] pb-1 flex flex-col gap-1 pointer-events-none">
@@ -987,14 +987,14 @@ export default function App() {
                 {/* Minimap strictly visible outdoors only */}
                 {showMap && !isIndoors && <Minimap data={hud.minimap} />}
 
-                {/* Persistent active mission prompt — stays until completed */}
+                {/* Compact single-line active mission indicator */}
                 {missionText && (
                   <div
-                    className="pointer-events-none px-2.5 py-1.5 rounded border border-amber-400/60 text-amber-100 text-[10.5px] font-semibold text-right max-w-[46vw] sm:max-w-[260px] shadow-lg leading-snug"
-                    style={{ backgroundColor: 'rgba(32, 22, 8, 0.94)' }}
+                    className="pointer-events-none flex items-center gap-1.5 px-2 py-0.5 rounded border border-amber-400/55 text-amber-100 text-[9.5px] sm:text-[10px] font-semibold max-w-[42vw] sm:max-w-[210px] shadow leading-tight whitespace-nowrap"
+                    style={{ backgroundColor: 'rgba(32, 22, 8, 0.88)' }}
                   >
-                    <span className="text-amber-300 font-bold uppercase tracking-wide text-[9px] block">Mission</span>
-                    <span>{missionText}</span>
+                    <span className="w-1.5 h-1.5 rounded-full bg-amber-300 shrink-0" />
+                    <span className="truncate">{missionText}</span>
                   </div>
                 )}
 

@@ -9663,17 +9663,134 @@ export function buildEarlTownHouse(textures: GameTextures): LitBuildingResult {
     group.add(col);
   }
 
-  // Open grand double doorway archway (NO door slab!) & glowing arched windows
-  const doorOpeningMat = makeMat(0x16100a, 0.98, 0.0);
-  const doorOpening = new THREE.Mesh(new THREE.BoxGeometry(3.4, 3.6, 0.2), doorOpeningMat);
-  doorOpening.position.set(0, 2.9, 5.66);
-  const frameL = new THREE.Mesh(new THREE.BoxGeometry(0.32, 3.8, 0.44), darkMat);
-  frameL.position.set(-1.82, 2.9, 5.74);
+  // Olden-days grand arched heavy oak double door with iron straps, rivets, ring knockers, peep grates & flanking sconces
+  const doorOakMat = makeMat(0x472d18, 0.88, 0.04, { map: textures.wood });
+  const doorPlankDarkMat = makeMat(0x2f1d0f, 0.92, 0.03);
+  const ironMat = makeMat(0x272a2e, 0.42, 0.82);
+  const brassMat = makeMat(0xc8993a, 0.34, 0.84);
+  const peepGlowMat = new THREE.MeshStandardMaterial({
+    color: 0xffc66e,
+    emissive: 0xff9d3b,
+    emissiveIntensity: 0.75,
+    roughness: 0.35,
+  });
+  windowMats.push(peepGlowMat);
+
+  const doorGroup = new THREE.Group();
+  doorGroup.position.set(0, 1.1, 5.72);
+
+  // Heavy oak stone/timber sill threshold
+  const sill = new THREE.Mesh(new THREE.BoxGeometry(4.15, 0.18, 0.56), stoneMat);
+  sill.position.set(0, 0.09, 0.08);
+  doorGroup.add(sill);
+
+  // Thick carved timber jamb posts & lintel surround
+  const frameL = new THREE.Mesh(new THREE.BoxGeometry(0.36, 3.85, 0.48), darkMat);
+  frameL.position.set(-1.82, 1.98, 0.06);
+  frameL.castShadow = true;
   const frameR = frameL.clone();
   frameR.position.x = 1.82;
-  const doorTrim = new THREE.Mesh(new THREE.BoxGeometry(4.1, 0.36, 0.46), goldMat);
-  doorTrim.position.set(0, 4.82, 5.75);
-  group.add(doorOpening, frameL, frameR, doorTrim);
+  const doorTrim = new THREE.Mesh(new THREE.BoxGeometry(4.28, 0.34, 0.54), darkMat);
+  doorTrim.position.set(0, 3.92, 0.08);
+  doorTrim.castShadow = true;
+  const goldLintel = new THREE.Mesh(new THREE.BoxGeometry(3.86, 0.14, 0.46), goldMat);
+  goldLintel.position.set(0, 3.74, 0.14);
+  doorGroup.add(frameL, frameR, doorTrim, goldLintel);
+
+  // Curved olden-days stone/timber arch cap + central keystone above the double doors
+  const archCap = new THREE.Mesh(new THREE.TorusGeometry(1.76, 0.24, 6, 14, Math.PI), darkMat);
+  archCap.position.set(0, 3.68, 0.12);
+  archCap.scale.set(1.0, 0.36, 1.0);
+  const keystone = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.62, 0.54), stoneMat);
+  keystone.position.set(0, 4.28, 0.15);
+  const archBack = new THREE.Mesh(new THREE.CylinderGeometry(1.68, 1.68, 0.22, 14, 1, false, 0, Math.PI), doorPlankDarkMat);
+  archBack.rotation.x = Math.PI * 0.5;
+  archBack.rotation.z = Math.PI * 0.5;
+  archBack.scale.set(1.0, 1.0, 0.34);
+  archBack.position.set(0, 3.68, 0.02);
+  doorGroup.add(archCap, keystone, archBack);
+
+  // Left & Right heavy oak plank door leaves
+  for (const side of [-1, 1] as const) {
+    const leaf = new THREE.Group();
+    leaf.position.set(side * 0.84, 1.88, 0.0);
+
+    const panel = new THREE.Mesh(new THREE.BoxGeometry(1.6, 3.62, 0.22), doorOakMat);
+    panel.castShadow = true;
+    panel.receiveShadow = true;
+    leaf.add(panel);
+
+    // Vertical tongue-and-groove plank seams
+    for (const px of [-0.52, -0.18, 0.18, 0.52]) {
+      const seam = new THREE.Mesh(new THREE.BoxGeometry(0.04, 3.58, 0.24), doorPlankDarkMat);
+      seam.position.set(px, 0, 0.01);
+      leaf.add(seam);
+    }
+
+    // Top, middle, bottom forged iron strap hinges with rivets
+    for (const hy of [-1.22, 0.02, 1.18]) {
+      const strap = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.14, 0.06), ironMat);
+      strap.position.set(side * 0.08, hy, 0.12);
+      leaf.add(strap);
+      // Spearhead tip pointing inward toward center seam
+      const tip = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.24, 4), ironMat);
+      tip.rotation.z = side === -1 ? -Math.PI * 0.5 : Math.PI * 0.5;
+      tip.position.set(side * -0.64, hy, 0.12);
+      leaf.add(tip);
+      // Rivet studs along the strap
+      for (const rx of [-0.42, -0.1, 0.22, 0.5]) {
+        const rivet = new THREE.Mesh(new THREE.SphereGeometry(0.036, 5, 4), ironMat);
+        rivet.position.set(rx, hy, 0.16);
+        leaf.add(rivet);
+      }
+      // Heavy barrel hinge knuckle on outer edge
+      const knuckle = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.24, 6), ironMat);
+      knuckle.position.set(side * 0.78, hy, 0.12);
+      leaf.add(knuckle);
+    }
+
+    // Upper iron-barred peep grate / spy window with warm hearth glow
+    const peepFrame = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.52, 0.07), ironMat);
+    peepFrame.position.set(0, 0.62, 0.12);
+    const peepPane = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.4, 0.08), peepGlowMat);
+    peepPane.position.set(0, 0.62, 0.125);
+    const barV = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.42, 0.04), ironMat);
+    barV.position.set(0, 0.62, 0.165);
+    const barH = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.04, 0.04), ironMat);
+    barH.position.set(0, 0.62, 0.165);
+    leaf.add(peepFrame, peepPane, barV, barH);
+
+    // Wrought-iron backplate & heavy hanging ring knocker / pull handle
+    const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.05, 8), ironMat);
+    plate.rotation.x = Math.PI * 0.5;
+    plate.position.set(-side * 0.46, -0.18, 0.13);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.115, 0.026, 6, 12), brassMat);
+    ring.position.set(-side * 0.46, -0.28, 0.16);
+    leaf.add(plate, ring);
+
+    doorGroup.add(leaf);
+  }
+
+  // Dark center seam strip between the two door leaves
+  const centerSeam = new THREE.Mesh(new THREE.BoxGeometry(0.09, 3.68, 0.25), ironMat);
+  centerSeam.position.set(0, 1.88, 0.02);
+  doorGroup.add(centerSeam);
+
+  // Flanking olden-days wrought-iron wall sconces outside the door
+  for (const sx of [-2.35, 2.35]) {
+    const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.46, 0.28), ironMat);
+    bracket.position.set(sx, 2.55, 0.12);
+    const lanternCap = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.2, 4), ironMat);
+    lanternCap.position.set(sx, 2.98, 0.28);
+    lanternCap.rotation.y = Math.PI * 0.25;
+    const lanternCore = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.3, 0.24), peepGlowMat);
+    lanternCore.position.set(sx, 2.75, 0.28);
+    const lanternBase = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.07, 0.28), ironMat);
+    lanternBase.position.set(sx, 2.58, 0.28);
+    doorGroup.add(bracket, lanternCap, lanternCore, lanternBase);
+  }
+
+  group.add(doorGroup);
 
   for (const wx of [-6.4, -4.4, 4.4, 6.4]) {
     const win = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.35, 0.2), winMat);

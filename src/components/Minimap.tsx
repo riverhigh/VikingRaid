@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { MinimapSnapshot } from '../game/types';
+import { MinimapSnapshot, SKAGEN_HARBOR_SHIFT_Z } from '../game/types';
 
 interface MinimapProps {
   data: MinimapSnapshot;
@@ -10,7 +10,10 @@ export function Minimap({ data }: MinimapProps) {
   const [zoomMode, setZoomMode] = useState<'auto' | 'island' | 'sea'>('auto');
 
   const onSkagenLand =
-    data.mode === 'land' && Math.hypot(data.playerX, data.playerZ) < 224;
+    data.mode === 'land' &&
+    Math.abs(data.playerX) < 285 &&
+    data.playerZ > -310 &&
+    data.playerZ < 230 + SKAGEN_HARBOR_SHIFT_Z;
   const isIslandView =
     zoomMode === 'island' ? true : zoomMode === 'sea' ? false : onSkagenLand;
 
@@ -34,15 +37,15 @@ export function Minimap({ data }: MinimapProps) {
     let scale: number;
 
     if (isIslandView) {
-      // Focused Skagen map: enlarged radius 212 centered near town center
-      scale = 0.31;
+      // Focused Skagen map: elongated north-south layout including the extended harbor road
+      scale = 0.21;
       toX = (wx: number) => w * 0.5 + wx * scale;
-      toY = (wz: number) => h * 0.47 + wz * scale;
+      toY = (wz: number) => h * 0.44 + (wz - SKAGEN_HARBOR_SHIFT_Z * 0.28) * scale;
     } else {
-      // Full open-sea archipelago: roughly [-896..868] x [-1188..400]
-      scale = 0.072;
+      // Full open-sea archipelago: roughly [-896..868] x [-1188..640]
+      scale = 0.068;
       toX = (wx: number) => w * 0.5 + wx * scale;
-      toY = (wz: number) => h * 0.5 + (wz + 394) * scale;
+      toY = (wz: number) => h * 0.5 + (wz + 320) * scale;
     }
 
     // Subtle compass ring
@@ -76,13 +79,24 @@ export function Minimap({ data }: MinimapProps) {
       const ir = Math.max(5.5, isl.radius * scale * 0.92);
       if (ix + ir < 0 || ix - ir > w || iy + ir < 0 || iy - ir > h) continue;
 
-      if (isIslandView && isl.id === 'skagen') {
-        // Soft sandy shore rim + lush flat meadow inside
-        ctx.fillStyle = '#c5b082';
+      if (isl.id === 'skagen') {
+        const northY = toY(-295);
+        const southY = toY(212 + SKAGEN_HARBOR_SHIFT_Z);
+        const midY = (northY + southY) * 0.5;
+        const radX = 270 * scale;
+        const radY = (southY - northY) * 0.5;
+        if (isIslandView) {
+          ctx.fillStyle = '#c5b082';
+          ctx.beginPath();
+          ctx.ellipse(ix, midY, radX + 2.2, radY + 2.2, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#537342';
+        } else {
+          ctx.fillStyle = isl.owner === 'player' ? '#b84a36' : '#4f624c';
+        }
         ctx.beginPath();
-        ctx.arc(ix, iy, ir + 2.5, 0, Math.PI * 2);
+        ctx.ellipse(ix, midY, Math.max(5.5, radX), Math.max(6.5, radY), 0, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = '#537342';
       } else {
         ctx.fillStyle =
           isl.owner === 'player'
@@ -90,11 +104,10 @@ export function Minimap({ data }: MinimapProps) {
             : isl.owner === 'kingdom'
               ? '#245880'
               : '#4f624c';
+        ctx.beginPath();
+        ctx.arc(ix, iy, ir, 0, Math.PI * 2);
+        ctx.fill();
       }
-
-      ctx.beginPath();
-      ctx.arc(ix, iy, ir, 0, Math.PI * 2);
-      ctx.fill();
 
       ctx.strokeStyle = isl.underAttack
         ? '#f0b848'
@@ -131,7 +144,7 @@ export function Minimap({ data }: MinimapProps) {
         const krLeftMain = toX(-13);
         const krRightMain = toX(13);
         const krLeftWest = toX(-35);
-        ctx.rect(krLeftMain, toY(-24), krRightMain - krLeftMain, toY(192) - toY(-24));
+        ctx.rect(krLeftMain, toY(-24), krRightMain - krLeftMain, toY(192 + SKAGEN_HARBOR_SHIFT_Z) - toY(-24));
         ctx.rect(krLeftWest, toY(-24), krLeftMain - krLeftWest, toY(86) - toY(-24));
         ctx.fill();
         ctx.restore();
@@ -143,8 +156,8 @@ export function Minimap({ data }: MinimapProps) {
         ctx.lineTo(toX(0), toY(-140));
         ctx.moveTo(toX(-95), toY(20));
         ctx.lineTo(toX(0), toY(20));
-        ctx.moveTo(toX(-61), toY(152));
-        ctx.lineTo(toX(79), toY(152));
+        ctx.moveTo(toX(-61), toY(152 + SKAGEN_HARBOR_SHIFT_Z));
+        ctx.lineTo(toX(79), toY(152 + SKAGEN_HARBOR_SHIFT_Z));
         ctx.moveTo(toX(0), toY(78));
         ctx.lineTo(toX(95), toY(78));
         ctx.stroke();
@@ -200,7 +213,7 @@ export function Minimap({ data }: MinimapProps) {
 
         // Harbor dock tip (south)
         const dx = toX(0);
-        const dy = toY(198);
+        const dy = toY(198 + SKAGEN_HARBOR_SHIFT_Z);
         ctx.fillStyle = '#9b7b4e';
         ctx.fillRect(dx - 3, dy - 7, 6, 14);
 

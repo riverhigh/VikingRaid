@@ -314,15 +314,10 @@ export function NpcDialogModal({
         <div className="px-4 py-3 space-y-3 min-h-0 flex-1 overflow-y-auto viking-scroll">
           <p className="text-xs sm:text-sm text-stone-100 leading-relaxed whitespace-normal">&ldquo;{dialogGreeting}&rdquo;</p>
           {isCaptain && hud.welcomeDialogSpeaker === 'captain_olaf_horse' && (
-            <div className="p-3.5 rounded border border-amber-400/45 bg-amber-950/25 space-y-2.5 text-xs text-amber-100">
-              <div className="font-display text-sm font-bold text-amber-200">
-                Task: Return the Runaway Horse
-              </div>
-              <p className="text-[11px] text-stone-200 leading-relaxed">
-                Go down to the <strong className="text-amber-200">Docks</strong>, mount the Earl&apos;s chestnut runaway horse, and ride it physically back to the <strong className="text-amber-200">Earl&apos;s Stable</strong> (east side of the Great Hall).
-              </p>
-              <div className="text-[11px] text-emerald-300 font-semibold">
-                One-time Reward: +3 Intelligence &amp; +3 Speed
+            <div className="flex flex-wrap items-center justify-between gap-2.5 px-3 py-2 rounded border border-amber-400/45 bg-amber-950/25 text-xs text-amber-100">
+              <div className="min-w-0">
+                <div className="font-semibold text-amber-200">Return Runaway Horse · Docks → Stable</div>
+                <div className="text-[10.5px] text-emerald-300 font-semibold">Reward: +3 Int &amp; +3 Spd</div>
               </div>
               <button
                 type="button"
@@ -330,22 +325,17 @@ export function NpcDialogModal({
                   onAcceptOlafHorseTask?.();
                   onClose();
                 }}
-                className="w-full py-2 rounded bg-amber-400 hover:bg-amber-300 text-stone-950 font-bold text-xs cursor-pointer"
+                className="px-3.5 py-1.5 rounded bg-amber-400 hover:bg-amber-300 text-stone-950 font-bold text-xs cursor-pointer whitespace-nowrap shrink-0"
               >
-                Accept &amp; Go to the Docks
+                Accept
               </button>
             </div>
           )}
           {npcId === 'bram' && hud.welcomeDialogSpeaker === 'bram_wagon' && (
-            <div className="p-3.5 rounded border border-amber-400/45 bg-amber-950/25 space-y-2.5 text-xs text-amber-100">
-              <div className="font-display text-sm font-bold text-amber-200">
-                Favor: Drive the 4-Ox Cow Wagon to the Docks
-              </div>
-              <p className="text-[11px] text-stone-200 leading-relaxed">
-                Drive Bram&apos;s wagon pulled by <strong className="text-amber-200">4 oxen</strong> and loaded with <strong className="text-amber-200">4 big cows</strong> down the Kingsroad to the Skagen Docks.
-              </p>
-              <div className="text-[11px] text-emerald-300 font-semibold">
-                Pay: 3 Carrot Seeds · 3 Pumpkins · 100s
+            <div className="flex flex-wrap items-center justify-between gap-2.5 px-3 py-2 rounded border border-amber-400/45 bg-amber-950/25 text-xs text-amber-100">
+              <div className="min-w-0">
+                <div className="font-semibold text-amber-200">Drive Cow Wagon → Docks (4 Oxen · 4 Cows)</div>
+                <div className="text-[10.5px] text-emerald-300 font-semibold">Pay: 3 Carrot Seeds · 3 Pumpkins · 100s</div>
               </div>
               <button
                 type="button"

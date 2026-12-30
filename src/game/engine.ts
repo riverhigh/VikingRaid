@@ -500,6 +500,7 @@ import {
   RaidTierLabel,
   WEAPONS,
   WORKER_BROKER_NPC_ID,
+  SKAGEN_HARBOR_SHIFT_Z,
 } from './types';
 
 const _vecA = new THREE.Vector3();
@@ -778,7 +779,7 @@ function islandHeightAt(def: IslandDef, wx: number, wz: number): number {
   if (def.isHome) {
     // Expand Skagen east/west (±270) and north forest (-295) while keeping south harbor shore flush at z = 212
     const rx = 270;
-    const rz = dz < 0 ? 295 : 212;
+    const rz = dz < 0 ? 295 : 212 + SKAGEN_HARBOR_SHIFT_Z;
     distNorm = Math.hypot(dx / rx, dz / rz);
     if (distNorm >= 1.02) return -2.2;
   } else {
@@ -804,17 +805,18 @@ function islandHeightAt(def: IslandDef, wx: number, wz: number): number {
 
 function skagenPierDeckY(wx: number, wz: number): number | null {
   let y: number | null = null;
-  // Matches buildHarborJetty() placed at (0, 0, 194):
+  const hz = SKAGEN_HARBOR_SHIFT_Z;
+  // Matches buildHarborJetty() placed at (0, 0, 194 + hz):
   // Wide cargo quay: Box(28, 1.1, 7.5) at local (0, 0.55, 0) -> top y = 1.10
-  if (Math.abs(wx) <= 14.0 && wz >= 190.25 && wz <= 197.75) {
+  if (Math.abs(wx) <= 14.0 && wz >= 190.25 + hz && wz <= 197.75 + hz) {
     y = 1.1;
   }
   // Long seaward jetty pier: Box(7.2, 0.9, 24) at local (0, 0.5, 14.5) -> top y = 0.95
-  if (Math.abs(wx) <= 3.6 && wz >= 196.5 && wz <= 220.5) {
+  if (Math.abs(wx) <= 3.6 && wz >= 196.5 + hz && wz <= 220.5 + hz) {
     y = y === null ? 0.95 : Math.max(y, 0.95);
   }
   // Side mooring spur: Box(11, 0.85, 5.2) at local (-8.5, 0.45, 20.5) -> top y = 0.875
-  if (wx >= -14.0 && wx <= -3.0 && wz >= 211.9 && wz <= 217.1) {
+  if (wx >= -14.0 && wx <= -3.0 && wz >= 211.9 + hz && wz <= 217.1 + hz) {
     y = y === null ? 0.875 : Math.max(y, 0.875);
   }
   return y;
@@ -865,14 +867,14 @@ export class FjordfallEngine {
   private farmPlots: FarmPlotRuntime[] = [];
   private farmPlotProxies: THREE.Mesh[] = [];
   private wellPos = new THREE.Vector3(-85, 0, 4);
-  private harborWellPos = new THREE.Vector3(-21, 0, 136);
+  private harborWellPos = new THREE.Vector3(-21, 0, 136 + SKAGEN_HARBOR_SHIFT_Z);
   private homesteadCampfirePos = new THREE.Vector3(-77, 0, 18);
-  private villageCampfirePos = new THREE.Vector3(21, 0, 136);
+  private villageCampfirePos = new THREE.Vector3(21, 0, 136 + SKAGEN_HARBOR_SHIFT_Z);
   private campfires: CampfireRig[] = [];
-  private marketPos = new THREE.Vector3(33, 0, 152);
-  private livestockMarketPos = new THREE.Vector3(-37, 0, 152);
-  private livestockDisplayPenPos = new THREE.Vector3(-49, 0, 152);
-  private butcherPos = new THREE.Vector3(65, 0, 154);
+  private marketPos = new THREE.Vector3(33, 0, 152 + SKAGEN_HARBOR_SHIFT_Z);
+  private livestockMarketPos = new THREE.Vector3(-37, 0, 152 + SKAGEN_HARBOR_SHIFT_Z);
+  private livestockDisplayPenPos = new THREE.Vector3(-49, 0, 152 + SKAGEN_HARBOR_SHIFT_Z);
+  private butcherPos = new THREE.Vector3(65, 0, 154 + SKAGEN_HARBOR_SHIFT_Z);
   private stablePos = new THREE.Vector3(43, 0, 118);
   private tavernPos = new THREE.Vector3(-43, 0, 98);
   private coopPos = new THREE.Vector3(-73, 0, 38);
@@ -880,8 +882,8 @@ export class FjordfallEngine {
   private smithPos = new THREE.Vector3(36, 0, 75);
   private earlHallPos = new THREE.Vector3(0, 0, -76);
   private barracksPos = new THREE.Vector3(-45, 0, -52);
-  private watchtowerPos = new THREE.Vector3(40, 0, 178);
-  private harborWatchtowerWestPos = new THREE.Vector3(-38, 0, 178);
+  private watchtowerPos = new THREE.Vector3(40, 0, 178 + SKAGEN_HARBOR_SHIFT_Z);
+  private harborWatchtowerWestPos = new THREE.Vector3(-38, 0, 178 + SKAGEN_HARBOR_SHIFT_Z);
   private earlWatchtowerPos = new THREE.Vector3(-57.5, 0, -32.5);
   private forestOutpostPos = new THREE.Vector3(-58, 0, -90.5);
   private huntersCabinPos = new THREE.Vector3(-58, 0, -99.2);
@@ -913,7 +915,7 @@ export class FjordfallEngine {
   private archeryTargets: ArcheryTargetCollider[] = [];
   private playerHorseStablePos = new THREE.Vector3(-57, 0, -8);
   private oxHitchPolePos = new THREE.Vector3(-72, 0, -8);
-  private taskBoardPos = new THREE.Vector3(-18.5, 0, 148);
+  private taskBoardPos = new THREE.Vector3(-18.5, 0, 148 + SKAGEN_HARBOR_SHIFT_Z);
   private earlStableHorses: HorseRig[] = [];
   private npcTiedHorses: { rig: HorseRig; phase: number }[] = [];
   private mountedPatrols: {
@@ -1056,7 +1058,7 @@ export class FjordfallEngine {
   private dealerStableHorses: { rig: HorseRig; phase: number }[] = [];
   private runawayHorseRig: HorseRig | null = null;
   private runawayHorseProxy: THREE.Mesh | null = null;
-  private runawayHorsePos = new THREE.Vector3(2.5, 0, 184);
+  private runawayHorsePos = new THREE.Vector3(2.5, 0, 184 + SKAGEN_HARBOR_SHIFT_Z);
   private ridingRunawayHorse = false;
   private readonly earlStableDeliverPos = new THREE.Vector3(24.2, 0, -74);
   // Bram's 4-ox wagon with 4 big cows + Astrid -> Bjorn -> Ingrid welcome chain
@@ -1076,13 +1078,13 @@ export class FjordfallEngine {
   private ingridIntroOpened = false;
   private marenIntroOpened = false;
   private orikIntroOpened = false;
-  private readonly bramDockDeliverPos = new THREE.Vector3(0, 0, 178);
+  private readonly bramDockDeliverPos = new THREE.Vector3(0, 0, 178 + SKAGEN_HARBOR_SHIFT_Z);
   // Single-ox ale wagon (4 barrels) collected from Orik at the Docks for Maren's Tavern
   private aleWagonGroup: THREE.Group | null = null;
   private aleWagonWheels: THREE.Mesh[] = [];
   private aleWagonOx: HorseRig | null = null;
   private aleWagonProxy: THREE.Mesh | null = null;
-  private aleWagonPos = new THREE.Vector3(-12, 0, 170);
+  private aleWagonPos = new THREE.Vector3(-12, 0, 170 + SKAGEN_HARBOR_SHIFT_Z);
   private aleWagonYaw = Math.PI;
   private drivingAleWagon = false;
   private readonly tavernDeliverPos = new THREE.Vector3(-32, 0, 98);
@@ -1255,10 +1257,10 @@ export class FjordfallEngine {
   private visitorBoat!: THREE.Group;
   private visitorBoatState: 'away' | 'arriving' | 'docked' | 'leaving' = 'away';
   private visitorBoatTimer = 30;
-  private visitorBoatZ = 295;
+  private visitorBoatZ = 295 + SKAGEN_HARBOR_SHIFT_Z;
   private orikShip: THREE.Group | null = null;
   private orikShipState: 'away' | 'arriving' | 'docked' | 'leaving' = 'docked';
-  private orikShipZ = 228;
+  private orikShipZ = 228 + SKAGEN_HARBOR_SHIFT_Z;
   private npcHarborShips: { group: THREE.Group; baseX: number; baseZ: number; phase: number; amp: number }[] = [];
   private visitorNpcs: { rig: NpcRig; pos: THREE.Vector3; target: THREE.Vector3; phase: 'to_tavern' | 'dine' | 'to_market' | 'to_dock'; timer: number }[] = [];
   private tavernPatronTimer = 10;
@@ -1310,7 +1312,7 @@ export class FjordfallEngine {
     name: string;
     radius: number;
   }[] = [];
-  private playerShipPos = new THREE.Vector3(0, 0, 228);
+  private playerShipPos = new THREE.Vector3(0, 0, 228 + SKAGEN_HARBOR_SHIFT_Z);
   private playerShipYaw = Math.PI * 0.72;
   private playerShipSpeed = 0;
   private sailSteerSmooth = 0;
@@ -2485,7 +2487,7 @@ export class FjordfallEngine {
       this.save.shipSailUpgrade ?? 0,
       this.save.shipCrewUpgrade ?? 0,
     );
-    this.playerShipPos.set(0, 0, 228);
+    this.playerShipPos.set(0, 0, 228 + SKAGEN_HARBOR_SHIFT_Z);
     this.playerShipYaw = Math.PI * 0.72;
     this.playerShip.group.position.copy(this.playerShipPos);
     this.playerShip.group.rotation.y = this.playerShipYaw;
@@ -2502,8 +2504,8 @@ export class FjordfallEngine {
 
     // 2 massive Earl warships moored flanking Skagen harbor (clear of pier, player ship & visitor lane)
     const earlFleetDefs = [
-      { name: "Njord's Pride", x: 38, z: 236, yaw: Math.PI * 0.24, scale: 1.04, phase: 0.0 },
-      { name: "Skagen's Fang", x: -44, z: 240, yaw: -Math.PI * 0.26, scale: 0.96, phase: 1.9 },
+      { name: "Njord's Pride", x: 38, z: 236 + SKAGEN_HARBOR_SHIFT_Z, yaw: Math.PI * 0.24, scale: 1.04, phase: 0.0 },
+      { name: "Skagen's Fang", x: -44, z: 240 + SKAGEN_HARBOR_SHIFT_Z, yaw: -Math.PI * 0.26, scale: 0.96, phase: 1.9 },
     ];
     this.earlWarships = [];
     for (const fd of earlFleetDefs) {
@@ -2818,11 +2820,11 @@ export class FjordfallEngine {
       const group = new THREE.Group();
 
       // Clean flat-shaded low-poly grass surface (expanded Skagen terrain spans ±290 EW and -310..225 NS)
-      const segs = def.isHome ? 56 : 26;
-      const size = def.isHome ? 620 : (def.radius + 10) * 2;
+      const segs = def.isHome ? 72 : 26;
+      const size = def.isHome ? 900 : (def.radius + 10) * 2;
       const geo = new THREE.PlaneGeometry(size, size, segs, segs);
       geo.rotateX(-Math.PI / 2);
-      if (def.isHome) geo.translate(0, 0, -40);
+      if (def.isHome) geo.translate(0, 0, -40 + SKAGEN_HARBOR_SHIFT_Z * 0.5);
       const pos = geo.attributes.position;
       const colors = new Float32Array(pos.count * 3);
       const grassCol = new THREE.Color(def.color);
@@ -2848,15 +2850,15 @@ export class FjordfallEngine {
 
         // Wide enlarged Viking coastal trading town dirt road network (Harbor Markets -> Craft Zone -> Earl's Compound -> Extended Upper King's Road!)
         if (def.isHome && h >= 1.15) {
-          const onMainHarborRoad = Math.abs(lx) < 12.6 && lz > -186 && lz < def.radius * 0.94;
+          const onMainHarborRoad = Math.abs(lx) < 12.6 && lz > -186 && lz < (212 + SKAGEN_HARBOR_SHIFT_Z) * 0.96;
           const onWestKingsroadPlaza = lx > -35.5 && lx < 12.6 && lz > -24.5 && lz < 86.5;
           const onForestTrail = Math.abs(lx) < 7.2 && lz > -192 && lz < -56;
           const onUpperNorthPlaza = Math.abs(lx) < 18.0 && lz > -186 && lz < -170;
           const onUpperSpurMid = Math.abs(lz + 142) < 3.6 && lx > -48 && lx < 50;
           const onUpperSpurHigh = Math.abs(lz + 166) < 3.4 && lx > -54 && lx < 52;
           const onWestHomesteadRoad = Math.abs(lz - 20) < 4.2 && lx > -95 && lx < 12;
-          const onHarborMarketPlaza = Math.abs(lz - 152) < 10 && lx > -61 && lx < 79;
-          const onHarborSquare = Math.abs(lz - 136) < 6 && lx > -31 && lx < 31;
+          const onHarborMarketPlaza = Math.abs(lz - (152 + SKAGEN_HARBOR_SHIFT_Z)) < 10 && lx > -61 && lx < 79;
+          const onHarborSquare = Math.abs(lz - (136 + SKAGEN_HARBOR_SHIFT_Z)) < 6 && lx > -31 && lx < 31;
           const onEastCraftRoad = Math.abs(lz - 78) < 4.0 && lx > 6 && lx < 95;
           const onHarborCross = Math.abs(lz - 118) < 3.8 && lx > -55 && lx < 78;
           const onDealerYard = lx > 33 && lx < 78 && lz > 103 && lz < 133;
@@ -2865,11 +2867,11 @@ export class FjordfallEngine {
           // Direct Farm-to-Tavern walking path (between player farm south gate and tavern north gate)
           const onFarmToTavernPath = Math.abs(lx + 42.5) < 3.6 && lz > 47 && lz < 91;
           // Slightly narrower secondary Rear Farm Connector Road:
-          // runs from back of player farm between farm & Earl's land, west around expanded farm, directly to Shipmaker's yard (-44, 166)
+          // runs from back of player farm between farm & Earl's land, west around expanded farm, directly to Shipmaker's yard (-44, 166 + HZ)
           const onRearFarmNorth = Math.abs(lz + 21) < 2.8 && lx > -122 && lx < -32;
           const onRearFarmWest = Math.abs(lx + 121) < 2.8 && lz > -22 && lz < 129;
           const onRearFarmToShipyard = (() => {
-            const ax = -121, az = 128, bx = -44, bz = 166;
+            const ax = -121, az = 128, bx = -44, bz = 166 + SKAGEN_HARBOR_SHIFT_Z;
             const abx = bx - ax, abz = bz - az;
             const t = Math.max(0, Math.min(1, ((lx - ax) * abx + (lz - az) * abz) / (abx * abx + abz * abz)));
             const px = ax + t * abx, pz = az + t * abz;
@@ -2997,7 +2999,7 @@ export class FjordfallEngine {
 
         // Long wooden harbor jetty + quay along south shore (z = 194..218)
         const jetty = buildHarborJetty(this.textures);
-        jetty.position.set(0, 0, 194);
+        jetty.position.set(0, 0, 194 + SKAGEN_HARBOR_SHIFT_Z);
         group.add(jetty);
       }
 
@@ -3193,7 +3195,7 @@ export class FjordfallEngine {
 
       const dockZone = buildHarborDockZone(def.isHome ? 10.5 : 8.5);
       if (def.isHome) {
-        dockZone.group.position.set(-10, 0, 224.5);
+        dockZone.group.position.set(-10, 0, 224.5 + SKAGEN_HARBOR_SHIFT_Z);
       } else {
         dockZone.group.position.set(dockTipPos.x, 0, dockTipPos.z);
       }
@@ -3204,9 +3206,9 @@ export class FjordfallEngine {
         def,
         group,
         banner,
-        dockPos: def.isHome ? new THREE.Vector3(-10, 0, 224.5) : dockTipPos,
+        dockPos: def.isHome ? new THREE.Vector3(-10, 0, 224.5 + SKAGEN_HARBOR_SHIFT_Z) : dockTipPos,
         dockZone,
-        beachPos: def.isHome ? new THREE.Vector3(0, 0.95, 214) : beachPos,
+        beachPos: def.isHome ? new THREE.Vector3(0, 0.95, 214 + SKAGEN_HARBOR_SHIFT_Z) : beachPos,
         bannerPos,
         chests,
         wallsGroup,
@@ -3384,7 +3386,7 @@ export class FjordfallEngine {
     stall.rotation.y = -Math.PI * 0.5;
     this.skagenTownGroup.add(stall);
     const stall2 = buildMarketStall(this.textures);
-    stall2.position.set(43, islandHeightAt(skagen, 43, 154) - 0.08, 154);
+    stall2.position.set(43, islandHeightAt(skagen, 43, 154 + SKAGEN_HARBOR_SHIFT_Z) - 0.08, 154 + SKAGEN_HARBOR_SHIFT_Z);
     stall2.rotation.y = -0.35;
     this.skagenTownGroup.add(stall2);
     // Astrid's Shop floor props (pumpkins & tomatoes right outside her stall)
@@ -3393,9 +3395,9 @@ export class FjordfallEngine {
     this.skagenTownGroup.add(astridProps);
     this.marketPos.y = my;
 
-    // Shipbuilder & Carpenter Stall + unfinished ship skeleton on scaffolding near the docks (-44, 166)
+    // Shipbuilder & Carpenter Stall + unfinished ship skeleton on scaffolding near the docks (-44, 166 + HZ)
     const shipYardX = -44;
-    const shipYardZ = 166;
+    const shipYardZ = 166 + SKAGEN_HARBOR_SHIFT_Z;
     const syY = islandHeightAt(skagen, shipYardX, shipYardZ);
     this.shipyardRig = buildShipyardYard(this.textures);
     this.shipyardRig.group.position.set(shipYardX, syY - 0.06, shipYardZ);
@@ -3533,12 +3535,12 @@ export class FjordfallEngine {
 
     // 6 UNIFIED SKAGEN HARBOR GUARDS stationed along the pier gate, docks & market square
     const harborGuardPositions: [number, number, number][] = [
-      [-5.4, 192.6, Math.PI],
-      [5.4, 192.6, Math.PI],
-      [-15.5, 176, Math.PI * 0.85],
-      [15.5, 176, -Math.PI * 0.85],
-      [-22.0, 160, Math.PI * 0.5],
-      [22.0, 160, -Math.PI * 0.5],
+      [-5.4, 192.6 + SKAGEN_HARBOR_SHIFT_Z, Math.PI],
+      [5.4, 192.6 + SKAGEN_HARBOR_SHIFT_Z, Math.PI],
+      [-15.5, 176 + SKAGEN_HARBOR_SHIFT_Z, Math.PI * 0.85],
+      [15.5, 176 + SKAGEN_HARBOR_SHIFT_Z, -Math.PI * 0.85],
+      [-22.0, 160 + SKAGEN_HARBOR_SHIFT_Z, Math.PI * 0.5],
+      [22.0, 160 + SKAGEN_HARBOR_SHIFT_Z, -Math.PI * 0.5],
     ];
     for (const [gx, gz, gyaw] of harborGuardPositions) {
       const pierY = skagenPierDeckY(gx, gz);
@@ -3591,11 +3593,11 @@ export class FjordfallEngine {
     // 3E. NPC & MERCHANT TIED HORSES near homes and stalls
     this.npcTiedHorses = [];
     const tiedHorseSpots: { x: number; z: number; yaw: number; coat: number }[] = [
-      { x: 25.5, z: 147, yaw: -1.4, coat: 0x7c5533 }, // Astrid / Market
+      { x: 25.5, z: 147 + SKAGEN_HARBOR_SHIFT_Z, yaw: -1.4, coat: 0x7c5533 }, // Astrid / Market
       { x: 24.5, z: 69.5, yaw: -1.45, coat: 0x3b2c22 },  // Torvald / Blacksmith
       { x: 47.5, z: 122, yaw: -1.8, coat: 0x8d6c45 }, // Gunnar / Stable
       { x: 82, z: 126, yaw: -1.5, coat: 0x5c4632 },   // Halvor / Village
-      { x: -60, z: 134, yaw: 1.5, coat: 0x6e7378 },   // Soren / Carpenter
+      { x: -60, z: 134 + SKAGEN_HARBOR_SHIFT_Z, yaw: 1.5, coat: 0x6e7378 },   // Soren / Carpenter
       { x: -31, z: 103, yaw: 1.4, coat: 0x4d3320 },   // Maren / Tavern
     ];
     tiedHorseSpots.forEach((spot, i) => {
@@ -3618,14 +3620,14 @@ export class FjordfallEngine {
     const patrolDefs: { waypoints: [number, number][]; coat: number; speed: number }[] = [
       {
         waypoints: [
-          [-6.8, -18], [-6.8, 60], [-6.8, 146], [6.8, 146], [6.8, 60], [6.8, -18],
+          [-6.8, -18], [-6.8, 60], [-6.8, 146 + SKAGEN_HARBOR_SHIFT_Z], [6.8, 146 + SKAGEN_HARBOR_SHIFT_Z], [6.8, 60], [6.8, -18],
         ],
         coat: 0x3b2c22,
         speed: 4.9,
       },
       {
         waypoints: [
-          [7.0, 132], [7.0, 40], [7.0, -20], [-7.0, -20], [-7.0, 40], [-7.0, 132],
+          [7.0, 132 + SKAGEN_HARBOR_SHIFT_Z], [7.0, 40], [7.0, -20], [-7.0, -20], [-7.0, 40], [-7.0, 132 + SKAGEN_HARBOR_SHIFT_Z],
         ],
         coat: 0x6b4426,
         speed: 4.5,
@@ -3689,7 +3691,7 @@ export class FjordfallEngine {
     // 3H. RUNAWAY CHESTNUT HORSE AT THE DOCKS (Captain Olaf's quest)
     {
       const rx = 2.5;
-      const rz = 184;
+      const rz = 184 + SKAGEN_HARBOR_SHIFT_Z;
       const ry = walkSurfaceHeightAt(skagen, rx, rz);
       const rHorse = buildHorse(this.textures, 0x8b4a26);
       const rLabel = createLevelLabelSprite(0, '#fbbf24', "Earl's Horse");
@@ -3960,15 +3962,15 @@ export class FjordfallEngine {
       [89, 128, -1.6, 0x5c4a38],   // Halvor & Freya
       [105, 72, -1.5, 0x4c5d45],   // Astrid & Eira
       [105, 16, -1.2, 0x47423e],   // Torvald
-      [103, 158, -1.8, 0x6e372c],  // Bjorn
-      [-65, 136, 1.5, 0x415666],   // Soren
-      [55, 176, -2.0, 0x3b586e],   // Sigrid
+      [103, 158 + SKAGEN_HARBOR_SHIFT_Z, -1.8, 0x6e372c],  // Bjorn
+      [-65, 136 + SKAGEN_HARBOR_SHIFT_Z, 1.5, 0x415666],   // Soren
+      [55, 176 + SKAGEN_HARBOR_SHIFT_Z, -2.0, 0x3b586e],   // Sigrid
       [28, 96, -Math.PI * 0.5, 0x7a5130],   // East-Road Bakery & Granary right behind Ingrid (20, 96)
       [-78, 96, Math.PI * 0.5, 0x365b4c],   // West Artisan & Apothecary Hall (Yrsa & Nora)
       [-96, 138, Math.PI * 0.5, 0x5c3d46],  // West Lane South family cottage (Erik, Helga & kids)
       [-96, 112, Math.PI * 0.5, 0x3d5c50],  // West Lane North family cottage (Haldor, Siv & kids)
-      [-68, 166, Math.PI * 0.5, 0x3b4f6e],  // SW Harbor Lane family cottage (Magnus, Runa & kid)
-      [76, 162, -Math.PI * 0.5, 0x6e5435],  // SE Harbor Lane family cottage (Stig, Birgit & kids)
+      [-68, 166 + SKAGEN_HARBOR_SHIFT_Z, Math.PI * 0.5, 0x3b4f6e],  // SW Harbor Lane family cottage (Magnus, Runa & kid)
+      [76, 162 + SKAGEN_HARBOR_SHIFT_Z, -Math.PI * 0.5, 0x6e5435],  // SE Harbor Lane family cottage (Stig, Birgit & kids)
       [74, 96, -Math.PI * 0.5, 0x4f3b5c],   // East Mid-Town family cottage (Arne, Liv & kids)
       // 10 villager houses relocated out of the northern forest and clustered naturally close to the Tavern (-43, 98)!
       [-64, 72, 0.0, 0x5c3e32],
@@ -4348,8 +4350,8 @@ export class FjordfallEngine {
     addFence(-35, 26, -35, 58);
 
     // Wide KINGSROAD expanded westward to the Homestead & Tavern line (x: -35..14, z: -24..86)
-    addFence(-14.0, 192, -14.0, 162);
-    addFence(-14.0, 142, -14.0, 124);
+    addFence(-14.0, 192 + SKAGEN_HARBOR_SHIFT_Z, -14.0, 162 + SKAGEN_HARBOR_SHIFT_Z);
+    addFence(-14.0, 142 + SKAGEN_HARBOR_SHIFT_Z, -14.0, 124);
     addFence(-14.0, 112, -14.0, 104);
     // Corridor between player farm (z = -18) and Earl's land (z = -24) stays open eastward to Kingsroad
     addFence(-35, 58, -35, 86);
@@ -4396,10 +4398,10 @@ export class FjordfallEngine {
       // 2. Slightly narrower secondary Rear Farm Connector road -> between farm & Earl's land -> west flank -> Shipmaker's yard
       addPathSegment(-32, -21, -121, -21, 3.2, false);
       addPathSegment(-121, -21, -121, 128, 3.2, false);
-      addPathSegment(-121, 128, -44, 166, 3.2, true);
+      addPathSegment(-121, 128, -44, 166 + SKAGEN_HARBOR_SHIFT_Z, 3.2, true);
     }
-    addFence(14.0, 192, 14.0, 162);
-    addFence(14.0, 142, 14.0, 124);
+    addFence(14.0, 192 + SKAGEN_HARBOR_SHIFT_Z, 14.0, 162 + SKAGEN_HARBOR_SHIFT_Z);
+    addFence(14.0, 142 + SKAGEN_HARBOR_SHIFT_Z, 14.0, 124);
     addFence(14.0, 112, 14.0, 100);
     addFence(14.0, 92, 14.0, 84);
     addFence(14.0, 72, 14.0, 26);
@@ -4703,8 +4705,8 @@ export class FjordfallEngine {
     addFence(31, 134, 80, 134);
 
     // Outer harbor shoreline fence linking wide Kingsroad edge cleanly
-    addFence(-14.0, 192, -59, 186);
-    addFence(14.0, 192, 59, 186);
+    addFence(-14.0, 192 + SKAGEN_HARBOR_SHIFT_Z, -59, 186 + SKAGEN_HARBOR_SHIFT_Z);
+    addFence(14.0, 192 + SKAGEN_HARBOR_SHIFT_Z, 59, 186 + SKAGEN_HARBOR_SHIFT_Z);
 
     // 7. OUTER TIMBER PALISADE WALLS pushed north to z = -112 (open clearing at x = -67..-34 in front of Hunter's Cabin & Barracks Back Gate!)
     const palSegments: [number, number, number][] = [
@@ -4732,13 +4734,13 @@ export class FjordfallEngine {
     addSolidRect(this.barracksPos.x + 11.4, this.barracksPos.z + 4.9, 1.1, 9.2); // Barracks east weapon racks
     addSolidRect(this.barracksPos.x - 11.2, this.barracksPos.z + 4.0, 1.3, 8.0); // Barracks west training dummies
     addSolidRect(this.marketPos.x, this.marketPos.z, 3.6, 2.6);
-    addSolidRect(43, 154, 3.6, 2.6);
+    addSolidRect(43, 154 + SKAGEN_HARBOR_SHIFT_Z, 3.6, 2.6);
     addSolidRect(this.livestockMarketPos.x, this.livestockMarketPos.z, 3.4, 2.6);
     addSolidRect(this.livestockDisplayPenPos.x, this.livestockDisplayPenPos.z, 10.4, 9.2);
     addSolidRect(this.butcherPos.x, this.butcherPos.z, 4.8, 3.6);
-    // Enclosed Shipmaker & Carpenter workshop + 40%-built ship skeleton hull cradle at (-44, 166) rot 0.25
-    addSolidRect(-49.3, 168.8, 6.2, 5.2);
-    addSolidRect(-40.8, 164.7, 3.8, 8.2);
+    // Enclosed Shipmaker & Carpenter workshop + 40%-built ship skeleton hull cradle at (-44, 166 + HZ) rot 0.25
+    addSolidRect(-49.3, 168.8 + SKAGEN_HARBOR_SHIFT_Z, 6.2, 5.2);
+    addSolidRect(-40.8, 164.7 + SKAGEN_HARBOR_SHIFT_Z, 3.8, 8.2);
 
     // 9. MINEABLE IRON ORE & WOODPILES (north nodes moved beyond z = -112 palisade!)
     this.oreNodes = [];
@@ -4784,7 +4786,7 @@ export class FjordfallEngine {
       { x: this.earlHallPos.x, z: this.earlHallPos.z - 0.6, r: 7.4, kind: 'building' },
       { x: this.barracksPos.x, z: this.barracksPos.z - 6.5, r: 6.2, kind: 'building' },
       { x: this.marketPos.x, z: this.marketPos.z, r: 2.6, kind: 'building' },
-      { x: 43, z: 154, r: 2.6, kind: 'building' },
+      { x: 43, z: 154 + SKAGEN_HARBOR_SHIFT_Z, r: 2.6, kind: 'building' },
       { x: this.livestockMarketPos.x, z: this.livestockMarketPos.z, r: 2.5, kind: 'building' },
       { x: this.livestockDisplayPenPos.x, z: this.livestockDisplayPenPos.z, r: 6.2, kind: 'building' },
       { x: this.butcherPos.x, z: this.butcherPos.z, r: 3.2, kind: 'building' },
@@ -4797,14 +4799,19 @@ export class FjordfallEngine {
     }
 
     // KINGSROAD TORCHES & HARBOR DOCK LANTERNS (lining docks, piers & village paths for dark night navigation)
+    const hz = SKAGEN_HARBOR_SHIFT_Z;
     const torchCoords: [number, number][] = [
-      [-10.5, 208], [10.5, 208], [-10.5, 198], [10.5, 198],
-      [-12.8, 188], [12.8, 188], [-12.8, 174], [12.8, 174],
-      [-12.8, 158], [12.8, 158], [-12.8, 128], [12.8, 128],
+      [-10.5, 208 + hz], [10.5, 208 + hz], [-10.5, 198 + hz], [10.5, 198 + hz],
+      [-12.8, 188 + hz], [12.8, 188 + hz], [-12.8, 174 + hz], [12.8, 174 + hz],
+      [-12.8, 158 + hz], [12.8, 158 + hz], [-12.8, 128], [12.8, 128],
+      [-12.8, 160], [12.8, 160], [-12.8, 190], [12.8, 190],
+      [-12.8, 220], [12.8, 220], [-12.8, 250], [12.8, 250],
+      [-12.8, 280], [12.8, 280], [-12.8, 310], [12.8, 310],
+      [-12.8, 340], [12.8, 340],
       [-12.8, 106], [12.8, 92], [-33.2, 82], [-33.2, 52], [12.8, 52],
       [-33.2, 28], [-33.2, 12], [12.8, 10], [-33.2, -18],
       [-12.8, -20], [12.8, -20], [-56, 18], [-72, 18], [-85, 20],
-      [-40, 168], [-50, 162], [27, 146], [63, 78], [-53, -12],
+      [-40, 168 + hz], [-50, 162 + hz], [27, 146 + hz], [63, 78], [-53, -12],
     ];
     this.streetTorches = [];
     this.streetTorchPositions = [];
@@ -4834,10 +4841,10 @@ export class FjordfallEngine {
 
     // 4 ADDITIONAL DISTINCT NPC HARBOR SHIP CLASSES moored around Skagen harbor
     const harborFleet: Array<{ kind: 'fishing_smack' | 'cargo_cog' | 'patrol_knarr' | 'heavy_longship'; x: number; z: number; rotY: number; amp: number; phase: number }> = [
-      { kind: 'fishing_smack', x: -34, z: 224, rotY: 0.55, amp: 0.16, phase: 0.4 },
-      { kind: 'cargo_cog', x: -56, z: 232, rotY: 1.15, amp: 0.11, phase: 1.8 },
-      { kind: 'patrol_knarr', x: 36, z: 226, rotY: -0.62, amp: 0.13, phase: 3.1 },
-      { kind: 'heavy_longship', x: 62, z: 234, rotY: -1.25, amp: 0.12, phase: 4.5 },
+      { kind: 'fishing_smack', x: -34, z: 224 + SKAGEN_HARBOR_SHIFT_Z, rotY: 0.55, amp: 0.16, phase: 0.4 },
+      { kind: 'cargo_cog', x: -56, z: 232 + SKAGEN_HARBOR_SHIFT_Z, rotY: 1.15, amp: 0.11, phase: 1.8 },
+      { kind: 'patrol_knarr', x: 36, z: 226 + SKAGEN_HARBOR_SHIFT_Z, rotY: -0.62, amp: 0.13, phase: 3.1 },
+      { kind: 'heavy_longship', x: 62, z: 234 + SKAGEN_HARBOR_SHIFT_Z, rotY: -1.25, amp: 0.12, phase: 4.5 },
     ];
     this.npcHarborShips = harborFleet.map((cfg) => {
       const grp = buildNpcHarborShip(this.textures, cfg.kind);
@@ -5210,7 +5217,7 @@ export class FjordfallEngine {
       maxDist: 6.5,
     });
 
-    addHitProxy(0, 0.4, 214, 7.5, 2.2, 6.0, {
+    addHitProxy(0, 0.4, 214 + SKAGEN_HARBOR_SHIFT_Z, 7.5, 2.2, 6.0, {
       key: 'Tap',
       label: 'Fish off Pier (Common Fish)',
       shortLabel: 'Pier Fish',
@@ -5713,8 +5720,8 @@ export class FjordfallEngine {
     const shopStops: [number, number][] = [
       [29.5, 75.0],  // Blacksmith (Torvald)
       [22.0, 96.0],  // Bakery (Ingrid)
-      [60.5, 154.0], // Butcher
-      [29.5, 152.0], // Astrid's Market
+      [60.5, 154.0 + SKAGEN_HARBOR_SHIFT_Z], // Butcher
+      [29.5, 152.0 + SKAGEN_HARBOR_SHIFT_Z], // Astrid's Market
     ];
     for (let si = 0; si < 20; si++) {
       const startX = -7 + (si % 5) * 3.4;
@@ -5770,7 +5777,7 @@ export class FjordfallEngine {
       [-190, -590, 6.0],
       [620, -140, 7.4],
       [-640, -110, 6.8],
-      [0, 520, 6.8],
+      [0, 520 + SKAGEN_HARBOR_SHIFT_Z, 6.8],
       [740, 110, 7.8],
       [-760, -140, 7.2],
       [210, -840, 6.6],
@@ -6229,8 +6236,8 @@ export class FjordfallEngine {
     shipXs.forEach((sx, idx) => {
       const rig = buildLongship(this.textures, false, 8);
       rig.setGangplankOpen?.(false);
-      const startZ = 290 + idx * 14;
-      const dockZ = 205 + (idx % 2) * 2.5;
+      const startZ = 290 + SKAGEN_HARBOR_SHIFT_Z + idx * 14;
+      const dockZ = 205 + SKAGEN_HARBOR_SHIFT_Z + (idx % 2) * 2.5;
       rig.group.position.set(sx, 0, startZ);
       rig.group.rotation.y = Math.PI;
       this.scene.add(rig.group);
@@ -6436,7 +6443,7 @@ export class FjordfallEngine {
         rs.rig.group.position.copy(rs.pos);
         rs.rig.group.rotation.y = rs.yaw;
         this.animateShipBob(rs.rig, rs.pos.x, rs.pos.z, 0.9);
-        if (rs.pos.z > 325) {
+        if (rs.pos.z > 325 + SKAGEN_HARBOR_SHIFT_Z) {
           this.scene.remove(rs.rig.group);
           this.skagenRaidShips.splice(i, 1);
         } else {
@@ -6864,7 +6871,7 @@ export class FjordfallEngine {
       // Spawn brand-new player at Skagen Docks at 10:00 PM (22:00) with 50% Food & 70% Water
       const skagen = this.islands[0];
       const dockX = -4;
-      const dockZ = 196;
+      const dockZ = 196 + SKAGEN_HARBOR_SHIFT_Z;
       const dockY = walkSurfaceHeightAt(skagen.def, dockX, dockZ);
       this.playerPos.set(dockX, dockY, dockZ);
       this.playerYaw = Math.PI; // facing north up the torch-lit pier toward Halvor & Skagen
@@ -6876,12 +6883,13 @@ export class FjordfallEngine {
       // Position Elder Halvor right ahead on the torch-lit pier so he greets the player immediately
       const halvor = this.npcRigs.find((n) => n.id === 'halvor');
       if (halvor) {
-        const hy = walkSurfaceHeightAt(skagen.def, -4, 187.5);
-        halvor.pos.set(-4, hy, 187.5);
+        const halvorZ = 187.5 + SKAGEN_HARBOR_SHIFT_Z;
+        const hy = walkSurfaceHeightAt(skagen.def, -4, halvorZ);
+        halvor.pos.set(-4, hy, halvorZ);
         halvor.rig.group.position.copy(halvor.pos);
         halvor.rig.group.rotation.y = 0;
         const hProxy = this.npcProxyById.get('halvor') ?? this.interactables.find((o) => o.userData.npcId === 'halvor');
-        if (hProxy) hProxy.position.set(-4, hy + 1.2, 187.5);
+        if (hProxy) hProxy.position.set(-4, hy + 1.2, halvorZ);
       }
       this.updateDayNightCycle(0);
     }
@@ -6956,14 +6964,15 @@ export class FjordfallEngine {
     if (this.bramApproachProxy) this.bramApproachProxy.visible = false;
     const skagenReset = this.islands[0]?.def;
     if (this.aleWagonGroup && skagenReset) {
-      const ay = islandHeightAt(skagenReset, -12, 170);
-      this.aleWagonPos.set(-12, ay, 170);
+      const awZ = 170 + SKAGEN_HARBOR_SHIFT_Z;
+      const ay = islandHeightAt(skagenReset, -12, awZ);
+      this.aleWagonPos.set(-12, ay, awZ);
       this.aleWagonYaw = Math.PI;
       this.aleWagonGroup.position.copy(this.aleWagonPos);
       this.aleWagonGroup.rotation.y = this.aleWagonYaw;
       this.aleWagonGroup.visible = this.save.townWelcomeStage === 'ale_wagon';
       if (this.aleWagonProxy) {
-        this.aleWagonProxy.position.set(-12, ay + 1.4, 170);
+        this.aleWagonProxy.position.set(-12, ay + 1.4, awZ);
         this.aleWagonProxy.visible = this.save.townWelcomeStage === 'ale_wagon';
       }
     }
@@ -6982,12 +6991,13 @@ export class FjordfallEngine {
     if (this.olafPatrolHorse) this.olafPatrolHorse.group.visible = false;
     if (this.olafPatrolProxy) this.olafPatrolProxy.visible = false;
     if (this.runawayHorseRig && skagenReset) {
-      const ry = walkSurfaceHeightAt(skagenReset, 2.5, 184);
-      this.runawayHorsePos.set(2.5, ry, 184);
+      const rhZ = 184 + SKAGEN_HARBOR_SHIFT_Z;
+      const ry = walkSurfaceHeightAt(skagenReset, 2.5, rhZ);
+      this.runawayHorsePos.set(2.5, ry, rhZ);
       this.runawayHorseRig.group.position.copy(this.runawayHorsePos);
       this.runawayHorseRig.group.visible = this.save.olafHorseQuestStage === 'fetch_horse';
       if (this.runawayHorseProxy) {
-        this.runawayHorseProxy.position.set(2.5, ry + 1.2, 184);
+        this.runawayHorseProxy.position.set(2.5, ry + 1.2, rhZ);
         this.runawayHorseProxy.visible = this.save.olafHorseQuestStage === 'fetch_horse';
       }
     }
@@ -10383,7 +10393,7 @@ export class FjordfallEngine {
         this.bramWagonProxy.visible = true;
       }
     }
-    this.showBanner("Follow the golden arrow to Bram's 4-ox wagon loaded with 4 big cows!", 'gold', 4.6);
+    this.showBanner("Go to Bram's cow wagon", 'gold', 3.4);
     this.persistSave();
     this.emitHud();
   }
@@ -10541,7 +10551,7 @@ export class FjordfallEngine {
     this.merchantVisitCount = this.save.orikVisitCount;
     this.merchantHere = true;
     this.orikShipState = 'docked';
-    this.orikShipZ = 228;
+    this.orikShipZ = 228 + SKAGEN_HARBOR_SHIFT_Z;
     if (this.orikShip) {
       this.orikShip.visible = true;
       this.orikShip.position.set(14, 0, this.orikShipZ);
@@ -10564,14 +10574,15 @@ export class FjordfallEngine {
     this.welcomeDialogSpeaker = null;
     const skagen = this.islands[0]?.def;
     if (skagen && this.aleWagonGroup) {
-      const ay = islandHeightAt(skagen, -12, 170);
-      this.aleWagonPos.set(-12, ay, 170);
+      const awZ = 170 + SKAGEN_HARBOR_SHIFT_Z;
+      const ay = islandHeightAt(skagen, -12, awZ);
+      this.aleWagonPos.set(-12, ay, awZ);
       this.aleWagonYaw = Math.PI;
       this.aleWagonGroup.position.copy(this.aleWagonPos);
       this.aleWagonGroup.rotation.y = this.aleWagonYaw;
       this.aleWagonGroup.visible = true;
       if (this.aleWagonProxy) {
-        this.aleWagonProxy.position.set(-12, ay + 1.4, 170);
+        this.aleWagonProxy.position.set(-12, ay + 1.4, awZ);
         this.aleWagonProxy.visible = true;
       }
     }
@@ -10653,7 +10664,7 @@ export class FjordfallEngine {
         this.runawayHorseProxy.visible = true;
       }
     }
-    this.showBanner("Follow the golden arrow down to the Docks to find the Earl's runaway horse!", 'gold', 4.6);
+    this.showBanner('Go to the Docks for the runaway horse', 'gold', 3.4);
     this.persistSave();
     this.emitHud();
   }
@@ -10965,18 +10976,20 @@ export class FjordfallEngine {
       this.olafPatrolApproached = false;
       const skagen = this.islands[0]?.def;
       if (skagen && this.olafPatrolHorse) {
-        const sx = this.earlHallPos.x - 15;
-        const sz = this.earlHallPos.z + 11.5;
+        const sx = this.earlHallPos.x + 1.4;
+        const sz = this.earlHallPos.z + 29;
         const sy = islandHeightAt(skagen, sx, sz);
         this.olafPatrolPos.set(sx, sy, sz);
+        this.olafPatrolYaw = Math.PI;
         this.olafPatrolHorse.group.position.copy(this.olafPatrolPos);
+        this.olafPatrolHorse.group.rotation.y = Math.PI;
         this.olafPatrolHorse.group.visible = true;
         if (this.olafPatrolProxy) {
           this.olafPatrolProxy.position.set(sx, sy + 1.5, sz);
           this.olafPatrolProxy.visible = true;
         }
+        this.playerYaw = Math.atan2(sx - this.playerPos.x, sz - this.playerPos.z);
       }
-      this.showBanner('Captain Olaf rides up toward you on horseback!', 'gold', 3.6);
       this.persistSave();
     }
     this.emitHud();
@@ -12372,10 +12385,10 @@ export class FjordfallEngine {
       realDuration: 20,
       daysApplied: 0,
       startX: lead ? lead.pos.x : 38,
-      startZ: lead ? lead.pos.z : 236,
+      startZ: lead ? lead.pos.z : 236 + SKAGEN_HARBOR_SHIFT_Z,
       startYaw: lead ? lead.yaw : 0,
       escortStartX: escort ? escort.pos.x : -44,
-      escortStartZ: escort ? escort.pos.z : 240,
+      escortStartZ: escort ? escort.pos.z : 240 + SKAGEN_HARBOR_SHIFT_Z,
       escortStartYaw: escort ? escort.yaw : 0,
     };
 
@@ -12523,7 +12536,7 @@ export class FjordfallEngine {
     this.activeIslandId = 'skagen';
     this.streamIslandTown('skagen');
     this.skagenTownGroup.visible = true;
-    this.playerPos.set(0, walkSurfaceHeightAt(this.islands[0].def, 0, 198), 198);
+    this.playerPos.set(0, walkSurfaceHeightAt(this.islands[0].def, 0, 198 + SKAGEN_HARBOR_SHIFT_Z), 198 + SKAGEN_HARBOR_SHIFT_Z);
     this.playerYaw = Math.PI;
     this.playerHp = this.playerMaxHp;
     this.playerStamina = this.playerMaxStamina;
@@ -14807,7 +14820,7 @@ export class FjordfallEngine {
         this.merchantStock = generateRotatingMerchantStock(this.merchantVisitCount);
         this.merchantHere = true;
         this.orikShipState = 'arriving';
-        this.orikShipZ = 288;
+        this.orikShipZ = 288 + SKAGEN_HARBOR_SHIFT_Z;
         if (this.orikShip) this.orikShip.visible = true;
         if (!silent) {
           this.showBanner('Orik the Merchant sailed into Skagen harbor with fresh rotating stock!', 'gold', 4.2);
@@ -14921,7 +14934,7 @@ export class FjordfallEngine {
     if (!unlocked) {
       this.merchantHere = false;
       this.orikShipState = 'away';
-      this.orikShipZ = 305;
+      this.orikShipZ = 305 + SKAGEN_HARBOR_SHIFT_Z;
       if (this.orikShip) {
         this.orikShip.visible = false;
         this.orikShip.position.set(14, 0, this.orikShipZ);
@@ -14945,7 +14958,7 @@ export class FjordfallEngine {
     }
     this.merchantHere = shouldBeHere;
     this.orikShipState = shouldBeHere ? 'docked' : 'away';
-    this.orikShipZ = shouldBeHere ? 228 : 305;
+    this.orikShipZ = (shouldBeHere ? 228 : 305) + SKAGEN_HARBOR_SHIFT_Z;
     if (this.orikShip) {
       this.orikShip.visible = shouldBeHere;
       this.orikShip.position.set(14, 0, this.orikShipZ);
@@ -16794,7 +16807,7 @@ export class FjordfallEngine {
     this.fishingState = 'idle';
     this.fishingTimer = 0;
     if (isl.def.isHome) {
-      this.playerShipPos.set(-10, 0, 224.5);
+      this.playerShipPos.set(-10, 0, 224.5 + SKAGEN_HARBOR_SHIFT_Z);
       this.playerShipYaw = Math.PI * 0.5;
     } else {
       const dx = isl.dockPos.x - isl.def.x;
@@ -20005,20 +20018,20 @@ export class FjordfallEngine {
       this.visitorBoatTimer -= dt;
       if (this.visitorBoatTimer <= 0) {
         this.visitorBoatState = 'arriving';
-        this.visitorBoatZ = 278;
+        this.visitorBoatZ = 278 + SKAGEN_HARBOR_SHIFT_Z;
         this.visitorBoat.visible = true;
       }
     } else if (this.visitorBoatState === 'arriving') {
       this.visitorBoatZ -= 12 * dt;
       this.visitorBoat.position.set(-14, Math.sin(this.elapsed * 2) * 0.14, this.visitorBoatZ);
-      if (this.visitorBoatZ <= 228) {
+      if (this.visitorBoatZ <= 228 + SKAGEN_HARBOR_SHIFT_Z) {
         this.visitorBoatState = 'docked';
         this.visitorBoatTimer = 90;
         this.spawnVisitorTravelers(skagen);
         this.showBanner('A visiting merchant boat moored at Skagen harbor!', 'gold', 3.4);
       }
     } else if (this.visitorBoatState === 'docked') {
-      this.visitorBoat.position.set(-14, Math.sin(this.elapsed * 2) * 0.14, 228);
+      this.visitorBoat.position.set(-14, Math.sin(this.elapsed * 2) * 0.14, 228 + SKAGEN_HARBOR_SHIFT_Z);
       this.visitorBoatTimer -= dt;
       if (this.visitorBoatTimer <= 0 && this.visitorNpcs.length === 0) {
         this.visitorBoatState = 'leaving';
@@ -20026,7 +20039,7 @@ export class FjordfallEngine {
     } else if (this.visitorBoatState === 'leaving') {
       this.visitorBoatZ += 12 * dt;
       this.visitorBoat.position.set(-14, Math.sin(this.elapsed * 2) * 0.14, this.visitorBoatZ);
-      if (this.visitorBoatZ >= 305) {
+      if (this.visitorBoatZ >= 305 + SKAGEN_HARBOR_SHIFT_Z) {
         this.visitorBoat.visible = false;
         this.visitorBoatState = 'away';
         this.visitorBoatTimer = 75;
@@ -20039,19 +20052,19 @@ export class FjordfallEngine {
         this.orikShip.visible = true;
         this.orikShipZ -= 14 * dt;
         this.orikShip.position.set(14, Math.sin(this.elapsed * 1.8 + 0.9) * 0.14, this.orikShipZ);
-        if (this.orikShipZ <= 228) {
-          this.orikShipZ = 228;
+        if (this.orikShipZ <= 228 + SKAGEN_HARBOR_SHIFT_Z) {
+          this.orikShipZ = 228 + SKAGEN_HARBOR_SHIFT_Z;
           this.orikShipState = 'docked';
         }
       } else if (this.orikShipState === 'docked') {
         this.orikShip.visible = true;
-        this.orikShip.position.set(14, Math.sin(this.elapsed * 1.8 + 0.9) * 0.14, 228);
+        this.orikShip.position.set(14, Math.sin(this.elapsed * 1.8 + 0.9) * 0.14, 228 + SKAGEN_HARBOR_SHIFT_Z);
         this.orikShip.rotation.z = Math.sin(this.elapsed * 1.2 + 0.7) * 0.025;
       } else if (this.orikShipState === 'leaving') {
         this.orikShip.visible = true;
         this.orikShipZ += 14 * dt;
         this.orikShip.position.set(14, Math.sin(this.elapsed * 1.8 + 0.9) * 0.14, this.orikShipZ);
-        if (this.orikShipZ >= 305) {
+        if (this.orikShipZ >= 305 + SKAGEN_HARBOR_SHIFT_Z) {
           this.orikShip.visible = false;
           this.orikShipState = 'away';
         }
@@ -20105,7 +20118,7 @@ export class FjordfallEngine {
             if (this.save.ownsTavern) this.serveTavernPatron();
           } else if (v.phase === 'dine') {
             v.phase = 'to_dock';
-            v.target.set(-2, 0, 193);
+            v.target.set(-2, 0, 193 + SKAGEN_HARBOR_SHIFT_Z);
             v.timer = 1;
           } else {
             this.scene.remove(v.rig.group);
@@ -20140,14 +20153,14 @@ export class FjordfallEngine {
         name: 'Traveler',
         role: 'Visitor',
         x: -2 + i * 2,
-        z: 190,
+        z: 190 + SKAGEN_HARBOR_SHIFT_Z,
         rotY: Math.PI,
         tunicColor: colors[i],
         cloakColor: 0x3b3530,
         greeting: '',
       });
       const px = -2 + i * 2.2;
-      const pz = 193;
+      const pz = 193 + SKAGEN_HARBOR_SHIFT_Z;
       const py = walkSurfaceHeightAt(skagen, px, pz);
       rig.group.position.set(px, py, pz);
       this.scene.add(rig.group);
@@ -20155,7 +20168,7 @@ export class FjordfallEngine {
       this.visitorNpcs.push({
         rig,
         pos: new THREE.Vector3(px, py, pz),
-        target: new THREE.Vector3(marketX, 0, 156),
+        target: new THREE.Vector3(marketX, 0, 156 + SKAGEN_HARBOR_SHIFT_Z),
         phase: 'to_market',
         timer: 10,
       });
@@ -20978,14 +20991,14 @@ export class FjordfallEngine {
         const dz = this.playerPos.z - this.olafPatrolPos.z;
         const dist = Math.hypot(dx, dz);
         if (dist > 4.6) {
-          const step = Math.min(dist - 4.4, 5.4 * dt);
+          const step = Math.min(dist - 4.4, 6.8 * dt);
           this.olafPatrolPos.x += (dx / dist) * step;
           this.olafPatrolPos.z += (dz / dist) * step;
           this.olafPatrolPos.y = islandHeightAt(skagen, this.olafPatrolPos.x, this.olafPatrolPos.z);
           this.olafPatrolYaw = Math.atan2(dx, dz);
           this.olafPatrolHorse.group.position.copy(this.olafPatrolPos);
           this.olafPatrolHorse.group.rotation.y = this.olafPatrolYaw;
-          animateHorseGait(this.olafPatrolHorse, this.elapsed * 6.8, 'trot', this.elapsed, 5.4);
+          animateHorseGait(this.olafPatrolHorse, this.elapsed * 8.2, 'gallop', this.elapsed, 6.8);
           if (this.olafPatrolProxy) {
             this.olafPatrolProxy.position.set(this.olafPatrolPos.x, this.olafPatrolPos.y + 1.5, this.olafPatrolPos.z);
           }
@@ -21361,8 +21374,8 @@ export class FjordfallEngine {
       const shopStops: [number, number][] = [
         [29.5, 75.0],  // Blacksmith
         [22.0, 96.0],  // Bakery
-        [60.5, 154.0], // Butcher
-        [29.5, 152.0], // Astrid
+        [60.5, 154.0 + SKAGEN_HARBOR_SHIFT_Z], // Butcher
+        [29.5, 152.0 + SKAGEN_HARBOR_SHIFT_Z], // Astrid
       ];
       for (let si = 0; si < this.townShoppers.length; si++) {
         const sp = this.townShoppers[si];
@@ -21384,7 +21397,7 @@ export class FjordfallEngine {
             } else {
               // Stroll along Kingsroad
               sp.targetX = (Math.random() - 0.5) * 14;
-              sp.targetZ = 18 + Math.random() * 146;
+              sp.targetZ = 18 + Math.random() * (146 + SKAGEN_HARBOR_SHIFT_Z);
             }
           }
         } else {
@@ -22129,7 +22142,7 @@ export class FjordfallEngine {
         this.bramWagonPos.x - this.bramDockDeliverPos.x,
         this.bramWagonPos.z - this.bramDockDeliverPos.z,
       );
-      if (dDist <= 10.5 || this.bramWagonPos.z >= 175) {
+      if (dDist <= 10.5 || this.bramWagonPos.z >= 175 + SKAGEN_HARBOR_SHIFT_Z) {
         this.completeBramWagonDelivery();
       }
     } else if (this.drivingAleWagon && this.aleWagonGroup && !this.insideHouse && !this.insideEarlHall && !this.insideTavern) {
@@ -22208,7 +22221,7 @@ export class FjordfallEngine {
       const hdistI = Math.hypot(hdxI, hdzI);
       if (isl.def.isHome) {
         const rx = 242;
-        const rz = hdzI < 0 ? 268 : 190;
+        const rz = hdzI < 0 ? 268 : 190 + SKAGEN_HARBOR_SHIFT_Z;
         const norm = Math.hypot(hdxI / rx, hdzI / rz);
         if (norm > 1 && norm > 0.001) {
           this.hitchedHorsePos.x = isl.def.x + hdxI / norm;
@@ -22499,7 +22512,7 @@ export class FjordfallEngine {
           if (!onSkagenPier) {
             if (isl.def.isHome) {
               const rx = 246;
-              const rz = dz < 0 ? 272 : 196;
+              const rz = dz < 0 ? 272 : 196 + SKAGEN_HARBOR_SHIFT_Z;
               const norm = Math.hypot(dx / rx, dz / rz);
               if (norm > 1 && norm > 0.001) {
                 this.playerPos.x = isl.def.x + dx / norm;
@@ -23332,7 +23345,7 @@ export class FjordfallEngine {
         if (!unitOnPier) {
           if (isl.def.isHome) {
             const rx = 240;
-            const rz = dz < 0 ? 266 : 192;
+            const rz = dz < 0 ? 266 : 192 + SKAGEN_HARBOR_SHIFT_Z;
             const norm = Math.hypot(dx / rx, dz / rz);
             if (norm > 1 && norm > 0.001) {
               u.pos.x = isl.def.x + dx / norm;
@@ -26371,7 +26384,7 @@ export class FjordfallEngine {
           harborWell: { x: this.harborWellPos.x, z: this.harborWellPos.z },
           earlCompound: { x: -14, z: -49 },
           forest: { x: this.forestCenter.x, z: this.forestCenter.z },
-          merchant: this.merchantHere ? { x: -23, z: 168 } : null,
+          merchant: this.merchantHere ? { x: -23, z: 168 + SKAGEN_HARBOR_SHIFT_Z } : null,
           taskBoard: { x: this.taskBoardPos.x, z: this.taskBoardPos.z },
         },
         enemyShips: this.enemyShips.filter((e) => !e.dead).map((e) => ({ x: e.pos.x, z: e.pos.z })),
@@ -26381,7 +26394,7 @@ export class FjordfallEngine {
           if (this.mode !== 'land' || this.inCave) return null;
           if (st === 'dock_elder') {
             const halvor = this.npcRigs.find((n) => n.id === 'halvor');
-            return halvor ? { x: halvor.pos.x, z: halvor.pos.z, label: 'Elder Halvor' } : { x: -4, z: 187.5, label: 'Elder Halvor' };
+            return halvor ? { x: halvor.pos.x, z: halvor.pos.z, label: 'Elder Halvor' } : { x: -4, z: 187.5 + SKAGEN_HARBOR_SHIFT_Z, label: 'Elder Halvor' };
           }
           if (st === 'go_farm' || st === 'sleep_bed' || st === 'open_chest') {
             return { x: this.safeHousePos.x, z: this.safeHousePos.z, label: 'Farmhouse' };
@@ -26411,11 +26424,11 @@ export class FjordfallEngine {
           }
           if (twSt === 'astrid_call') {
             const a = this.npcRigs.find((n) => n.id === 'astrid');
-            return a ? { x: a.pos.x, z: a.pos.z, label: 'Astrid (Market)' } : { x: 31, z: 154, label: 'Astrid' };
+            return a ? { x: a.pos.x, z: a.pos.z, label: 'Astrid (Market)' } : { x: 31, z: 154 + SKAGEN_HARBOR_SHIFT_Z, label: 'Astrid' };
           }
           if (twSt === 'bjorn_call') {
             const b = this.npcRigs.find((n) => n.id === 'bjorn');
-            return b ? { x: b.pos.x, z: b.pos.z, label: 'Bjorn (Butcher)' } : { x: 61, z: 154, label: 'Bjorn' };
+            return b ? { x: b.pos.x, z: b.pos.z, label: 'Bjorn (Butcher)' } : { x: 61, z: 154 + SKAGEN_HARBOR_SHIFT_Z, label: 'Bjorn' };
           }
           if (twSt === 'ingrid_visit') {
             const ing = this.npcRigs.find((n) => n.id === 'ingrid');
@@ -26431,7 +26444,7 @@ export class FjordfallEngine {
           }
           if (twSt === 'orik_dock_meet') {
             const o = this.npcRigs.find((n) => n.id === 'orik');
-            return o ? { x: o.pos.x, z: o.pos.z, label: 'Orik (Docks)' } : { x: -23, z: 168, label: 'Orik' };
+            return o ? { x: o.pos.x, z: o.pos.z, label: 'Orik (Docks)' } : { x: -23, z: 168 + SKAGEN_HARBOR_SHIFT_Z, label: 'Orik' };
           }
           if (twSt === 'ale_wagon') {
             return { x: this.aleWagonPos.x, z: this.aleWagonPos.z, label: 'Ale Wagon (4 Barrels)' };
