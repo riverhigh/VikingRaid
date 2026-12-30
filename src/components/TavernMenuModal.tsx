@@ -46,7 +46,7 @@ export function TavernMenuModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg max-h-[88vh] flex flex-col rounded-xl border border-amber-400/35 shadow-2xl overflow-hidden text-stone-100"
+        className="w-full max-w-3xl max-h-[92dvh] flex flex-col rounded-xl border border-amber-400/35 shadow-2xl overflow-hidden text-stone-100"
         style={{ backgroundColor: 'rgba(20, 14, 11, 0.96)' }}
         onClick={(e) => e.stopPropagation()}
       >

@@ -23,7 +23,7 @@ export const CookingModal: React.FC<CookingModalProps> = ({ hud, onCook, onEat, 
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/70 p-3">
-      <div className="flex max-h-[88vh] w-full max-w-lg flex-col overflow-hidden rounded-xl border border-amber-500/40 bg-stone-950/95 text-stone-100 shadow-2xl">
+      <div className="flex max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-amber-500/40 bg-stone-950/95 text-stone-100 shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-stone-800 bg-gradient-to-r from-amber-950/80 via-stone-900 to-stone-950 px-4 py-3">
           <div className="flex items-center gap-2">

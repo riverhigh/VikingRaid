@@ -51,3 +51,30 @@
 .viking-scroll::-webkit-scrollbar-thumb:hover {
   background: rgba(224, 174, 72, 0.55);
 }
+
+/* Portrait rotation prompt: shown automatically on narrow mobile screens held vertically */
+.portrait-rotate-overlay {
+  display: none;
+}
+
+@media (orientation: portrait) and (max-width: 900px) {
+  .portrait-rotate-overlay {
+    display: flex;
+  }
+}
+
+@keyframes gentle-rotate-device {
+  0%, 15% {
+    transform: rotate(0deg);
+  }
+  50%, 65% {
+    transform: rotate(-90deg);
+  }
+  100% {
+    transform: rotate(0deg);
+  }
+}
+
+.animate-rotate-device {
+  animation: gentle-rotate-device 2.8s ease-in-out infinite;
+}

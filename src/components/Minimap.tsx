@@ -525,12 +525,13 @@ export function Minimap({ data }: MinimapProps) {
 
   return (
     <div
-      className="rounded-md overflow-hidden border border-white/15 shadow-lg w-[124px] sm:w-[156px] shrink-0 self-end"
+      className="rounded-md overflow-hidden border border-white/15 shadow-lg w-[104px] lg:w-[138px] shrink-0 self-end"
       style={{ backgroundColor: 'rgba(14, 18, 24, 0.9)' }}
     >
       <button
         type="button"
         onClick={cycleZoom}
+        onPointerDown={(e) => e.stopPropagation()}
         className="block cursor-pointer focus:outline-none"
         title="Tap to switch Island / Sea Chart"
         aria-label="Toggle minimap zoom"
@@ -539,10 +540,10 @@ export function Minimap({ data }: MinimapProps) {
           ref={canvasRef}
           width={156}
           height={156}
-          className="block w-[124px] h-[124px] sm:w-[156px] sm:h-[156px]"
+          className="block w-[104px] h-[104px] lg:w-[138px] lg:h-[138px]"
         />
       </button>
-      <div className="flex items-center justify-between gap-1 px-1.5 sm:px-2 py-1 text-[8.5px] sm:text-[9.5px] text-stone-300 border-t border-white/10">
+      <div className="flex items-center justify-between gap-1 px-1.5 py-0.5 text-[8.5px] lg:text-[9.5px] text-stone-300 border-t border-white/10">
         {isIslandView ? (
           <span className="truncate">
             H·E·R·M
@@ -555,6 +556,7 @@ export function Minimap({ data }: MinimapProps) {
         <button
           type="button"
           onClick={cycleZoom}
+          onPointerDown={(e) => e.stopPropagation()}
           className="text-sky-300 hover:text-sky-200 font-semibold shrink-0 cursor-pointer"
         >
           {isIslandView ? 'Sea' : 'Home'}

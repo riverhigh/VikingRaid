@@ -4,6 +4,7 @@ import {
   Axe,
   Backpack,
   BookOpen,
+  Box,
   ChevronDown,
   ChevronUp,
   Coins,
@@ -20,6 +21,7 @@ import {
   RotateCw,
   Settings,
   Shield,
+  Smartphone,
   Sparkles,
   Sprout,
   Sun,
@@ -119,11 +121,22 @@ export default function App() {
     const onOpenTaskBoard = () => setTaskBoardOpen(true);
     const onOpenFatherChest = () => setFatherChestOpen(true);
     const onOpenHunterStorage = () => setHunterStorageOpen(true);
+    const tryLockLandscape = () => {
+      try {
+        const ori = window.screen?.orientation as (ScreenOrientation & { lock?: (o: string) => Promise<void> }) | undefined;
+        ori?.lock?.('landscape')?.catch?.(() => {});
+      } catch {
+        // unsupported in some desktop/iOS browsers
+      }
+    };
+    tryLockLandscape();
+    window.addEventListener('pointerdown', tryLockLandscape, { once: true, passive: true });
     window.addEventListener('fjordfall:open-transfer', onOpenTransfer);
     window.addEventListener('fjordfall:open-task-board', onOpenTaskBoard);
     window.addEventListener('fjordfall:open-father-chest', onOpenFatherChest);
     window.addEventListener('fjordfall:open-hunter-storage', onOpenHunterStorage);
     return () => {
+      window.removeEventListener('pointerdown', tryLockLandscape);
       window.removeEventListener('fjordfall:open-transfer', onOpenTransfer);
       window.removeEventListener('fjordfall:open-task-board', onOpenTaskBoard);
       window.removeEventListener('fjordfall:open-father-chest', onOpenFatherChest);
@@ -218,31 +231,31 @@ export default function App() {
         </div>
       )}
 
-      {/* START MENU */}
+      {/* START MENU (Landscape-Optimized) */}
       {hud && hud.phase === 'title' && (
         <div
-          className="absolute inset-0 z-20 flex flex-col items-center justify-between pt-[max(3rem,calc(env(safe-area-inset-top)+1.5rem))] pb-[max(3rem,calc(env(safe-area-inset-bottom)+1.5rem))] px-6"
+          className="absolute inset-0 z-20 flex flex-row items-center justify-center gap-6 lg:gap-12 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(1.25rem,env(safe-area-inset-left))] pr-[max(1.25rem,env(safe-area-inset-right))]"
           style={{
             background:
-              'linear-gradient(180deg, rgba(14,22,30,0.45) 0%, rgba(14,22,30,0.28) 45%, rgba(10,16,22,0.72) 100%)',
+              'linear-gradient(90deg, rgba(10,16,22,0.58) 0%, rgba(14,22,30,0.34) 50%, rgba(10,16,22,0.72) 100%)',
           }}
         >
-          <div className="text-center mt-6">
+          <div className="text-left max-w-md flex-1 min-w-0">
             <h1
-              className="font-display text-5xl sm:text-7xl font-bold tracking-wider text-[#f8f3e8]"
+              className="font-display text-4xl sm:text-5xl lg:text-7xl font-bold tracking-wider text-[#f8f3e8]"
               style={{ textShadow: '0 4px 24px rgba(10, 18, 26, 0.8)' }}
             >
               Fjordfall
             </h1>
             <p
-              className="mt-3 text-sm sm:text-base text-[#eaf2f7] max-w-md mx-auto"
+              className="mt-2 text-xs sm:text-sm lg:text-base text-[#eaf2f7] max-w-md"
               style={{ textShadow: '0 2px 10px rgba(10, 18, 26, 0.85)' }}
             >
               Start at age 16 with dirt and seeds. Farm, hunt, buy your first ship, and rise to King of the fjord.
             </p>
           </div>
 
-          <div className="flex flex-col items-center gap-3 w-full max-w-xs mb-6">
+          <div className="flex flex-col items-center gap-2.5 w-full max-w-[240px] lg:max-w-xs shrink-0">
             <button
               type="button"
               onClick={() => {
@@ -252,7 +265,7 @@ export default function App() {
                   engineRef.current?.startGame(false);
                 }
               }}
-              className="w-full py-3.5 px-6 rounded-md font-display text-lg font-bold tracking-wide text-stone-950 bg-amber-400 hover:bg-amber-300 transition-transform active:scale-95 shadow-xl cursor-pointer whitespace-nowrap"
+              className="w-full py-2.5 lg:py-3.5 px-6 rounded-md font-display text-base lg:text-lg font-bold tracking-wide text-stone-950 bg-amber-400 hover:bg-amber-300 transition-transform active:scale-95 shadow-xl cursor-pointer whitespace-nowrap"
             >
               New Game
             </button>
@@ -261,7 +274,7 @@ export default function App() {
               type="button"
               disabled={!hud.hasSave}
               onClick={() => engineRef.current?.startGame(true)}
-              className={`w-full py-3 px-6 rounded-md font-display text-base font-semibold tracking-wide border shadow-lg transition-colors whitespace-nowrap ${
+              className={`w-full py-2 lg:py-3 px-6 rounded-md font-display text-sm lg:text-base font-semibold tracking-wide border shadow-lg transition-colors whitespace-nowrap ${
                 hud.hasSave
                   ? 'text-[#f8f3e8] border-white/25 hover:bg-white/15 cursor-pointer'
                   : 'text-stone-400/70 border-white/10 cursor-not-allowed opacity-60'
@@ -274,7 +287,7 @@ export default function App() {
             <button
               type="button"
               onClick={handleOpenSettings}
-              className="w-full flex items-center justify-center gap-2 py-2.5 px-6 rounded-md text-sm font-semibold text-stone-100 border border-white/20 hover:bg-white/15 transition-colors shadow-lg cursor-pointer whitespace-nowrap"
+              className="w-full flex items-center justify-center gap-2 py-2 px-6 rounded-md text-xs lg:text-sm font-semibold text-stone-100 border border-white/20 hover:bg-white/15 transition-colors shadow-lg cursor-pointer whitespace-nowrap"
               style={{ backgroundColor: 'rgba(14, 20, 26, 0.82)' }}
             >
               <Settings className="w-4 h-4 text-amber-300" />
@@ -438,10 +451,10 @@ export default function App() {
               )}
               {hud.contextPrompt && !hud.placingFurniture && !hud.drivingWagon && !hud.drivingBramWagon && !hud.drivingAleWagon && !hud.mounted && (
                 <div
-                  className="mt-3 px-3 py-1.5 rounded text-center border border-amber-400/35 max-w-[82vw]"
+                  className="mt-2 px-3 py-1 rounded-md text-center border border-amber-400/40 max-w-[60vw] shadow-lg"
                   style={{ backgroundColor: 'rgba(12, 16, 22, 0.9)' }}
                 >
-                  <div className="text-[11px] font-semibold text-amber-200 leading-snug">
+                  <div className="text-[11px] font-semibold text-amber-200 leading-snug whitespace-nowrap">
                     {hud.contextPrompt.label}
                   </div>
                   {hud.contextPrompt.inspectDetail && (
@@ -451,7 +464,7 @@ export default function App() {
                   )}
                   {hud.contextPrompt.action === 'drink_well' &&
                     hud.secondaryPrompt?.action === 'fill_water' && (
-                    <div className="mt-1 pt-1 border-t border-white/10 text-[10px] text-sky-200 leading-snug">
+                    <div className="mt-0.5 pt-0.5 border-t border-white/10 text-[10px] text-sky-200 leading-snug">
                       {hud.secondaryPrompt.label}
                     </div>
                   )}
@@ -543,30 +556,42 @@ export default function App() {
                                                         ? 'Drive 4 barrels of ale to the Tavern'
                                                         : null;
             return (
-          <div className="absolute top-0 left-0 right-0 z-20 w-full max-w-[100vw] box-border overflow-x-hidden pt-[max(0.75rem,calc(env(safe-area-inset-top)+0.5rem))] pl-[max(0.625rem,env(safe-area-inset-left))] pr-[max(0.625rem,env(safe-area-inset-right))] pb-2 sm:pt-[max(0.75rem,calc(env(safe-area-inset-top)+0.5rem))] sm:px-3 flex flex-col gap-2 pointer-events-none">
+          <div className="absolute top-0 left-0 right-0 z-20 w-full box-border pt-[max(0.45rem,env(safe-area-inset-top))] pl-[max(0.625rem,env(safe-area-inset-left))] pr-[max(0.625rem,env(safe-area-inset-right))] pb-1 flex flex-col gap-1 pointer-events-none">
             <div className="flex items-start justify-between gap-2 w-full min-w-0">
-              {/* Top-Left Collapsible Status / Compact Helm Card */}
+              {/* Top-Left Compact Landscape Status Card */}
               <div
-                className={`rounded-md border border-white/12 px-2.5 py-2 sm:px-3 sm:py-2.5 text-[#f2ede4] min-w-0 max-w-[50vw] pointer-events-auto shadow-lg ${
-                  statusCollapsed ? 'w-[152px] sm:w-[208px]' : 'w-[168px] sm:w-[228px]'
+                className={`rounded-md border border-white/15 px-2.5 py-1.5 text-[#f2ede4] min-w-0 pointer-events-auto shadow-lg ${
+                  statusCollapsed ? 'w-[180px] lg:w-[220px]' : 'w-[248px] lg:w-[278px]'
                 }`}
-                style={{ backgroundColor: 'rgba(12, 16, 22, 0.9)' }}
+                style={{ backgroundColor: 'rgba(12, 16, 22, 0.88)' }}
               >
-                <div className="flex items-center justify-between gap-1.5 text-xs">
-                  <div className="min-w-0 flex-1 flex items-baseline justify-between gap-1.5">
+                <div className="flex items-center justify-between gap-1.5 text-[11px]">
+                  <div className="min-w-0 flex-1 flex items-center justify-between gap-1.5">
                     <span className="font-display font-semibold tracking-wide text-[#f6f1e8] truncate">
-                      {hud.mode === 'sail' ? hud.shipName : `${hud.rankInfo.title} · Lv ${hud.playerLevel}`}
+                      {hud.mode === 'sail' ? hud.shipName : `${hud.rankInfo.title} · Lv${hud.playerLevel}`}
                     </span>
                     {!statusCollapsed && (
-                      <span className="text-stone-400 tabular-nums whitespace-nowrap text-[10px]">
-                        {hud.mode === 'sail'
-                          ? `Age ${hud.age} · M${hud.calendarMonth}`
-                          : `${(hud.weekdayName ?? '').slice(0, 3)} · D${hud.calendarDay} · M${hud.calendarMonth} · Y${hud.calendarYear}`}
+                      <span className="text-stone-300 tabular-nums whitespace-nowrap text-[9.5px] flex items-center gap-1">
+                        {hud.phaseOfDay === 'Night' ? (
+                          <Moon className="w-2.5 h-2.5 text-sky-300 shrink-0" />
+                        ) : hud.phaseOfDay === 'Dawn' ? (
+                          <Sunrise className="w-2.5 h-2.5 text-amber-300 shrink-0" />
+                        ) : hud.phaseOfDay === 'Sunset' || hud.phaseOfDay === 'Dusk' ? (
+                          <Sunset className="w-2.5 h-2.5 text-orange-400 shrink-0" />
+                        ) : (
+                          <Sun className="w-2.5 h-2.5 text-amber-300 shrink-0" />
+                        )}
+                        <span>
+                          {hud.mode === 'sail'
+                            ? `${hud.timeLabel} · M${hud.calendarMonth}`
+                            : `D${hud.calendarDay} M${hud.calendarMonth} · ${hud.timeLabel}`}
+                        </span>
                       </span>
                     )}
                   </div>
                   <button
                     type="button"
+                    onPointerDown={(e) => e.stopPropagation()}
                     onClick={() => setStatusCollapsed((c) => !c)}
                     className="p-0.5 rounded text-stone-300 hover:text-white hover:bg-white/10 transition-colors shrink-0 cursor-pointer"
                     aria-label={statusCollapsed ? 'Expand status' : 'Collapse status'}
@@ -581,14 +606,9 @@ export default function App() {
                 </div>
 
                 {statusCollapsed ? (
-                  <div className="mt-1.5 space-y-1">
-                    <div className="flex items-center justify-between text-[10.5px] tabular-nums">
-                      <CoinDisplay gold={hud.gold} silver={hud.silver} size="xs" />
-                      <span className="text-stone-300">
-                        {hud.mode === 'sail' ? `${hud.shipHp}/${hud.shipMaxHp}` : `${hud.hp}/${hud.maxHp}`} HP
-                      </span>
-                    </div>
-                    <div className="h-1.5 rounded-sm bg-black/55 overflow-hidden">
+                  <div className="mt-1 flex items-center gap-2 text-[10px] tabular-nums">
+                    <CoinDisplay gold={hud.gold} silver={hud.silver} size="xs" />
+                    <div className="flex-1 h-1.5 rounded-sm bg-black/55 overflow-hidden">
                       <div
                         className="h-full transition-all duration-150"
                         style={{
@@ -597,23 +617,17 @@ export default function App() {
                         }}
                       />
                     </div>
+                    <span className="text-stone-300 shrink-0">
+                      {hud.mode === 'sail' ? `${hud.shipHp}` : `${hud.hp}`}
+                    </span>
                   </div>
                 ) : (
                   <>
-                    {/* Day-Night Time Row */}
+                    {/* Compact Wallet + Slots + Tax/Rep row */}
                     <div className="flex items-center justify-between gap-1.5 mt-1 text-[10px] tabular-nums">
-                      <span className="flex items-center gap-1 text-stone-200">
-                        {hud.phaseOfDay === 'Night' ? (
-                          <Moon className="w-3 h-3 text-sky-300" />
-                        ) : hud.phaseOfDay === 'Dawn' ? (
-                          <Sunrise className="w-3 h-3 text-amber-300" />
-                        ) : hud.phaseOfDay === 'Sunset' || hud.phaseOfDay === 'Dusk' ? (
-                          <Sunset className="w-3 h-3 text-orange-400" />
-                        ) : (
-                          <Sun className="w-3 h-3 text-amber-300" />
-                        )}
-                        <span className="font-medium">{hud.timeLabel}</span>
-                        {hud.mode === 'land' && <span className="text-stone-400 hidden sm:inline">· {hud.phaseOfDay}</span>}
+                      <CoinDisplay gold={hud.gold} silver={hud.silver} size="xs" />
+                      <span className="text-stone-300 whitespace-nowrap">
+                        Bag {hud.cargoUsed}/{hud.cargoMax}
                       </span>
                       {hud.taxOwed > 0 ? (
                         <span className="text-red-300 font-semibold whitespace-nowrap">
@@ -623,51 +637,45 @@ export default function App() {
                         <span className="text-rose-300 font-semibold whitespace-nowrap">
                           Earl Fight
                         </span>
-                      ) : hud.consignments.length > 0 ? (
-                        <span className="text-emerald-300/90 whitespace-nowrap">
-                          {hud.consignments.length} pending
-                        </span>
                       ) : (
                         <span className="text-stone-400 whitespace-nowrap">
-                          Age {hud.age} · Rep {hud.reputation >= 1000 ? `${Math.floor(hud.reputation / 1000)}k` : hud.reputation}
+                          Rep {hud.reputation >= 1000 ? `${Math.floor(hud.reputation / 1000)}k` : hud.reputation}
                         </span>
                       )}
                     </div>
 
-                    <div className="flex items-center justify-between mt-1.5 text-xs tabular-nums">
-                      <CoinDisplay gold={hud.gold} silver={hud.silver} size="sm" />
-                      <span className="text-stone-300 text-[10.5px]">
-                        Slots {hud.cargoUsed}/{hud.cargoMax}
-                      </span>
-                    </div>
+                    {/* Compact Health / Stamina / Food / Water / XP bars in tight 2-row grid */}
+                    <div className="mt-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[9px] text-rose-300 font-semibold w-7 shrink-0 tabular-nums">
+                          {hud.mode === 'sail' ? 'HULL' : 'HP'}
+                        </span>
+                        <div className="flex-1 h-1.5 rounded-sm bg-black/55 overflow-hidden">
+                          <div
+                            className="h-full transition-all duration-150"
+                            style={{
+                              width: `${hud.mode === 'sail' ? shipHpPct : hpPct}%`,
+                              backgroundColor: hud.mode === 'sail' ? '#5ea4c4' : '#d1493c',
+                            }}
+                          />
+                        </div>
+                        <span className="text-[9px] text-stone-200 tabular-nums shrink-0">
+                          {hud.mode === 'sail' ? `${hud.shipHp}/${hud.shipMaxHp}` : `${hud.hp}/${hud.maxHp}`}
+                        </span>
+                      </div>
 
-                    {/* Health / Hull Bar */}
-                    <div className="mt-1.5">
-                      <div className="flex justify-between text-[10px] text-stone-300 mb-0.5 tabular-nums">
-                        <span>{hud.mode === 'sail' ? 'Hull HP' : hud.earlChallengeActive ? "Earl's Garrison" : hud.insideEarlHall ? "Earl's Hall" : hud.drivingWagon || hud.drivingBramWagon || hud.drivingAleWagon ? 'Driving Wagon' : hud.mounted ? 'Mounted' : 'Health'}</span>
-                        <span>{hud.mode === 'sail' ? `${hud.shipHp}/${hud.shipMaxHp}` : `${hud.hp}/${hud.maxHp}`}</span>
-                      </div>
-                      <div className="h-1.5 rounded-sm bg-black/55 overflow-hidden">
-                        <div
-                          className="h-full transition-all duration-150"
-                          style={{
-                            width: `${hud.mode === 'sail' ? shipHpPct : hpPct}%`,
-                            backgroundColor: hud.mode === 'sail' ? '#5ea4c4' : '#d1493c',
-                          }}
-                        />
-                      </div>
                       {hud.mode === 'land' && (
                         <>
-                          <div className="h-1 mt-1 rounded-sm bg-black/50 overflow-hidden">
+                          <div className="h-1 mt-0.5 rounded-sm bg-black/50 overflow-hidden">
                             <div
                               className="h-full transition-all duration-100"
                               style={{ width: `${staminaPct}%`, backgroundColor: '#5ec484' }}
                             />
                           </div>
-                          <div className="grid grid-cols-2 gap-1.5 mt-1.5">
+                          <div className={`grid ${hud.magicUnlocked ? 'grid-cols-4' : 'grid-cols-3'} gap-1.5 mt-1`}>
                             <div>
-                              <div className="flex justify-between text-[9px] text-amber-200/90 tabular-nums mb-0.5">
-                                <span className="flex items-center gap-0.5"><Utensils className="w-2.5 h-2.5" /> Food</span>
+                              <div className="flex justify-between text-[8.5px] text-amber-200/90 tabular-nums">
+                                <span className="flex items-center gap-0.5"><Utensils className="w-2.5 h-2.5" /></span>
                                 <span>{hud.hunger}%</span>
                               </div>
                               <div className="h-1 rounded-sm bg-black/50 overflow-hidden">
@@ -678,8 +686,8 @@ export default function App() {
                               </div>
                             </div>
                             <div>
-                              <div className="flex justify-between text-[9px] text-sky-200/90 tabular-nums mb-0.5">
-                                <span className="flex items-center gap-0.5"><Droplets className="w-2.5 h-2.5" /> Water</span>
+                              <div className="flex justify-between text-[8.5px] text-sky-200/90 tabular-nums">
+                                <span className="flex items-center gap-0.5"><Droplets className="w-2.5 h-2.5" /></span>
                                 <span>{hud.thirst}%</span>
                               </div>
                               <div className="h-1 rounded-sm bg-black/50 overflow-hidden">
@@ -689,13 +697,11 @@ export default function App() {
                                 />
                               </div>
                             </div>
-                          </div>
-                          <div className={`mt-1.5 grid ${hud.magicUnlocked ? 'grid-cols-2' : 'grid-cols-1'} gap-1.5`}>
                             {hud.magicUnlocked && (
                               <div>
-                                <div className="flex justify-between text-[9px] text-indigo-200/90 tabular-nums mb-0.5">
-                                  <span>Mana</span>
-                                  <span>{Math.round(hud.focus ?? 0)}/{Math.round(hud.maxFocus ?? 100)}</span>
+                                <div className="flex justify-between text-[8.5px] text-indigo-200/90 tabular-nums">
+                                  <span>MP</span>
+                                  <span>{Math.round(hud.focus ?? 0)}</span>
                                 </div>
                                 <div className="h-1 rounded-sm bg-black/50 overflow-hidden">
                                   <div
@@ -706,8 +712,8 @@ export default function App() {
                               </div>
                             )}
                             <div>
-                              <div className="flex justify-between text-[9px] text-sky-200/90 tabular-nums mb-0.5">
-                                <span>Lv.{hud.playerLevel} XP</span>
+                              <div className="flex justify-between text-[8.5px] text-sky-200/90 tabular-nums">
+                                <span>XP</span>
                                 <span>{Math.round(((hud.playerXp ?? 0) / Math.max(1, hud.playerXpNext ?? 100)) * 100)}%</span>
                               </div>
                               <div className="h-1 rounded-sm bg-black/50 overflow-hidden">
@@ -718,56 +724,65 @@ export default function App() {
                               </div>
                             </div>
                           </div>
-                          {hud.shrineBlessing && SHRINE_BLESSING_DEFS[hud.shrineBlessing] && (
-                            <div className="mt-1 flex items-center gap-1 text-[9.5px] font-semibold text-amber-200 tabular-nums">
-                              <Sparkles className="w-2.5 h-2.5 text-amber-300 shrink-0" />
-                              <span className="truncate">{SHRINE_BLESSING_DEFS[hud.shrineBlessing].name} ({hud.shrineBlessingDaysLeft}d)</span>
+
+                          {/* Compact inline buffs & quick Feast Ale / Hull Repair row */}
+                          {(hud.shrineBlessing || hud.vigorTimer > 0 || (hud.xpBoostDaysLeft ?? 0) > 0 || (hud.aleBoostHoursLeft ?? 0) > 0 || ((hud.feastAles ?? 0) > 0 && (hud.aleBoostHoursLeft ?? 0) <= 0) || ((hud.shipRepairParts ?? 0) > 0 && hud.hasShip && hud.shipHp < hud.shipMaxHp) || (hud.fatherNoteRevealPending && !hud.fatherNoteDecoded)) && (
+                            <div className="mt-1 flex flex-wrap items-center gap-1">
+                              {hud.shrineBlessing && SHRINE_BLESSING_DEFS[hud.shrineBlessing] && (
+                                <span className="inline-flex items-center gap-0.5 text-[8.5px] font-semibold text-amber-200 tabular-nums px-1 py-0.5 rounded bg-amber-500/10">
+                                  <Sparkles className="w-2.5 h-2.5 text-amber-300 shrink-0" />
+                                  {hud.shrineBlessingDaysLeft}d
+                                </span>
+                              )}
+                              {hud.vigorTimer > 0 && (
+                                <span className="inline-flex items-center gap-0.5 text-[8.5px] font-semibold text-emerald-300 tabular-nums px-1 py-0.5 rounded bg-emerald-500/10">
+                                  <Flame className="w-2.5 h-2.5" />{hud.vigorTimer}s
+                                </span>
+                              )}
+                              {(hud.xpBoostDaysLeft ?? 0) > 0 && (
+                                <span className="text-[8.5px] font-semibold text-emerald-200 tabular-nums px-1 py-0.5 rounded bg-emerald-500/10">
+                                  +15%XP {hud.xpBoostDaysLeft}d
+                                </span>
+                              )}
+                              {(hud.aleBoostHoursLeft ?? 0) > 0 && (
+                                <span className="inline-flex items-center gap-0.5 text-[8.5px] font-semibold text-amber-300 tabular-nums px-1 py-0.5 rounded bg-amber-500/15">
+                                  <Flame className="w-2.5 h-2.5" />+25% {hud.aleBoostHoursLeft}h
+                                </span>
+                              )}
+                              {(hud.feastAles ?? 0) > 0 && (hud.aleBoostHoursLeft ?? 0) <= 0 && (
+                                <button
+                                  type="button"
+                                  onPointerDown={(e) => e.stopPropagation()}
+                                  onClick={() => engineRef.current?.drinkFeastAle()}
+                                  className="px-1.5 py-0.5 rounded bg-amber-400/20 hover:bg-amber-400/35 border border-amber-400/40 text-[9px] font-semibold text-amber-200 cursor-pointer whitespace-nowrap"
+                                >
+                                  Ale (×{hud.feastAles})
+                                </button>
+                              )}
+                              {(hud.shipRepairParts ?? 0) > 0 && hud.hasShip && hud.shipHp < hud.shipMaxHp && (
+                                <button
+                                  type="button"
+                                  onPointerDown={(e) => e.stopPropagation()}
+                                  onClick={() => engineRef.current?.useShipRepairPart()}
+                                  className="px-1.5 py-0.5 rounded bg-sky-400/20 hover:bg-sky-400/35 border border-sky-400/40 text-[9px] font-semibold text-sky-200 cursor-pointer whitespace-nowrap"
+                                >
+                                  Repair (×{hud.shipRepairParts})
+                                </button>
+                              )}
+                              {hud.fatherNoteRevealPending && !hud.fatherNoteDecoded && (
+                                <button
+                                  type="button"
+                                  onPointerDown={(e) => e.stopPropagation()}
+                                  onClick={() => {
+                                    setCharacterTab('journal');
+                                    setCharacterOpen(true);
+                                  }}
+                                  className="px-1.5 py-0.5 rounded bg-amber-400 text-stone-950 hover:bg-amber-300 text-[9px] font-bold cursor-pointer whitespace-nowrap"
+                                >
+                                  Letter
+                                </button>
+                              )}
                             </div>
-                          )}
-                          {hud.vigorTimer > 0 && (
-                            <div className="mt-1 flex items-center gap-1 text-[9.5px] font-semibold text-emerald-300 tabular-nums">
-                              <Flame className="w-2.5 h-2.5" /> Vigor {hud.vigorTimer}s
-                            </div>
-                          )}
-                          {(hud.xpBoostDaysLeft ?? 0) > 0 && (
-                            <div className="mt-1 flex items-center gap-1 text-[9.5px] font-semibold text-emerald-200 tabular-nums">
-                              <Sparkles className="w-2.5 h-2.5 text-emerald-300" /> +15% XP ({hud.xpBoostDaysLeft}d)
-                            </div>
-                          )}
-                          {(hud.aleBoostHoursLeft ?? 0) > 0 && (
-                            <div className="mt-1 flex items-center gap-1 text-[9.5px] font-semibold text-amber-300 tabular-nums">
-                              <Flame className="w-2.5 h-2.5 text-amber-300" /> +25% DMG ({hud.aleBoostHoursLeft}h)
-                            </div>
-                          )}
-                          {(hud.feastAles ?? 0) > 0 && (hud.aleBoostHoursLeft ?? 0) <= 0 && (
-                            <button
-                              type="button"
-                              onClick={() => engineRef.current?.drinkFeastAle()}
-                              className="mt-1 px-1.5 py-0.5 rounded bg-amber-400/20 hover:bg-amber-400/35 border border-amber-400/40 text-[9.5px] font-semibold text-amber-200 cursor-pointer"
-                            >
-                              Drink Feast Ale (×{hud.feastAles})
-                            </button>
-                          )}
-                          {(hud.shipRepairParts ?? 0) > 0 && hud.hasShip && hud.shipHp < hud.shipMaxHp && (
-                            <button
-                              type="button"
-                              onClick={() => engineRef.current?.useShipRepairPart()}
-                              className="mt-1 px-1.5 py-0.5 rounded bg-sky-400/20 hover:bg-sky-400/35 border border-sky-400/40 text-[9.5px] font-semibold text-sky-200 cursor-pointer"
-                            >
-                              Repair Hull (×{hud.shipRepairParts})
-                            </button>
-                          )}
-                          {hud.fatherNoteRevealPending && !hud.fatherNoteDecoded && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setCharacterTab('journal');
-                                setCharacterOpen(true);
-                              }}
-                              className="mt-1 px-1.5 py-0.5 rounded bg-amber-400 text-stone-950 hover:bg-amber-300 text-[9.5px] font-bold cursor-pointer"
-                            >
-                              Re-read Father&apos;s Letter
-                            </button>
                           )}
                         </>
                       )}
@@ -775,8 +790,9 @@ export default function App() {
 
                     {/* Clean Single-Line Quick Counts */}
                     {hud.mode === 'land' ? (
-                      <div className="flex items-center justify-between mt-1.5 pt-1.5 border-t border-white/10 text-[10px] text-stone-300 tabular-nums">
+                      <div className="flex items-center justify-between mt-1 pt-1 border-t border-white/10 text-[9.5px] text-stone-300 tabular-nums">
                         <button
+                          onPointerDown={(e) => e.stopPropagation()}
                           onClick={() => {
                             const owned = CROP_TYPES_LIST.filter((c) => (hud.inventory.seedsByCrop?.[c] ?? 0) > 0);
                             if (owned.length === 0) return;
@@ -785,85 +801,92 @@ export default function App() {
                             engineRef.current?.selectSeed(next);
                           }}
                           title="Cycle active seed"
-                          className="flex items-center gap-1 hover:text-emerald-300 transition-colors cursor-pointer"
+                          className="flex items-center gap-0.5 hover:text-emerald-300 transition-colors cursor-pointer"
                         >
-                          <Sprout className="w-3 h-3 text-emerald-400" />
+                          <Sprout className="w-2.5 h-2.5 text-emerald-400" />
                           <span>{CROP_DEFS[hud.selectedSeed].name.slice(0, 3)}</span>
                           <span className="text-emerald-300">{hud.inventory.seedsByCrop?.[hud.selectedSeed] ?? 0}</span>
                         </button>
-                        <span className="flex items-center gap-1">
-                          <Droplets className="w-3 h-3 text-sky-400" />
+                        <span className="flex items-center gap-0.5">
+                          <Droplets className="w-2.5 h-2.5 text-sky-400" />
                           {hud.inventory.waterCharges}/6
                         </span>
-                        <span className="flex items-center gap-1">
-                          <Fish className="w-3 h-3 text-teal-300" />
+                        <span className="flex items-center gap-0.5">
+                          <Fish className="w-2.5 h-2.5 text-teal-300" />
                           {hud.inventory.fish ?? 0}
                         </span>
-                        {crewTotal > 0 && <span>Crew {crewTotal}</span>}
+                        <span className="text-stone-400">Age {hud.age}</span>
+                        {crewTotal > 0 && <span>C:{crewTotal}</span>}
                       </div>
                     ) : (
-                      <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 mt-1.5 pt-1.5 border-t border-white/10 text-[10px] text-stone-300 tabular-nums">
+                      <div className="flex items-center justify-between gap-2 mt-1 pt-1 border-t border-white/10 text-[9.5px] text-stone-300 tabular-nums">
                         <span className="flex items-center gap-1">
-                          <Wind className={`w-3 h-3 shrink-0 ${hud.windBoost ? 'text-sky-300' : 'text-stone-400'}`} />
+                          <Wind className={`w-2.5 h-2.5 shrink-0 ${hud.windBoost ? 'text-sky-300' : 'text-stone-400'}`} />
                           {hud.speedKnots} kn{hud.windBoost ? ' ↑' : ''}
                         </span>
-                        <span className="text-right">
-                          Crew {crewTotal}/{hud.maxCrew}
-                        </span>
-                        {hud.fishingState === 'casting' && (
-                          <span className="col-span-2 flex items-center gap-1 text-sky-300">
-                            <Fish className="w-3 h-3" /> Line Out...
-                          </span>
-                        )}
-                        {hud.fishingState === 'bite' && (
-                          <span className="col-span-2 flex items-center gap-1 text-amber-300 font-bold">
-                            <Fish className="w-3 h-3" /> Bite! Reel In!
-                          </span>
-                        )}
+                        <span>Crew {crewTotal}/{hud.maxCrew}</span>
+                        {hud.fishingState === 'casting' && <span className="text-sky-300">Line Out</span>}
+                        {hud.fishingState === 'bite' && <span className="text-amber-300 font-bold">Bite!</span>}
                       </div>
                     )}
                   </>
                 )}
               </div>
 
-              {/* Top-Right Controls + Minimap (Interior pills sit in their own row below icons to prevent portrait overflow!) */}
+              {/* Top-Right Single-Row Utility Icons + Minimap (automatically hidden indoors) */}
               <div className="flex flex-col items-end gap-1.5 min-w-0 shrink-0 pointer-events-auto">
-                <div className="flex items-center gap-1.5 flex-nowrap">
+                <div className="flex items-center gap-1 flex-nowrap">
                   {!isIndoors && (
                     <button
+                      onPointerDown={(e) => e.stopPropagation()}
                       onClick={() => setShowMap((s) => !s)}
                       className="p-1.5 rounded border border-white/15 text-stone-200 hover:bg-white/15 cursor-pointer shrink-0"
                       style={{ backgroundColor: 'rgba(12, 16, 22, 0.9)' }}
                       aria-label={showMap ? 'Hide minimap' : 'Show minimap'}
+                      title={showMap ? 'Hide map' : 'Show map'}
                     >
-                      <MapIcon className="w-4 h-4" />
+                      <MapIcon className="w-3.5 h-3.5 lg:w-4 lg:h-4" />
                     </button>
                   )}
                   <button
+                    onPointerDown={(e) => e.stopPropagation()}
                     onClick={() => handleUpdateSettings({ muted: !hud.muted })}
                     className="p-1.5 rounded border border-white/15 text-stone-200 hover:bg-white/15 transition-colors cursor-pointer shrink-0"
                     style={{ backgroundColor: 'rgba(12, 16, 22, 0.9)' }}
                     aria-label={hud.muted ? 'Unmute audio' : 'Mute audio'}
+                    title={hud.muted ? 'Unmute' : 'Mute'}
                   >
-                    {hud.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                    {hud.muted ? <VolumeX className="w-3.5 h-3.5 lg:w-4 lg:h-4" /> : <Volume2 className="w-3.5 h-3.5 lg:w-4 lg:h-4" />}
                   </button>
                   <button
-                    onClick={() => {
-                      setInventoryOpen(true);
-                    }}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={() => setInventoryOpen(true)}
                     className="p-1.5 rounded border border-emerald-400/35 text-emerald-200 hover:bg-emerald-500/20 transition-colors cursor-pointer shrink-0"
                     style={{ backgroundColor: 'rgba(12, 16, 22, 0.9)' }}
                     aria-label="Open inventory bag"
                     title="Pack & Equipment"
                   >
-                    <Backpack className="w-4 h-4" />
+                    <Backpack className="w-3.5 h-3.5 lg:w-4 lg:h-4" />
                   </button>
+                  {hud.nearHomeHouse && (
+                    <button
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={() => setTransferTarget('chest')}
+                      className="p-1.5 rounded border border-teal-400/45 text-teal-200 hover:bg-teal-500/20 transition-colors cursor-pointer shrink-0"
+                      style={{ backgroundColor: 'rgba(12, 16, 22, 0.9)' }}
+                      aria-label="Open Homestead Chest"
+                      title="Homestead Chest"
+                    >
+                      <Box className="w-3.5 h-3.5 lg:w-4 lg:h-4" />
+                    </button>
+                  )}
                   <button
+                    onPointerDown={(e) => e.stopPropagation()}
                     onClick={() => {
                       setCharacterTab('journal');
                       setCharacterOpen(true);
                     }}
-                    className={`relative flex items-center gap-1 px-2 py-1.5 rounded border transition-colors cursor-pointer shrink-0 ${
+                    className={`relative p-1.5 rounded border transition-colors cursor-pointer shrink-0 ${
                       hud.fatherNoteRevealPending && !hud.fatherNoteDecoded
                         ? 'border-amber-300 text-amber-200 hover:bg-amber-500/25'
                         : 'border-amber-400/35 text-amber-200 hover:bg-amber-500/20'
@@ -872,13 +895,13 @@ export default function App() {
                     aria-label="Open player journal"
                     title="Player Journal & Key Items"
                   >
-                    <BookOpen className="w-4 h-4 shrink-0" />
-                    <span className="hidden sm:inline text-[11px] font-semibold tracking-wide">Journal</span>
+                    <BookOpen className="w-3.5 h-3.5 lg:w-4 lg:h-4 shrink-0" />
                     {hud.fatherNoteRevealPending && !hud.fatherNoteDecoded && (
-                      <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse" />
+                      <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
                     )}
                   </button>
                   <button
+                    onPointerDown={(e) => e.stopPropagation()}
                     onClick={() => {
                       setCharacterTab('stats');
                       setCharacterOpen(true);
@@ -892,7 +915,7 @@ export default function App() {
                     aria-label="Character stats and gear"
                     title={(hud.statPoints ?? 0) > 0 ? `Stats & Gear (${hud.statPoints} unspent points)` : 'Stats & Gear'}
                   >
-                    <Shield className="w-4 h-4" />
+                    <Shield className="w-3.5 h-3.5 lg:w-4 lg:h-4" />
                     {(hud.statPoints ?? 0) > 0 && (
                       <span className="absolute -top-1 -right-1 min-w-[14px] h-[14px] px-0.5 rounded-full bg-amber-400 text-stone-950 text-[8.5px] font-bold flex items-center justify-center tabular-nums">
                         {hud.statPoints > 99 ? '99' : hud.statPoints}
@@ -900,12 +923,14 @@ export default function App() {
                     )}
                   </button>
                   <button
+                    onPointerDown={(e) => e.stopPropagation()}
                     onClick={handleOpenSettings}
                     className="p-1.5 rounded border border-white/15 text-stone-200 hover:bg-white/15 transition-colors cursor-pointer shrink-0"
                     style={{ backgroundColor: 'rgba(12, 16, 22, 0.9)' }}
                     aria-label="Open settings"
+                    title="Settings"
                   >
-                    <Settings className="w-4 h-4" />
+                    <Settings className="w-3.5 h-3.5 lg:w-4 lg:h-4" />
                   </button>
                 </div>
 
@@ -1095,13 +1120,14 @@ export default function App() {
           })()}
 
           {/* BOTTOM-LEFT: Touch-Friendly Virtual Joystick + Clean Collapsible Merc Controls */}
-          <div className="absolute bottom-[max(1rem,calc(env(safe-area-inset-bottom)+0.5rem))] left-[max(0.75rem,calc(env(safe-area-inset-left)+0.25rem))] sm:bottom-5 sm:left-5 z-20 flex flex-col items-start gap-2">
+          <div className="absolute bottom-[max(0.625rem,env(safe-area-inset-bottom))] left-[max(0.625rem,env(safe-area-inset-left))] z-20 flex flex-col items-start gap-1.5">
             {hud.mode === 'land' && !hud.insideHouse && !hud.insideEarlHall && !hud.insideTavern && (crewTotal > 0 || hud.battleActive) && (
               <div className="relative flex flex-col items-start gap-1.5">
                 {mercsOpen && (
                   <div
-                    className="p-2 rounded-xl border border-amber-400/35 shadow-2xl space-y-1.5 w-[212px]"
+                    className="p-2 rounded-xl border border-amber-400/35 shadow-2xl space-y-1.5 w-[206px]"
                     style={{ backgroundColor: 'rgba(12, 16, 22, 0.94)' }}
+                    onPointerDown={(e) => e.stopPropagation()}
                   >
                     <div className="flex items-center justify-between px-0.5">
                       <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
@@ -1163,8 +1189,9 @@ export default function App() {
                 )}
                 <button
                   type="button"
+                  onPointerDown={(e) => e.stopPropagation()}
                   onClick={() => setMercsOpen((v) => !v)}
-                  className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border text-[11px] font-semibold shadow-lg transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`flex items-center gap-1 px-2.5 py-1 rounded-full border text-[10.5px] font-semibold shadow-lg transition-colors cursor-pointer whitespace-nowrap ${
                     mercsOpen
                       ? 'bg-amber-400 text-stone-950 border-amber-300'
                       : 'border-amber-300/45 text-amber-100 hover:bg-white/15'
@@ -1189,43 +1216,18 @@ export default function App() {
             <VirtualJoystick onChange={(x, y) => engineRef.current?.setJoystick(x, y)} />
           </div>
 
-          {/* BOTTOM-RIGHT: Context-Sensitive Tap Action Buttons (zero clipping!) */}
-          <div className="absolute bottom-[max(0.875rem,calc(env(safe-area-inset-bottom)+0.5rem))] right-[max(0.625rem,calc(env(safe-area-inset-right)+0.25rem))] sm:bottom-5 sm:right-5 z-20 flex flex-col items-end gap-1.5 max-w-[56vw] sm:max-w-none">
-            {/* Compact Circle/Radial Weapon Dial (Replaces Flat Bar) */}
-            {hud.mode === 'land' && canSwitchWeapons && !hud.drivingWagon && !hud.eagleState?.inFlight && (
-              <div className="mb-1 mr-0.5">
-                <RadialWeaponDial
-                  weapon={hud.weapon}
-                  unlockedWeapons={hud.unlockedWeapons}
-                  extraWeaponTypes={craftedWeaponTypes}
-                  craftedBadge={
-                    equippedCrafted && equippedRarityDef
-                      ? {
-                          label: equippedRarityDef.label,
-                          damage: equippedCrafted.damage,
-                          badgeClass: equippedRarityDef.badgeClass,
-                        }
-                      : null
-                  }
-                  onSelect={(wId) => engineRef.current?.selectWeapon(wId)}
-                  magicUnlocked={hud.magicUnlocked}
-                  focus={hud.focus}
-                  maxFocus={hud.maxFocus}
-                  onCastSpell={(id) => engineRef.current?.castNorseRitual(id)}
-                  onOpenCraft={() => setCraftOpen(true)}
-                  torchState={hud.torchState}
-                  onToggleTorch={() => engineRef.current?.toggleHoldTorch()}
-                />
-              </div>
-            )}
-
+          {/* BOTTOM-RIGHT: Ergonomic Two-Thumb Landscape Action Cluster (zero overlap) */}
+          <div className="absolute bottom-[max(0.625rem,env(safe-area-inset-bottom))] right-[max(0.625rem,env(safe-area-inset-right))] z-20 flex flex-col items-end gap-1.5 max-w-[54vw] lg:max-w-none">
             {hud.eagleState?.inFlight ? (
-              <div className="flex flex-col items-end gap-2">
-                <div className="flex items-center gap-2">
+              <div
+                className="flex flex-col items-end gap-1.5"
+                onPointerDown={(e) => e.stopPropagation()}
+              >
+                <div className="grid grid-cols-2 gap-1.5">
                   <button
                     type="button"
                     onClick={() => engineRef.current?.commandEagleAttackHunt()}
-                    className="px-3.5 py-2.5 rounded-full border border-red-400/75 text-red-100 font-bold text-xs shadow-lg active:scale-95 cursor-pointer whitespace-nowrap"
+                    className="px-3 py-2 rounded-full border border-red-400/75 text-red-100 font-bold text-[11px] lg:text-xs shadow-lg active:scale-95 cursor-pointer whitespace-nowrap"
                     style={{ backgroundColor: 'rgba(54, 14, 14, 0.92)' }}
                   >
                     Attack / Hunt
@@ -1233,13 +1235,11 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => engineRef.current?.landEagle()}
-                    className="px-3.5 py-2.5 rounded-full border border-emerald-400/70 text-emerald-100 font-bold text-xs shadow-lg active:scale-95 cursor-pointer whitespace-nowrap"
+                    className="px-3 py-2 rounded-full border border-emerald-400/70 text-emerald-100 font-bold text-[11px] lg:text-xs shadow-lg active:scale-95 cursor-pointer whitespace-nowrap"
                     style={{ backgroundColor: 'rgba(12, 34, 24, 0.92)' }}
                   >
                     Land
                   </button>
-                </div>
-                <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onPointerDown={(e) => {
@@ -1249,7 +1249,7 @@ export default function App() {
                     onPointerUp={() => engineRef.current?.setEagleClimbHeld(false)}
                     onPointerLeave={() => engineRef.current?.setEagleClimbHeld(false)}
                     onPointerCancel={() => engineRef.current?.setEagleClimbHeld(false)}
-                    className="px-3.5 py-2.5 rounded-full border border-amber-300/65 text-amber-100 font-bold text-xs shadow-lg active:scale-95 cursor-pointer whitespace-nowrap"
+                    className="px-3 py-2 rounded-full border border-amber-300/65 text-amber-100 font-bold text-[11px] lg:text-xs shadow-lg active:scale-95 cursor-pointer whitespace-nowrap"
                     style={{ backgroundColor: 'rgba(22, 18, 10, 0.92)' }}
                   >
                     Climb / Flap
@@ -1263,7 +1263,7 @@ export default function App() {
                     onPointerUp={() => engineRef.current?.setEagleDiveHeld(false)}
                     onPointerLeave={() => engineRef.current?.setEagleDiveHeld(false)}
                     onPointerCancel={() => engineRef.current?.setEagleDiveHeld(false)}
-                    className="px-3.5 py-2.5 rounded-full border border-orange-400/70 text-orange-100 font-bold text-xs shadow-lg active:scale-95 cursor-pointer whitespace-nowrap"
+                    className="px-3 py-2 rounded-full border border-orange-400/70 text-orange-100 font-bold text-[11px] lg:text-xs shadow-lg active:scale-95 cursor-pointer whitespace-nowrap"
                     style={{ backgroundColor: 'rgba(30, 14, 10, 0.92)' }}
                   >
                     Dive / Swoop
@@ -1272,14 +1272,17 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => engineRef.current?.exitEagleView()}
-                  className="px-4 py-2 rounded-full bg-amber-400 hover:bg-amber-300 text-stone-950 font-extrabold text-xs shadow-lg active:scale-95 cursor-pointer whitespace-nowrap"
+                  className="px-4 py-1.5 rounded-full bg-amber-400 hover:bg-amber-300 text-stone-950 font-extrabold text-[11px] lg:text-xs shadow-lg active:scale-95 cursor-pointer whitespace-nowrap"
                 >
                   Return to Body
                 </button>
               </div>
             ) : hud.mode === 'sail' ? (
               /* Compact non-overlapping Voyage Speed + Walk Deck pills + 2x2 sailing control grid */
-              <div className="flex flex-col items-end gap-1.5 w-[196px] sm:w-[236px]">
+              <div
+                className="flex flex-col items-end gap-1.5 w-[200px] lg:w-[236px]"
+                onPointerDown={(e) => e.stopPropagation()}
+              >
                 <div className="flex items-center justify-end gap-1.5 w-full">
                   <button
                     onClick={() => engineRef.current?.toggleVoyageSpeed()}
@@ -1611,242 +1614,286 @@ export default function App() {
                   )}
                 </div>
 
-                {/* Combat Action Buttons */}
-                <div className="flex flex-wrap justify-end items-center gap-1.5 sm:gap-2">
-                  {!hud.mounted && (
-                    <button
-                      type="button"
-                      onPointerDown={(e) => e.stopPropagation()}
-                      onPointerUp={(e) => e.stopPropagation()}
-                      onPointerCancel={(e) => e.stopPropagation()}
-                      onClick={handleToggleRun}
-                      aria-pressed={runEnabled}
-                      className={`flex items-center gap-1 px-3 py-3 rounded-full border font-semibold text-xs active:scale-95 transition-colors cursor-pointer whitespace-nowrap ${
-                        runEnabled
-                          ? 'bg-emerald-400 text-stone-950 border-emerald-300 shadow-lg'
-                          : 'border-white/25 text-stone-100'
-                      }`}
-                      style={runEnabled ? undefined : { backgroundColor: 'rgba(14, 18, 24, 0.86)' }}
-                    >
-                      <Footprints className="w-3.5 h-3.5 shrink-0" />
-                      <span>Run</span>
-                    </button>
-                  )}
-                  <button
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onPointerUp={(e) => e.stopPropagation()}
-                    onPointerCancel={(e) => e.stopPropagation()}
-                    onClick={() => engineRef.current?.dodge()}
-                    className="flex items-center gap-1 px-3 py-3 rounded-full border border-white/25 text-stone-100 font-semibold text-xs active:scale-95 cursor-pointer whitespace-nowrap"
-                    style={{ backgroundColor: 'rgba(14, 18, 24, 0.86)' }}
-                  >
-                    <span>Dodge</span>
-                  </button>
-                  {hud.weapon === 'sword' && !hud.drivingWagon && (
-                    <button
-                      type="button"
-                      onPointerDown={(e) => e.stopPropagation()}
-                      onPointerUp={(e) => e.stopPropagation()}
-                      onPointerCancel={(e) => e.stopPropagation()}
-                      onClick={() => engineRef.current?.toggleShieldOnBack()}
-                      className={`flex items-center gap-1 px-3 py-3 rounded-full border font-semibold text-xs active:scale-95 transition-colors cursor-pointer whitespace-nowrap ${
-                        hud.shieldOnBack
-                          ? 'bg-amber-400 text-stone-950 border-amber-300 shadow-lg'
-                          : 'border-white/25 text-stone-100'
-                      }`}
-                      style={hud.shieldOnBack ? undefined : { backgroundColor: 'rgba(14, 18, 24, 0.86)' }}
-                    >
-                      {hud.shieldOnBack ? <Swords className="w-3.5 h-3.5" /> : <Shield className="w-3.5 h-3.5" />}
-                      <span>{hud.shieldOnBack ? '2H · Equip Shield' : 'Shield Back (2H)'}</span>
-                    </button>
-                  )}
-                  {hud.weapon === 'sword' && !hud.shieldOnBack && (
-                    <button
-                      onPointerDown={(e) => {
-                        e.stopPropagation();
-                        engineRef.current?.setBlockHeld(true);
-                      }}
-                      onPointerUp={() => engineRef.current?.setBlockHeld(false)}
-                      onPointerLeave={() => engineRef.current?.setBlockHeld(false)}
-                      onPointerCancel={() => engineRef.current?.setBlockHeld(false)}
-                      className="flex items-center gap-1 px-3 py-3 rounded-full border border-white/25 text-stone-100 font-semibold text-xs active:scale-95 cursor-pointer whitespace-nowrap"
-                      style={{ backgroundColor: 'rgba(14, 18, 24, 0.86)' }}
-                    >
-                      <Shield className="w-4 h-4" />
-                      <span>{hud.shieldDurability < 95 ? `Block ${hud.shieldDurability}%` : 'Block'}</span>
-                    </button>
-                  )}
-                  {hud.weapon === 'spear' && !hud.drivingWagon && (
-                    <button
-                      type="button"
-                      onPointerDown={(e) => {
-                        e.stopPropagation();
-                        engineRef.current?.startSpearThrowCharge();
-                      }}
-                      onPointerUp={(e) => {
-                        e.stopPropagation();
-                        engineRef.current?.releaseSpearThrow();
-                      }}
-                      onPointerLeave={(e) => {
-                        e.stopPropagation();
-                        engineRef.current?.releaseSpearThrow();
-                      }}
-                      onPointerCancel={(e) => {
-                        e.stopPropagation();
-                        engineRef.current?.cancelSpearThrowCharge();
-                      }}
-                      className="relative overflow-hidden flex items-center gap-1 px-3 py-3 rounded-full bg-amber-600 hover:bg-amber-500 border border-amber-300/75 text-stone-950 font-bold text-xs active:scale-95 shadow-lg cursor-pointer whitespace-nowrap select-none touch-none"
-                    >
-                      {hud.spearChargePct > 0.01 && (
-                        <span
-                          className="absolute inset-y-0 left-0 bg-amber-200/65 pointer-events-none"
-                          style={{ width: `${Math.round(hud.spearChargePct * 100)}%` }}
-                        />
-                      )}
-                      <Swords className="relative z-10 w-3.5 h-3.5 shrink-0" />
-                      <span className="relative z-10">
-                        {hud.spearChargePct > 0.02 ? `Hold ${Math.round(hud.spearChargePct * 100)}%` : 'Hold Throw'}
-                      </span>
-                    </button>
-                  )}
-                  {hud.spearThrown && (hud.weapon === 'spear' || hud.weapon === 'unarmed') && (
-                    <div
-                      className="flex items-center gap-1 px-2.5 py-2 rounded-full border border-amber-400/55 text-amber-200 font-semibold text-[11px] whitespace-nowrap tabular-nums"
-                      style={{ backgroundColor: 'rgba(14, 18, 24, 0.86)' }}
-                    >
-                      <Swords className="w-3 h-3 shrink-0" />
-                      <span>{hud.spearThrownDist > 0 ? `Spear ${hud.spearThrownDist}m` : 'Spear thrown'}</span>
-                    </div>
-                  )}
-                  {hud.weapon === 'bow' && (
-                    ARROW_TYPE_LIST.some((t) => t !== 'standard' && (hud.specialArrows?.[t as SpecialArrowType] ?? 0) > 0) && (
-                      <div className="flex flex-wrap justify-end items-center gap-1 max-w-[260px]">
-                        {ARROW_TYPE_LIST.filter(
-                          (t) => t === 'standard' || (hud.specialArrows?.[t as SpecialArrowType] ?? 0) > 0,
-                        ).map((t) => {
-                          const def = ARROW_TYPE_DEFS[t];
-                          const active = (hud.selectedArrowType ?? 'standard') === t;
-                          const qty = t === 'standard' ? hud.arrows : (hud.specialArrows?.[t as SpecialArrowType] ?? 0);
-                          return (
+                {/* Ergonomic Two-Thumb Landscape Combat Arc/Grid (Zero Overlap) */}
+                <div
+                  className="flex items-end gap-2 lg:gap-2.5"
+                  onPointerDown={(e) => e.stopPropagation()}
+                >
+                  {/* Secondary Controls arranged cleanly beside primary Attack */}
+                  <div className="flex flex-col items-end gap-1.5">
+                    {/* Optional Bow Special Arrows / Fire / Torch row */}
+                    {(hud.weapon === 'bow' || (hud.torchState.holding !== 'none' && !hud.torchState.planted) || hud.spearThrown) && (
+                      <div className="flex flex-wrap justify-end items-center gap-1 max-w-[240px]">
+                        {hud.spearThrown && (hud.weapon === 'spear' || hud.weapon === 'unarmed') && (
+                          <div
+                            className="flex items-center gap-1 px-2 py-1 rounded-full border border-amber-400/55 text-amber-200 font-semibold text-[10px] whitespace-nowrap tabular-nums"
+                            style={{ backgroundColor: 'rgba(14, 18, 24, 0.88)' }}
+                          >
+                            <Swords className="w-3 h-3 shrink-0" />
+                            <span>{hud.spearThrownDist > 0 ? `Spear ${hud.spearThrownDist}m` : 'Spear thrown'}</span>
+                          </div>
+                        )}
+                        {hud.weapon === 'bow' &&
+                          ARROW_TYPE_LIST.some((t) => t !== 'standard' && (hud.specialArrows?.[t as SpecialArrowType] ?? 0) > 0) &&
+                          ARROW_TYPE_LIST.filter(
+                            (t) => t === 'standard' || (hud.specialArrows?.[t as SpecialArrowType] ?? 0) > 0,
+                          ).map((t) => {
+                            const def = ARROW_TYPE_DEFS[t];
+                            const active = (hud.selectedArrowType ?? 'standard') === t;
+                            const qty = t === 'standard' ? hud.arrows : (hud.specialArrows?.[t as SpecialArrowType] ?? 0);
+                            return (
+                              <button
+                                key={t}
+                                type="button"
+                                onPointerDown={(e) => e.stopPropagation()}
+                                onClick={() => engineRef.current?.selectArrowType(t)}
+                                className={`px-2 py-1 rounded-full text-[9.5px] font-bold border transition cursor-pointer whitespace-nowrap tabular-nums ${
+                                  active
+                                    ? 'bg-amber-400 text-stone-950 border-amber-200 shadow'
+                                    : 'text-stone-100 border-white/25 hover:border-amber-300/60'
+                                }`}
+                                style={active ? undefined : { backgroundColor: 'rgba(14, 18, 24, 0.88)' }}
+                              >
+                                {def.shortLabel} {qty}
+                              </button>
+                            );
+                          })}
+                        {hud.torchState.holding !== 'none' && !hud.torchState.planted && (
+                          <>
+                            {hud.weapon !== 'unarmed' && (
+                              <button
+                                type="button"
+                                onPointerDown={(e) => {
+                                  e.stopPropagation();
+                                  engineRef.current?.performTorchAttack();
+                                }}
+                                onPointerUp={(e) => e.stopPropagation()}
+                                onPointerCancel={(e) => e.stopPropagation()}
+                                className={`flex items-center gap-1 px-2.5 py-1.5 rounded-full font-bold text-[10.5px] active:scale-95 shadow-lg cursor-pointer whitespace-nowrap border ${
+                                  hud.torchState.holding === 'lit'
+                                    ? 'bg-orange-600 hover:bg-orange-500 border-amber-300/75 text-white'
+                                    : 'bg-stone-700 hover:bg-stone-600 border-stone-400/50 text-stone-100'
+                                }`}
+                              >
+                                <Flame className="w-3 h-3 shrink-0" />
+                                <span>{hud.torchState.holding === 'lit' ? 'Torch Hit' : 'Bash'}</span>
+                              </button>
+                            )}
                             <button
-                              key={t}
                               type="button"
                               onPointerDown={(e) => e.stopPropagation()}
-                              onClick={() => engineRef.current?.selectArrowType(t)}
-                              className={`px-2 py-1 rounded-full text-[10px] font-bold border transition cursor-pointer whitespace-nowrap tabular-nums ${
-                                active
-                                  ? 'bg-amber-400 text-stone-950 border-amber-200 shadow'
-                                  : 'text-stone-100 border-white/25 hover:border-amber-300/60'
-                              }`}
-                              style={active ? undefined : { backgroundColor: 'rgba(14, 18, 24, 0.88)' }}
+                              onPointerUp={(e) => e.stopPropagation()}
+                              onPointerCancel={(e) => e.stopPropagation()}
+                              onClick={() => engineRef.current?.togglePlantTorch()}
+                              className="flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-amber-900/90 hover:bg-amber-800 border border-amber-400/65 text-amber-100 font-bold text-[10.5px] active:scale-95 shadow-lg cursor-pointer whitespace-nowrap"
                             >
-                              {def.shortLabel} {qty}
+                              <Flame className="w-3 h-3 text-amber-300 shrink-0" />
+                              <span>Plant Torch</span>
                             </button>
-                          );
-                        })}
+                          </>
+                        )}
+                        {hud.weapon === 'bow' &&
+                          (hud.arrows ?? 0) > 0 &&
+                          (hud.arrowIgnited || hud.arrowIgniting || hud.torchState.holding === 'lit' || hud.nearFireSource) &&
+                          (hud.arrowIgnited ? (
+                            <div
+                              className="flex items-center gap-1 px-2.5 py-1 rounded-full border border-orange-400/75 text-orange-200 font-bold text-[10px] shadow-lg whitespace-nowrap"
+                              style={{ backgroundColor: 'rgba(54, 22, 8, 0.92)' }}
+                            >
+                              <Flame className="w-3 h-3 text-orange-400 shrink-0" />
+                              <span>Fire Ready</span>
+                            </div>
+                          ) : hud.arrowIgniting ? (
+                            <div
+                              className="flex items-center gap-1 px-2.5 py-1 rounded-full border border-amber-400/80 text-amber-200 font-bold text-[10px] shadow-lg whitespace-nowrap"
+                              style={{ backgroundColor: 'rgba(66, 30, 8, 0.92)' }}
+                            >
+                              <Flame className="w-3 h-3 text-amber-400 shrink-0" />
+                              <span>Igniting...</span>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onPointerDown={(e) => e.stopPropagation()}
+                              onPointerUp={(e) => e.stopPropagation()}
+                              onPointerCancel={(e) => e.stopPropagation()}
+                              onClick={() => engineRef.current?.igniteEquippedArrow()}
+                              className="flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-orange-500 hover:bg-orange-400 text-stone-950 font-bold text-[10.5px] active:scale-95 shadow-lg cursor-pointer whitespace-nowrap"
+                            >
+                              <Flame className="w-3 h-3 shrink-0" />
+                              <span>{hud.torchState.planted ? 'Light Arrow' : 'Ignite'}</span>
+                            </button>
+                          ))}
                       </div>
-                    )
-                  )}
-                  {hud.torchState.holding !== 'none' && !hud.torchState.planted && (
-                    <>
-                      {hud.weapon !== 'unarmed' && (
+                    )}
+
+                    {/* Top arc row: Hold Throw (spear) or Block / Shield Back (sword) + Radial Weapon Slot */}
+                    <div className="flex items-center justify-end gap-1.5">
+                      {hud.weapon === 'sword' && !hud.drivingWagon && (
+                        <button
+                          type="button"
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onPointerUp={(e) => e.stopPropagation()}
+                          onPointerCancel={(e) => e.stopPropagation()}
+                          onClick={() => engineRef.current?.toggleShieldOnBack()}
+                          className={`flex items-center gap-1 px-2.5 py-2 rounded-full border font-semibold text-[10.5px] active:scale-95 transition-colors cursor-pointer whitespace-nowrap ${
+                            hud.shieldOnBack
+                              ? 'bg-amber-400 text-stone-950 border-amber-300 shadow-lg'
+                              : 'border-white/25 text-stone-100'
+                          }`}
+                          style={hud.shieldOnBack ? undefined : { backgroundColor: 'rgba(14, 18, 24, 0.88)' }}
+                        >
+                          {hud.shieldOnBack ? <Swords className="w-3.5 h-3.5" /> : <Shield className="w-3.5 h-3.5" />}
+                          <span>{hud.shieldOnBack ? '2H' : 'Shield Back'}</span>
+                        </button>
+                      )}
+                      {hud.weapon === 'sword' && !hud.shieldOnBack && (
+                        <button
+                          onPointerDown={(e) => {
+                            e.stopPropagation();
+                            engineRef.current?.setBlockHeld(true);
+                          }}
+                          onPointerUp={() => engineRef.current?.setBlockHeld(false)}
+                          onPointerLeave={() => engineRef.current?.setBlockHeld(false)}
+                          onPointerCancel={() => engineRef.current?.setBlockHeld(false)}
+                          className="flex items-center gap-1 px-3 py-2 rounded-full border border-white/25 text-stone-100 font-semibold text-[11px] active:scale-95 cursor-pointer whitespace-nowrap"
+                          style={{ backgroundColor: 'rgba(14, 18, 24, 0.88)' }}
+                        >
+                          <Shield className="w-3.5 h-3.5" />
+                          <span>{hud.shieldDurability < 95 ? `Block ${hud.shieldDurability}%` : 'Block'}</span>
+                        </button>
+                      )}
+                      {hud.weapon === 'spear' && !hud.drivingWagon && (
                         <button
                           type="button"
                           onPointerDown={(e) => {
                             e.stopPropagation();
-                            engineRef.current?.performTorchAttack();
+                            engineRef.current?.startSpearThrowCharge();
                           }}
+                          onPointerUp={(e) => {
+                            e.stopPropagation();
+                            engineRef.current?.releaseSpearThrow();
+                          }}
+                          onPointerLeave={(e) => {
+                            e.stopPropagation();
+                            engineRef.current?.releaseSpearThrow();
+                          }}
+                          onPointerCancel={(e) => {
+                            e.stopPropagation();
+                            engineRef.current?.cancelSpearThrowCharge();
+                          }}
+                          className="relative overflow-hidden flex items-center gap-1 px-3 py-2 rounded-full bg-amber-600 hover:bg-amber-500 border border-amber-300/75 text-stone-950 font-bold text-[11px] active:scale-95 shadow-lg cursor-pointer whitespace-nowrap select-none touch-none"
+                        >
+                          {hud.spearChargePct > 0.01 && (
+                            <span
+                              className="absolute inset-y-0 left-0 bg-amber-200/65 pointer-events-none"
+                              style={{ width: `${Math.round(hud.spearChargePct * 100)}%` }}
+                            />
+                          )}
+                          <Swords className="relative z-10 w-3.5 h-3.5 shrink-0" />
+                          <span className="relative z-10">
+                            {hud.spearChargePct > 0.02 ? `Hold ${Math.round(hud.spearChargePct * 100)}%` : 'Hold Throw'}
+                          </span>
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Lower arc row: Dodge + Run */}
+                    <div className="flex items-center justify-end gap-1.5">
+                      {!hud.mounted && (
+                        <button
+                          type="button"
+                          onPointerDown={(e) => e.stopPropagation()}
                           onPointerUp={(e) => e.stopPropagation()}
                           onPointerCancel={(e) => e.stopPropagation()}
-                          className={`flex items-center gap-1 px-3 py-3 rounded-full font-bold text-xs active:scale-95 shadow-lg cursor-pointer whitespace-nowrap border ${
-                            hud.torchState.holding === 'lit'
-                              ? 'bg-orange-600 hover:bg-orange-500 border-amber-300/75 text-white'
-                              : 'bg-stone-700 hover:bg-stone-600 border-stone-400/50 text-stone-100'
+                          onClick={handleToggleRun}
+                          aria-pressed={runEnabled}
+                          className={`flex items-center gap-1 px-3 py-2.5 rounded-full border font-semibold text-[11px] lg:text-xs active:scale-95 transition-colors cursor-pointer whitespace-nowrap ${
+                            runEnabled
+                              ? 'bg-emerald-400 text-stone-950 border-emerald-300 shadow-lg'
+                              : 'border-white/25 text-stone-100'
                           }`}
+                          style={runEnabled ? undefined : { backgroundColor: 'rgba(14, 18, 24, 0.88)' }}
                         >
-                          <Flame className="w-3.5 h-3.5 shrink-0" />
-                          <span>{hud.torchState.holding === 'lit' ? 'Torch Hit' : 'Bash'}</span>
+                          <Footprints className="w-3.5 h-3.5 shrink-0" />
+                          <span>Run</span>
                         </button>
                       )}
                       <button
-                        type="button"
                         onPointerDown={(e) => e.stopPropagation()}
                         onPointerUp={(e) => e.stopPropagation()}
                         onPointerCancel={(e) => e.stopPropagation()}
-                        onClick={() => engineRef.current?.togglePlantTorch()}
-                        className="flex items-center gap-1 px-3 py-3 rounded-full bg-amber-900/90 hover:bg-amber-800 border border-amber-400/65 text-amber-100 font-bold text-xs active:scale-95 shadow-lg cursor-pointer whitespace-nowrap"
+                        onClick={() => engineRef.current?.dodge()}
+                        className="flex items-center gap-1 px-3 py-2.5 rounded-full border border-white/25 text-stone-100 font-semibold text-[11px] lg:text-xs active:scale-95 cursor-pointer whitespace-nowrap"
+                        style={{ backgroundColor: 'rgba(14, 18, 24, 0.88)' }}
                       >
-                        <Flame className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                        <span>Plant Torch</span>
+                        <span>Dodge</span>
                       </button>
-                    </>
-                  )}
-                  {hud.weapon === 'bow' && (hud.arrows ?? 0) > 0 && (hud.arrowIgnited || hud.arrowIgniting || hud.torchState.holding === 'lit' || hud.nearFireSource) && (
-                    hud.arrowIgnited ? (
-                      <div
-                        className="flex items-center gap-1 px-3 py-2.5 rounded-full border border-orange-400/75 text-orange-200 font-bold text-xs shadow-lg whitespace-nowrap"
-                        style={{ backgroundColor: 'rgba(54, 22, 8, 0.92)' }}
-                      >
-                        <Flame className="w-3.5 h-3.5 text-orange-400 shrink-0" />
-                        <span>Fire Ready (2.2×)</span>
-                      </div>
-                    ) : hud.arrowIgniting ? (
-                      <div
-                        className="flex items-center gap-1 px-3 py-2.5 rounded-full border border-amber-400/80 text-amber-200 font-bold text-xs shadow-lg whitespace-nowrap"
-                        style={{ backgroundColor: 'rgba(66, 30, 8, 0.92)' }}
-                      >
-                        <Flame className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                        <span>Igniting...</span>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onPointerDown={(e) => e.stopPropagation()}
-                        onPointerUp={(e) => e.stopPropagation()}
-                        onPointerCancel={(e) => e.stopPropagation()}
-                        onClick={() => engineRef.current?.igniteEquippedArrow()}
-                        className="flex items-center gap-1 px-3 py-3 rounded-full bg-orange-500 hover:bg-orange-400 text-stone-950 font-bold text-xs active:scale-95 shadow-lg cursor-pointer whitespace-nowrap"
-                      >
-                        <Flame className="w-3.5 h-3.5 shrink-0" />
-                        <span>{hud.torchState.planted ? 'Light Arrow' : 'Ignite (2.2×)'}</span>
-                      </button>
-                    )
-                  )}
-                  <button
-                    onPointerDown={(e) => {
-                      e.stopPropagation();
-                      engineRef.current?.startAttackHold();
-                    }}
-                    onPointerUp={() => engineRef.current?.endAttackHold()}
-                    onPointerLeave={() => engineRef.current?.endAttackHold()}
-                    onPointerCancel={() => engineRef.current?.endAttackHold()}
-                    className={`flex items-center gap-1.5 px-4 py-3.5 rounded-full font-bold text-xs sm:text-sm active:scale-95 shadow-lg cursor-pointer whitespace-nowrap ${
-                      hud.weapon === 'unarmed' && hud.torchState.holding === 'lit' && !hud.torchState.planted
-                        ? 'bg-orange-500 hover:bg-orange-400 text-stone-950 ring-2 ring-amber-200/70'
-                        : hud.bowDrawPct > 0.85 || hud.swordChargePct > 0.8
-                          ? 'bg-amber-300 text-stone-950 ring-2 ring-white/70'
-                          : 'bg-amber-500 hover:bg-amber-400 text-stone-950'
-                    }`}
-                  >
-                    {hud.weapon === 'unarmed' && hud.torchState.holding !== 'none' && !hud.torchState.planted ? (
-                      <Flame className="w-4 h-4" />
-                    ) : (
-                      <Swords className="w-4 h-4" />
+                    </div>
+                  </div>
+
+                  {/* Right anchor column: Radial Weapon Dial neatly above large circular Primary Attack button */}
+                  <div className="flex flex-col items-center gap-2">
+                    {canSwitchWeapons && !hud.drivingWagon && !hud.eagleState?.inFlight && (
+                      <RadialWeaponDial
+                        weapon={hud.weapon}
+                        unlockedWeapons={hud.unlockedWeapons}
+                        extraWeaponTypes={craftedWeaponTypes}
+                        craftedBadge={
+                          equippedCrafted && equippedRarityDef
+                            ? {
+                                label: equippedRarityDef.label,
+                                damage: equippedCrafted.damage,
+                                badgeClass: equippedRarityDef.badgeClass,
+                              }
+                            : null
+                        }
+                        onSelect={(wId) => engineRef.current?.selectWeapon(wId)}
+                        magicUnlocked={hud.magicUnlocked}
+                        focus={hud.focus}
+                        maxFocus={hud.maxFocus}
+                        onCastSpell={(id) => engineRef.current?.castNorseRitual(id)}
+                        onOpenCraft={() => setCraftOpen(true)}
+                        torchState={hud.torchState}
+                        onToggleTorch={() => engineRef.current?.toggleHoldTorch()}
+                      />
                     )}
-                    <span>
-                      {hud.weapon === 'bow'
-                        ? hud.bowDrawPct > 0.05
-                          ? `Release`
-                          : `Shoot (${hud.arrows})`
-                        : hud.weapon === 'unarmed' && hud.torchState.holding !== 'none' && !hud.torchState.planted
-                          ? hud.torchState.holding === 'lit'
-                            ? 'Torch Swing'
-                            : 'Torch Bash'
-                          : hud.swordChargePct > 0.2
-                            ? 'Heavy!'
-                            : 'Attack'}
-                    </span>
-                  </button>
+                    <button
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        engineRef.current?.startAttackHold();
+                      }}
+                      onPointerUp={() => engineRef.current?.endAttackHold()}
+                      onPointerLeave={() => engineRef.current?.endAttackHold()}
+                      onPointerCancel={() => engineRef.current?.endAttackHold()}
+                      className={`w-[68px] h-[68px] lg:w-[76px] lg:h-[76px] rounded-full flex flex-col items-center justify-center gap-0.5 font-extrabold text-[11px] leading-tight active:scale-95 shadow-2xl cursor-pointer whitespace-nowrap border-2 ${
+                        hud.weapon === 'unarmed' && hud.torchState.holding === 'lit' && !hud.torchState.planted
+                          ? 'bg-orange-500 hover:bg-orange-400 text-stone-950 border-amber-200'
+                          : hud.bowDrawPct > 0.85 || hud.swordChargePct > 0.8
+                            ? 'bg-amber-300 text-stone-950 border-white'
+                            : 'bg-amber-500 hover:bg-amber-400 text-stone-950 border-amber-200/80'
+                      }`}
+                    >
+                      {hud.weapon === 'unarmed' && hud.torchState.holding !== 'none' && !hud.torchState.planted ? (
+                        <Flame className="w-5 h-5" />
+                      ) : (
+                        <Swords className="w-5 h-5" />
+                      )}
+                      <span>
+                        {hud.weapon === 'bow'
+                          ? hud.bowDrawPct > 0.05
+                            ? 'Release'
+                            : `Shoot ${hud.arrows}`
+                          : hud.weapon === 'unarmed' && hud.torchState.holding !== 'none' && !hud.torchState.planted
+                            ? hud.torchState.holding === 'lit'
+                              ? 'Swing'
+                              : 'Bash'
+                            : hud.swordChargePct > 0.2
+                              ? 'Heavy!'
+                              : 'Attack'}
+                      </span>
+                    </button>
+                  </div>
                 </div>
               </>
             )}
@@ -2017,7 +2064,7 @@ export default function App() {
             style={{ backgroundColor: 'rgba(6, 9, 14, 0.78)' }}
           >
             <div
-              className="w-full max-w-md rounded-xl border border-amber-400/40 shadow-2xl overflow-hidden text-stone-100"
+              className="w-full max-w-lg max-h-[92dvh] overflow-y-auto viking-scroll rounded-xl border border-amber-400/40 shadow-2xl text-stone-100"
               style={{ backgroundColor: 'rgba(18, 16, 14, 0.96)' }}
             >
               <div className="px-4 py-3.5 border-b border-amber-400/20 bg-amber-500/[0.06]">
@@ -2138,7 +2185,7 @@ export default function App() {
           onClick={() => setHunterStorageOpen(false)}
         >
           <div
-            className="w-full max-w-sm rounded-lg border border-amber-400/35 text-[#f2ede4] overflow-hidden shadow-2xl p-5 space-y-4"
+            className="w-full max-w-md max-h-[92dvh] overflow-y-auto viking-scroll rounded-lg border border-amber-400/35 text-[#f2ede4] shadow-2xl p-4 space-y-3"
             style={{ backgroundColor: 'rgba(18, 23, 29, 0.98)' }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -2264,7 +2311,7 @@ export default function App() {
           style={{ backgroundColor: 'rgba(8, 12, 16, 0.78)' }}
         >
           <div
-            className="w-full max-w-md rounded-lg border border-amber-400/50 p-7 text-center text-[#f2ede4] shadow-2xl"
+            className="w-full max-w-md max-h-[92dvh] overflow-y-auto viking-scroll rounded-lg border border-amber-400/50 p-5 text-center text-[#f2ede4] shadow-2xl"
             style={{ backgroundColor: 'rgba(18, 22, 28, 0.98)' }}
           >
             <Crown className="w-12 h-12 text-amber-400 mx-auto mb-3" />
@@ -2297,7 +2344,7 @@ export default function App() {
           onClick={() => setConfirmNewGame(false)}
         >
           <div
-            className="w-full max-w-sm rounded-lg border border-amber-400/40 p-6 text-center text-[#f2ede4] shadow-2xl"
+            className="w-full max-w-sm max-h-[92dvh] overflow-y-auto viking-scroll rounded-lg border border-amber-400/40 p-4 text-center text-[#f2ede4] shadow-2xl"
             style={{ backgroundColor: 'rgba(16, 22, 29, 0.98)' }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -2447,7 +2494,7 @@ export default function App() {
           onClick={() => engineRef.current?.clearEarlRaidReport()}
         >
           <div
-            className="w-full max-w-md rounded-lg border border-amber-400/50 p-6 text-[#f2ede4] shadow-2xl space-y-4"
+            className="w-full max-w-xl max-h-[92dvh] overflow-y-auto viking-scroll rounded-lg border border-amber-400/50 p-4 text-[#f2ede4] shadow-2xl space-y-3"
             style={{ backgroundColor: 'rgba(16, 22, 29, 0.98)' }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -2501,7 +2548,7 @@ export default function App() {
           onClick={() => engineRef.current?.clearRankUpMilestone()}
         >
           <div
-            className="w-full max-w-sm rounded-xl border border-amber-400/70 p-6 text-[#f2ede4] shadow-2xl space-y-4 text-center"
+            className="w-full max-w-md max-h-[92dvh] overflow-y-auto viking-scroll rounded-xl border border-amber-400/70 p-4 text-[#f2ede4] shadow-2xl space-y-3 text-center"
             style={{
               background:
                 'radial-gradient(circle at top, rgba(217, 119, 6, 0.22) 0%, rgba(16, 22, 29, 0.98) 62%)',
@@ -2684,7 +2731,7 @@ export default function App() {
       {hud?.eagleState?.menuOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60">
           <div
-            className="w-full max-w-xs rounded-2xl border border-amber-400/50 p-4 shadow-2xl space-y-3"
+            className="w-full max-w-sm max-h-[92dvh] overflow-y-auto viking-scroll rounded-2xl border border-amber-400/50 p-4 shadow-2xl space-y-2.5"
             style={{ backgroundColor: 'rgba(16, 18, 24, 0.96)' }}
           >
             <div className="text-center">
@@ -2775,7 +2822,7 @@ export default function App() {
 
       {/* MYTHICAL RELIC CONTROLS (positioned cleanly above left joystick) */}
       {hud && hud.phase === 'playing' && Boolean(hud.activeRelicState?.actionLabel) && (
-        <div className="fixed bottom-44 sm:bottom-48 left-3 sm:left-4 z-20 flex flex-col gap-1.5 pointer-events-auto">
+        <div className="fixed bottom-[136px] lg:bottom-[160px] left-[max(0.625rem,env(safe-area-inset-left))] z-20 flex flex-col gap-1.5 pointer-events-auto">
           {hud.activeRelicState?.actionLabel && (
             <div className="flex items-center gap-1.5">
               <button
@@ -2819,7 +2866,7 @@ export default function App() {
             onClick={() => engineRef.current?.closeEmployeeDialog()}
           >
             <div
-              className="w-full max-w-sm rounded-xl border border-amber-400/35 p-4 text-stone-100 shadow-2xl space-y-3"
+              className="w-full max-w-md max-h-[92dvh] overflow-y-auto viking-scroll rounded-xl border border-amber-400/35 p-4 text-stone-100 shadow-2xl space-y-2.5"
               style={{ backgroundColor: 'rgba(15, 20, 27, 0.97)' }}
               onClick={(e) => e.stopPropagation()}
             >
@@ -2942,6 +2989,25 @@ export default function App() {
           onClose={() => setSettingsOpen(false)}
         />
       )}
+      {/* PORTRAIT ORIENTATION PROMPT (Automatically shown on mobile portrait, hidden in landscape) */}
+      <div
+        className="portrait-rotate-overlay fixed inset-0 z-[100] flex-col items-center justify-center gap-4 px-8 text-center"
+        style={{ backgroundColor: 'rgba(12, 18, 25, 0.96)' }}
+        role="status"
+        aria-live="polite"
+      >
+        <div className="w-16 h-16 rounded-2xl border border-amber-400/40 bg-amber-500/10 flex items-center justify-center shadow-lg">
+          <Smartphone className="w-8 h-8 text-amber-300 animate-rotate-device" />
+        </div>
+        <div className="space-y-1.5 max-w-xs">
+          <h2 className="font-display text-lg font-bold text-amber-200">
+            Landscape Recommended
+          </h2>
+          <p className="text-sm text-stone-200 leading-relaxed">
+            Rotate your device to landscape for the best experience
+          </p>
+        </div>
+      </div>
     </div>
   );
 }

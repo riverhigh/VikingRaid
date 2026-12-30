@@ -502,24 +502,24 @@ export function TransferModal({
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center p-2.5 sm:p-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+      className="fixed inset-0 z-40 flex items-center justify-center p-2 sm:p-3.5 pt-[max(0.5rem,env(safe-area-inset-top))] pb-[max(0.5rem,env(safe-area-inset-bottom))] pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))]"
       style={{ backgroundColor: 'rgba(8, 12, 16, 0.84)' }}
       onClick={onClose}
     >
       <div
-        className="w-full max-w-4xl max-h-[90vh] flex flex-col rounded-xl border border-white/15 text-[#f2ede4] overflow-hidden shadow-2xl"
+        className="w-full max-w-5xl max-h-[92dvh] flex flex-col rounded-xl border border-white/15 text-[#f2ede4] overflow-hidden shadow-2xl"
         style={{ backgroundColor: 'rgba(15, 20, 27, 0.98)' }}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-white/10 shrink-0">
+        <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-white/10 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             {isWagon ? (
               <Truck className="w-5 h-5 text-amber-300 shrink-0" />
             ) : (
               <Box className="w-5 h-5 text-emerald-300 shrink-0" />
             )}
-            <h2 className="font-display text-lg text-amber-200 tracking-wide truncate">
+            <h2 className="font-display text-base sm:text-lg text-amber-200 tracking-wide whitespace-normal">
               Bag ↔ {isWagon ? 'Wagon Storage' : 'House Chest'}
             </h2>
           </div>
@@ -573,8 +573,8 @@ export function TransferModal({
           </div>
         </div>
 
-        {/* Side-by-side Pure 5-Column Row × Column Grids (NO categories!) */}
-        <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-2 gap-3 p-3.5 sm:p-4 overflow-y-auto md:overflow-hidden">
+        {/* Side-by-side Landscape 5-Column Grids */}
+        <div className="flex-1 min-h-0 grid grid-cols-1 min-[500px]:grid-cols-2 gap-3 p-3 sm:p-3.5 overflow-y-auto min-[500px]:overflow-hidden">
           {/* Player Bag Grid */}
           <div className="flex flex-col min-h-0 gap-2">
             <div className="shrink-0">
@@ -591,7 +591,7 @@ export function TransferModal({
                 />
               </div>
             </div>
-            <div className="flex-1 min-h-[180px] overflow-y-auto viking-scroll pr-0.5">
+            <div className="flex-1 min-h-[110px] overflow-y-auto viking-scroll pr-0.5">
               <div className="grid grid-cols-5 gap-1.5">
                 {bagSlots.map((item) => {
                   const isSel = selected?.side === 'bag' && selected.key === item.key;
@@ -646,7 +646,7 @@ export function TransferModal({
                 />
               </div>
             </div>
-            <div className="flex-1 min-h-[180px] overflow-y-auto viking-scroll pr-0.5">
+            <div className="flex-1 min-h-[110px] overflow-y-auto viking-scroll pr-0.5">
               <div className="grid grid-cols-5 gap-1.5">
                 {targetSlots.map((item) => {
                   const isSel = selected?.side === 'target' && selected.key === item.key;

@@ -869,7 +869,7 @@ export function InventoryModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-4xl max-h-[90vh] flex flex-col rounded-xl border border-white/15 text-[#f2ede4] overflow-hidden shadow-2xl"
+        className="w-full max-w-5xl max-h-[92dvh] flex flex-col rounded-xl border border-white/15 text-[#f2ede4] overflow-hidden shadow-2xl"
         style={{ backgroundColor: 'rgba(15, 20, 27, 0.98)' }}
         onClick={(e) => e.stopPropagation()}
       >
@@ -952,8 +952,8 @@ export function InventoryModal({
           </div>
         </div>
 
-        {/* Mobile View Switcher (Bag vs Equipment Paper-Doll) */}
-        <div className="flex md:hidden gap-1.5 px-4 pt-2.5 shrink-0">
+        {/* Mobile View Switcher (only shown on ultra-narrow <560px portrait) */}
+        <div className="flex min-[560px]:hidden gap-1.5 px-3 pt-2 shrink-0">
           <button
             type="button"
             onClick={() => setMobileView('bag')}
@@ -974,10 +974,10 @@ export function InventoryModal({
           </button>
         </div>
 
-        {/* Body: Side-by-side on md+ (Backpack grid left, Gear & Stats right — matches survival slot layout) */}
-        <div className="flex-1 min-h-0 flex flex-col md:flex-row-reverse gap-3 p-3.5 sm:p-4 overflow-hidden">
-          {/* LEFT: Equipment Paper-Doll */}
-          <div className={`${mobileView === 'equip' ? 'flex' : 'hidden'} md:flex flex-col gap-2.5 md:w-[270px] shrink-0 overflow-y-auto viking-scroll`}>
+        {/* Body: Side-by-side in landscape (Backpack grid left, Gear & Stats right) */}
+        <div className="flex-1 min-h-0 flex flex-col min-[560px]:flex-row-reverse gap-3 p-3 sm:p-3.5 overflow-hidden">
+          {/* RIGHT: Equipment Paper-Doll & Stats */}
+          <div className={`${mobileView === 'equip' ? 'flex' : 'hidden'} min-[560px]:flex flex-col gap-2 min-[560px]:w-[235px] lg:w-[275px] shrink-0 overflow-y-auto viking-scroll`}>
             <div className="text-[11px] font-semibold uppercase tracking-wide text-stone-400">
               Equipped Paper-Doll
             </div>
@@ -1033,7 +1033,7 @@ export function InventoryModal({
           </div>
 
           {/* LEFT: Pure 5-Column Row × Column Backpack Slot Grid (NO categories, NO merge tab) */}
-          <div className={`${mobileView === 'bag' ? 'flex' : 'hidden'} md:flex flex-col flex-1 min-w-0 min-h-0 gap-2.5`}>
+          <div className={`${mobileView === 'bag' ? 'flex' : 'hidden'} min-[560px]:flex flex-col flex-1 min-w-0 min-h-0 gap-2`}>
             <div className="flex-1 min-h-0 overflow-y-auto viking-scroll pr-0.5 space-y-2">
               <div className="grid grid-cols-5 gap-1.5 sm:gap-2">
                 {items.map((item) => {

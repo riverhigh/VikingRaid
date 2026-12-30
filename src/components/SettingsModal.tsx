@@ -89,7 +89,7 @@ export function SettingsModal({ settings, onChange, onExportSave, onImportSave, 
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md max-h-[90vh] overflow-y-auto viking-scroll rounded-lg border border-white/15 p-6 text-[#f2ede4] shadow-2xl"
+        className="w-full max-w-xl max-h-[92dvh] overflow-y-auto viking-scroll rounded-xl border border-white/15 p-4 sm:p-5 text-[#f2ede4] shadow-2xl"
         style={{ backgroundColor: 'rgba(16, 22, 29, 0.97)' }}
         onClick={(e) => e.stopPropagation()}
       >

@@ -4,7 +4,7 @@ interface VirtualJoystickProps {
   onChange: (x: number, y: number) => void;
 }
 
-const MAX_RADIUS = 50;
+const MAX_RADIUS = 44;
 
 export function VirtualJoystick({ onChange }: VirtualJoystickProps) {
   const baseRef = useRef<HTMLDivElement | null>(null);
@@ -68,21 +68,21 @@ export function VirtualJoystick({ onChange }: VirtualJoystickProps) {
         }
         reset();
       }}
-      className="relative w-32 h-32 sm:w-36 sm:h-36 rounded-full border border-white/25 touch-none flex items-center justify-center"
+      className="relative w-[112px] h-[112px] lg:w-[132px] lg:h-[132px] rounded-full border border-white/25 touch-none flex items-center justify-center shadow-lg"
       style={{
-        backgroundColor: active ? 'rgba(14, 18, 24, 0.72)' : 'rgba(14, 18, 24, 0.52)',
+        backgroundColor: active ? 'rgba(14, 18, 24, 0.72)' : 'rgba(14, 18, 24, 0.48)',
       }}
       aria-label="Movement joystick"
     >
       {/* Directional guide ticks */}
-      <div className="absolute top-2.5 w-1 h-2.5 rounded bg-white/30 pointer-events-none" />
-      <div className="absolute bottom-2.5 w-1 h-2.5 rounded bg-white/30 pointer-events-none" />
-      <div className="absolute left-2.5 h-1 w-2.5 rounded bg-white/30 pointer-events-none" />
-      <div className="absolute right-2.5 h-1 w-2.5 rounded bg-white/30 pointer-events-none" />
+      <div className="absolute top-2 w-1 h-2 rounded bg-white/30 pointer-events-none" />
+      <div className="absolute bottom-2 w-1 h-2 rounded bg-white/30 pointer-events-none" />
+      <div className="absolute left-2 h-1 w-2 rounded bg-white/30 pointer-events-none" />
+      <div className="absolute right-2 h-1 w-2 rounded bg-white/30 pointer-events-none" />
 
       {/* Thumb knob */}
       <div
-        className="w-12 h-12 sm:w-14 sm:h-14 rounded-full border-2 border-amber-300/80 shadow-lg pointer-events-none"
+        className="w-11 h-11 lg:w-13 lg:h-13 rounded-full border-2 border-amber-300/80 shadow-lg pointer-events-none"
         style={{
           backgroundColor: active ? 'rgba(224, 174, 72, 0.92)' : 'rgba(242, 237, 228, 0.78)',
           transform: `translate(${knob.x}px, ${knob.y}px)`,

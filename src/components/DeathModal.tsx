@@ -17,7 +17,7 @@ export function DeathModal({ hud, onRansom, onBreakOut, onChooseHeir }: DeathMod
       style={{ backgroundColor: 'rgba(8, 10, 14, 0.84)' }}
     >
       <div
-        className="w-full max-w-xl rounded-lg border border-amber-400/25 p-5 sm:p-6 text-[#f2ede4] shadow-2xl"
+        className="w-full max-w-2xl max-h-[92dvh] overflow-y-auto viking-scroll rounded-xl border border-amber-400/25 p-4 sm:p-5 text-[#f2ede4] shadow-2xl"
         style={{ backgroundColor: 'rgba(18, 22, 28, 0.98)' }}
       >
         <div className="flex items-center gap-3 mb-2">

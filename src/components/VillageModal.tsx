@@ -371,36 +371,36 @@ export function VillageModal(props: VillageModalProps) {
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-5"
+      className="fixed inset-0 z-40 flex items-center justify-center p-2.5 sm:p-4 pt-[max(0.5rem,env(safe-area-inset-top))] pb-[max(0.5rem,env(safe-area-inset-bottom))] pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))]"
       style={{ backgroundColor: 'rgba(7, 10, 14, 0.8)' }}
     >
       <div
-        className="w-full max-w-2xl rounded-lg border border-white/15 text-[#f2ede4] overflow-hidden shadow-2xl flex flex-col max-h-[90vh]"
+        className="w-full max-w-5xl rounded-xl border border-white/15 text-[#f2ede4] overflow-hidden shadow-2xl flex flex-col max-h-[92dvh]"
         style={{ backgroundColor: 'rgba(17, 21, 27, 0.98)' }}
       >
-        {/* Clean Single-Store Header */}
-        <div className="flex items-start justify-between px-5 py-4 border-b border-white/10 shrink-0 gap-3">
-          <div className="min-w-0">
-            <h2 className="font-display text-xl tracking-wide text-[#f6f1e8] flex items-center gap-2 truncate">
-              <HeaderIcon className="w-5 h-5 text-amber-300 shrink-0" />
-              <span className="truncate">{headerMeta.title}</span>
+        {/* Clean Single-Store Header (full unwrapped title & subtitle) */}
+        <div className="flex items-start justify-between px-4 py-2.5 sm:py-3 border-b border-white/10 shrink-0 gap-3 bg-white/[0.02]">
+          <div className="min-w-0 flex-1">
+            <h2 className="font-display text-base sm:text-xl tracking-wide text-[#f6f1e8] flex items-center gap-2 flex-wrap leading-tight">
+              <HeaderIcon className="w-4 h-4 sm:w-5 sm:h-5 text-amber-300 shrink-0" />
+              <span className="whitespace-normal break-words">{headerMeta.title}</span>
             </h2>
-            <p className="text-xs text-stone-400 mt-0.5 truncate">
+            <p className="text-[11px] sm:text-xs text-stone-400 mt-0.5 leading-snug whitespace-normal">
               {headerMeta.sub}
             </p>
           </div>
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 shrink-0">
             <div className="text-right tabular-nums">
               <div className="flex items-center justify-end">
-                <CoinDisplay gold={hud.gold} silver={hud.silver} size="md" />
+                <CoinDisplay gold={hud.gold} silver={hud.silver} size="sm" />
               </div>
-              <div className="text-[11px] text-stone-400">
+              <div className="text-[10.5px] text-stone-400 whitespace-nowrap">
                 Bag {hud.cargoUsed}/{hud.cargoMax}
               </div>
             </div>
             <button
               onClick={onClose}
-              className="p-2 rounded hover:bg-white/10 text-stone-300 transition-colors cursor-pointer"
+              className="p-1.5 rounded hover:bg-white/10 text-stone-300 transition-colors cursor-pointer"
               aria-label="Close store"
             >
               <X className="w-5 h-5" />
@@ -455,12 +455,12 @@ export function VillageModal(props: VillageModalProps) {
         )}
 
         {/* Store Body */}
-        <div className="p-5 overflow-y-auto viking-scroll flex-1 space-y-5">
-          {/* 1. ASTRID'S MARKET ONLY */}
+        <div className="p-3.5 sm:p-4 overflow-y-auto viking-scroll flex-1 min-h-0 space-y-4">
+          {/* 1. ASTRID'S MARKET ONLY (Two-Column Landscape Split) */}
           {isMarket && (
-            <>
-              <div className="space-y-3 pb-4 border-b border-white/10">
-                <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="grid grid-cols-1 min-[560px]:grid-cols-2 gap-4 items-start">
+              <div className="space-y-3 pb-3 min-[560px]:pb-0 min-[560px]:pr-4 border-b min-[560px]:border-b-0 min-[560px]:border-r border-white/10">
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
                   <div>
                     <div className="font-semibold text-sm text-[#f4ede1]">Sell Hauled Crops, Eggs &amp; Plunder</div>
                     <p className="text-xs text-stone-400 mt-0.5 tabular-nums">
@@ -736,10 +736,10 @@ export function VillageModal(props: VillageModalProps) {
                   })}
                 </div>
               </div>
-              <p className="text-xs text-stone-500">
+              <p className="text-xs text-stone-500 min-[560px]:col-span-2 pt-1 border-t border-white/8">
                 Sell meat, hides, and livestock across the square at Bjorn&apos;s Butcher Store.
               </p>
-            </>
+            </div>
           )}
 
           {/* 2. TORVALD'S BLACKSMITH COMPOUND ONLY */}
@@ -1061,28 +1061,26 @@ export function VillageModal(props: VillageModalProps) {
             </>
           )}
 
-          {/* 4. BJORN'S BUTCHER STORE ONLY */}
+          {/* 4. BJORN'S BUTCHER STORE ONLY (Two-Column Landscape Modal) */}
           {isButcher && (
-            <>
-              <div className="space-y-3 pb-4 border-b border-white/10">
-                <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="grid grid-cols-1 min-[560px]:grid-cols-2 gap-4 items-start">
+              {/* LEFT COLUMN: Sell Cuts/Goods, Pending Payouts & Buy Cuts/Pelts */}
+              <div className="space-y-3 pb-3 min-[560px]:pb-0 min-[560px]:pr-4 border-b min-[560px]:border-b-0 min-[560px]:border-r border-white/10">
+                <div className="space-y-2.5 pb-3 border-b border-white/10">
                   <div>
                     <div className="font-semibold text-sm text-[#f4ede1]">Sell Raw Meat, Plucked Poultry &amp; Hides</div>
-                    <p className="text-xs text-stone-400 mt-0.5 tabular-nums">
+                    <p className="text-[11px] text-stone-400 mt-0.5 tabular-nums leading-snug">
                       Meat {hud.inventory.meat} · Plucked {hud.inventory.pluckedChickens ?? 0} ({formatMoney(MARKET_PRICES.pluckedChickenSell ?? 38)} ea) · Hides {hud.inventory.hides} ({formatMoney(MARKET_PRICES.hideSell)} ea)
                     </p>
                     <p className="text-[10.5px] text-amber-200/80 mt-0.5 tabular-nums">
                       Meat tiers: Goat {MEAT_DEFS.goat.sellPrice}s &lt; Cow {MEAT_DEFS.cow.sellPrice}s &lt; Boar {MEAT_DEFS.boar.sellPrice}s &lt; Wolf {MEAT_DEFS.wolf.sellPrice}s &lt; Bear {MEAT_DEFS.bear.sellPrice}s
                     </p>
                   </div>
-                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                    <span className="px-2 py-1 text-[10.5px] text-amber-300/80 whitespace-nowrap">
-                      Cook at Campfire to Eat
-                    </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       onClick={() => props.onSellButcherGoods(false)}
                       disabled={butcherGoodsSilver <= 0}
-                      className={`px-3 py-2 rounded text-xs font-semibold tabular-nums whitespace-nowrap cursor-pointer ${
+                      className={`px-3 py-1.5 rounded text-xs font-semibold tabular-nums whitespace-nowrap cursor-pointer ${
                         butcherGoodsSilver > 0 ? 'bg-amber-400 text-stone-950 hover:bg-amber-300' : 'bg-white/5 text-stone-500 cursor-not-allowed'
                       }`}
                     >
@@ -1091,60 +1089,64 @@ export function VillageModal(props: VillageModalProps) {
                     <button
                       onClick={() => props.onSellButcherGoods(true)}
                       disabled={butcherGoodsSilver <= 0}
-                      className={`px-3 py-2 rounded text-xs font-semibold tabular-nums whitespace-nowrap cursor-pointer ${
+                      className={`px-3 py-1.5 rounded text-xs font-semibold tabular-nums whitespace-nowrap cursor-pointer ${
                         butcherGoodsSilver > 0 ? 'bg-emerald-500 text-stone-950 hover:bg-emerald-400' : 'bg-white/5 text-stone-500 cursor-not-allowed'
                       }`}
                     >
                       Consign · {formatMoney(butcherGoodsSilver)}
                     </button>
+                    <span className="px-1.5 py-1 text-[10px] text-amber-300/80 whitespace-nowrap">
+                      Cook at Campfire to Eat
+                    </span>
+                  </div>
+                  {butcherConsignments.length > 0 && (
+                    <div className="pt-2 border-t border-white/8 space-y-1">
+                      <div className="text-[11px] font-semibold text-emerald-300">Pending Butcher Payouts</div>
+                      {butcherConsignments.map((c) => (
+                        <div key={c.id} className="flex justify-between text-xs text-stone-300 tabular-nums gap-2">
+                          <span className="min-w-0 break-words">{c.label}</span>
+                          <span className="inline-flex items-center gap-1.5 shrink-0 text-stone-300 whitespace-nowrap">
+                            <SilverValueDisplay totalSilver={getConsignmentSilver(c)} size="xs" />
+                            <span>· {c.daysLeft}d left</span>
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="space-y-2">
+                  <div className="text-xs font-semibold text-stone-300">Buy Cuts &amp; Pelts</div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      onClick={() => props.onBuyButcherItem('meat')}
+                      disabled={totalPurseSilver < MARKET_PRICES.meatBuy}
+                      className={`px-3 py-1.5 rounded text-xs font-semibold tabular-nums whitespace-nowrap cursor-pointer ${
+                        totalPurseSilver >= MARKET_PRICES.meatBuy ? 'bg-white/12 text-stone-100 hover:bg-white/20' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                      }`}
+                    >
+                      Buy Meat · {formatMoney(MARKET_PRICES.meatBuy)}
+                    </button>
+                    <button
+                      onClick={() => props.onBuyButcherItem('hide')}
+                      disabled={totalPurseSilver < MARKET_PRICES.hideBuy}
+                      className={`px-3 py-1.5 rounded text-xs font-semibold tabular-nums whitespace-nowrap cursor-pointer ${
+                        totalPurseSilver >= MARKET_PRICES.hideBuy ? 'bg-white/12 text-stone-100 hover:bg-white/20' : 'bg-white/5 text-stone-500 cursor-not-allowed'
+                      }`}
+                    >
+                      Buy Hide · {formatMoney(MARKET_PRICES.hideBuy)}
+                    </button>
                   </div>
                 </div>
-                {butcherConsignments.length > 0 && (
-                  <div className="pt-2 border-t border-white/8 space-y-1">
-                    <div className="text-[11px] font-semibold text-emerald-300">Pending Butcher Payouts</div>
-                    {butcherConsignments.map((c) => (
-                      <div key={c.id} className="flex justify-between text-xs text-stone-300 tabular-nums">
-                        <span className="truncate pr-2">{c.label}</span>
-                        <span className="inline-flex items-center gap-1.5 shrink-0 text-stone-300">
-                          <SilverValueDisplay totalSilver={getConsignmentSilver(c)} size="xs" />
-                          <span>· {c.daysLeft}d left</span>
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-white/10">
-                <div className="text-xs font-semibold text-stone-300">Buy Cuts &amp; Pelts</div>
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => props.onBuyButcherItem('meat')}
-                    disabled={totalPurseSilver < MARKET_PRICES.meatBuy}
-                    className={`px-3 py-1.5 rounded text-xs font-semibold tabular-nums cursor-pointer ${
-                      totalPurseSilver >= MARKET_PRICES.meatBuy ? 'bg-white/12 text-stone-100 hover:bg-white/20' : 'bg-white/5 text-stone-500 cursor-not-allowed'
-                    }`}
-                  >
-                    Buy Meat · {formatMoney(MARKET_PRICES.meatBuy)}
-                  </button>
-                  <button
-                    onClick={() => props.onBuyButcherItem('hide')}
-                    disabled={totalPurseSilver < MARKET_PRICES.hideBuy}
-                    className={`px-3 py-1.5 rounded text-xs font-semibold tabular-nums cursor-pointer ${
-                      totalPurseSilver >= MARKET_PRICES.hideBuy ? 'bg-white/12 text-stone-100 hover:bg-white/20' : 'bg-white/5 text-stone-500 cursor-not-allowed'
-                    }`}
-                  >
-                    Buy Hide · {formatMoney(MARKET_PRICES.hideBuy)}
-                  </button>
-                </div>
-              </div>
-
-              <div className="space-y-2.5">
-                <div className="text-xs font-semibold text-stone-300">
-                  Live Animals (Physically Bring by Wagon or Rope Caravan to Sell / Butcher)
+              {/* RIGHT COLUMN: Live Animals List */}
+              <div className="space-y-2">
+                <div className="text-xs font-semibold text-stone-300 leading-snug">
+                  Live Animals (Bring by Wagon or Rope Caravan)
                 </div>
                 {hud.livestock.length === 0 ? (
-                  <p className="text-xs text-stone-400 py-4">
+                  <p className="text-xs text-stone-400 py-3 leading-relaxed">
                     You have no animals right now. Visit Freya&apos;s Livestock Dealer to raise a herd.
                   </p>
                 ) : (
@@ -1199,7 +1201,7 @@ export function VillageModal(props: VillageModalProps) {
                                       <button
                                         onClick={() => props.onButcherLivestock(item.id)}
                                         disabled={!canButcher}
-                                        className={`px-2.5 py-1.5 rounded text-xs font-medium cursor-pointer ${
+                                        className={`px-2.5 py-1.5 rounded text-xs font-medium whitespace-nowrap cursor-pointer ${
                                           canButcher ? 'bg-red-500/85 text-white hover:bg-red-500' : 'bg-white/5 text-stone-500 cursor-not-allowed'
                                         }`}
                                       >
@@ -1208,19 +1210,19 @@ export function VillageModal(props: VillageModalProps) {
                                     )}
                                     <button
                                       onClick={() => props.onSellLivestock(item.id, false)}
-                                      className="px-2.5 py-1.5 rounded bg-amber-400 hover:bg-amber-300 text-stone-950 text-xs font-semibold tabular-nums cursor-pointer"
+                                      className="px-2.5 py-1.5 rounded bg-amber-400 hover:bg-amber-300 text-stone-950 text-xs font-semibold tabular-nums whitespace-nowrap cursor-pointer"
                                     >
-                                      {formatMoney(Math.max(1, Math.round(sellPriceSilver * 0.8)))}
+                                      Sell {formatMoney(Math.max(1, Math.round(sellPriceSilver * 0.8)))}
                                     </button>
                                     <button
                                       onClick={() => props.onSellLivestock(item.id, true)}
-                                      className="px-2.5 py-1.5 rounded bg-emerald-500 hover:bg-emerald-400 text-stone-950 text-xs font-semibold tabular-nums cursor-pointer"
+                                      className="px-2.5 py-1.5 rounded bg-emerald-500 hover:bg-emerald-400 text-stone-950 text-xs font-semibold tabular-nums whitespace-nowrap cursor-pointer"
                                     >
                                       Consign {formatMoney(sellPriceSilver)}
                                     </button>
                                   </>
                                 ) : (
-                                  <span className="text-[11px] text-amber-300/90 px-2 py-1 rounded bg-amber-500/10 border border-amber-400/25">
+                                  <span className="text-[11px] text-amber-300/90 px-2 py-1 rounded bg-amber-500/10 border border-amber-400/25 whitespace-nowrap">
                                     Young · Raise to adult to sell
                                   </span>
                                 )}
@@ -1233,7 +1235,7 @@ export function VillageModal(props: VillageModalProps) {
                   </div>
                 )}
               </div>
-            </>
+            </div>
           )}
 
           {/* 4B. GUNNAR'S HORSE & WAGON STABLE ONLY */}

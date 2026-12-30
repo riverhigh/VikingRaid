@@ -40,7 +40,7 @@ export function CraftMergeModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-3xl max-h-[88vh] flex flex-col rounded-xl border border-amber-400/35 text-[#f2ede4] overflow-hidden shadow-2xl"
+        className="w-full max-w-4xl max-h-[92dvh] flex flex-col rounded-xl border border-amber-400/35 text-[#f2ede4] overflow-hidden shadow-2xl"
         style={{ backgroundColor: 'rgba(15, 20, 27, 0.98)' }}
         onClick={(e) => e.stopPropagation()}
       >

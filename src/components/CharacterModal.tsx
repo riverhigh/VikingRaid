@@ -136,7 +136,7 @@ export function CharacterModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg rounded-lg border border-white/15 text-[#f2ede4] overflow-hidden shadow-2xl"
+        className="w-full max-w-3xl max-h-[92dvh] flex flex-col rounded-xl border border-white/15 text-[#f2ede4] overflow-hidden shadow-2xl"
         style={{ backgroundColor: 'rgba(16, 22, 29, 0.98)' }}
         onClick={(e) => e.stopPropagation()}
       >
@@ -194,7 +194,7 @@ export function CharacterModal({
           </button>
         </div>
 
-        <div className="p-5 space-y-5 max-h-[72vh] overflow-y-auto viking-scroll">
+        <div className="p-3.5 sm:p-4 space-y-4 min-h-0 flex-1 overflow-y-auto viking-scroll">
           {activeTab === 'stats' && (
           <>
           {/* Viking Rank Progression */}

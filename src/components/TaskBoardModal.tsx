@@ -63,12 +63,12 @@ export function TaskBoardModal({ hud, onCompleteTask, onClose }: TaskBoardModalP
   const clearedInBatch = Math.max(0, TASK_BOARD_WAVE_SIZE - activeTasks.length);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3 sm:p-5">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-2.5 sm:p-4 pt-[max(0.5rem,env(safe-area-inset-top))] pb-[max(0.5rem,env(safe-area-inset-bottom))] pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))]">
       <div
-        className="w-full max-w-lg max-h-[86vh] flex flex-col rounded-xl border border-amber-500/35 shadow-2xl overflow-hidden text-stone-100"
+        className="w-full max-w-4xl max-h-[92dvh] flex flex-col rounded-xl border border-amber-500/35 shadow-2xl overflow-hidden text-stone-100"
         style={{ backgroundColor: 'rgba(18, 22, 28, 0.96)' }}
       >
-        <div className="flex items-center justify-between px-4 py-3 border-b border-white/10 bg-amber-950/30">
+        <div className="flex items-center justify-between px-4 py-2.5 border-b border-white/10 bg-amber-950/30 shrink-0">
           <div className="flex items-center gap-2.5">
             <div className="p-1.5 rounded-lg bg-amber-500/20 border border-amber-400/30 text-amber-300">
               {tab === 'reputation' ? <Shield size={18} /> : isLocked ? <Lock size={18} /> : <ScrollText size={18} />}
@@ -99,11 +99,11 @@ export function TaskBoardModal({ hud, onCompleteTask, onClose }: TaskBoardModalP
         </div>
 
         {/* Mode Switcher: Contracts | Check Reputation */}
-        <div className="grid grid-cols-2 gap-1 p-2 border-b border-white/10 bg-black/25">
+        <div className="grid grid-cols-2 gap-1 p-1.5 border-b border-white/10 bg-black/25 shrink-0">
           <button
             type="button"
             onClick={() => setTab('contracts')}
-            className={`flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-semibold cursor-pointer transition ${
+            className={`flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition ${
               tab === 'contracts'
                 ? 'bg-amber-400 text-stone-950'
                 : 'text-stone-300 hover:bg-white/10'
@@ -115,7 +115,7 @@ export function TaskBoardModal({ hud, onCompleteTask, onClose }: TaskBoardModalP
           <button
             type="button"
             onClick={() => setTab('reputation')}
-            className={`flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-semibold cursor-pointer transition ${
+            className={`flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition ${
               tab === 'reputation'
                 ? 'bg-amber-400 text-stone-950'
                 : 'text-stone-300 hover:bg-white/10'
@@ -126,7 +126,7 @@ export function TaskBoardModal({ hud, onCompleteTask, onClose }: TaskBoardModalP
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-2.5">
+        <div className="flex-1 min-h-0 overflow-y-auto viking-scroll p-3 sm:p-3.5 space-y-2.5">
           {tab === 'reputation' ? (
             <div className="space-y-3">
               <div className="rounded-lg border border-amber-400/35 bg-amber-950/20 p-4 text-center space-y-1.5">
@@ -262,7 +262,8 @@ export function TaskBoardModal({ hud, onCompleteTask, onClose }: TaskBoardModalP
               </p>
             </div>
           ) : (
-            activeTasks.map((task) => {
+            <div className="grid grid-cols-1 min-[560px]:grid-cols-2 gap-2.5">
+            {activeTasks.map((task) => {
               const have = getProgress(hud, task);
               const ready = have >= task.target;
               const pct = Math.min(100, Math.round((have / task.target) * 100));
@@ -335,11 +336,12 @@ export function TaskBoardModal({ hud, onCompleteTask, onClose }: TaskBoardModalP
                   </div>
                 </div>
               );
-            })
+            })}
+            </div>
           )}
         </div>
 
-        <div className="flex items-center justify-between px-4 py-2.5 border-t border-white/10 bg-black/30 text-[11px] text-stone-400">
+        <div className="flex items-center justify-between px-4 py-2 border-t border-white/10 bg-black/30 text-[11px] text-stone-400 shrink-0">
           <span className="inline-flex items-center gap-1.5">Purse: <CoinDisplay gold={hud.gold} silver={hud.silver} size="xs" /></span>
           <button
             type="button"

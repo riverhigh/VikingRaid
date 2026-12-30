@@ -268,19 +268,21 @@ export function NpcDialogModal({
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-start justify-end pt-[max(10.5rem,calc(env(safe-area-inset-top)+9.5rem))] sm:pt-[max(12.25rem,calc(env(safe-area-inset-top)+11.25rem))] pr-[max(0.625rem,env(safe-area-inset-right))] pl-[max(0.625rem,env(safe-area-inset-left))] pb-[max(0.75rem,env(safe-area-inset-bottom))]"
-      style={{ backgroundColor: 'rgba(8, 12, 16, 0.45)' }}
+      className="fixed inset-0 z-40 flex items-end justify-center pb-[max(0.625rem,env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pt-[max(0.75rem,env(safe-area-inset-top))]"
+      style={{ backgroundColor: 'rgba(8, 12, 16, 0.38)' }}
+      onClick={onClose}
     >
       <div
-        className="w-full max-w-md rounded-lg border border-white/15 text-[#f2ede4] overflow-hidden shadow-2xl max-h-[calc(100dvh-11.5rem)] sm:max-h-[calc(100dvh-13.25rem)] flex flex-col"
-        style={{ backgroundColor: 'rgba(18, 23, 29, 0.98)' }}
+        className="w-full max-w-[min(86vw,920px)] rounded-xl border border-amber-400/25 text-[#f2ede4] overflow-hidden shadow-2xl max-h-[78dvh] flex flex-col"
+        style={{ backgroundColor: 'rgba(14, 19, 25, 0.96)' }}
+        onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-start justify-between px-5 py-4 border-b border-white/10">
-          <div>
-            <h2 className="font-display text-xl text-[#f5efe4] tracking-wide flex items-center gap-2 flex-wrap">
-              <span>{npc.name}</span>
+        <div className="flex items-center justify-between gap-3 px-4 py-2.5 border-b border-white/10 shrink-0 bg-white/[0.02]">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 min-w-0">
+            <h2 className="font-display text-base sm:text-lg text-[#f5efe4] tracking-wide flex items-center gap-2 flex-wrap">
+              <span className="whitespace-nowrap">{npc.name}</span>
               <span
-                className="font-sans text-[11px] font-bold px-2 py-0.5 rounded border tabular-nums"
+                className="font-sans text-[10px] font-bold px-1.5 py-0.5 rounded border tabular-nums"
                 style={{
                   color: threatInfo.hex,
                   borderColor: `${threatInfo.hex}66`,
@@ -289,28 +291,28 @@ export function NpcDialogModal({
               >
                 Lv. {npc.level}
               </span>
-              {npc.isTraveling && <Store className="w-4 h-4 text-teal-300" />}
-              {isEarl && <Landmark className="w-4 h-4 text-amber-300" />}
+              {npc.isTraveling && <Store className="w-3.5 h-3.5 text-teal-300" />}
+              {isEarl && <Landmark className="w-3.5 h-3.5 text-amber-300" />}
             </h2>
-            <p className="text-xs text-stone-400 mt-0.5">{npc.role}</p>
+            <span className="text-[11px] text-stone-400">· {npc.role}</span>
             {npc.wealthLabel && (
-              <p className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-300 mt-1">
+              <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-amber-300 whitespace-nowrap">
                 <Coins className="w-3 h-3" />
                 {npc.wealthLabel}
-              </p>
+              </span>
             )}
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded hover:bg-white/10 text-stone-300 cursor-pointer"
+            className="p-1.5 rounded hover:bg-white/10 text-stone-300 cursor-pointer shrink-0"
             aria-label="Close conversation"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-5 space-y-4 max-h-[75vh] overflow-y-auto viking-scroll">
-          <p className="text-sm text-stone-200 leading-relaxed">&ldquo;{dialogGreeting}&rdquo;</p>
+        <div className="px-4 py-3 space-y-3 min-h-0 flex-1 overflow-y-auto viking-scroll">
+          <p className="text-xs sm:text-sm text-stone-100 leading-relaxed whitespace-normal">&ldquo;{dialogGreeting}&rdquo;</p>
           {isCaptain && hud.welcomeDialogSpeaker === 'captain_olaf_horse' && (
             <div className="p-3.5 rounded border border-amber-400/45 bg-amber-950/25 space-y-2.5 text-xs text-amber-100">
               <div className="font-display text-sm font-bold text-amber-200">
@@ -1571,23 +1573,21 @@ export function NpcDialogModal({
           )}
         </div>
 
-        <div className="flex items-center justify-between gap-2 px-5 py-3.5 border-t border-white/10">
-          {quickStore ? (
+        <div className="flex items-center justify-end gap-2 px-4 py-2.5 border-t border-white/10 shrink-0 bg-black/20 flex-wrap">
+          {quickStore && (
             <button
               onClick={() => {
                 onClose();
                 onOpenVillageTab(quickStore.tab);
               }}
-              className="px-4 py-2 rounded bg-amber-400 hover:bg-amber-300 text-stone-950 text-xs font-bold cursor-pointer whitespace-nowrap"
+              className="px-4 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-stone-950 text-xs font-bold cursor-pointer whitespace-nowrap"
             >
               {quickStore.label}
             </button>
-          ) : (
-            <span />
           )}
           <button
             onClick={onClose}
-            className="px-4 py-2 rounded bg-white/10 hover:bg-white/20 text-xs font-semibold text-stone-100 cursor-pointer whitespace-nowrap"
+            className="px-4 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold text-stone-100 cursor-pointer whitespace-nowrap"
           >
             Close
           </button>

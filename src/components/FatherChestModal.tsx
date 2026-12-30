@@ -20,7 +20,7 @@ export function FatherChestModal({ onClose }: FatherChestModalProps) {
       aria-labelledby="father-chest-title"
     >
       <div
-        className="w-full max-w-lg max-h-[90vh] flex flex-col rounded-xl border border-amber-400/45 text-stone-100 shadow-2xl overflow-hidden"
+        className="w-full max-w-2xl max-h-[92dvh] flex flex-col rounded-xl border border-amber-400/45 text-stone-100 shadow-2xl overflow-hidden"
         style={{ backgroundColor: 'rgba(15, 20, 27, 0.98)' }}
       >
         {/* Header */}
