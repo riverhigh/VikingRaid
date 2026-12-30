@@ -21,6 +21,7 @@ import {
   getForgeWoodFuelCost,
   getSmithRankFromXp,
   getTotalSilver,
+  getTownBlacksmith,
   getWeaponRepairCost,
   HudSnapshot,
   isMythicRelicItem,
@@ -127,10 +128,13 @@ export function BlacksmithView({
   const [confirmSellUniqueId, setConfirmSellUniqueId] = useState<string | null>(null);
   const [selectedCrucibleOres, setSelectedCrucibleOres] = useState<SmeltOreKey[]>([]);
 
+  const isHomeTown = !hud.activeIslandId || hud.activeIslandId === 'skagen';
+  const townSmith = getTownBlacksmith(hud.activeIslandId, hud.activeIslandName);
+  const ownsThisSmith = isHomeTown && hud.ownsBlacksmith;
   const ore = hud.inventory.ore ?? 0;
   const wood = hud.inventory.wood ?? 0;
   const hides = hud.inventory.hides ?? 0;
-  const rentalActive = hud.ownsBlacksmith || (hud.forgeRentalTimeLeft > 0 && hud.forgeCraftsLeft > 0);
+  const rentalActive = ownsThisSmith || (hud.forgeRentalTimeLeft > 0 && hud.forgeCraftsLeft > 0);
   const rankName = hud.smithApprenticed ? (SMITH_RANK_NAMES[hud.smithLevel] ?? 'Apprentice') : 'Uninitiated';
   const smithRank = hud.smithRank ?? getSmithRankFromXp(hud.smithXp);
   const maxXp = SMITH_RANK_XP_TABLE[SMITH_MAX_RANK] ?? 596200;
@@ -142,7 +146,7 @@ export function BlacksmithView({
       : Math.max(0, Math.min(100, ((hud.smithXp - curRankXp) / Math.max(1, nextRankXp - curRankXp)) * 100));
   const odds = SMITH_RARITY_ODDS[Math.max(1, Math.min(5, hud.smithLevel))] ?? SMITH_RARITY_ODDS[1];
   const weaponUpgradeCost = hud.weaponLevel * 240;
-  const appCost = hud.torvaldIntroDone ? SMITH_APPRENTICESHIP_COST : SMITH_APPRENTICESHIP_FULL_COST;
+  const appCost = isHomeTown && hud.torvaldIntroDone ? SMITH_APPRENTICESHIP_COST : SMITH_APPRENTICESHIP_FULL_COST;
   const repairableDamagedCount = hud.craftedWeapons.filter((cw) => {
     const r = migrateWeaponRarity(cw.rarity);
     const maxD = cw.maxDurability ?? WEAPON_RARITY_DEFS[r].durability;
@@ -155,7 +159,7 @@ export function BlacksmithView({
       <ForgeMiniGame
         blueprint={activeBlueprint}
         smithLevel={hud.smithLevel}
-        ownsBlacksmith={hud.ownsBlacksmith}
+        ownsBlacksmith={ownsThisSmith}
         exoticIngots={hud.exoticIngots}
         onPlayBellows={onPlayBellows}
         onPlayAnvil={onPlayAnvil}
@@ -173,6 +177,14 @@ export function BlacksmithView({
 
   return (
     <div className="space-y-3.5">
+      {!isHomeTown && (
+        <div className="rounded-lg border border-stone-600/40 bg-stone-900/70 px-3 py-2 text-xs text-stone-200">
+          <div className="font-semibold text-amber-200">
+            {townSmith.name} <span className="text-stone-400 font-normal">· {townSmith.role}</span>
+          </div>
+          <p className="text-[11px] text-stone-300 mt-0.5 leading-snug">&ldquo;{townSmith.greeting}&rdquo;</p>
+        </div>
+      )}
       {/* Clean Top Nav + Compact Resource Strip */}
       <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/10">
         <div className="flex gap-1.5">
@@ -337,7 +349,7 @@ export function BlacksmithView({
               {(['spear', 'bow', 'sword', 'axe'] as WeaponId[]).map((id) => {
                 const w = WEAPONS[id];
                 const owned = hud.unlockedWeapons.includes(id);
-                const hasFirstDiscount = hud.torvaldIntroDone && !hud.torvaldFirstWeaponDiscountUsed;
+                const hasFirstDiscount = isHomeTown && hud.torvaldIntroDone && !hud.torvaldFirstWeaponDiscountUsed;
                 const buyCost = hasFirstDiscount
                   ? Math.round(w.unlockCost * (1 - TORVALD_FIRST_WEAPON_DISCOUNT))
                   : w.unlockCost;
@@ -543,7 +555,7 @@ export function BlacksmithView({
       {subTab === 'forge' && (
         <div className="space-y-3">
           {/* Single Compact Forge Status Bar */}
-          {hud.ownsBlacksmith ? (
+          {ownsThisSmith ? (
             <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-amber-400/35 bg-amber-500/[0.08] text-xs">
               <span className="flex items-center gap-1.5 text-amber-200 font-semibold">
                 <Crown className="w-3.5 h-3.5" />
@@ -653,7 +665,7 @@ export function BlacksmithView({
                         const minRank = bp.minSmithRank ?? 0;
                         const meetsRank = !isMythicalBp || smithRank >= Math.max(96, minRank);
                         const meetsSkill = hud.smithLevel >= bp.minSkill;
-                        const meetsOwner = !bp.requiresOwnership || hud.ownsBlacksmith;
+                        const meetsOwner = !bp.requiresOwnership || ownsThisSmith;
                         const fuelWood = isMythicalBp ? 8 : getForgeWoodFuelCost(bp.minSkill);
                         const totalWood = bp.woodCost + fuelWood;
                         const stamCost = isMythicalBp ? 85 : getForgeStaminaCost(bp.minSkill);
@@ -695,8 +707,10 @@ export function BlacksmithView({
                                     {isMythicalBp ? `Rank ${Math.max(96, minRank)}+` : SMITH_RANK_NAMES[bp.minSkill]}
                                   </span>
                                 ) : null}
-                                {bp.requiresOwnership && !hud.ownsBlacksmith && (
-                                  <span className="text-[10px] text-amber-300 font-semibold">Owner Only</span>
+                                {bp.requiresOwnership && !ownsThisSmith && (
+                                  <span className="text-[10px] text-amber-300 font-semibold">
+                                    {isHomeTown ? 'Owner Only' : 'Skagen Owner Only'}
+                                  </span>
                                 )}
                               </div>
                               <div className="text-[10.5px] text-stone-400 tabular-nums mt-0.5">
@@ -736,7 +750,7 @@ export function BlacksmithView({
                 );
               })()}
 
-              {!hud.ownsBlacksmith && (
+              {isHomeTown && !hud.ownsBlacksmith && (
                 <div className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg border border-amber-400/30 bg-amber-500/[0.06] mt-2">
                   <div>
                     <div className="text-xs font-bold text-amber-200">Buy Blacksmith Compound</div>

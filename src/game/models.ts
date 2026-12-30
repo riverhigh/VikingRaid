@@ -8893,6 +8893,76 @@ export function buildPlayerHorseStable(textures: GameTextures): PlayerHorseStabl
   };
 }
 
+export function buildOxHitchPole(textures: GameTextures): THREE.Group {
+  const group = new THREE.Group();
+  const wood = makeMat(0x6e4b2e, 0.9, 0.02, { map: textures.wood });
+  const darkWood = makeMat(0x422a18, 0.92, 0.02);
+  const iron = makeMat(0x3a3e44, 0.55, 0.65);
+  const ropeMat = makeMat(0xc4a46d, 0.94, 0);
+  const hayMat = makeMat(0xd9b85b, 0.95, 0);
+  const waterMat = makeMat(0x3ba0d4, 0.22, 0.18, { transparent: true, opacity: 0.88 });
+
+  // Packed dirt pad beneath the hitching rail
+  const pad = new THREE.Mesh(
+    new THREE.BoxGeometry(8.6, 0.06, 3.2),
+    makeMat(0x6d5639, 0.97, 0),
+  );
+  pad.position.y = 0.03;
+  pad.receiveShadow = true;
+  group.add(pad);
+
+  // Two heavy oak vertical posts + angled cross braces
+  for (const px of [-3.4, 3.4]) {
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 2.0, 8), darkWood);
+    post.position.set(px, 1.0, 0);
+    post.castShadow = true;
+    post.receiveShadow = true;
+    group.add(post);
+
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.22, 8), wood);
+    cap.position.set(px, 2.08, 0);
+    group.add(cap);
+  }
+
+  // Sturdy horizontal hitching rail
+  const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 7.6, 8), wood);
+  rail.rotation.z = Math.PI / 2;
+  rail.position.set(0, 1.25, 0);
+  rail.castShadow = true;
+  rail.receiveShadow = true;
+  group.add(rail);
+
+  // Four iron tie rings + short draped ropes (1 per ox hitch slot)
+  for (const rx of [-2.4, -0.8, 0.8, 2.4]) {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.025, 6, 12), iron);
+    ring.position.set(rx, 1.13, 0.14);
+    ring.rotation.y = Math.PI * 0.5;
+    group.add(ring);
+
+    const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.52, 6), ropeMat);
+    rope.position.set(rx, 0.88, 0.18);
+    rope.rotation.x = 0.12;
+    group.add(rope);
+  }
+
+  // Small hay pile on the left & water bucket on the right
+  const hay = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.42, 0.9), hayMat);
+  hay.position.set(-4.35, 0.22, 0.65);
+  hay.rotation.y = 0.22;
+  hay.castShadow = true;
+  hay.receiveShadow = true;
+  group.add(hay);
+
+  const bucket = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.25, 0.48, 10), darkWood);
+  bucket.position.set(4.25, 0.24, 0.62);
+  bucket.castShadow = true;
+  const bucketWater = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.27, 0.05, 10), waterMat);
+  bucketWater.position.set(4.25, 0.44, 0.62);
+  group.add(bucket, bucketWater);
+
+  return group;
+}
+
 export function buildTreeStump(scale = 1): THREE.Group {
   const g = new THREE.Group();
   const barkMat = makeMat(0x563922, 0.92, 0.02);

@@ -4764,12 +4764,66 @@ export const OX_SELL_ADULT_SILVER = 2500; // 25g adult ox sale
 export const WARHORSE_SELL_ADULT_SILVER = 9600; // 96g adult warhorse sale
 export const HORSE_GROW_DAYS = 42; // 1.5 months (42 days)
 export const MAX_STABLE_HORSES = 4;
+export const MAX_OX_HITCH_SLOTS = 4;
 export const HORSE_COATS = [0x6b4426, 0x3b2c22, 0x9c7b52, 0x7a7f85] as const;
 export const OX_COATS = [0x4a382c, 0x2e241e, 0x6f5542, 0x8d7b68] as const;
 export const WARHORSE_COATS = [0x1f242c, 0x5c1f1f, 0xd8d3c8] as const;
 export const HORSE_NAMES = ['Skadi', 'Baldr', 'Valkyr', 'Stormur'] as const;
 export const OX_NAMES = ['Bram', 'Korn', 'Taurus', 'Grettir'] as const;
 export const WARHORSE_NAMES = ['Sleipnir', 'Hrímfaxi', 'Gyllir', 'Svaðilfari'] as const;
+
+export interface TownBlacksmithInfo {
+  id: string;
+  name: string;
+  role: string;
+  greeting: string;
+}
+
+export const TOWN_BLACKSMITH_NPCS: Record<string, TownBlacksmithInfo> = {
+  linden: {
+    id: 'smith_keld_linden',
+    name: 'Keld Ironbrow',
+    role: 'Linden Holm Master Smith',
+    greeting: 'Welcome to my smithy on Linden Holm. I deal in coastal steel, repairs, and honest coin—no connection to old Torvald over in Skagen.',
+  },
+  birka: {
+    id: 'smith_ragna_birka',
+    name: 'Ragna Anvilhand',
+    role: 'Birka Cove Armorer & Smith',
+    greeting: 'Sharp steel keeps the merchants safe at Birka Cove. Browse my racks or rent my anvil for a day.',
+  },
+  ironfjord: {
+    id: 'smith_stein_ironfjord',
+    name: 'Stein Hammerfall',
+    role: 'Ironfjord High Forge Master',
+    greeting: 'Best iron ore in the archipelago runs through my hearth. Bring good silver and leave with stronger blades.',
+  },
+  ravenrock: {
+    id: 'smith_bodil_ravenrock',
+    name: 'Bodil Emberforge',
+    role: 'Ravenrock Stronghold Smith',
+    greeting: 'I forge for Jarls and seasoned raiders alike. Torvald has his own shop in Skagen—here, you trade by my hammer.',
+  },
+  valgard: {
+    id: 'smith_egil_valgard',
+    name: 'Egil Slagbeard',
+    role: 'Valgard Royal Weaponsmith',
+    greeting: 'You stand at the royal forge of Valgard. Only fine steel leaves these tongs.',
+  },
+};
+
+export function getTownBlacksmith(islandId?: string | null, islandName?: string | null): TownBlacksmithInfo {
+  if (islandId && TOWN_BLACKSMITH_NPCS[islandId]) {
+    return TOWN_BLACKSMITH_NPCS[islandId];
+  }
+  const safeName = islandName || 'Outpost';
+  return {
+    id: `smith_${islandId || 'town'}`,
+    name: 'Oskar Steelwright',
+    role: `${safeName} Town Blacksmith`,
+    greeting: `Welcome to ${safeName}'s forge. I run this smithy independently from Skagen.`,
+  };
+}
 
 export type AnimalMarketKey = LivestockSpecies | BirdSpecies | 'horse' | 'warhorse' | 'ox';
 

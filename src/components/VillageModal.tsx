@@ -83,7 +83,9 @@ import {
   COOP_UPGRADES,
   MAX_GUARD_DOGS,
   MAX_HITCHED_HORSES,
+  MAX_OX_HITCH_SLOTS,
   MAX_STABLE_HORSES,
+  getTownBlacksmith,
   MERC_DEFS,
   MercType,
   MISC_STASH_ITEMS,
@@ -307,10 +309,14 @@ export function VillageModal(props: VillageModalProps) {
   const isHouse = store === 'house' || store === 'stash';
   const isHarbor = store === 'shipyard' || store === 'crew' || store === 'realm';
 
+  const isHomeTown = !hud.activeIslandId || hud.activeIslandId === 'skagen';
+  const townSmith = getTownBlacksmith(hud.activeIslandId, hud.activeIslandName);
   const headerMeta = isMarket
     ? { title: "Astrid's Market", sub: 'Seeds, crops, eggs, feed, fingerlings & consignments', Icon: ShoppingBasket }
     : isSmith
-      ? { title: 'Blacksmith Compound', sub: 'Torvald — weapons, armor, training & forge', Icon: Hammer }
+      ? isHomeTown
+        ? { title: 'Blacksmith Compound', sub: 'Torvald — weapons, armor, training & forge', Icon: Hammer }
+        : { title: `${hud.activeIslandName ?? 'Town'} Blacksmith`, sub: `${townSmith.name} — ${townSmith.role}`, Icon: Hammer }
       : isLivestock
         ? { title: 'Livestock Dealer', sub: 'Freya — pen setup, young animals & pond status', Icon: Fence }
         : isButcher
@@ -1269,6 +1275,8 @@ export function VillageModal(props: VillageModalProps) {
                   const oxSilver = getAnimalMarketPriceSilver(OX_PRICE_SILVER, 'ox', hud.animalMarket);
                   const warTrend = hud.animalMarket?.warhorse;
                   const warHorseSilver = getAnimalMarketPriceSilver(WARHORSE_PRICE_SILVER, 'warhorse', hud.animalMarket);
+                  const horseOnlyCount = hud.horses.filter((h) => h.tier !== 'ox').length;
+                  const oxCount = hud.horses.filter((h) => h.tier === 'ox').length;
                   return (
                     <>
                       <div className="flex flex-wrap items-center justify-between py-3 gap-3">
@@ -1276,7 +1284,7 @@ export function VillageModal(props: VillageModalProps) {
                           <div className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
                             <span>Working Horse</span>
                             <MarketTrendBadge entry={horseTrend} />
-                            <span className="text-xs text-stone-400 tabular-nums">({hud.horses.length}/{MAX_STABLE_HORSES})</span>
+                            <span className="text-xs text-stone-400 tabular-nums">({horseOnlyCount}/{MAX_STABLE_HORSES})</span>
                           </div>
                           <p className="text-xs text-stone-400">
                             Supports 2 saddlebags · hitch to wagons · adult ♂ + ♀ breed foals!
@@ -1284,7 +1292,7 @@ export function VillageModal(props: VillageModalProps) {
                         </div>
                         {!hud.horseStableBuilt ? (
                           <span className="text-[11px] text-amber-300/90 font-semibold whitespace-nowrap">Build Stable First</span>
-                        ) : hud.horses.length >= MAX_STABLE_HORSES ? (
+                        ) : horseOnlyCount >= MAX_STABLE_HORSES ? (
                           <span className="text-xs text-emerald-300 font-medium">Stable Full</span>
                         ) : (
                           <div className="flex items-center gap-1.5 shrink-0">
@@ -1317,15 +1325,14 @@ export function VillageModal(props: VillageModalProps) {
                               -10% vs Horse
                             </span>
                             <MarketTrendBadge entry={oxTrend} />
+                            <span className="text-xs text-stone-400 tabular-nums">({oxCount}/{MAX_OX_HITCH_SLOTS})</span>
                           </div>
                           <p className="text-xs text-stone-400">
-                            Heavy horned draft beast built for pulling carts &amp; wagons
+                            Heavy horned draft beast · tied at your homestead Ox Hitch Pole (no stable needed)
                           </p>
                         </div>
-                        {!hud.horseStableBuilt ? (
-                          <span className="text-[11px] text-amber-300/90 font-semibold whitespace-nowrap">Build Stable First</span>
-                        ) : hud.horses.length >= MAX_STABLE_HORSES ? (
-                          <span className="text-xs text-emerald-300 font-medium">Stable Full</span>
+                        {oxCount >= MAX_OX_HITCH_SLOTS ? (
+                          <span className="text-xs text-emerald-300 font-medium">Hitch Pole Full</span>
                         ) : (
                           <div className="flex items-center gap-1.5 shrink-0">
                             <button
@@ -1361,7 +1368,7 @@ export function VillageModal(props: VillageModalProps) {
                         </div>
                         {!hud.horseStableBuilt ? (
                           <span className="text-[11px] text-amber-300/90 font-semibold whitespace-nowrap">Build Stable First</span>
-                        ) : hud.horses.length >= MAX_STABLE_HORSES ? (
+                        ) : horseOnlyCount >= MAX_STABLE_HORSES ? (
                           <span className="text-xs text-emerald-300 font-medium">Stable Full</span>
                         ) : (
                           <div className="flex items-center gap-1.5 shrink-0">
@@ -1403,7 +1410,7 @@ export function VillageModal(props: VillageModalProps) {
                               </div>
                               {!hud.horseStableBuilt ? (
                                 <span className="text-[11px] text-amber-300/90 font-semibold whitespace-nowrap">Build Stable First</span>
-                              ) : hud.horses.length >= MAX_STABLE_HORSES ? (
+                              ) : horseOnlyCount >= MAX_STABLE_HORSES ? (
                                 <span className="text-xs text-emerald-300 font-medium">Stable Full</span>
                               ) : (
                                 <div className="flex items-center gap-1.5 shrink-0">
@@ -1440,7 +1447,7 @@ export function VillageModal(props: VillageModalProps) {
                               </div>
                               {!hud.horseStableBuilt ? (
                                 <span className="text-[11px] text-amber-300/90 font-semibold whitespace-nowrap">Build Stable First</span>
-                              ) : hud.horses.length >= MAX_STABLE_HORSES ? (
+                              ) : horseOnlyCount >= MAX_STABLE_HORSES ? (
                                 <span className="text-xs text-emerald-300 font-medium">Stable Full</span>
                               ) : (
                                 <div className="flex items-center gap-1.5 shrink-0">
@@ -1513,6 +1520,9 @@ export function VillageModal(props: VillageModalProps) {
                                       ? isMale ? '♂ Warhorse' : '♀ Warhorse'
                                       : isMale ? '♂ Stallion' : '♀ Mare'}
                                 </span>
+                                {h.tier === 'ox' && (
+                                  <span className="text-[10px] text-emerald-300/90 font-medium">· Hitch Pole</span>
+                                )}
                                 {isFoal && (
                                   <span className="text-[10px] text-amber-300 font-medium tabular-nums">
                                     · Foal {growPct}%
@@ -3230,6 +3240,8 @@ export function VillageModal(props: VillageModalProps) {
                   const oxSilver = getAnimalMarketPriceSilver(OX_PRICE_SILVER, 'ox', hud.animalMarket);
                   const warTrend = hud.animalMarket?.warhorse;
                   const warHorseSilver = getAnimalMarketPriceSilver(WARHORSE_PRICE_SILVER, 'warhorse', hud.animalMarket);
+                  const horseOnlyCount = hud.horses.filter((h) => h.tier !== 'ox').length;
+                  const oxCount = hud.horses.filter((h) => h.tier === 'ox').length;
                   return (
                     <>
                       <div className="flex flex-wrap items-center justify-between py-3 gap-3">
@@ -3237,13 +3249,13 @@ export function VillageModal(props: VillageModalProps) {
                           <div className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
                             <span>Working Horse</span>
                             <MarketTrendBadge entry={horseTrend} />
-                            <span className="text-xs text-stone-400 tabular-nums">({hud.horses.length}/{MAX_STABLE_HORSES})</span>
+                            <span className="text-xs text-stone-400 tabular-nums">({horseOnlyCount}/{MAX_STABLE_HORSES})</span>
                           </div>
                           <p className="text-xs text-stone-400">Supports 2 saddlebags, travel, wagon pulling &amp; breeding foals</p>
                         </div>
                         {!hud.horseStableBuilt ? (
                           <span className="text-[11px] text-amber-300/90 font-semibold whitespace-nowrap">Build Stable First</span>
-                        ) : hud.horses.length >= MAX_STABLE_HORSES ? (
+                        ) : horseOnlyCount >= MAX_STABLE_HORSES ? (
                           <span className="text-xs text-emerald-300 font-medium">Stable Full</span>
                         ) : (
                           <div className="flex items-center gap-1.5 shrink-0">
@@ -3276,13 +3288,12 @@ export function VillageModal(props: VillageModalProps) {
                               -10% vs Horse
                             </span>
                             <MarketTrendBadge entry={oxTrend} />
+                            <span className="text-xs text-stone-400 tabular-nums">({oxCount}/{MAX_OX_HITCH_SLOTS})</span>
                           </div>
-                          <p className="text-xs text-stone-400">Heavy horned draft beast for pulling carts &amp; wagons</p>
+                          <p className="text-xs text-stone-400">Heavy horned draft beast · tied at your homestead Ox Hitch Pole (no stable needed)</p>
                         </div>
-                        {!hud.horseStableBuilt ? (
-                          <span className="text-[11px] text-amber-300/90 font-semibold whitespace-nowrap">Build Stable First</span>
-                        ) : hud.horses.length >= MAX_STABLE_HORSES ? (
-                          <span className="text-xs text-emerald-300 font-medium">Stable Full</span>
+                        {oxCount >= MAX_OX_HITCH_SLOTS ? (
+                          <span className="text-xs text-emerald-300 font-medium">Hitch Pole Full</span>
                         ) : (
                           <div className="flex items-center gap-1.5 shrink-0">
                             <button
@@ -3316,7 +3327,7 @@ export function VillageModal(props: VillageModalProps) {
                         </div>
                         {!hud.horseStableBuilt ? (
                           <span className="text-[11px] text-amber-300/90 font-semibold whitespace-nowrap">Build Stable First</span>
-                        ) : hud.horses.length >= MAX_STABLE_HORSES ? (
+                        ) : horseOnlyCount >= MAX_STABLE_HORSES ? (
                           <span className="text-xs text-emerald-300 font-medium">Stable Full</span>
                         ) : (
                           <div className="flex items-center gap-1.5 shrink-0">
@@ -3356,7 +3367,7 @@ export function VillageModal(props: VillageModalProps) {
                               </div>
                               {!hud.horseStableBuilt ? (
                                 <span className="text-[11px] text-amber-300/90 font-semibold whitespace-nowrap">Build Stable First</span>
-                              ) : hud.horses.length >= MAX_STABLE_HORSES ? (
+                              ) : horseOnlyCount >= MAX_STABLE_HORSES ? (
                                 <span className="text-xs text-emerald-300 font-medium">Stable Full</span>
                               ) : (
                                 <div className="flex items-center gap-1.5 shrink-0">
@@ -3391,7 +3402,7 @@ export function VillageModal(props: VillageModalProps) {
                               </div>
                               {!hud.horseStableBuilt ? (
                                 <span className="text-[11px] text-amber-300/90 font-semibold whitespace-nowrap">Build Stable First</span>
-                              ) : hud.horses.length >= MAX_STABLE_HORSES ? (
+                              ) : horseOnlyCount >= MAX_STABLE_HORSES ? (
                                 <span className="text-xs text-emerald-300 font-medium">Stable Full</span>
                               ) : (
                                 <div className="flex items-center gap-1.5 shrink-0">

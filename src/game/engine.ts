@@ -54,6 +54,7 @@ import {
   buildOreNode,
   buildPalisadeWall,
   buildPebble,
+  buildOxHitchPole,
   buildPineTree,
   buildPlayerHorseStable,
   buildPracticeDummy,
@@ -309,6 +310,8 @@ import {
   MAX_HORSE_SADDLEBAGS,
   MAX_MASTERY_LEVEL,
   MAX_MERCHANT_BLUEPRINTS,
+  MAX_OX_HITCH_SLOTS,
+  getTownBlacksmith,
   OffHandItemId,
   SADDLEBAG_BONUS_SLOTS,
   SADDLEBAG_BONUS_WEIGHT,
@@ -909,6 +912,7 @@ export class FjordfallEngine {
   private lastSmithOwned: boolean | null = null;
   private archeryTargets: ArcheryTargetCollider[] = [];
   private playerHorseStablePos = new THREE.Vector3(-57, 0, -8);
+  private oxHitchPolePos = new THREE.Vector3(-72, 0, -8);
   private taskBoardPos = new THREE.Vector3(-18.5, 0, 148);
   private earlStableHorses: HorseRig[] = [];
   private npcTiedHorses: { rig: HorseRig; phase: number }[] = [];
@@ -3363,6 +3367,14 @@ export class FjordfallEngine {
     this.playerHorseStableRig.setBuilt(this.save.horseStableBuilt);
     this.skagenTownGroup.add(this.playerHorseStableRig.group);
     this.playerHorseStablePos.y = phsY;
+
+    // Dedicated Ox Hitch Pole beside the Horse Stable (-72, -8) — no stable needed for Draft Oxen!
+    const ohpY = islandHeightAt(skagen, this.oxHitchPolePos.x, this.oxHitchPolePos.z);
+    const oxHitchPole = buildOxHitchPole(this.textures);
+    oxHitchPole.position.set(this.oxHitchPolePos.x, ohpY - 0.04, this.oxHitchPolePos.z);
+    this.skagenTownGroup.add(oxHitchPole);
+    this.oxHitchPolePos.y = ohpY;
+
     this.syncHorseMeshes();
 
     // 2. HARBOR MARKET DISTRICT (All market stalls clustered right off the pier for arriving boats!)
@@ -4708,6 +4720,7 @@ export class FjordfallEngine {
     // 8. SOLID BUILDING WALL COLLIDERS (Safe House & Earl's Hall leave doorway porch cleanly open!)
     addSolidRect(-96.4, 18, 9.2, 11.4);   // Safe House main body (east door proxy at -88, 18 stays open!)
     addSolidRect(this.playerHorseStablePos.x, this.playerHorseStablePos.z, 10.6, 6.4);
+    addSolidRect(this.oxHitchPolePos.x, this.oxHitchPolePos.z, 7.8, 1.4);
     addSolidRect(this.coopPos.x, this.coopPos.z, 6.4, 4.8);
     // Only collide with the kennel back wall so dogs & player can walk into the 4 open cages!
     addSolidRect(this.kennelPos.x, this.kennelPos.z + 1.85, 8.8, 0.55);
@@ -4763,6 +4776,7 @@ export class FjordfallEngine {
       { x: this.pondPos.x, z: this.pondPos.z, r: 6.6, kind: 'pond' },
       { x: -95, z: 18, r: 5.5, kind: 'building' }, // Safe House backup circle for dogs/wagons
       { x: this.playerHorseStablePos.x, z: this.playerHorseStablePos.z, r: 5.8, kind: 'building' },
+      { x: this.oxHitchPolePos.x, z: this.oxHitchPolePos.z, r: 3.6, kind: 'rock' },
       { x: this.coopPos.x, z: this.coopPos.z, r: 4.5, kind: 'building' },
       { x: this.tavernPos.x, z: this.tavernPos.z, r: 7.2, kind: 'building' },
       { x: this.stablePos.x, z: this.stablePos.z, r: 6.0, kind: 'building' },
@@ -5373,6 +5387,15 @@ export class FjordfallEngine {
       key: 'Tap', label: 'Feed Horses', shortLabel: 'Feed Horses', action: 'horse_stable_feed', maxDist: 6.8,
     };
     this.interactables.push(this.playerHorseStableRig.waterHit, this.playerHorseStableRig.feedHit);
+
+    // Ox Hitch Pole raycast proxy (always available without building Horse Stable)
+    addHitProxy(this.oxHitchPolePos.x, this.oxHitchPolePos.y, this.oxHitchPolePos.z, 8.2, 2.8, 3.2, {
+      key: 'Tap',
+      label: 'Ox Hitch Pole · Manage Draft Oxen',
+      shortLabel: 'Ox Pole',
+      action: 'stable',
+      maxDist: 8.5,
+    });
 
     // Harbor Task Board raycast proxy (includes Check Reputation)
     addHitProxy(this.taskBoardPos.x, this.taskBoardPos.y, this.taskBoardPos.z, 3.2, 3.0, 1.8, {
@@ -7756,8 +7779,15 @@ export class FjordfallEngine {
     });
   }
 
-  private getHorseStallPosition(slot: number): THREE.Vector3 {
+  private getHorseStallPosition(slot: number, isOx = false): THREE.Vector3 {
     const skagen = this.islands[0]?.def;
+    if (isOx) {
+      const oxOffsets = [-2.4, -0.8, 0.8, 2.4];
+      const x = this.oxHitchPolePos.x + (oxOffsets[slot % MAX_OX_HITCH_SLOTS] ?? 0);
+      const z = this.oxHitchPolePos.z + 1.15;
+      const y = skagen ? islandHeightAt(skagen, x, z) : 0;
+      return new THREE.Vector3(x, y, z);
+    }
     const offsets = [-4.0, -1.35, 1.35, 4.0];
     const x = this.playerHorseStablePos.x + (offsets[slot % 4] ?? 0);
     const z = this.playerHorseStablePos.z - 0.55;
@@ -7831,7 +7861,7 @@ export class FjordfallEngine {
         isWar: h.tier === 'war',
         isFoal,
       });
-      const stallPos = this.getHorseStallPosition(h.homeSlot);
+      const stallPos = this.getHorseStallPosition(h.homeSlot, h.tier === 'ox');
       rig.group.position.copy(stallPos);
       rig.group.visible = true; // ALWAYS visible in world (never hidden in FPV!)
       this.scene.add(rig.group);
@@ -14932,7 +14962,8 @@ export class FjordfallEngine {
 
   public buyWeapon(w: WeaponId): boolean {
     const def = WEAPONS[w];
-    const hasFirstDiscount = Boolean(this.save.torvaldIntroDone) && !this.save.torvaldFirstWeaponDiscountUsed;
+    const isHomeSmith = !this.activeIslandId || this.activeIslandId === 'skagen';
+    const hasFirstDiscount = isHomeSmith && Boolean(this.save.torvaldIntroDone) && !this.save.torvaldFirstWeaponDiscountUsed;
     const cost = hasFirstDiscount
       ? Math.round(def.unlockCost * (1 - TORVALD_FIRST_WEAPON_DISCOUNT))
       : def.unlockCost;
@@ -15368,9 +15399,13 @@ export class FjordfallEngine {
       this.showBanner('Basics learned! Forge weapons to raise your Blacksmith Rank', 'neutral', 2.6);
       return false;
     }
-    const cost = this.save.torvaldIntroDone ? SMITH_APPRENTICESHIP_COST : SMITH_APPRENTICESHIP_FULL_COST;
+    const isHomeSmith = !this.activeIslandId || this.activeIslandId === 'skagen';
+    const islName = this.islands.find((i) => i.def.id === this.activeIslandId)?.def.name;
+    const smithNpcName = isHomeSmith ? 'Torvald' : getTownBlacksmith(this.activeIslandId, islName).name;
+    const useDiscount = isHomeSmith && Boolean(this.save.torvaldIntroDone);
+    const cost = useDiscount ? SMITH_APPRENTICESHIP_COST : SMITH_APPRENTICESHIP_FULL_COST;
     if (this.save.gold < cost) {
-      this.showBanner(`Need ${cost.toLocaleString()}g for Torvald's apprenticeship`, 'danger', 2.8);
+      this.showBanner(`Need ${cost.toLocaleString()}g for ${smithNpcName}'s apprenticeship`, 'danger', 2.8);
       return false;
     }
     this.save.gold -= cost;
@@ -15378,9 +15413,9 @@ export class FjordfallEngine {
     this.save.smithLevel = Math.max(1, this.save.smithLevel || 1);
     this.audio.playVictoryFanfare();
     this.showBanner(
-      this.save.torvaldIntroDone
-        ? `Apprenticeship unlocked for ${cost}g (instead of ${SMITH_APPRENTICESHIP_FULL_COST}g)!`
-        : 'Apprenticeship unlocked! Forge weapons to climb to Mystical Smith',
+      useDiscount
+        ? `Apprenticeship unlocked with Torvald for ${cost}g (instead of ${SMITH_APPRENTICESHIP_FULL_COST}g)!`
+        : `Apprenticeship unlocked with ${smithNpcName}! Forge weapons to climb to Mystical Smith`,
       'gold',
       4.0,
     );
@@ -15390,7 +15425,8 @@ export class FjordfallEngine {
   }
 
   public rentForge(): boolean {
-    if (this.save.ownsBlacksmith) return true;
+    const isHomeSmith = !this.activeIslandId || this.activeIslandId === 'skagen';
+    if (isHomeSmith && this.save.ownsBlacksmith) return true;
     if (this.save.gold < FORGE_RENTAL_COST) {
       this.showBanner(`Need ${FORGE_RENTAL_COST}g to rent the forge for 1 day`, 'danger', 2.4);
       return false;
@@ -15406,6 +15442,10 @@ export class FjordfallEngine {
   }
 
   public buyBlacksmithCompound(): boolean {
+    if (this.activeIslandId && this.activeIslandId !== 'skagen') {
+      this.showBanner("Only Skagen's Blacksmith Compound can be purchased here.", 'neutral', 2.8);
+      return false;
+    }
     if (this.save.ownsBlacksmith) return false;
     if (this.save.gold < BLACKSMITH_OWN_COST) {
       this.showBanner(`Need ${BLACKSMITH_OWN_COST.toLocaleString()}g to buy the Blacksmith Compound`, 'danger', 2.8);
@@ -15472,8 +15512,10 @@ export class FjordfallEngine {
         return null;
       }
     }
-    if (bp.requiresOwnership && !this.save.ownsBlacksmith) return null;
-    if (!this.save.ownsBlacksmith && (this.save.forgeRentalTimeLeft <= 0 || this.save.forgeCraftsLeft <= 0)) {
+    const isHomeSmith = !this.activeIslandId || this.activeIslandId === 'skagen';
+    const ownsThisSmith = isHomeSmith && this.save.ownsBlacksmith;
+    if (bp.requiresOwnership && !ownsThisSmith) return null;
+    if (!ownsThisSmith && (this.save.forgeRentalTimeLeft <= 0 || this.save.forgeCraftsLeft <= 0)) {
       return null;
     }
     const fuelWood = isMythicalBp ? 8 : getForgeWoodFuelCost(bp.minSkill);
@@ -15523,7 +15565,7 @@ export class FjordfallEngine {
       this.save.exoticIngots--;
       usedSkyIron = true;
     }
-    if (!this.save.ownsBlacksmith) {
+    if (!ownsThisSmith) {
       this.save.forgeCraftsLeft = Math.max(0, this.save.forgeCraftsLeft - 1);
     }
 
@@ -15599,7 +15641,7 @@ export class FjordfallEngine {
           : quality === 'Standard'
             ? 1.0
             : 0.8;
-    const ownerBonus = this.save.ownsBlacksmith ? 1.08 : 1.0;
+    const ownerBonus = ownsThisSmith ? 1.08 : 1.0;
     // Strictly lock forge rarity rolling to the player's ACTUAL Blacksmithing rank tier (never boost into 0% chance tiers!)
     const oddsForRank = SMITH_RARITY_ODDS[actualSmithTier] ?? SMITH_RARITY_ODDS[1];
     const canRollMythical = smithRank >= 96 && (oddsForRank[5] ?? 0) > 0;
@@ -15983,16 +16025,25 @@ export class FjordfallEngine {
   }
 
   public buyHorse(tier: 'work' | 'war' | 'ox' = 'work', sex: AnimalSex = 'male'): boolean {
-    if (!this.save.horseStableBuilt) {
-      this.showBanner('Build a Horse Stable on your farm before buying a horse or ox!', 'danger', 3.0);
-      return false;
-    }
-    if (this.save.horses.length >= MAX_STABLE_HORSES) {
-      this.showBanner(`Stable full (${MAX_STABLE_HORSES}/${MAX_STABLE_HORSES} animals)`, 'neutral', 2.4);
-      return false;
-    }
     const isWar = tier === 'war';
     const isOx = tier === 'ox';
+    if (isOx) {
+      const oxCount = this.save.horses.filter((h) => h.tier === 'ox').length;
+      if (oxCount >= MAX_OX_HITCH_SLOTS) {
+        this.showBanner(`Ox Hitch Pole full (${MAX_OX_HITCH_SLOTS}/${MAX_OX_HITCH_SLOTS} oxen)`, 'neutral', 2.4);
+        return false;
+      }
+    } else {
+      if (!this.save.horseStableBuilt) {
+        this.showBanner('Build a Horse Stable on your farm before buying a horse!', 'danger', 3.0);
+        return false;
+      }
+      const horseCount = this.save.horses.filter((h) => h.tier !== 'ox').length;
+      if (horseCount >= MAX_STABLE_HORSES) {
+        this.showBanner(`Stable full (${MAX_STABLE_HORSES}/${MAX_STABLE_HORSES} horses)`, 'neutral', 2.4);
+        return false;
+      }
+    }
     const marketKey = isWar ? 'warhorse' : isOx ? 'ox' : 'horse';
     const baseSilver = isWar ? WARHORSE_PRICE_SILVER : isOx ? OX_PRICE_SILVER : HORSE_PRICE_SILVER;
     const labelName = isWar ? 'Warhorse' : isOx ? 'Draft Ox' : 'Working Horse';
@@ -16002,9 +16053,12 @@ export class FjordfallEngine {
       return false;
     }
     this.spendSilver(costSilver);
-    const usedSlots = new Set(this.save.horses.map((h) => h.homeSlot));
+    const maxSlots = isOx ? MAX_OX_HITCH_SLOTS : MAX_STABLE_HORSES;
+    const usedSlots = new Set(
+      this.save.horses.filter((h) => (isOx ? h.tier === 'ox' : h.tier !== 'ox')).map((h) => h.homeSlot),
+    );
     let slot = 0;
-    while (usedSlots.has(slot) && slot < MAX_STABLE_HORSES - 1) slot++;
+    while (usedSlots.has(slot) && slot < maxSlots - 1) slot++;
     const namePool = isWar ? WARHORSE_NAMES : isOx ? OX_NAMES : HORSE_NAMES;
     const coatPool = isWar ? WARHORSE_COATS : isOx ? OX_COATS : HORSE_COATS;
     const newId = `horse_${Date.now()}_${this.save.horses.length}_${Math.floor(Math.random() * 9999)}`;
@@ -16035,7 +16089,9 @@ export class FjordfallEngine {
       ? sex === 'male' ? '♂ Ox' : '♀ Ox'
       : sex === 'male' ? '♂ Stallion' : '♀ Mare';
     this.showBanner(
-      `Bought ${isWar ? 'Warhorse ' : isOx ? 'Draft Ox ' : ''}${newHorse.name} (${sexLabel} · ${formatMoney(costSilver)})! Visit your Horse Stable`,
+      isOx
+        ? `Bought Draft Ox ${newHorse.name} (${sexLabel} · ${formatMoney(costSilver)})! Tied at your Ox Hitch Pole!`
+        : `Bought ${isWar ? 'Warhorse ' : ''}${newHorse.name} (${sexLabel} · ${formatMoney(costSilver)})! Visit your Horse Stable`,
       'gold',
       3.0,
     );
@@ -16049,8 +16105,9 @@ export class FjordfallEngine {
       this.showBanner('Build a Horse Stable on your farm before buying a foal!', 'danger', 3.0);
       return false;
     }
-    if (this.save.horses.length >= MAX_STABLE_HORSES) {
-      this.showBanner(`Stable full (${MAX_STABLE_HORSES}/${MAX_STABLE_HORSES} animals)`, 'neutral', 2.4);
+    const horseCount = this.save.horses.filter((h) => h.tier !== 'ox').length;
+    if (horseCount >= MAX_STABLE_HORSES) {
+      this.showBanner(`Stable full (${MAX_STABLE_HORSES}/${MAX_STABLE_HORSES} horses)`, 'neutral', 2.4);
       return false;
     }
     const isWar = tier === 'war';
@@ -16063,7 +16120,7 @@ export class FjordfallEngine {
       return false;
     }
     this.spendSilver(costSilver);
-    const usedSlots = new Set(this.save.horses.map((h) => h.homeSlot));
+    const usedSlots = new Set(this.save.horses.filter((h) => h.tier !== 'ox').map((h) => h.homeSlot));
     let slot = 0;
     while (usedSlots.has(slot) && slot < MAX_STABLE_HORSES - 1) slot++;
     const namePool = isWar ? WARHORSE_NAMES : HORSE_NAMES;
@@ -16782,7 +16839,7 @@ export class FjordfallEngine {
     const hs = this.save.horses.find((x) => x.id === horseId);
     const ent = this.horseEntities.find((e) => e.id === horseId);
     if (!hs || !ent) return;
-    const stallPos = this.getHorseStallPosition(hs.homeSlot);
+    const stallPos = this.getHorseStallPosition(hs.homeSlot, hs.tier === 'ox');
     ent.pos.copy(stallPos);
     ent.yaw = 0;
     ent.rig.group.position.copy(stallPos);
@@ -17354,6 +17411,10 @@ export class FjordfallEngine {
     if (!isl) return;
     const s = this.save.islands[islandId];
     if (s.owner === 'player') return;
+    if (!this.save.ownsSkagenTitle) {
+      this.showBanner('Become Earl of Skagen before claiming another township!', 'danger', 3.4);
+      return;
+    }
     const aliveEnemies = this.units.filter((u) => u.islandId === islandId && u.faction !== 'player' && !u.dead).length;
     const reserve = this.offshoreRaidActive && this.offshoreRaidIslandId === islandId ? this.offshoreRaidRemainingReserve : 0;
     const totalLeft = aliveEnemies + reserve;
@@ -19358,7 +19419,8 @@ export class FjordfallEngine {
       this.horseBreedCheckTimer -= dt;
       if (this.horseBreedCheckTimer <= 0) {
         this.horseBreedCheckTimer = 6;
-        if (this.save.horseStableBuilt && horses.length < MAX_STABLE_HORSES) {
+        const horseOnlyCount = horses.filter((h) => h.tier !== 'ox').length;
+        if (this.save.horseStableBuilt && horseOnlyCount < MAX_STABLE_HORSES) {
           const stallion = horses.find(
             (h) => h.tier !== 'ox' && h.sex === 'male' && h.stage !== 'foal' && h.water >= 35 && h.feed >= 35 && (h.breedCooldown ?? 0) <= 0,
           );
@@ -19368,9 +19430,9 @@ export class FjordfallEngine {
           if (stallion && mare) {
             const foalSex: AnimalSex = Math.random() < 0.5 ? 'male' : 'female';
             const foalTier: 'work' | 'war' = stallion.tier === 'war' || mare.tier === 'war' ? 'war' : 'work';
-            const usedSlots = new Set(horses.map((h) => h.homeSlot));
+            const usedSlots = new Set(horses.filter((h) => h.tier !== 'ox').map((h) => h.homeSlot));
             let foalSlot = mare.homeSlot;
-            for (let s = 0; s < 4; s++) {
+            for (let s = 0; s < MAX_STABLE_HORSES; s++) {
               if (!usedSlots.has(s)) {
                 foalSlot = s;
                 break;
@@ -19602,8 +19664,8 @@ export class FjordfallEngine {
           if (typeof saveH.stayYaw === 'number') ent.yaw = saveH.stayYaw;
           ent.pos.y = walkSurfaceHeightAt(skagen, ent.pos.x, ent.pos.z);
         } else {
-          // Returning home (or never left stable) — trot to stall inside the Horse Stable (foals stand near mother)
-          const stallPos = this.getHorseStallPosition(saveH.homeSlot);
+          // Returning home (or never left stable) — trot to stall inside the Horse Stable (or Ox Hitch Pole for oxen)
+          const stallPos = this.getHorseStallPosition(saveH.homeSlot, saveH.tier === 'ox');
           if (saveH.stage === 'foal' && saveH.motherId) {
             const motherEnt = this.horseEntities.find((e) => e.id === saveH.motherId);
             if (motherEnt && motherEnt.rig.group.visible) {
@@ -19623,7 +19685,7 @@ export class FjordfallEngine {
             ent.yaw += angleDiff(ent.yaw, 0) * Math.min(1, dt * 4);
             saveH.returningHome = false;
           }
-          ent.pos.y = islandHeightAt(skagen, ent.pos.x, ent.pos.z) + (this.save.horseStableBuilt ? 0.22 : 0);
+          ent.pos.y = islandHeightAt(skagen, ent.pos.x, ent.pos.z) + (saveH.tier !== 'ox' && this.save.horseStableBuilt ? 0.22 : 0);
         }
       }
 
@@ -25379,7 +25441,9 @@ export class FjordfallEngine {
             primary = { key: 'Tap', label: 'Step Down from Wagon', shortLabel: 'Step Down', action: 'drive_wagon' };
             secondary = { key: 'U', label: `Unhitch Horse (${hitchedIds.length}/${MAX_HITCHED_HORSES})`, shortLabel: `Unhitch (${hitchedIds.length}/${MAX_HITCHED_HORSES})`, action: 'unhitch_horse' };
           } else if (s.owner !== 'player' && aliveEnemies === 0 && this.playerPos.distanceTo(isl.bannerPos) < 12) {
-            primary = { key: 'Tap', label: `Claim ${isl.def.name}`, shortLabel: 'Claim', action: 'claim', targetId: isl.def.id };
+            primary = !this.save.ownsSkagenTitle
+              ? { key: 'Tap', label: 'Become Earl of Skagen to Claim', shortLabel: 'Need Earl', action: 'claim', targetId: isl.def.id }
+              : { key: 'Tap', label: `Claim ${isl.def.name}`, shortLabel: 'Claim', action: 'claim', targetId: isl.def.id };
           } else if (s.owner === 'player' && s.taxBank >= 10 && this.playerPos.distanceTo(isl.bannerPos) < 8) {
             primary = { key: 'Tap', label: `Collect ${Math.floor(s.taxBank)}g`, shortLabel: 'Collect', action: 'collect_tax', targetId: isl.def.id };
           } else if (nearShipOrBeach) {
@@ -26609,7 +26673,8 @@ export class FjordfallEngine {
       maxDist: 8.5,
     });
 
-    // 7. Blacksmith Compound
+    // 7. Blacksmith Compound (owned by a dedicated local NPC, independent from Skagen's Torvald)
+    const townSmith = getTownBlacksmith(def.id, def.name);
     const [smX, smY, smZ] = placeOnIsland(12, 24);
     const smith = buildBlacksmithCompound(this.textures);
     smith.group.position.set(smX, smY - 0.18, smZ);
@@ -26619,10 +26684,29 @@ export class FjordfallEngine {
     addCollider(smX, smZ, 15.2, 11.8);
     addInteractProxy(smX, smY, smZ, 9.5, 5.4, {
       key: 'Tap',
-      label: `${def.name} Blacksmith`,
+      label: `${def.name} Blacksmith (${townSmith.name})`,
       shortLabel: 'Blacksmith',
       action: 'smith',
       maxDist: 12.5,
+    });
+    // Dedicated local blacksmith NPC standing outside the forge
+    const [bsX, bsY, bsZ] = placeOnIsland(12, 15.8);
+    const bsRig = buildStickmanWarrior(this.textures, {
+      faction: saveIsland.owner,
+      helmet: 'none',
+      weapon: 'axe',
+      hasShield: false,
+      scale: 1.04,
+    });
+    bsRig.group.position.set(bsX, bsY, bsZ);
+    bsRig.group.rotation.y = Math.atan2(-rightX, -rightZ);
+    group.add(bsRig.group);
+    addInteractProxy(bsX, bsY, bsZ, 2.2, 3.2, {
+      key: 'Tap',
+      label: `${townSmith.name} — ${def.name} Blacksmith`,
+      shortLabel: townSmith.name.split(' ')[0],
+      action: 'smith',
+      maxDist: 6.5,
     });
 
     // 8. Longhouses spaced around outer island town ring
