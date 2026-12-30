@@ -858,7 +858,21 @@ export class FjordfallEngine {
   private hudEmitTimer = 0;
   private seaAnimTimer = 0;
   private lightCullTimer = 0;
+  private shadowUpdateTimer = 0;
+  private readonly lastShadowPos = new THREE.Vector3(9999, 0, 9999);
   private readonly lightWorldTmp = new THREE.Vector3();
+  private readonly _wagonTmpHandL = new THREE.Vector3();
+  private readonly _wagonTmpHandR = new THREE.Vector3();
+  private readonly _wagonTmpHandBase = new THREE.Vector3();
+  private readonly _wagonTmpYokeCenter = new THREE.Vector3();
+  private readonly _wagonTmpYokeL = new THREE.Vector3();
+  private readonly _wagonTmpYokeR = new THREE.Vector3();
+  private readonly _wagonTmpBridleL = new THREE.Vector3();
+  private readonly _wagonTmpBridleR = new THREE.Vector3();
+  private readonly _wagonTmpCollarL = new THREE.Vector3();
+  private readonly _wagonTmpCollarR = new THREE.Vector3();
+  private readonly _wagonTmpRight = new THREE.Vector3();
+  private aiThrottleTick = 0;
   private particleMats = new Map<number, THREE.MeshBasicMaterial>();
 
   // World
@@ -2363,6 +2377,8 @@ export class FjordfallEngine {
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.needsUpdate = true;
     const initSize = this.getViewportDimensions();
     const canvas = this.renderer.domElement;
     canvas.style.display = 'block';
@@ -2408,13 +2424,13 @@ export class FjordfallEngine {
     this.keyLight.castShadow = !this.isSoftwareGl;
     this.keyLight.shadow.mapSize.width = 1024;
     this.keyLight.shadow.mapSize.height = 1024;
-    const d = 65;
+    const d = 42;
     this.keyLight.shadow.camera.left = -d;
     this.keyLight.shadow.camera.right = d;
     this.keyLight.shadow.camera.top = d;
     this.keyLight.shadow.camera.bottom = -d;
     this.keyLight.shadow.camera.near = 10;
-    this.keyLight.shadow.camera.far = 220;
+    this.keyLight.shadow.camera.far = 175;
     this.keyLight.shadow.bias = -0.0005;
     this.keyLight.shadow.normalBias = 0.03;
     this.scene.add(this.keyLight);
@@ -3477,20 +3493,20 @@ export class FjordfallEngine {
 
       const cosR = Math.cos(dsc.ry);
       const sinR = Math.sin(dsc.ry);
-      // Back wall collider matching farm stable footprint
-      const bwX = dsc.x + (-3.1) * sinR;
-      const bwZ = dsc.z + (-3.1) * cosR;
+      // Back wall collider matching enlarged farm stable footprint
+      const bwX = dsc.x + (-4.2) * sinR;
+      const bwZ = dsc.z + (-4.2) * cosR;
       addSolidRect(
         bwX,
         bwZ,
-        Math.abs(11.4 * cosR) + Math.abs(0.8 * sinR),
-        Math.abs(11.4 * sinR) + Math.abs(0.8 * cosR),
+        Math.abs(15.2 * cosR) + Math.abs(0.8 * sinR),
+        Math.abs(15.2 * sinR) + Math.abs(0.8 * cosR),
       );
-      // Populate 2 grown horses + 1 live baby foal inside each 4-stall farm-style stable at Gunnar's
-      const stallLocalXs = [-4.1, -1.35, 1.4];
+      // Populate 2 grown horses + 1 live baby foal inside each enlarged 4-stall farm-style stable at Gunnar's
+      const stallLocalXs = [-5.55, -1.85, 1.85];
       dsc.coats.forEach((coat, hIdx) => {
         const lx = stallLocalXs[hIdx];
-        const lz = -0.3;
+        const lz = -1.5;
         const wx = dsc.x + lx * cosR + lz * sinR;
         const wz = dsc.z - lx * sinR + lz * cosR;
         const hy = islandHeightAt(skagen, wx, wz) + 0.22;
@@ -3973,34 +3989,34 @@ export class FjordfallEngine {
       }
     }
 
-    // 5. SPACED-OUT VILLAGER HOUSES (shifted outward from the widened Kingsroad!)
+    // 5. SPACED-OUT VILLAGER HOUSES (organically spread across open dry meadows, min 26m apart)
     const housePlacements: [number, number, number, number][] = [
-      [89, 128, -1.6, 0x5c4a38],   // Halvor & Freya
-      [105, 72, -1.5, 0x4c5d45],   // Astrid & Eira
-      [105, 16, -1.2, 0x47423e],   // Torvald
-      [103, 158 + SKAGEN_HARBOR_SHIFT_Z, -1.8, 0x6e372c],  // Bjorn
-      [-65, 136 + SKAGEN_HARBOR_SHIFT_Z, 1.5, 0x415666],   // Soren
-      [55, 176 + SKAGEN_HARBOR_SHIFT_Z, -2.0, 0x3b586e],   // Sigrid
+      [108, 122, -1.65, 0x5c4a38],   // Halvor & Freya (East Harbor Cross lane)
+      [112, 74, -1.48, 0x4c5d45],    // Astrid & Eira (East Craft Road end)
+      [110, 14, -1.35, 0x47423e],    // Torvald (East of Brothers' Estate)
+      [86, 146 + SKAGEN_HARBOR_SHIFT_Z, -1.85, 0x6e372c],  // Bjorn (SE Harbor edge)
+      [-68, 126 + SKAGEN_HARBOR_SHIFT_Z, 1.45, 0x415666],  // Soren (SW near Shipyard)
+      [62, 158 + SKAGEN_HARBOR_SHIFT_Z, -1.95, 0x3b586e],  // Sigrid (SE Harbor behind Market)
       [28, 96, -Math.PI * 0.5, 0x7a5130],   // East-Road Bakery & Granary right behind Ingrid (20, 96)
       [-78, 96, Math.PI * 0.5, 0x365b4c],   // West Artisan & Apothecary Hall (Yrsa & Nora)
-      [-96, 138, Math.PI * 0.5, 0x5c3d46],  // West Lane South family cottage (Erik, Helga & kids)
-      [-96, 112, Math.PI * 0.5, 0x3d5c50],  // West Lane North family cottage (Haldor, Siv & kids)
-      [-68, 166 + SKAGEN_HARBOR_SHIFT_Z, Math.PI * 0.5, 0x3b4f6e],  // SW Harbor Lane family cottage (Magnus, Runa & kid)
-      [76, 162 + SKAGEN_HARBOR_SHIFT_Z, -Math.PI * 0.5, 0x6e5435],  // SE Harbor Lane family cottage (Stig, Birgit & kids)
-      [74, 96, -Math.PI * 0.5, 0x4f3b5c],   // East Mid-Town family cottage (Arne, Liv & kids)
-      // 10 villager houses relocated out of the northern forest and clustered naturally close to the Tavern (-43, 98)!
-      [-64, 72, 0.0, 0x5c3e32],
-      [-76, 72, 0.0, 0x3b586e],
-      [-88, 72, 0.0, 0x4c5d45],
-      [-24, 72, Math.PI, 0x7a5130],
-      [-24, 60, -Math.PI * 0.5, 0x6e372c],
-      [-64, 114, Math.PI * 0.5, 0x4f3b5c],
-      [-78, 116, Math.PI * 0.5, 0x365b4c],
-      [-64, 84, Math.PI * 0.5, 0x5c4a38],
-      [-28, 120, -Math.PI * 0.5, 0x6e5435],
-      [-28, 132, -Math.PI * 0.5, 0x3b4f6e],
+      [-114, 114, 1.15, 0x5c3d46],   // West Meadow family cottage (Erik, Helga & kids)
+      [-136, 86, 0.45, 0x3d5c50],    // Far West Meadow family cottage (Haldor, Siv & kids)
+      [-96, 112 + SKAGEN_HARBOR_SHIFT_Z, 1.2, 0x3b4f6e],   // SW Harbor Lane family cottage (Magnus, Runa & kid)
+      [54, 122 + SKAGEN_HARBOR_SHIFT_Z, -1.75, 0x6e5435],  // SE Harbor Ridge family cottage (Stig, Birgit & kids)
+      [138, 92, -1.75, 0x4f3b5c],    // East Meadow family cottage (Arne, Liv & kids)
+      // 10 villager cottages spread across open North, East, West & Lower-Town meadows
+      [146, 48, -2.0, 0x5c3e32],
+      [136, -12, -2.35, 0x3b586e],
+      [98, -42, -2.65, 0x4c5d45],
+      [62, -62, 3.0, 0x7a5130],
+      [-98, -48, 0.35, 0x6e372c],
+      [-136, -46, 0.75, 0x4f3b5c],
+      [-108, 82, 0.15, 0x365b4c],
+      [142, 128, -1.9, 0x5c4a38],
+      [32, 144, -Math.PI * 0.5, 0x6e5435],
+      [-32, 144, Math.PI * 0.5, 0x3b4f6e],
     ];
-    // Roadside lantern posts along the extended northern King's Road
+    // Roadside lantern posts along the extended northern King's Road (reusing shared geometries)
     const lampPostMat = new THREE.MeshStandardMaterial({ color: 0x3e2a19, roughness: 0.9 });
     const lampGlowMat = new THREE.MeshStandardMaterial({
       color: 0xffd27a,
@@ -4009,16 +4025,19 @@ export class FjordfallEngine {
       roughness: 0.25,
     });
     this.nightWindowMats.push(lampGlowMat);
+    const sharedLampPoleGeo = new THREE.CylinderGeometry(0.11, 0.14, 3.8, 6);
+    const sharedLampArmGeo = new THREE.BoxGeometry(0.7, 0.12, 0.12);
+    const sharedLampBoxGeo = new THREE.BoxGeometry(0.32, 0.4, 0.32);
     for (const lz of [-124, -142, -160, -178]) {
       for (const lx of [-13.2, 13.2]) {
         const ly = islandHeightAt(skagen, lx, lz);
         const post = new THREE.Group();
-        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 3.8, 6), lampPostMat);
+        const pole = new THREE.Mesh(sharedLampPoleGeo, lampPostMat);
         pole.position.y = 1.9;
-        pole.castShadow = true;
-        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.12, 0.12), lampPostMat);
+        pole.castShadow = false;
+        const arm = new THREE.Mesh(sharedLampArmGeo, lampPostMat);
         arm.position.set(lx < 0 ? 0.3 : -0.3, 3.65, 0);
-        const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.4, 0.32), lampGlowMat);
+        const lamp = new THREE.Mesh(sharedLampBoxGeo, lampGlowMat);
         lamp.position.set(lx < 0 ? 0.56 : -0.56, 3.42, 0);
         post.add(pole, arm, lamp);
         post.position.set(lx, ly - 0.04, lz);
@@ -4073,7 +4092,7 @@ export class FjordfallEngine {
       }[];
     }[] = [
       {
-        hx: -96, hz: 138, ry: Math.PI * 0.5,
+        hx: -114, hz: 114, ry: 1.15,
         members: [
           { id: 'fam_erik', name: 'Erik', gender: 'male', hasBeard: true, tunicColor: 0x3b586e, cloakColor: 0x5c422c, hairColor: 0x6b4728, rx: 2.2, rz: 3.4, speed: 0.24, offX: 0.0, offZ: 0.0 },
           { id: 'fam_helga', name: 'Helga', gender: 'female', tunicColor: 0x8f3340, cloakColor: 0xd9c7a4, hairColor: 0xc99c4a, rx: 1.8, rz: 2.6, speed: 0.2, offX: 1.2, offZ: 1.4 },
@@ -4082,7 +4101,7 @@ export class FjordfallEngine {
         ],
       },
       {
-        hx: -96, hz: 112, ry: Math.PI * 0.5,
+        hx: -136, hz: 86, ry: 0.45,
         members: [
           { id: 'fam_haldor', name: 'Haldor', gender: 'male', hasBeard: true, tunicColor: 0x355c42, cloakColor: 0x4f4438, hairColor: 0x4a3525, rx: 2.0, rz: 3.2, speed: 0.22, offX: 0.2, offZ: -0.6 },
           { id: 'fam_siv', name: 'Siv', gender: 'female', tunicColor: 0x2a6b78, cloakColor: 0xa65032, hairColor: 0x8f4324, rx: 1.6, rz: 2.8, speed: 0.21, offX: 1.0, offZ: 1.2 },
@@ -4091,7 +4110,7 @@ export class FjordfallEngine {
         ],
       },
       {
-        hx: -68, hz: 166, ry: Math.PI * 0.5,
+        hx: -96, hz: 112 + SKAGEN_HARBOR_SHIFT_Z, ry: 1.2,
         members: [
           { id: 'fam_magnus', name: 'Magnus', gender: 'male', hasBeard: true, tunicColor: 0x294461, cloakColor: 0x3f434a, hairColor: 0x3d2e24, rx: 2.2, rz: 3.0, speed: 0.23, offX: 0.0, offZ: -0.4 },
           { id: 'fam_runa', name: 'Runa', gender: 'female', tunicColor: 0x2e6e58, cloakColor: 0xc99c3c, hairColor: 0x36281f, rx: 1.8, rz: 2.4, speed: 0.2, offX: 1.2, offZ: 1.1 },
@@ -4099,7 +4118,7 @@ export class FjordfallEngine {
         ],
       },
       {
-        hx: 76, hz: 162, ry: -Math.PI * 0.5,
+        hx: 54, hz: 122 + SKAGEN_HARBOR_SHIFT_Z, ry: -1.75,
         members: [
           { id: 'fam_stig', name: 'Stig', gender: 'male', hasBeard: true, tunicColor: 0x996e35, cloakColor: 0x4f3a29, hairColor: 0x735232, rx: 2.0, rz: 3.2, speed: 0.25, offX: -0.2, offZ: 0.4 },
           { id: 'fam_birgit', name: 'Birgit', gender: 'female', tunicColor: 0x3b4880, cloakColor: 0xe0d6be, hairColor: 0xd4aa52, rx: 1.6, rz: 2.6, speed: 0.19, offX: -1.0, offZ: -1.1 },
@@ -4108,7 +4127,7 @@ export class FjordfallEngine {
         ],
       },
       {
-        hx: 74, hz: 96, ry: -Math.PI * 0.5,
+        hx: 138, hz: 92, ry: -1.75,
         members: [
           { id: 'fam_arne', name: 'Arne', gender: 'male', hasBeard: true, tunicColor: 0x6b2f35, cloakColor: 0x8f7452, hairColor: 0x523928, rx: 2.2, rz: 3.2, speed: 0.22, offX: -0.2, offZ: -0.2 },
           { id: 'fam_liv', name: 'Liv', gender: 'female', tunicColor: 0x2c6e49, cloakColor: 0xd9cdb2, hairColor: 0x6e4326, rx: 1.7, rz: 2.6, speed: 0.21, offX: -1.0, offZ: 1.2 },
@@ -4391,20 +4410,23 @@ export class FjordfallEngine {
     {
       const pathDirtMat = new THREE.MeshStandardMaterial({ color: 0x8f7752, roughness: 0.96, metalness: 0.0 });
       const cobbleMat = new THREE.MeshStandardMaterial({ color: 0x7a766d, roughness: 0.92, metalness: 0.04 });
+      const sharedCobbleGeoA = new THREE.CylinderGeometry(0.42, 0.48, 0.09, 6);
+      const sharedCobbleGeoB = new THREE.CylinderGeometry(0.54, 0.48, 0.09, 6);
       const addPathSegment = (x1: number, z1: number, x2: number, z2: number, width: number, addCobbles: boolean) => {
         const dx = x2 - x1;
         const dz = z2 - z1;
         const len = Math.hypot(dx, dz);
         const steps = Math.max(1, Math.ceil(len / 8));
         const yaw = Math.atan2(dx, dz);
+        const segLen = len / steps + 0.35;
+        const sharedStripGeo = new THREE.BoxGeometry(width, 0.08, segLen);
         for (let i = 0; i < steps; i++) {
           const t0 = i / steps;
           const t1 = (i + 1) / steps;
           const sx = x1 + dx * ((t0 + t1) * 0.5);
           const sz = z1 + dz * ((t0 + t1) * 0.5);
-          const segLen = len / steps + 0.35;
           const sy = islandHeightAt(skagen, sx, sz);
-          const strip = new THREE.Mesh(new THREE.BoxGeometry(width, 0.08, segLen), pathDirtMat);
+          const strip = new THREE.Mesh(sharedStripGeo, pathDirtMat);
           strip.position.set(sx, sy + 0.015, sz);
           strip.rotation.y = yaw;
           strip.receiveShadow = true;
@@ -4416,7 +4438,7 @@ export class FjordfallEngine {
               const side = (c % 2 === 0 ? -1 : 1) * (width * 0.18);
               const px = sx + Math.sin(yaw) * along + Math.cos(yaw) * side;
               const pz = sz + Math.cos(yaw) * along - Math.sin(yaw) * side;
-              const stone = new THREE.Mesh(new THREE.CylinderGeometry(0.42 + (c % 2) * 0.12, 0.48, 0.09, 6), cobbleMat);
+              const stone = new THREE.Mesh(c % 2 === 0 ? sharedCobbleGeoA : sharedCobbleGeoB, cobbleMat);
               stone.position.set(px, islandHeightAt(skagen, px, pz) + 0.025, pz);
               stone.receiveShadow = true;
               this.skagenTownGroup.add(stone);
@@ -4770,7 +4792,10 @@ export class FjordfallEngine {
 
     // 8. SOLID BUILDING WALL COLLIDERS (Safe House & Earl's Hall leave doorway porch cleanly open!)
     addSolidRect(-96.4, 18, 9.2, 11.4);   // Safe House main body (east door proxy at -88, 18 stays open!)
-    addSolidRect(this.playerHorseStablePos.x, this.playerHorseStablePos.z, 10.6, 6.4);
+    // Hollow Horse Stable walls (back + left + right only) so player, horses & foals walk cleanly in/out the open front!
+    addSolidRect(this.playerHorseStablePos.x, this.playerHorseStablePos.z - 4.2, 15.2, 0.55);
+    addSolidRect(this.playerHorseStablePos.x - 7.4, this.playerHorseStablePos.z, 0.55, 8.7);
+    addSolidRect(this.playerHorseStablePos.x + 7.4, this.playerHorseStablePos.z, 0.55, 8.7);
     addSolidRect(this.oxHitchPolePos.x, this.oxHitchPolePos.z, 7.8, 1.4);
     addSolidRect(this.coopPos.x, this.coopPos.z, 6.4, 4.8);
     // Only collide with the kennel back wall so dogs & player can walk into the 4 open cages!
@@ -4807,7 +4832,7 @@ export class FjordfallEngine {
 
     this.woodNodes = [];
     const woodCoords: [number, number][] = [
-      [-47, -4], [27.5, -121.0],
+      [-45.0, -4], [27.5, -121.0],
     ];
     woodCoords.forEach(([wx2, wz2], idx) => {
       const wy2 = islandHeightAt(skagen, wx2, wz2);
@@ -4826,7 +4851,7 @@ export class FjordfallEngine {
       { x: this.villageCampfirePos.x, z: this.villageCampfirePos.z, r: 1.15, kind: 'rock' },
       { x: this.pondPos.x, z: this.pondPos.z, r: 6.6, kind: 'pond' },
       { x: -95, z: 18, r: 5.5, kind: 'building' }, // Safe House backup circle for dogs/wagons
-      { x: this.playerHorseStablePos.x, z: this.playerHorseStablePos.z, r: 5.8, kind: 'building' },
+      // Player horse stable uses hollow back/side wall rects only so horses & foals never get pushed out the back wall!
       { x: this.oxHitchPolePos.x, z: this.oxHitchPolePos.z, r: 3.6, kind: 'rock' },
       { x: this.coopPos.x, z: this.coopPos.z, r: 4.5, kind: 'building' },
       { x: this.tavernPos.x, z: this.tavernPos.z, r: 7.2, kind: 'building' },
@@ -4853,8 +4878,7 @@ export class FjordfallEngine {
       [-10.5, 208 + hz], [10.5, 208 + hz], [-10.5, 198 + hz], [10.5, 198 + hz],
       [-12.8, 188 + hz], [12.8, 188 + hz], [-12.8, 174 + hz], [12.8, 174 + hz],
       [-12.8, 158 + hz], [12.8, 158 + hz], [-12.8, 128], [12.8, 128],
-      [-12.8, 160], [12.8, 160], [-12.8, 190], [12.8, 190],
-      [-12.8, 220], [12.8, 220], [-12.8, 250], [12.8, 250],
+      [-12.8, 128 + hz * 0.85], [12.8, 128 + hz * 0.85],
       [-12.8, 106], [12.8, 92], [-33.2, 82], [-33.2, 52], [12.8, 52],
       [-33.2, 28], [-33.2, 12], [12.8, 10], [-33.2, -18],
       [-12.8, -20], [12.8, -20], [-56, 18], [-72, 18], [-85, 20],
@@ -5427,12 +5451,12 @@ export class FjordfallEngine {
     }
 
     // Player Horse Stable build & trough proxies
-    addHitProxy(this.playerHorseStablePos.x, this.playerHorseStablePos.y, this.playerHorseStablePos.z, 10.6, 3.8, 6.6, {
+    addHitProxy(this.playerHorseStablePos.x, this.playerHorseStablePos.y, this.playerHorseStablePos.z, 15.2, 3.8, 8.8, {
       key: 'Tap',
       label: `Build Horse Stable (${HORSE_STABLE_BUILD_COST}g)`,
       shortLabel: `Stable ${HORSE_STABLE_BUILD_COST}g`,
       action: 'build_horse_stable',
-      maxDist: 10.5,
+      maxDist: 11.5,
     });
     this.playerHorseStableRig.waterHit.userData.interact = {
       key: 'Tap', label: 'Water Horses', shortLabel: 'Water Horses', action: 'horse_stable_water', maxDist: 6.8,
@@ -7845,9 +7869,9 @@ export class FjordfallEngine {
       const y = skagen ? islandHeightAt(skagen, x, z) : 0;
       return new THREE.Vector3(x, y, z);
     }
-    const offsets = [-4.0, -1.35, 1.35, 4.0];
+    const offsets = [-5.55, -1.85, 1.85, 5.55];
     const x = this.playerHorseStablePos.x + (offsets[slot % 4] ?? 0);
-    const z = this.playerHorseStablePos.z - 0.55;
+    const z = this.playerHorseStablePos.z - 1.55;
     const y = skagen ? islandHeightAt(skagen, x, z) + 0.24 : 0.24;
     return new THREE.Vector3(x, y, z);
   }
@@ -7978,7 +8002,7 @@ export class FjordfallEngine {
       h.health = Math.min(100, h.health + 12);
     }
     this.audio.playSplash();
-    this.spawnParticles(this.playerHorseStablePos.clone().add(new THREE.Vector3(-3.2, 0.9, 3.8)), 0x4fb8eb, 12, 4.5, 0.7);
+    this.spawnParticles(this.playerHorseStablePos.clone().add(new THREE.Vector3(-4.5, 0.9, 5.15)), 0x4fb8eb, 12, 4.5, 0.7);
     this.showBanner('Watered your horses in the stable', 'gold', 2.2);
     this.persistSave();
     this.emitHud();
@@ -7997,7 +8021,7 @@ export class FjordfallEngine {
       h.health = Math.min(100, h.health + 15);
     }
     this.audio.playCoin();
-    this.spawnParticles(this.playerHorseStablePos.clone().add(new THREE.Vector3(3.2, 0.9, 3.8)), 0xdcb85a, 12, 4.5, 0.7);
+    this.spawnParticles(this.playerHorseStablePos.clone().add(new THREE.Vector3(4.5, 0.9, 5.15)), 0xdcb85a, 12, 4.5, 0.7);
     this.showBanner('Fed hay & grain to your horses', 'gold', 2.2);
     this.persistSave();
     this.emitHud();
@@ -17015,6 +17039,9 @@ export class FjordfallEngine {
     const h = this.save.horses.find((x) => x.id === this.save.leadingHorseId);
     const ent = this.horseEntities.find((e) => e.id === this.save.leadingHorseId);
     if (h && ent) {
+      if (!this.activeIslandId || this.activeIslandId === 'skagen') {
+        this.resolveSolidCollision(ent.pos, 0.92);
+      }
       h.stayX = ent.pos.x;
       h.stayZ = ent.pos.z;
       h.stayYaw = ent.yaw;
@@ -17080,9 +17107,23 @@ export class FjordfallEngine {
       );
       this.playerYaw = this.wagonYaw;
     }
+    const h = this.save.horses.find((x) => x.id === horseId);
+    const ent = this.horseEntities.find((e) => e.id === horseId);
+    // Recover safely if a horse was previously trapped behind the stable back wall when starting to lead from out front
+    if (
+      h &&
+      ent &&
+      (!this.activeIslandId || this.activeIslandId === 'skagen') &&
+      Math.abs(ent.pos.x - this.playerHorseStablePos.x) < 8.4 &&
+      ent.pos.z < this.playerHorseStablePos.z - 4.0 &&
+      this.playerPos.z > this.playerHorseStablePos.z - 3.0
+    ) {
+      const stallPos = this.getHorseStallPosition(h.homeSlot, h.tier === 'ox');
+      ent.pos.set(stallPos.x, stallPos.y, this.playerHorseStablePos.z + 2.2);
+      ent.yaw = 0;
+    }
     this.fpvHands?.setDrivingReins(false);
     this.fpvHands?.setWeapon(this.weapon);
-    const h = this.save.horses.find((x) => x.id === horseId);
     const isHitched = this.save.hitchedHorseId === horseId && (this.save.wagonTier ?? 0) > 0;
     this.showBanner(
       isHitched
@@ -17262,7 +17303,7 @@ export class FjordfallEngine {
       .map((id) => {
         const h = this.save.horses.find((x) => x.id === id);
         const care = h ? THREE.MathUtils.clamp(Math.min(h.water, h.feed) / 100, 0, 1) : 0.7;
-        const tierMult = h?.tier === 'war' ? 1.22 : h?.tier === 'ox' ? 1.12 : 1.0;
+        const tierMult = h?.tier === 'war' ? 1.12 : h?.tier === 'ox' ? 1.1 : 1.0;
         return { care, tierMult };
       })
       .sort((a, b) => b.care * b.tierMult - a.care * a.tierMult);
@@ -18832,9 +18873,19 @@ export class FjordfallEngine {
   }
 
   private update(dt: number): void {
+    this.aiThrottleTick = (this.aiThrottleTick + 1) & 3;
     const indoors = this.insideHouse || this.insideEarlHall || this.insideTavern || this.inCave;
     if (!indoors) {
       this.updateSeaAndEnvironment(dt);
+    }
+    if (this.renderer?.shadowMap.enabled && !this.isSoftwareGl) {
+      this.shadowUpdateTimer += dt;
+      const movedDistSq = this.playerPos.distanceToSquared(this.lastShadowPos);
+      if (this.shadowUpdateTimer >= 0.1 || movedDistSq >= 3.24) {
+        this.shadowUpdateTimer = 0;
+        this.lastShadowPos.copy(this.playerPos);
+        this.renderer.shadowMap.needsUpdate = true;
+      }
     }
 
     if (this.bannerTimer > 0) {
@@ -19648,6 +19699,12 @@ export class FjordfallEngine {
           ent.pos.x += Math.sin(ent.yaw) * step;
           ent.pos.z += Math.cos(ent.yaw) * step;
           if (isHome) this.resolveSolidCollision(ent.pos, 0.95);
+          // Prevent hitched horse from getting snagged behind a wall with an over-stretched lead rope
+          if (Math.hypot(this.playerPos.x - ent.pos.x, this.playerPos.z - ent.pos.z) > 6.2) {
+            ent.pos.set(tx, ent.pos.y, tz);
+            if (isHome) this.resolveSolidCollision(ent.pos, 0.95);
+            ent.yaw = travelYaw;
+          }
           movedDist = step;
           isMoving = step > 0.008;
           animSpeed = 6.0 + Math.min(5.2, playerSpeed * 0.65);
@@ -19742,6 +19799,22 @@ export class FjordfallEngine {
             ent.pos.x += Math.sin(ent.yaw) * step;
             ent.pos.z += Math.cos(ent.yaw) * step;
             if (isHome) this.resolveSolidCollision(ent.pos, 0.92);
+            // Max lead rope leash guard: never leave a led horse pinned behind a wall/fence with an endlessly stretched rope
+            const postDx = this.playerPos.x - ent.pos.x;
+            const postDz = this.playerPos.z - ent.pos.z;
+            if (Math.hypot(postDx, postDz) > 6.2) {
+              ent.pos.set(tx, ent.pos.y, tz);
+              if (isHome) this.resolveSolidCollision(ent.pos, 0.92);
+              const rDx = this.playerPos.x - ent.pos.x;
+              const rDz = this.playerPos.z - ent.pos.z;
+              const rDist = Math.hypot(rDx, rDz);
+              if (rDist > 5.8 && rDist > 0.001) {
+                ent.pos.x = this.playerPos.x - (rDx / rDist) * 2.4;
+                ent.pos.z = this.playerPos.z - (rDz / rDist) * 2.4;
+                if (isHome) this.resolveSolidCollision(ent.pos, 0.92);
+              }
+              ent.yaw = travelYaw;
+            }
             // Keep shoulder gently clear of player body
             const px = ent.pos.x - this.playerPos.x;
             const pz = ent.pos.z - this.playerPos.z;
@@ -19776,7 +19849,27 @@ export class FjordfallEngine {
           if (saveH.stage === 'foal' && saveH.motherId) {
             const motherEnt = this.horseEntities.find((e) => e.id === saveH.motherId);
             if (motherEnt && motherEnt.rig.group.visible) {
-              stallPos.set(motherEnt.pos.x + 1.15, motherEnt.pos.y, motherEnt.pos.z + 0.55);
+              const stX = this.playerHorseStablePos.x;
+              const stZ = this.playerHorseStablePos.z;
+              const mRelX = motherEnt.pos.x - stX;
+              const mRelZ = motherEnt.pos.z - stZ;
+              const motherInStable = Math.abs(mRelX) < 7.3 && mRelZ > -4.2 && mRelZ < 4.2;
+              if (motherInStable) {
+                // Keep foal strictly inside the exact same 3.7m × 8.4m stall as its mother (no divider/wall phasing!)
+                const stallCenters = [-5.55, -1.85, 1.85, 5.55];
+                let nearestCenter = stallCenters[0];
+                let bestD = Infinity;
+                for (const sc of stallCenters) {
+                  const d = Math.abs(mRelX - sc);
+                  if (d < bestD) { bestD = d; nearestCenter = sc; }
+                }
+                const sideOffset = mRelX <= nearestCenter ? 0.92 : -0.92;
+                const fx = THREE.MathUtils.clamp(mRelX + sideOffset, nearestCenter - 1.12, nearestCenter + 1.12);
+                const fz = THREE.MathUtils.clamp(mRelZ + 1.45, -3.2, 3.2);
+                stallPos.set(stX + fx, motherEnt.pos.y, stZ + fz);
+              } else {
+                stallPos.set(motherEnt.pos.x + 0.95, motherEnt.pos.y, motherEnt.pos.z + 1.05);
+              }
             }
           }
           const dx = stallPos.x - ent.pos.x;
@@ -19860,16 +19953,31 @@ export class FjordfallEngine {
         const wfz = Math.cos(this.wagonYaw);
         const wrx = Math.cos(this.wagonYaw);
         const wrz = -Math.sin(this.wagonYaw);
-        const startHandBase = new THREE.Vector3(
+        this._wagonTmpRight.set(wrx, 0, wrz);
+        this._wagonTmpHandBase.set(
           this.drivingWagon ? this.playerPos.x + wfx * 0.62 : this.wagonPos.x + wfx * 1.18,
           this.drivingWagon ? this.playerPos.y + 2.18 : this.wagonPos.y + 1.88,
           this.drivingWagon ? this.playerPos.z + wfz * 0.62 : this.wagonPos.z + wfz * 1.18,
         );
-        const yokeCenter = new THREE.Vector3(
+        this._wagonTmpYokeCenter.set(
           this.wagonPos.x + wfx * 3.15,
           this.wagonPos.y + 1.08,
           this.wagonPos.z + wfz * 3.15,
         );
+        const useFpvHands = this.drivingWagon && this.fpvHands?.group?.visible && this.fpvHands.leftHand.visible && this.fpvHands.rightHand.visible;
+        if (useFpvHands) {
+          this.camera.updateMatrixWorld(true);
+          this.fpvHands.group.updateMatrixWorld(true);
+          this._wagonTmpHandL.set(0, 0.01, -0.02);
+          this.fpvHands.leftHand.localToWorld(this._wagonTmpHandL);
+          this._wagonTmpHandR.set(0, 0.01, -0.02);
+          this.fpvHands.rightHand.localToWorld(this._wagonTmpHandR);
+        } else {
+          this._wagonTmpHandL.copy(this._wagonTmpHandBase).addScaledVector(this._wagonTmpRight, -0.26);
+          this._wagonTmpHandR.copy(this._wagonTmpHandBase).addScaledVector(this._wagonTmpRight, 0.26);
+        }
+        this._wagonTmpYokeL.copy(this._wagonTmpYokeCenter).addScaledVector(this._wagonTmpRight, -0.46);
+        this._wagonTmpYokeR.copy(this._wagonTmpYokeCenter).addScaledVector(this._wagonTmpRight, 0.46);
         for (let i = 0; i < Math.min(MAX_HITCHED_HORSES, hitchedIds.length); i++) {
           const ent = this.horseEntities.find((e) => e.id === hitchedIds[i]);
           if (!ent) continue;
@@ -19879,24 +19987,23 @@ export class FjordfallEngine {
           const hfz = Math.cos(ent.yaw);
           const hrx = Math.cos(ent.yaw);
           const hrz = -Math.sin(ent.yaw);
-          const bridleL = headObj
-            ? headObj.localToWorld(new THREE.Vector3(0.17, -0.05, 0.48))
-            : new THREE.Vector3(ent.pos.x + hfx * 1.15 - hrx * 0.22, ent.pos.y + 1.72, ent.pos.z + hfz * 1.15 - hrz * 0.22);
-          const bridleR = headObj
-            ? headObj.localToWorld(new THREE.Vector3(-0.17, -0.05, 0.48))
-            : new THREE.Vector3(ent.pos.x + hfx * 1.15 + hrx * 0.22, ent.pos.y + 1.72, ent.pos.z + hfz * 1.15 + hrz * 0.22);
-          const collarL = new THREE.Vector3(ent.pos.x + hfx * 0.38 - hrx * 0.34, ent.pos.y + 1.24, ent.pos.z + hfz * 0.38 - hrz * 0.34);
-          const collarR = new THREE.Vector3(ent.pos.x + hfx * 0.38 + hrx * 0.34, ent.pos.y + 1.24, ent.pos.z + hfz * 0.38 + hrz * 0.34);
-          const handL = startHandBase.clone().addScaledVector(new THREE.Vector3(wrx, 0, wrz), -0.26);
-          const handR = startHandBase.clone().addScaledVector(new THREE.Vector3(wrx, 0, wrz), 0.26);
-          const yokeL = yokeCenter.clone().addScaledVector(new THREE.Vector3(wrx, 0, wrz), -0.46);
-          const yokeR = yokeCenter.clone().addScaledVector(new THREE.Vector3(wrx, 0, wrz), 0.46);
+          if (headObj) {
+            this._wagonTmpBridleL.set(0.17, -0.05, 0.48);
+            headObj.localToWorld(this._wagonTmpBridleL);
+            this._wagonTmpBridleR.set(-0.17, -0.05, 0.48);
+            headObj.localToWorld(this._wagonTmpBridleR);
+          } else {
+            this._wagonTmpBridleL.set(ent.pos.x + hfx * 1.15 - hrx * 0.22, ent.pos.y + 1.72, ent.pos.z + hfz * 1.15 - hrz * 0.22);
+            this._wagonTmpBridleR.set(ent.pos.x + hfx * 1.15 + hrx * 0.22, ent.pos.y + 1.72, ent.pos.z + hfz * 1.15 + hrz * 0.22);
+          }
+          this._wagonTmpCollarL.set(ent.pos.x + hfx * 0.38 - hrx * 0.34, ent.pos.y + 1.24, ent.pos.z + hfz * 0.38 - hrz * 0.34);
+          this._wagonTmpCollarR.set(ent.pos.x + hfx * 0.38 + hrx * 0.34, ent.pos.y + 1.24, ent.pos.z + hfz * 0.38 + hrz * 0.34);
           const baseIdx = i * 4;
           const sag = this.drivingWagon ? 0.14 : 0.28;
-          this.updateDynamicRopeMesh(this.wagonReinMeshes[baseIdx], handL, bridleL, sag, 0.022);
-          this.updateDynamicRopeMesh(this.wagonReinMeshes[baseIdx + 1], handR, bridleR, sag, 0.022);
-          this.updateDynamicRopeMesh(this.wagonReinMeshes[baseIdx + 2], yokeL, collarL, 0.06, 0.028);
-          this.updateDynamicRopeMesh(this.wagonReinMeshes[baseIdx + 3], yokeR, collarR, 0.06, 0.028);
+          this.updateDynamicRopeMesh(this.wagonReinMeshes[baseIdx], this._wagonTmpHandL, this._wagonTmpBridleL, sag, 0.022);
+          this.updateDynamicRopeMesh(this.wagonReinMeshes[baseIdx + 1], this._wagonTmpHandR, this._wagonTmpBridleR, sag, 0.022);
+          this.updateDynamicRopeMesh(this.wagonReinMeshes[baseIdx + 2], this._wagonTmpYokeL, this._wagonTmpCollarL, 0.06, 0.028);
+          this.updateDynamicRopeMesh(this.wagonReinMeshes[baseIdx + 3], this._wagonTmpYokeR, this._wagonTmpCollarR, 0.06, 0.028);
         }
       }
     }
@@ -21359,17 +21466,21 @@ export class FjordfallEngine {
           if (proxy) proxy.position.set(npc.pos.x, npc.pos.y + 1.2, npc.pos.z);
         }
       }
-      if (npc.id === 'lumber_erik' || npc.id === 'lumber_tord') {
-        const chop = Math.sin(this.elapsed * 4.2 + (npc.id === 'lumber_erik' ? 0 : 1.9));
-        npc.rig.armR.rotation.x = -0.85 - Math.max(0, chop) * 1.15;
-        npc.rig.armL.rotation.x = -0.45 - Math.max(0, chop) * 0.45;
-        npc.rig.body.rotation.x = Math.max(0, chop) * 0.14;
-      } else {
-        npc.rig.body.rotation.x = 0;
-        npc.rig.setWalkAnim(moving, this.elapsed + i * 0.85, 0.92);
+      const npcDistSq = npc.pos.distanceToSquared(this.playerPos);
+      const npcNear = npcDistSq < 5625; // 75m
+      if (npcNear || ((i + this.aiThrottleTick) & 3) === 0) {
+        if (npc.id === 'lumber_erik' || npc.id === 'lumber_tord') {
+          const chop = Math.sin(this.elapsed * 4.2 + (npc.id === 'lumber_erik' ? 0 : 1.9));
+          npc.rig.armR.rotation.x = -0.85 - Math.max(0, chop) * 1.15;
+          npc.rig.armL.rotation.x = -0.45 - Math.max(0, chop) * 0.45;
+          npc.rig.body.rotation.x = Math.max(0, chop) * 0.14;
+        } else {
+          npc.rig.body.rotation.x = 0;
+          npc.rig.setWalkAnim(moving, this.elapsed + i * 0.85, 0.92);
+        }
       }
       npc.rig.setHasRequest(npc.id === activeReqNpc);
-      if (npc.rig.levelSprite) {
+      if (npc.rig.levelSprite && npcNear) {
         const tc = getThreatColorInfo(this.getPlayerBattleLevel(), npc.level);
         updateLevelLabelSprite(npc.rig.levelSprite, npc.level, tc.hex, npc.name);
       }
@@ -21504,12 +21615,14 @@ export class FjordfallEngine {
           } else {
             sp.pos.x += (dx / dist) * sp.speed * dt;
             sp.pos.z += (dz / dist) * sp.speed * dt;
-            this.resolveSolidCollision(sp.pos, 0.52);
-            sp.pos.y = walkSurfaceHeightAt(skagen, sp.pos.x, sp.pos.z);
-            sp.rig.group.position.copy(sp.pos);
-            sp.yaw += angleDiff(sp.yaw, Math.atan2(dx, dz)) * Math.min(1, dt * 8);
-            sp.rig.group.rotation.y = sp.yaw;
-            sp.rig.setWalkAnim(true, this.elapsed + sp.phase, 0.95);
+            if (sp.pos.distanceToSquared(this.playerPos) < 6400 || ((si + this.aiThrottleTick) & 3) === 0) {
+              this.resolveSolidCollision(sp.pos, 0.52);
+              sp.pos.y = walkSurfaceHeightAt(skagen, sp.pos.x, sp.pos.z);
+              sp.rig.group.position.copy(sp.pos);
+              sp.yaw += angleDiff(sp.yaw, Math.atan2(dx, dz)) * Math.min(1, dt * 8);
+              sp.rig.group.rotation.y = sp.yaw;
+              sp.rig.setWalkAnim(true, this.elapsed + sp.phase, 0.95);
+            }
           }
         }
       }
@@ -21664,6 +21777,7 @@ export class FjordfallEngine {
             fn.rig.setWalkAnim(false, this.elapsed + fn.phase);
           }
         } else {
+          if (!isEvening && ((i + this.aiThrottleTick) & 3) !== 0 && fn.rig.group.position.distanceToSquared(this.playerPos) > 6400) continue;
           const ang = this.elapsed * fn.speed + fn.phase;
           const nx = fn.yardX + Math.cos(ang) * fn.radiusX;
           const nz = fn.yardZ + Math.sin(ang) * fn.radiusZ;
@@ -21682,6 +21796,7 @@ export class FjordfallEngine {
         const active = !this.skagenRaidActive && currentHour >= rs.startHour && currentHour <= rs.endHour;
         rs.rig.group.visible = active;
         if (!active) continue;
+        if (((i + this.aiThrottleTick) & 3) !== 0 && rs.rig.group.position.distanceToSquared(this.playerPos) > 7225) continue;
         const span = rs.zMax - rs.zMin;
         const rawProg = ((this.elapsed * rs.speed + (rs.startHour * 0.13)) % 2 + 2) % 2;
         const goingForward = rawProg < 1;
@@ -22400,21 +22515,21 @@ export class FjordfallEngine {
       this.wagonSteerSmooth = THREE.MathUtils.damp(this.wagonSteerSmooth, 0, 8, dt);
       const activeHorse = this.mounted ? this.save.horses.find((h) => h.id === this.save.activeHorseId) : null;
       const horseFactor = activeHorse
-        ? (0.85 + 0.15 * (Math.min(activeHorse.water, activeHorse.feed) / 100)) * (activeHorse.tier === 'war' ? 1.06 : 1.0)
+        ? (0.85 + 0.15 * (Math.min(activeHorse.water, activeHorse.feed) / 100)) * (activeHorse.tier === 'war' ? 1.07 : 1.0)
         : 1;
 
       if (this.dodgeTimer > 0) {
         // Smooth ease-out directional sidestep/dash curve (never stiff or teleporty!)
         const progress = 1 - this.dodgeTimer / this.dodgeDuration;
         const curve = Math.sin(Math.min(1, progress) * Math.PI * 0.85 + 0.15);
-        const dashSpeed = (this.mounted ? 30.0 * horseFactor : 15.6) * (0.45 + 0.65 * curve);
+        const dashSpeed = (this.mounted ? 24.5 * horseFactor : 15.6) * (0.45 + 0.65 * curve);
         this.playerVel.x = THREE.MathUtils.damp(this.playerVel.x, this.dodgeDirX * dashSpeed, 18, dt);
         this.playerVel.z = THREE.MathUtils.damp(this.playerVel.z, this.dodgeDirZ * dashSpeed, 18, dt);
       } else {
         let baseSpeed: number;
         if (this.mounted) {
           const galloping = this.horseGait === 'gallop' && moving && this.playerStamina > 2;
-          baseSpeed = (galloping ? 26.5 : 15.5) * horseFactor;
+          baseSpeed = (galloping ? 21.5 : 14.2) * horseFactor;
           if (galloping) {
             this.playerStamina = Math.max(0, this.playerStamina - dt * 2.8);
           }
@@ -22422,9 +22537,10 @@ export class FjordfallEngine {
           baseSpeed = sprinting ? 14.5 : 10.2;
         }
         const { total: effStats } = this.getEffectiveStats();
-        const spdStatBonus = Math.min(0.65, Math.max(0, effStats.spd - 10) * 0.018);
-        const speed = baseSpeed * (1 + this.save.speedBonus + spdStatBonus) * (moving ? Math.max(0.35, mag) : 0);
-        const dampRate = this.mounted ? 14 : 10;
+        const rawSpdBonus = Math.min(0.65, Math.max(0, effStats.spd - 10) * 0.018);
+        const spdStatBonus = this.mounted ? Math.min(0.15, rawSpdBonus * 0.32) : rawSpdBonus;
+        const speed = baseSpeed * (1 + (this.mounted ? Math.min(0.15, this.save.speedBonus) : this.save.speedBonus) + spdStatBonus) * (moving ? Math.max(0.35, mag) : 0);
+        const dampRate = this.mounted ? (activeHorse?.tier === 'war' ? 10.5 : 12.5) : 10;
         this.playerVel.x = THREE.MathUtils.damp(this.playerVel.x, _vecC.x * speed, dampRate, dt);
         this.playerVel.z = THREE.MathUtils.damp(this.playerVel.z, _vecC.z * speed, dampRate, dt);
       }
@@ -22801,12 +22917,16 @@ export class FjordfallEngine {
         a.hitFlash -= dt;
         if (a.hitFlash <= 0) a.rig.setHitFlash(false);
       }
+      const aDistSq = a.pos.distanceToSquared(this.playerPos);
+      const aNear = aDistSq < 5625; // 75m
       if (a.attackTimer > 0) a.attackTimer -= dt;
-      a.rig.hpBar.lookAt(this.camera.position);
-      if (a.levelSprite) {
-        const tc = getThreatColorInfo(this.getPlayerBattleLevel(), a.level);
-        const label = a.kind === 'bear' ? 'Bear' : a.kind === 'deer' ? 'Deer' : a.kind === 'boar' ? 'Boar' : 'Wolf';
-        updateLevelLabelSprite(a.levelSprite, a.level, tc.hex, label);
+      if (aNear) {
+        a.rig.hpBar.lookAt(this.camera.position);
+        if (a.levelSprite) {
+          const tc = getThreatColorInfo(this.getPlayerBattleLevel(), a.level);
+          const label = a.kind === 'bear' ? 'Bear' : a.kind === 'deer' ? 'Deer' : a.kind === 'boar' ? 'Boar' : 'Wolf';
+          updateLevelLabelSprite(a.levelSprite, a.level, tc.hex, label);
+        }
       }
       if ((a.burnTimer ?? 0) > 0 && !a.dead) {
         a.burnTimer = Math.max(0, (a.burnTimer ?? 0) - dt);
@@ -23127,10 +23247,13 @@ export class FjordfallEngine {
       }
       if (u.attackTimer > 0) u.attackTimer -= dt;
       if (u.swingAnim > 0) u.swingAnim = Math.max(0, u.swingAnim - dt * 4.5);
-      if (u.hpBar) u.hpBar.lookAt(this.camera.position);
-      if (u.levelSprite) {
-        const tc = getThreatColorInfo(this.getPlayerBattleLevel(), u.level);
-        updateLevelLabelSprite(u.levelSprite, u.level, tc.hex, u.labelName);
+      const uNear = u.pos.distanceToSquared(this.playerPos) < 5625; // 75m
+      if (uNear) {
+        if (u.hpBar) u.hpBar.lookAt(this.camera.position);
+        if (u.levelSprite) {
+          const tc = getThreatColorInfo(this.getPlayerBattleLevel(), u.level);
+          updateLevelLabelSprite(u.levelSprite, u.level, tc.hex, u.labelName);
+        }
       }
       if ((u.frozenTimer ?? 0) > 0) {
         u.frozenTimer = Math.max(0, (u.frozenTimer ?? 0) - dt);
@@ -24253,20 +24376,24 @@ export class FjordfallEngine {
       this.keyLight.target.position.copy(this.playerPos);
 
       if (this.drivingWagon) {
-        // Animate driver's hands visibly gripping & steering the leather wagon reins!
+        // Use the EXACT same clean hands/arms & reins pose as riding horseback!
+        const isPortraitView = this.camera.aspect < 1.0;
         this.fpvHands.setDrivingReins(true);
-        this.fpvHands.setHandCurl(0.92, 0.92);
-        const steer = this.wagonSteerSmooth;
-        const trotBob = Math.sin(this.playerWalkPhase * 2) * Math.min(1, moveSpeed / 8) * 0.028;
-        const pullL = Math.max(0, -steer) * 0.12;
-        const pullR = Math.max(0, steer) * 0.12;
-        this.fpvHands.leftHand.position.set(-0.22 - steer * 0.05, -0.26 + trotBob, -0.50 + pullL);
-        this.fpvHands.leftHand.rotation.set(0.18 + pullL * 0.6, steer * 0.12, 0.12);
-        this.fpvHands.rightHand.position.set(0.22 - steer * 0.05, -0.26 - trotBob * 0.6, -0.50 + pullR);
-        this.fpvHands.rightHand.rotation.set(0.18 + pullR * 0.6, steer * 0.12, -0.12);
-        this.fpvHands.reinsGroup.position.set(-steer * 0.04, trotBob * 0.5, (pullL + pullR) * 0.45);
-        this.fpvHands.reinsGroup.rotation.y = -steer * 0.14;
-        this.fpvHands.reinsGroup.rotation.z = -steer * 0.08;
+        const gallopBoost = moveSpeed > 11 ? 1 : 0;
+        const rideBob = Math.sin(this.playerWalkPhase * 2) * Math.min(1, moveSpeed / 6) * (0.005 + gallopBoost * 0.004);
+        const steerLean = this.wagonSteerSmooth * 0.85;
+        const pullL = Math.max(0, -steerLean) * 0.045;
+        const pullR = Math.max(0, steerLean) * 0.045;
+        const rHandX = isPortraitView ? 0.092 : 0.118;
+        const rHandY = (isPortraitView ? -0.228 : -0.224) + rideBob;
+        const rHandZ = isPortraitView ? -0.55 : -0.54;
+        this.fpvHands.setHandCurl(0.95, 0.95);
+        this.fpvHands.leftHand.position.set(-rHandX + steerLean * 0.022, rHandY, rHandZ + pullL);
+        this.fpvHands.leftHand.rotation.set(-0.38 + pullL * 0.7, -0.32 + steerLean * 0.18, 0.72);
+        this.fpvHands.rightHand.position.set(rHandX + steerLean * 0.022, rHandY, rHandZ + pullR);
+        this.fpvHands.rightHand.rotation.set(-0.38 + pullR * 0.7, 0.32 + steerLean * 0.18, -0.72);
+        this.fpvHands.slashTrail.visible = false;
+        this.fpvHands.thrustTrail.visible = false;
       } else {
         this.fpvHands.setDrivingReins(false);
         // Animate First-Person Weapon & Shield Hands

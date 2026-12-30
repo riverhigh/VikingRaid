@@ -368,6 +368,27 @@ export default function App() {
             </div>
           )}
 
+          {/* Unobstructed Top-Center Notification Toast (never overlaps Gallop/Dismount/Interact/Attack/Minimap) */}
+          {hud.banner && (
+            <div
+              key={hud.banner.id}
+              className={`pointer-events-none fixed left-1/2 -translate-x-1/2 z-30 px-3.5 py-1.5 rounded-md border text-[11px] font-semibold text-center max-w-[36vw] sm:max-w-[300px] shadow-xl leading-snug ${
+                hud.battleActive
+                  ? 'top-[max(3.5rem,calc(env(safe-area-inset-top)+3.1rem))]'
+                  : 'top-[max(0.5rem,env(safe-area-inset-top))]'
+              } ${
+                hud.banner.tone === 'gold'
+                  ? 'border-amber-400/55 text-amber-200'
+                  : hud.banner.tone === 'danger'
+                    ? 'border-red-400/55 text-red-200'
+                    : 'border-white/25 text-stone-100'
+              }`}
+              style={{ backgroundColor: 'rgba(12, 16, 22, 0.92)' }}
+            >
+              {hud.banner.text}
+            </div>
+          )}
+
           {/* First-Person Shield Wall Lock Badge */}
           {hud.inShieldWall && (
             <div
@@ -1020,21 +1041,6 @@ export default function App() {
                           ? `Bandits Breaking · ${hud.skagenRaidBanditsLeft ?? 0} left`
                           : `Skagen Raid · ${hud.skagenRaidBanditsLeft ?? 0} left`}
                     </span>
-                  </div>
-                )}
-                {hud.banner && (
-                  <div
-                    key={hud.banner.id}
-                    className={`pointer-events-none px-3 py-1.5 rounded border text-[11px] font-semibold text-right max-w-[46vw] sm:max-w-[280px] shadow-lg ${
-                      hud.banner.tone === 'gold'
-                        ? 'border-amber-400/50 text-amber-200'
-                        : hud.banner.tone === 'danger'
-                          ? 'border-red-400/50 text-red-200'
-                          : 'border-white/20 text-stone-100'
-                    }`}
-                    style={{ backgroundColor: 'rgba(14, 18, 24, 0.9)' }}
-                  >
-                    {hud.banner.text}
                   </div>
                 )}
               </div>

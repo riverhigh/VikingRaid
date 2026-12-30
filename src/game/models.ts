@@ -5016,7 +5016,8 @@ export function buildFpvHands(textures: GameTextures): FpvHandsRig {
       handFingerRigs.draw?.applyCurl(0.76);
     },
     setDrivingReins(driving: boolean) {
-      reinsGroup.visible = driving;
+      // Match wagon driving to the clean horse-riding hands rig (live dynamic reins connect directly to the hands)
+      reinsGroup.visible = false;
       if (driving) {
         (Object.keys(fpvWeapons) as WeaponId[]).forEach((k) => {
           const m = fpvWeapons[k];
@@ -8741,84 +8742,84 @@ export function buildPlayerHorseStable(textures: GameTextures): PlayerHorseStabl
   const dirtMat = makeMat(0x735c3e, 0.95, 0);
 
   // Unbuilt outline stakes
-  for (const [sx, sz] of [[-5.6, -3.2], [5.6, -3.2], [-5.6, 3.2], [5.6, 3.2]]) {
+  for (const [sx, sz] of [[-7.6, -4.3], [7.6, -4.3], [-7.6, 4.3], [7.6, 4.3]]) {
     const stake = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.17, 1.15, 6), wood);
     stake.position.set(sx, 0.57, sz);
     outlineGroup.add(stake);
   }
   const outlineRing = new THREE.Mesh(
-    new THREE.RingGeometry(5.6, 6.0, 20),
+    new THREE.RingGeometry(7.2, 7.6, 24),
     new THREE.MeshBasicMaterial({ color: 0xe3b85b, transparent: true, opacity: 0.45, side: THREE.DoubleSide }),
   );
   outlineRing.rotation.x = -Math.PI / 2;
   outlineRing.position.y = 0.08;
   outlineGroup.add(outlineRing);
 
-  // Foundation & packed straw floor
-  const floor = new THREE.Mesh(new THREE.BoxGeometry(11.6, 0.22, 6.8), stone);
+  // Enlarged foundation & packed straw floor (4 spacious 3.7m × 8.4m stalls for mare + foal pairs!)
+  const floor = new THREE.Mesh(new THREE.BoxGeometry(15.6, 0.22, 9.0), stone);
   floor.position.y = 0.11;
   floor.receiveShadow = true;
-  const bedding = new THREE.Mesh(new THREE.BoxGeometry(10.8, 0.08, 6.0), dirtMat);
+  const bedding = new THREE.Mesh(new THREE.BoxGeometry(14.8, 0.08, 8.4), dirtMat);
   bedding.position.y = 0.23;
   bedding.receiveShadow = true;
   builtGroup.add(floor, bedding);
 
-  // Back wall, side walls, and stall divider rails (4 horse stalls!)
-  const backWall = new THREE.Mesh(new THREE.BoxGeometry(11.2, 3.5, 0.34), wood);
-  backWall.position.set(0, 1.86, -3.1);
+  // Back wall, side walls, and stall divider rails (wide open front aisle so horses & foals never clip!)
+  const backWall = new THREE.Mesh(new THREE.BoxGeometry(15.2, 3.5, 0.34), wood);
+  backWall.position.set(0, 1.86, -4.2);
   backWall.castShadow = true;
   backWall.receiveShadow = true;
-  const sideL = new THREE.Mesh(new THREE.BoxGeometry(0.34, 3.5, 6.4), wood);
-  sideL.position.set(-5.45, 1.86, 0);
+  const sideL = new THREE.Mesh(new THREE.BoxGeometry(0.34, 3.5, 8.7), wood);
+  sideL.position.set(-7.4, 1.86, 0);
   sideL.castShadow = true;
   const sideR = sideL.clone();
-  sideR.position.x = 5.45;
+  sideR.position.x = 7.4;
   builtGroup.add(backWall, sideL, sideR);
 
-  for (const dx of [-2.75, 0, 2.75]) {
-    const div = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.5, 4.2), darkWood);
-    div.position.set(dx, 0.98, -0.8);
+  for (const dx of [-3.7, 0, 3.7]) {
+    const div = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.5, 4.6), darkWood);
+    div.position.set(dx, 0.98, -1.7);
     builtGroup.add(div);
     const post = new THREE.Mesh(new THREE.BoxGeometry(0.28, 3.55, 0.28), darkWood);
-    post.position.set(dx, 1.9, 2.95);
+    post.position.set(dx, 1.9, 4.15);
     post.castShadow = true;
     builtGroup.add(post);
   }
-  for (const px of [-5.35, 5.35]) {
+  for (const px of [-7.35, 7.35]) {
     const post = new THREE.Mesh(new THREE.BoxGeometry(0.32, 3.55, 0.32), darkWood);
-    post.position.set(px, 1.9, 2.95);
+    post.position.set(px, 1.9, 4.15);
     post.castShadow = true;
     builtGroup.add(post);
   }
-  const frontBeam = new THREE.Mesh(new THREE.BoxGeometry(11.2, 0.28, 0.32), darkWood);
-  frontBeam.position.set(0, 3.68, 2.95);
+  const frontBeam = new THREE.Mesh(new THREE.BoxGeometry(15.2, 0.28, 0.32), darkWood);
+  frontBeam.position.set(0, 3.68, 4.15);
   builtGroup.add(frontBeam);
 
-  // Properly outward-pitched gabled roof (never inverted!)
-  const angle = 0.46;
-  const halfLen = 2.38;
+  // Properly outward-pitched gabled roof matching the enlarged 15.6×9.0 footprint
+  const angle = 0.44;
+  const halfLen = 2.65;
   const run = halfLen * Math.cos(angle);
-  const roofL = new THREE.Mesh(new THREE.BoxGeometry(12.2, 0.28, halfLen * 2), roofMat);
-  roofL.position.set(0, 4.55, -run);
+  const roofL = new THREE.Mesh(new THREE.BoxGeometry(16.2, 0.28, halfLen * 2), roofMat);
+  roofL.position.set(0, 4.68, -run);
   roofL.rotation.x = -angle;
   roofL.castShadow = true;
   roofL.receiveShadow = true;
-  const roofR = new THREE.Mesh(new THREE.BoxGeometry(12.2, 0.28, halfLen * 2), roofMat);
-  roofR.position.set(0, 4.55, run);
+  const roofR = new THREE.Mesh(new THREE.BoxGeometry(16.2, 0.28, halfLen * 2), roofMat);
+  roofR.position.set(0, 4.68, run);
   roofR.rotation.x = angle;
   roofR.castShadow = true;
   roofR.receiveShadow = true;
-  const ridge = new THREE.Mesh(new THREE.BoxGeometry(12.5, 0.28, 0.36), darkWood);
-  ridge.position.set(0, 5.62, 0);
+  const ridge = new THREE.Mesh(new THREE.BoxGeometry(16.5, 0.28, 0.36), darkWood);
+  ridge.position.set(0, 5.84, 0);
 
   const gableShape = new THREE.Shape();
-  gableShape.moveTo(-3.2, 0);
-  gableShape.lineTo(3.2, 0);
-  gableShape.lineTo(0, 1.95);
+  gableShape.moveTo(-4.35, 0);
+  gableShape.lineTo(4.35, 0);
+  gableShape.lineTo(0, 2.22);
   gableShape.closePath();
-  const gableGeo = new THREE.ExtrudeGeometry(gableShape, { depth: 10.9, bevelEnabled: false });
+  const gableGeo = new THREE.ExtrudeGeometry(gableShape, { depth: 14.8, bevelEnabled: false });
   gableGeo.rotateY(Math.PI / 2);
-  gableGeo.translate(-5.45, 0, 0);
+  gableGeo.translate(-7.4, 0, 0);
   gableGeo.computeVertexNormals();
   const gable = new THREE.Mesh(gableGeo, wood);
   gable.position.set(0, 3.58, 0);
@@ -8827,30 +8828,30 @@ export function buildPlayerHorseStable(textures: GameTextures): PlayerHorseStabl
   // Front Horseshoe Signboard
   const sign = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.09, 6, 10, Math.PI * 1.4), makeMat(0xc9963b, 0.45, 0.72));
   sign.rotation.z = -Math.PI * 1.2;
-  sign.position.set(0, 3.25, 3.16);
+  sign.position.set(0, 3.25, 4.36);
   builtGroup.add(sign);
 
-  // Decorative hay bales inside back corner
-  for (const [hx, hz] of [[-4.1, -2.0], [4.1, -2.0]]) {
-    const bale = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.7, 0.8), hayMat);
-    bale.position.set(hx, 0.62, hz);
+  // Decorative hay bales tucked neatly into back outer corners (clear of horses & foals)
+  for (const [hx, hz] of [[-6.7, -3.55], [6.7, -3.55]]) {
+    const bale = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.65, 0.7), hayMat);
+    bale.position.set(hx, 0.6, hz);
     builtGroup.add(bale);
   }
 
-  // Manual Water Trough (front-left)
+  // Manual Water Trough (front-left, leaving wide center walkway open)
   const wFrame = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.7, 0.95), darkWood);
-  wFrame.position.set(-3.2, 0.45, 3.85);
+  wFrame.position.set(-4.5, 0.45, 5.15);
   wFrame.castShadow = true;
   const waterMesh = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.14, 0.72), waterMat);
-  waterMesh.position.set(-3.2, 0.74, 3.85);
+  waterMesh.position.set(-4.5, 0.74, 5.15);
   builtGroup.add(wFrame, waterMesh);
 
-  // Manual Feed / Hay Trough (front-right)
+  // Manual Feed / Hay Trough (front-right, leaving wide center walkway open)
   const fFrame = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.7, 0.95), darkWood);
-  fFrame.position.set(3.2, 0.45, 3.85);
+  fFrame.position.set(4.5, 0.45, 5.15);
   fFrame.castShadow = true;
   const feedMesh = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.24, 0.72), hayMat);
-  feedMesh.position.set(3.2, 0.76, 3.85);
+  feedMesh.position.set(4.5, 0.76, 5.15);
   builtGroup.add(fFrame, feedMesh);
 
   // Raycast hit proxies for troughs
@@ -8858,12 +8859,12 @@ export function buildPlayerHorseStable(textures: GameTextures): PlayerHorseStabl
     new THREE.BoxGeometry(2.7, 1.5, 1.5),
     new THREE.MeshBasicMaterial({ visible: false }),
   );
-  waterHit.position.set(-3.2, 0.8, 3.85);
+  waterHit.position.set(-4.5, 0.8, 5.15);
   const feedHit = new THREE.Mesh(
     new THREE.BoxGeometry(2.7, 1.5, 1.5),
     new THREE.MeshBasicMaterial({ visible: false }),
   );
-  feedHit.position.set(3.2, 0.8, 3.85);
+  feedHit.position.set(4.5, 0.8, 5.15);
   builtGroup.add(waterHit, feedHit);
 
   group.add(outlineGroup, builtGroup);
