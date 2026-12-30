@@ -1564,6 +1564,11 @@ export class FjordfallEngine {
   private onPointerCancelBound: (e: PointerEvent) => void;
   private onContextMenuBound: (e: MouseEvent) => void;
   private onResizeBound: () => void;
+  private resizeObserver: ResizeObserver | null = null;
+  private resizeSettleTimers: number[] = [];
+  private lastViewportW = 0;
+  private lastViewportH = 0;
+  private lastViewportDpr = 0;
 
   constructor(container: HTMLElement, onHudUpdate: (snapshot: HudSnapshot) => void) {
     this.container = container;
@@ -1589,7 +1594,7 @@ export class FjordfallEngine {
     this.onPointerMoveBound = (e) => this.handlePointerMove(e);
     this.onPointerCancelBound = (e) => this.handlePointerUp(e);
     this.onContextMenuBound = (e) => e.preventDefault();
-    this.onResizeBound = () => this.handleResize();
+    this.onResizeBound = () => this.scheduleResizeSync();
 
     this.settings = this.loadSettings();
     this.audio.setVolume(this.settings.volume);
@@ -2354,15 +2359,22 @@ export class FjordfallEngine {
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.renderer.setSize(this.container.clientWidth || window.innerWidth, this.container.clientHeight || window.innerHeight);
-
+    const initSize = this.getViewportDimensions();
     const canvas = this.renderer.domElement;
     canvas.style.display = 'block';
+    canvas.style.position = 'absolute';
+    canvas.style.inset = '0';
     canvas.style.width = '100%';
     canvas.style.height = '100%';
     canvas.style.touchAction = 'none';
     canvas.addEventListener('webglcontextlost', (e) => e.preventDefault());
     this.container.appendChild(canvas);
+    this.renderer.setScissorTest(false);
+    this.renderer.setSize(initSize.w, initSize.h, false);
+    this.renderer.setViewport(0, 0, initSize.w, initSize.h);
+    this.lastViewportW = initSize.w;
+    this.lastViewportH = initSize.h;
+    this.lastViewportDpr = this.renderer.getPixelRatio();
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x7cb0d4);
@@ -2375,8 +2387,8 @@ export class FjordfallEngine {
     this.scene.environmentIntensity = 0.22;
     pmremGenerator.dispose();
 
-    const w = this.container.clientWidth || window.innerWidth;
-    const h = this.container.clientHeight || window.innerHeight;
+    const w = initSize.w;
+    const h = initSize.h;
     const initAspect = w / Math.max(1, h);
     const initPortraitRatio = THREE.MathUtils.clamp((1.0 - initAspect) / 0.54, 0, 1);
     const initFov = 68 + initPortraitRatio * 18;
@@ -18524,15 +18536,61 @@ export class FjordfallEngine {
     window.addEventListener('pointermove', this.onPointerMoveBound);
     this.renderer.domElement.addEventListener('contextmenu', this.onContextMenuBound);
     window.addEventListener('resize', this.onResizeBound);
+    window.addEventListener('orientationchange', this.onResizeBound);
+    window.visualViewport?.addEventListener('resize', this.onResizeBound);
+    window.visualViewport?.addEventListener('scroll', this.onResizeBound);
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(() => this.handleResize());
+      this.resizeObserver.observe(this.container);
+    }
+    this.scheduleResizeSync();
+  }
+
+  private getViewportDimensions(): { w: number; h: number } {
+    const rect = this.container.getBoundingClientRect();
+    const vv = window.visualViewport;
+    const w = Math.max(1, Math.round(rect.width || this.container.clientWidth || vv?.width || window.innerWidth));
+    const h = Math.max(1, Math.round(rect.height || this.container.clientHeight || vv?.height || window.innerHeight));
+    return { w, h };
+  }
+
+  private getTargetPixelRatio(): number {
+    if (this.isSoftwareGl || this.settings.graphicsQuality === 'low') return 1;
+    const maxDpr = this.settings.graphicsQuality === 'medium' ? 1.15 : Math.min(window.devicePixelRatio || 1, 2);
+    return Math.min(window.devicePixelRatio || 1, maxDpr);
+  }
+
+  private scheduleResizeSync(): void {
+    this.handleResize();
+    for (const id of this.resizeSettleTimers) window.clearTimeout(id);
+    this.resizeSettleTimers = [];
+    requestAnimationFrame(() => this.handleResize());
+    for (const delay of [80, 220, 450]) {
+      this.resizeSettleTimers.push(window.setTimeout(() => this.handleResize(), delay));
+    }
   }
 
   private handleResize(): void {
-    if (this.disposed) return;
-    const w = this.container.clientWidth || window.innerWidth;
-    const h = this.container.clientHeight || window.innerHeight;
-    this.camera.aspect = w / h;
-    this.camera.updateProjectionMatrix();
-    this.renderer.setSize(w, h);
+    if (this.disposed || !this.renderer || !this.camera) return;
+    const { w, h } = this.getViewportDimensions();
+    const dpr = this.getTargetPixelRatio();
+    const canvas = this.renderer.domElement;
+    if (canvas.style.width !== '100%') canvas.style.width = '100%';
+    if (canvas.style.height !== '100%') canvas.style.height = '100%';
+    if (w !== this.lastViewportW || h !== this.lastViewportH || dpr !== this.lastViewportDpr) {
+      this.lastViewportW = w;
+      this.lastViewportH = h;
+      this.lastViewportDpr = dpr;
+      this.renderer.setPixelRatio(dpr);
+      this.renderer.setSize(w, h, false);
+      this.renderer.setScissorTest(false);
+      this.renderer.setViewport(0, 0, w, h);
+    }
+    const nextAspect = w / Math.max(1, h);
+    if (Math.abs(this.camera.aspect - nextAspect) > 0.0005) {
+      this.camera.aspect = nextAspect;
+      this.camera.updateProjectionMatrix();
+    }
   }
 
   private handleKeyDown(e: KeyboardEvent): void {
@@ -18683,6 +18741,7 @@ export class FjordfallEngine {
       if (this.hitstopTimer > 0) this.hitstopTimer -= rawDt;
       else this.update(rawDt);
 
+      this.handleResize();
       this.renderer.render(this.scene, this.camera);
       this.hudEmitTimer += rawDt;
       if (this.hudEmitTimer >= 0.24) {
@@ -28541,6 +28600,13 @@ export class FjordfallEngine {
     window.removeEventListener('pointermove', this.onPointerMoveBound);
     this.renderer.domElement.removeEventListener('contextmenu', this.onContextMenuBound);
     window.removeEventListener('resize', this.onResizeBound);
+    window.removeEventListener('orientationchange', this.onResizeBound);
+    window.visualViewport?.removeEventListener('resize', this.onResizeBound);
+    window.visualViewport?.removeEventListener('scroll', this.onResizeBound);
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
+    for (const id of this.resizeSettleTimers) window.clearTimeout(id);
+    this.resizeSettleTimers = [];
     this.disposeStreamedTown();
     this.moonTex?.dispose();
     this.textures.dispose();

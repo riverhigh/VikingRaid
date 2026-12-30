@@ -193,9 +193,9 @@ export default function App() {
   const equippedRarityDef = equippedCrafted ? WEAPON_RARITY_DEFS[migrateWeaponRarity(equippedCrafted.rarity)] : null;
 
   return (
-    <div className="fixed inset-0 w-full h-full overflow-hidden overscroll-none touch-none bg-[#1b3646]">
+    <div className="fixed inset-0 w-screen h-[100dvh] overflow-hidden overscroll-none touch-none bg-[#1b3646]">
       {/* Dedicated Three.js Canvas Mount */}
-      <div ref={mountRef} className="absolute inset-0 w-full h-full touch-none" />
+      <div ref={mountRef} className="absolute inset-0 w-full h-full overflow-hidden touch-none" />
 
       {/* SAFE BOOT ERROR FALLBACK (prevents blank white screen on WebGL/save failure) */}
       {bootError && (
